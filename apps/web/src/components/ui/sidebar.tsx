@@ -125,10 +125,7 @@ function SidebarProvider({
             ...style,
           } as React.CSSProperties
         }
-        className={cn(
-          "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
-          className,
-        )}
+        className={cn("group/sidebar-wrapper flex min-h-svh w-full", className)}
         {...props}
       >
         {children}
@@ -138,17 +135,13 @@ function SidebarProvider({
 }
 
 function Sidebar({
-  side = "left",
-  variant = "sidebar",
-  collapsible = "offcanvas",
+  collapsible = "icon",
   className,
   children,
   dir,
   ...props
 }: React.ComponentProps<"div"> & {
-  side?: "left" | "right";
-  variant?: "sidebar" | "floating" | "inset";
-  collapsible?: "offcanvas" | "icon" | "none";
+  collapsible?: "icon" | "none";
 }) {
   const { t } = useLingui();
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
@@ -182,7 +175,7 @@ function Sidebar({
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
             } as React.CSSProperties
           }
-          side={side}
+          side="left"
           showCloseButton={false}
         >
           <SheetHeader className="sr-only">
@@ -200,24 +193,17 @@ function Sidebar({
       className="group hidden h-full min-h-0 w-(--sidebar-width) flex-col text-sidebar-foreground data-[collapsible=icon]:w-(--sidebar-width-icon) in-data-[panel]:w-full! md:flex"
       data-state={state}
       data-collapsible={state === "collapsed" ? collapsible : ""}
-      data-variant={variant}
-      data-side={side}
       data-slot="sidebar"
     >
       <div
         data-slot="sidebar-container"
-        data-side={side}
-        className={cn(
-          "flex size-full min-h-0 flex-col",
-          variant === "floating" || variant === "inset" ? "p-2" : "",
-          className,
-        )}
+        className={cn("flex size-full min-h-0 flex-col", className)}
         {...props}
       >
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="flex size-full min-h-0 flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
+          className="flex size-full min-h-0 flex-col bg-sidebar"
         >
           {children}
         </div>
@@ -253,10 +239,7 @@ function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
   return (
     <main
       data-slot="sidebar-inset"
-      className={cn(
-        "relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
-        className,
-      )}
+      className={cn("relative flex w-full flex-1 flex-col bg-background", className)}
       {...props}
     />
   );

@@ -256,3 +256,72 @@ test("crossing the mobile breakpoint keeps the active route subtree mounted", as
     await mounted.unmount();
   }
 });
+
+test("mounting restores a saved custom sidebar width and collapsed state onto the resizable panel", async () => {
+  const i18n = setupI18n({ locale: "en", messages: { en: {} } });
+  const store = new Map<string, string>([["eidolon.sidebar.width", "320"]]);
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+  });
+  const mountShell = async () => {
+    const history = createBrowserHistory(null);
+    const mounted = await mountFakeDom(
+      createElement(
+        I18nProvider,
+        { i18n },
+        createElement(
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(
+            TooltipProvider,
+            null,
+            createElement(
+              Router as FunctionComponent<RouterOptions>,
+              { hook: history.hook, searchHook: history.searchHook },
+              createElement(AppShell),
+            ),
+          ),
+        ),
+      ),
+    );
+    return {
+      html: () => mounted.container.innerHTML,
+      dispose: async () => {
+        history.dispose();
+        await mounted.unmount();
+      },
+    };
+  };
+  const flexGrowOf = (html: string): number => {
+    const panelTag = html.match(/<div [^>]*id="sidebar-panel"[^>]*>/)?.[0] ?? "";
+    return Number(panelTag.match(/flex-grow:\s*([\d.]+)/)?.[1] ?? Number.NaN);
+  };
+  try {
+    // 320px inside the 1024px fake viewport ≈ 31.25% (vs 25% for the 256px default).
+    const widened = await mountShell();
+    try {
+      expect(flexGrowOf(widened.html())).toBeCloseTo(320 / 1024, 2);
+      expect(widened.html()).toContain("--sidebar-current-width: 320px");
+    } finally {
+      await widened.dispose();
+    }
+
+    // Collapsed on reload: 3rem = 48px inside 1024px ≈ 4.69%.
+    store.set("eidolon.sidebar.collapsed", "1");
+    const collapsed = await mountShell();
+    try {
+      expect(flexGrowOf(collapsed.html())).toBeCloseTo(48 / 1024, 2);
+      expect(collapsed.html()).toContain("--sidebar-current-width: 3rem");
+    } finally {
+      await collapsed.dispose();
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

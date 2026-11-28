@@ -218,6 +218,12 @@
   initial-value: 0%;
 }
 
+@property --sidebar-live-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 256px;
+}
+
 :root[data-shell] {
   /* 2.75rem, the row main centres the window's buttons on, or their overlay's area if taller. */
   --strip: max(2.75rem, calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)));
@@ -301,6 +307,10 @@ html[data-shell]:where([data-shell-glass]) #root {
     background-color: transparent;
   }
 
+  [data-shell="mac"] [data-slot="sidebar-wrapper"] {
+    --sidebar-live-width: var(--sidebar-current-width, var(--sidebar-width));
+  }
+
   /* Collapsed on macOS, the rail shares the page's solid ground; expanded, vibrancy/Mica shows through. */
   [data-shell="mac"][data-shell-glass] [data-slot="sidebar-wrapper"] {
     background-color: color-mix(
@@ -359,16 +369,12 @@ html[data-shell]:where([data-shell-glass]) #root {
   [data-shell="mac"] [data-main-header] {
     padding-inline-start: max(
       1rem,
-      calc(
-        var(--lights, 0.75rem) +
-        var(--strip-controls) -
-        var(--sidebar-current-width, var(--sidebar-width))
-      )
+      calc(var(--lights, 0.75rem) + var(--strip-controls) - var(--sidebar-live-width))
     );
   }
 
-  /* Animate collapse/expand and double-click resets without lagging live pointer drags ([data-resizing])
-     or theme flips (--shell-collapse only). */
+  /* Animate collapse/expand and double-click resets without lagging live pointer drags ([data-resizing]),
+     theme flips (--shell-collapse only), or UpdateVersion badge changes (--strip-controls). */
   @media (prefers-reduced-motion: no-preference) {
     [data-slot="sidebar-wrapper"]
       [data-slot="resizable-panel-group"]:not([data-resizing])
@@ -380,8 +386,10 @@ html[data-shell]:where([data-shell-glass]) #root {
       transition: --shell-collapse 200ms linear;
     }
 
-    [data-shell="mac"] [data-slot="resizable-panel-group"]:not([data-resizing]) [data-main-header] {
-      transition: padding-inline-start 200ms linear;
+    [data-shell="mac"] [data-slot="sidebar-wrapper"]:not(:has([data-resizing])) {
+      transition:
+        --shell-collapse 200ms linear,
+        --sidebar-live-width 200ms linear;
     }
   }
 }
