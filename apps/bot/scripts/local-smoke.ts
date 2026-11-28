@@ -2283,7 +2283,10 @@ async function appearanceWalk(walk: Walk, templates: string): Promise<void> {
     await input.setInputFiles({ name: "her.png", mimeType: "image/png", buffer: png });
     const picked = await shows(
       page.getByText(
-        t("en", "Pick a .p2lrt file from PSD2Live, or the folder or zip of its web export."),
+        t(
+          "en",
+          "Pick a .p2lrt file from PSD2Live, a .vrm 3D model, or a folder or zip holding one.",
+        ),
         { exact: true },
       ),
       10_000,

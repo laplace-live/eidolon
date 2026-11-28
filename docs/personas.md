@@ -12,7 +12,7 @@ personas/<id>/
   glossary.toml         Soniox transcription vocabulary (Soniox's StructuredContext)
   avatar.{png,jpg,webp} the avatar the web app shows; never a selfie reference
   models/<model>/       her character models, in the data home's copy alone: each a model.json
-                        and its model.p2lrt, which the studio's Appearance imports;
+                        and its model.p2lrt or model.vrm, which the studio's Appearance imports;
                         appearance.model picks one (avatar.md)
   references/outfits/   what take_selfie redraws; exactly one reaches a render
   references/friends/   one image per person she can be photographed with, named after them

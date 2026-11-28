@@ -1,9 +1,13 @@
-// /api/local/personas/:id/models: her character models, each a .p2lrt that PSD2Live's runtime
-// loaded before it was kept. Importing one never makes it hers to show: PUT settings'
-// appearance.model does.
+// /api/local/personas/:id/models: her character models, each a .p2lrt or .vrm validated before it
+// was kept. Importing one never makes it hers to show: PUT settings' appearance.model does.
 import { readSettingsLayers } from "@eidolon/config";
 import { readBytes } from "../../responses.ts";
-import { type CharacterModel, MAX_MODEL_BYTES, type ModelInventory } from "../api.ts";
+import {
+  type CharacterModel,
+  type CharacterModelKind,
+  MAX_MODEL_BYTES,
+  type ModelInventory,
+} from "../api.ts";
 import {
   activeModel,
   checkPatch,
@@ -11,10 +15,10 @@ import {
   importModel,
   isModelId,
   listModels,
+  modelFilePath,
   patchModel,
   readModel,
   replaceRig,
-  rigPath,
 } from "../appearance.ts";
 import {
   editPersonaYaml,
@@ -23,11 +27,12 @@ import {
   setDotted,
   writeFailure,
 } from "../personas.ts";
-import { checkRig, slowRefusal } from "../psd2live.ts";
+import { checkRig, isRigFile, type RigCheck, slowRefusal } from "../psd2live.ts";
 import { fileResponse } from "../ranges.ts";
 import { imageHeaders, localError, localJson, readJson } from "../responses.ts";
 import { reinstallSettings } from "../restart.ts";
 import type { LocalApp, LocalRequestContext, LocalRouteSpec } from "../router.ts";
+import { checkVrm, isVrmFile } from "../vrm.ts";
 
 // A model is named by its file's hash: a URL never changes what it serves.
 const IMMUTABLE = "private, max-age=31536000, immutable";
@@ -65,27 +70,40 @@ function callRefusal(app: LocalApp): Response | null {
     : null;
 }
 
-/** An upload's bytes and what the runtime read of them, or the answer to give instead. */
+/** An upload's bytes, kind and what the check read of them, or the answer to give instead. */
 async function readUpload(
   app: LocalApp,
   request: Request,
-): Promise<{ bytes: Uint8Array; inventory: ModelInventory } | Response> {
+): Promise<{ bytes: Uint8Array; kind: CharacterModelKind; inventory: ModelInventory } | Response> {
   const busy = callRefusal(app);
   if (busy !== null) return busy;
   const bytes = await readBytes(request, MAX_MODEL_BYTES);
   if (bytes === null) return localError(413, "payload-too-large", "A model is 200 MiB at most");
   if (bytes.byteLength === 0) return localError(400, "bad-request", "The file is empty");
-  const slow = await slowRefusal(bytes);
-  if (slow !== null) return localError(400, slow.code, slow.message);
-  // Loading a rig holds the server for a while, which a call that started meanwhile would hear.
-  const started = callRefusal(app);
-  if (started !== null) return started;
-  const checked = checkRig(bytes);
-  if (!checked.ok) {
-    const status = checked.code === "unsupported-media-type" ? 415 : 400;
-    return localError(status, checked.code, checked.message);
+  let kind: CharacterModelKind;
+  let checked: RigCheck;
+  if (isRigFile(bytes)) {
+    const slow = await slowRefusal(bytes);
+    if (slow !== null) return localError(400, slow.code, slow.message);
+    // Loading a rig holds the server for a while, which a call that started meanwhile would hear.
+    const started = callRefusal(app);
+    if (started !== null) return started;
+    kind = "psd2live";
+    checked = checkRig(bytes);
+  } else if (isVrmFile(bytes)) {
+    const started = callRefusal(app);
+    if (started !== null) return started;
+    kind = "vrm";
+    checked = checkVrm(bytes);
+  } else {
+    return localError(
+      415,
+      "unsupported-media-type",
+      "A model is a .p2lrt file from PSD2Live or a .vrm 3D model",
+    );
   }
-  return { bytes, inventory: checked.inventory };
+  if (!checked.ok) return localError(400, checked.code, checked.message);
+  return { bytes, kind, inventory: checked.inventory };
 }
 
 export function appearanceRoutes(app: LocalApp): LocalRouteSpec[] {
@@ -104,7 +122,10 @@ export function appearanceRoutes(app: LocalApp): LocalRouteSpec[] {
         if (upload instanceof Response) return upload;
         const filename = url.searchParams.get("filename");
         try {
-          return localJson(201, importModel(id, filename, upload.bytes, upload.inventory));
+          return localJson(
+            201,
+            importModel(id, filename, upload.bytes, upload.inventory, upload.kind),
+          );
         } catch (error) {
           return writeFailure(error);
         }
@@ -119,7 +140,10 @@ export function appearanceRoutes(app: LocalApp): LocalRouteSpec[] {
         const current = readModel(id, model.id);
         if (current === null) return unknownModel();
         try {
-          return localJson(200, replaceRig(id, current, upload.bytes, upload.inventory));
+          return localJson(
+            200,
+            replaceRig(id, current, upload.bytes, upload.inventory, upload.kind),
+          );
         } catch (error) {
           return writeFailure(error);
         }
@@ -170,8 +194,8 @@ export function appearanceRoutes(app: LocalApp): LocalRouteSpec[] {
         if (sha256 !== model.sha256) return localError(404, "not-found", "No such file");
         return fileResponse(
           request,
-          rigPath(id, model.id),
-          imageHeaders("application/octet-stream"),
+          modelFilePath(id, model),
+          imageHeaders(model.kind === "vrm" ? "model/gltf-binary" : "application/octet-stream"),
         );
       }),
     },

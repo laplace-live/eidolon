@@ -2,7 +2,7 @@
 
 `@laplace.live/eidolon-sdk` (`packages/sdk`) is the browser TypeScript and React SDK for calling an
 Eidolon bot over SmallWebRTC, running stateless browser-stored chats against `/api/chat/*`, and
-drawing a persona's PSD2Live model that moves with the call.
+drawing a persona's 2D PSD2Live or 3D VRM model that moves with the call.
 
 Three entries ship in the npm package, licensed under `AGPL-3.0-only`:
 
@@ -17,12 +17,13 @@ Three entries ship in the npm package, licensed under `AGPL-3.0-only`:
   `useEidolonMediaTrack`, `useEidolonNetworkInfo`, `useEidolonWatchdog`, `useEidolonConversation`,
   `useEidolonAudioLevel`, and `useEidolonMicDevices`.
 - **`@laplace.live/eidolon-sdk/avatar`** (`./avatar`): `AvatarStage`, `stageMotions`,
-  `loadPsd2liveModel`, `inspectPsd2liveRig`, `resolveSetup`, the direction reducer (`direct`,
-  `directionOf`, `directionState`), the mood table (`moodTags`, `soundCueEffect`,
-  `DEFAULT_MOOD_EXPRESSIONS`), the mouth (`MouthMeter`, `mouthCurve`), framing (`bustBox`,
-  `companionBox`, `viewFor`, `panBox`, `zoomBox`) and the runtime's loader
-  (`compilePsd2liveRuntime`, `psd2liveRuntimeUrl`). It includes PSD2Live's web player, ported, and
-  ships its runtime: both are MIT ([Avatars](#avatars-eidolon-sdkavatar)).
+  `loadAvatarModel`, `loadPsd2liveModel`, `inspectPsd2liveRig`, `loadVrmModel`, `inspectVrm`,
+  `resolveSetup`, the direction reducer (`direct`, `directionOf`, `directionState`), the mood table
+  (`moodTags`, `soundCueEffect`, `DEFAULT_MOOD_EXPRESSIONS`), the mouth (`MouthMeter`, `mouthCurve`),
+  framing (`bustBox`, `companionBox`, `viewFor`, `panBox`, `zoomBox`) and the PSD2Live runtime
+  loader (`compilePsd2liveRuntime`, `psd2liveRuntimeUrl`). It includes PSD2Live's web player,
+  ported, ships its runtime, and renders VRM 0.x/1.0 models through `@pixiv/three-vrm` and `three`
+  ([Avatars](#avatars-eidolon-sdkavatar)).
 
 The SDK sits on top of `@pipecat-ai/client-js` and `@pipecat-ai/small-webrtc-transport` (exact
 versions in `packages/sdk/package.json`) and hides their transport quirks so downstream apps import
@@ -225,7 +226,8 @@ is stored. Its store keeps the events as received, so the words come back once i
 
 ## Avatars (`eidolon-sdk/avatar`)
 
-The entry draws a persona's PSD2Live model, a `.p2lrt` file, on a WebGL 1 canvas, and moves it with
+The entry draws a persona's 2D PSD2Live model (`.p2lrt`, WebGL 1) or 3D VRM 0.x/1.0 model (`.vrm`,
+WebGL 2 via `@pixiv/three-vrm` and `three`), and moves it with
 a call: her mood from the cues she writes, her mouth from her voice, her gaze and gestures from the
 call's turns. The local app's Studio previews a persona's models with it.
 
@@ -248,16 +250,22 @@ call's turns. The local app's Studio previews a persona's models with it.
 
 ### Models
 
+- **`loadAvatarModel(canvas, bytes, {runtime?, seed?, vrmSurface?})`** dispatches by magic bytes to
+  `loadPsd2liveModel` (`.p2lrt`) or `loadVrmModel` (`.vrm`).
 - **`loadPsd2liveModel(canvas, bytes, {runtime?, seed?})`** loads a rig, checking every chunk's CRC,
   seeds its blink timing so rigs in separate runtime instances don't blink together, uploads its
   texture pages and resolves to a `Psd2liveModel`, the stage's `AvatarModel`.
   `model.rig` reaches what the stage doesn't drive: poses, parameters and part opacity.
-- **`inspectPsd2liveRig(bytes, {runtime?})`** reads the same file without WebGL into a
-  `ModelInventory`: the runtime's version, the generator, the canvas, the clips (id, name, group,
-  duration, looping), expressions, hit areas, parameters with their ranges, parts, pose groups,
-  whether a parameter has the LipSync role, and how many texture pages. Numbers are the runtime's
-  float32 values as read. The local server reads its own inventory from the same wasm, and a parity
-  test holds the two equal.
+- **`loadVrmModel(canvas, bytes, {seed?, surface?})`** validates and loads a VRM 0.x/1.0 `.vrm`
+  onto a WebGL 2 canvas (`VrmModel`), decoding embedded PNG/JPEG/WebP textures directly from their
+  GLB `bufferView`s without `blob:` URLs, loading Draco/Meshopt decoders on demand when used, and
+  framing onto the 2048² virtual canvas (`VRM_CANVAS`).
+- **`inspectPsd2liveRig(bytes, {runtime?})`** and **`inspectVrm(bytes)`** read a `.p2lrt` or `.vrm`
+  without WebGL into a `ModelInventory`: the runtime's version (`p2l_version()` or `VRM_RUNTIME`),
+  the generator, the canvas, the clips (id, name, group, duration, looping), expressions, hit areas,
+  parameters with their ranges, parts, pose groups, whether lip sync is available, and how many
+  textures. The local server runs matching upload checks (`psd2live.ts` and `vrm.ts`), and
+  `parity.test.ts` holds both sides equal.
 - **Clips are matched by group, then name, then id.** PSD2Live's editor exports name clips
   `modifier:m32:…` with the name and group `Idle`, so a lookup by id alone finds nothing.
 - **An id a rig lacks changes nothing.** `play` with an unknown clip leaves the layer playing, and
@@ -268,22 +276,26 @@ call's turns. The local app's Studio previews a persona's models with it.
   idle under every nod. A clip authored to loop, which never ends by itself, stops after one
   pass. With `loop`, a clip that ends by itself starts again instead.
 - **`resolveSetup(inventory, overrides?)`** turns a model's owner's choices into what the stage
-  plays: each mood's expressions (the owner's, else `DEFAULT_MOOD_EXPRESSIONS`, kept to the ids the
-  rig has, at most two) and the parameters it holds (`moodParameters`, the owner's alone, kept to
+  plays: each mood's expressions (the owner's, else `DEFAULT_MOOD_EXPRESSIONS` first and then VRM
+  1.0/0.x presets and common VRoid/Blender custom names per slot, kept to the ids the model has, at
+  most two) and the parameters it holds (`moodParameters`, the
+  owner's alone, kept to
   the rig's parameters, each once at a value within its range, at most eight), each gesture's clip
   (`idle`, `talk`, `nod`, `shake`: the owner's clip, else the clip whose group, name or id is
   `Idle`, `Talk`, `Nod` or `Shake`), and `look`, how far her gaze turns her (0 to 1, 1 unless
   given).
-- **`AvatarModel`**, the adapter the stage drives, whose one kind is `psd2live`, besides drawing
+- **`AvatarModel`**, the adapter the stage drives (`kind`: `"psd2live"` or `"vrm"`,
+  `CHARACTER_MODEL_KINDS`), besides drawing
   and playing scales how far gaze turns her and how strongly breathing sways her (`lookStrength`),
   advances her clips and idle behaviors (`advance`), names the parameters a role such as `AngleX`
   moves (`roleParameters`), and holds parameters over its clips, expressions and outfit (`hold`,
   each `ParameterHold` moving one from what the layers below give it toward a value by a weight, a
   later hold over an earlier one).
-- **Errors** are `AvatarError`s with a `code`: `runtime` (the runtime didn't load), `rig` (the file
-  isn't a rig it reads, with the runtime's reason), `webgl` (no WebGL 1, or a mesh past 65,535
-  vertices without `OES_element_index_uint`), `lost` (the browser took the context back) and
-  `trap` (the runtime failed while running).
+- **Errors** are `AvatarError`s with a `code`: `runtime` (the runtime or decoder didn't load), `rig`
+  (the file isn't a `.p2lrt` or `.vrm` it reads, with the check's reason), `webgl` (no WebGL 1 for
+  `.p2lrt`, no WebGL 2 for `.vrm`, or a `.p2lrt` mesh past 65,535 vertices without
+  `OES_element_index_uint`), `lost` (the browser took the context back) and `trap` (the runtime
+  failed while running).
 
 ### The stage
 
@@ -389,7 +401,8 @@ decides every cue in `CUE_EMOJI`.
   `LICENSE-psd2live` and `THIRD_PARTY.md`, and `NOTICE` names the holder. The bundle drops
   comments, so the pack carries the license files whole. PSD2Live's editor is GPL-3.0 and none of
   it is here.
-- **The pack** holds `dist/avatar/index.js` (one bundle, for browsers and Node alike),
+- **The pack** holds `dist/avatar/index.js` (for browsers and Node alike, with `dist/avatar/vrm.js`
+  loaded on demand for `.vrm` models),
   `dist/avatar/index.d.ts`, `dist/avatar/wasm/` (`p2l_runtime.wasm`, its `LICENSE` and
   `THIRD_PARTY_LICENSES.md`), and `LICENSE-psd2live` and `THIRD_PARTY.md` beside the AGPL
   `LICENSE`. rolldown keeps the runtime's `new URL` as written and copies nothing, so the build

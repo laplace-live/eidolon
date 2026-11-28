@@ -46,7 +46,7 @@ Read the entry for what you are about to touch. **Adding a subsystem means addin
 - `take_selfie`, outfit exclusivity, `/api/selfie` → [selfies.md](docs/selfies.md)
 - Client SDK (`@laplace.live/eidolon-sdk`) → [client-sdk.md](docs/client-sdk.md)
 - Subspace remote pairing, host switching, E2EE relay → [subspace.md](docs/subspace.md)
-- Avatars, PSD2Live models, Studio Appearance, call screen, companion stage, vendored wasm → [avatar.md](docs/avatar.md)
+- Avatars, PSD2Live/VRM, Studio Appearance, call screen, companion stage, vendored wasm → [avatar.md](docs/avatar.md)
 - Per-viewer affection / XP tiers (design only, unbuilt) → [affection-system.md](docs/affection-system.md)
 - Changesets, version PR, `changelog.json`, tags, npm publishing → [releasing.md](docs/releasing.md)
 - Comment policy and worked examples → [comments.md](docs/comments.md)

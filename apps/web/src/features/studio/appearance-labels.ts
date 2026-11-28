@@ -29,15 +29,16 @@ export const GESTURE_LABELS: Readonly<Record<Gesture, MessageDescriptor>> = {
 
 export const MODEL_KIND_LABELS: Readonly<Record<CharacterModelKind, MessageDescriptor>> = {
   psd2live: msg`2D Model · PSD2Live`,
+  vrm: msg`3D Model · VRM`,
 };
 
 /** Why the preview couldn't show her model, by the SDK's error code. */
 export const STAGE_ERRORS: Readonly<Record<AvatarErrorCode, MessageDescriptor>> = {
-  runtime: msg`PSD2Live's runtime didn't start in this browser.`,
-  rig: msg`PSD2Live's runtime couldn't read this model's file.`,
+  runtime: msg`Her model's runtime didn't start in this browser.`,
+  rig: msg`Eidolon couldn't read this model's file.`,
   webgl: msg`This browser can't draw her model: it needs WebGL.`,
   lost: msg`The browser stopped drawing her model to free up its graphics.`,
-  trap: msg`PSD2Live's runtime stopped while it drew her model.`,
+  trap: msg`Her model's runtime stopped while drawing her.`,
 };
 
 /** Why the server wouldn't take a model's or an outfit's name. */

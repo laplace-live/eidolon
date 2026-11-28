@@ -105,10 +105,14 @@ export function rebaseDraft(
 }
 
 /**
- * `draft` on a new file the runtime read as `inventory`: what it names that the rig lacks goes, and
- * values keep within their new ranges, as the server keeps what was saved.
+ * `draft` on a new file the runtime read as `inventory`: what it names that the model lacks goes,
+ * values keep within their new ranges, and switching kinds resets framing, as the server does.
  */
-export function keptDraft(draft: ModelDraft, inventory: ModelInventory): ModelDraft {
+export function keptDraft(
+  draft: ModelDraft,
+  inventory: ModelInventory,
+  o: { readonly resetFraming?: boolean } = {},
+): ModelDraft {
   const expressions = new Set(inventory.expressions.map(({ id }) => id));
   const clips = new Set(inventory.clips.map(({ id }) => id));
   const parts = new Set(inventory.parts.map(({ id }) => id));
@@ -120,6 +124,7 @@ export function keptDraft(draft: ModelDraft, inventory: ModelInventory): ModelDr
     });
   return {
     ...draft,
+    ...(o.resetFraming ? { framing: { call: null, companion: null } } : {}),
     moods: Object.fromEntries(
       Object.entries(draft.moods).flatMap(([mood, ids]) => {
         const left = ids.filter((id) => expressions.has(id));

@@ -1,6 +1,7 @@
 // A PSD2Live model for the stage: a rig on a runtime instance of its own, so a trap ends only this
 // model, and the renderer that draws it.
 import type { Bounds, View } from "../framing.ts";
+import { composeParameterOverrides } from "../holds.ts";
 import {
   type AvatarModel,
   avatarErrorOf,
@@ -8,6 +9,7 @@ import {
   type ModelOutfitLike,
   type ParameterHold,
 } from "../model.ts";
+import { nextBlinkSeed } from "../motions.ts";
 import { Psd2liveRenderer } from "./renderer.ts";
 import { Psd2liveRig } from "./rig.ts";
 import {
@@ -15,16 +17,6 @@ import {
   instantiatePsd2live,
   type Psd2liveRuntimeSource,
 } from "./runtime.ts";
-
-// p2l_rig_load_ex seeds each rig after the first in a wasm instance so rigs side by side don't
-// blink together (p2l_runtime.h); one instance per model makes every rig the first unless seeded.
-let nextSeed = 0;
-
-function nextBlinkSeed(): number {
-  nextSeed = (nextSeed + 1) >>> 0;
-  const mixed = ((Math.random() * 0x1_0000_0000) ^ Math.imul(nextSeed, 0x9e37_79b1)) >>> 0;
-  return mixed || 1;
-}
 
 /** Loads a .p2lrt model to draw on `canvas`, with the vendored runtime unless given another. */
 export async function loadPsd2liveModel(
@@ -266,26 +258,8 @@ export class Psd2liveModel implements AvatarModel {
     } catch {}
   }
 
-  /**
-   * The outfit's parameters and the holds over them, written as one override a parameter, since the
-   * runtime keeps only one: (a, w1) under (b, w2) moves a value as (c, w) does, for
-   * w = 1 - (1 - w1)(1 - w2) and c = (a·w1·(1 - w2) + b·w2) / w. What none of them names is let go.
-   */
   #override(): void {
-    const next = new Map<string, readonly [number, number]>();
-    for (const { id, value } of this.#worn?.parameters ?? []) next.set(id, [value, 1]);
-    for (const { id, value, weight } of this.#holds) {
-      const w2 = Math.min(weight, 1);
-      if (!(w2 > 0)) continue;
-      const below = next.get(id);
-      if (below === undefined) {
-        next.set(id, [value, w2]);
-        continue;
-      }
-      const [a, w1] = below;
-      const w = 1 - (1 - w1) * (1 - w2);
-      next.set(id, [(a * w1 * (1 - w2) + value * w2) / w, w]);
-    }
+    const next = composeParameterOverrides(this.#worn?.parameters, this.#holds);
     for (const id of this.#overrides.keys()) {
       if (!next.has(id)) this.rig.setParameterOverride(id, 0, 0);
     }

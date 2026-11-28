@@ -28,11 +28,21 @@ import {
   windowOf,
 } from "../../../apps/bot/src/chat/window.ts";
 import { fittedSize as serverFittedSize } from "../../../apps/bot/src/images.ts";
-import type { ModelInventory as ServerModelInventory } from "../../../apps/bot/src/local/api.ts";
+import {
+  CHARACTER_MODEL_KINDS as SERVER_CHARACTER_MODEL_KINDS,
+  type ModelInventory as ServerModelInventory,
+} from "../../../apps/bot/src/local/api.ts";
 import { checkRig } from "../../../apps/bot/src/local/psd2live.ts";
+import { checkVrm } from "../../../apps/bot/src/local/vrm.ts";
 import { AUDIO_QUALITIES as SERVER_AUDIO_QUALITIES } from "../../access/src/audio-quality.ts";
 import { BOT_ABOUT } from "../../runtime/src/rtvi.ts";
-import { inspectPsd2liveRig, type ModelInventory } from "../src/avatar/index.ts";
+import {
+  CHARACTER_MODEL_KINDS,
+  inspectPsd2liveRig,
+  inspectVrm,
+  type ModelInventory,
+  VRM_RUNTIME,
+} from "../src/avatar/index.ts";
 import { psd2liveRuntimeUrl } from "../src/avatar/psd2live/runtime.ts";
 import { fittedSize } from "../src/chat/files.ts";
 import {
@@ -313,5 +323,90 @@ describe("a model's inventory, read by the SDK and by the server", () => {
     const asServer: ServerModelInventory = sdk;
     const asSdk: ModelInventory = server.inventory;
     expect(asServer).toEqual(asSdk);
+  });
+
+  test("inspectVrm reads VRM 1.0 and 0.x models identically to the server's upload check", () => {
+    const bones = [
+      "hips",
+      "spine",
+      "head",
+      "leftUpperLeg",
+      "leftLowerLeg",
+      "leftFoot",
+      "rightUpperLeg",
+      "rightLowerLeg",
+      "rightFoot",
+      "leftUpperArm",
+      "leftLowerArm",
+      "leftHand",
+      "rightUpperArm",
+      "rightLowerArm",
+      "rightHand",
+    ];
+    const jsonRaw = new TextEncoder().encode(
+      JSON.stringify({
+        asset: { version: "2.0", generator: "UniGLTF-2.0" },
+        meshes: [
+          {
+            name: "FaceMesh",
+            primitives: [{ attributes: {}, extras: { targetNames: ["A", "Shrink"] } }],
+          },
+        ],
+        nodes: [
+          ...bones.map((name) => ({ name })),
+          { name: "Face", mesh: 0 },
+          { name: "Body Group", children: [bones.length] },
+        ],
+        extensions: {
+          VRM: {
+            exporterVersion: "UniVRM-0.115.0",
+            humanoid: { humanBones: bones.map((bone, node) => ({ bone, node })) },
+            blendShapeMaster: {
+              blendShapeGroups: [
+                { name: "A", presetName: "a" },
+                { name: "Joy", presetName: "joy" },
+                { name: "惊", presetName: "unknown" },
+              ],
+            },
+          },
+          LAPLACE_outfit: {
+            expressions: [
+              {
+                name: "Shrink Coat",
+                hide: [],
+                morphs: [{ node: "Body Group", target: "Shrink", value: 0 }],
+              },
+            ],
+          },
+        },
+      }),
+    );
+    const pad = (4 - (jsonRaw.byteLength % 4)) % 4;
+    const jsonLen = jsonRaw.byteLength + pad;
+    const vrm0 = new Uint8Array(20 + jsonLen);
+    const dv = new DataView(vrm0.buffer);
+    dv.setUint32(0, 0x46546c67, true);
+    dv.setUint32(4, 2, true);
+    dv.setUint32(8, vrm0.byteLength, true);
+    dv.setUint32(12, jsonLen, true);
+    dv.setUint32(16, 0x4e4f534a, true);
+    vrm0.set(jsonRaw, 20);
+    vrm0.fill(0x20, 20 + jsonRaw.byteLength);
+
+    const sdkPkg = JSON.parse(readFileSync(join(ROOT, "packages/sdk/package.json"), "utf8")) as {
+      dependencies: Record<string, string>;
+    };
+    expect(VRM_RUNTIME).toBe(`@pixiv/three-vrm ${sdkPkg.dependencies["@pixiv/three-vrm"]}`);
+    expect(CHARACTER_MODEL_KINDS).toEqual(SERVER_CHARACTER_MODEL_KINDS);
+
+    const vrm1 = new Uint8Array(
+      readFileSync(join(ROOT, "apps/bot/test/local/fixtures/vrm/test.vrm")),
+    );
+    for (const bytes of [vrm1, vrm0]) {
+      const server = checkVrm(bytes);
+      if (!server.ok) throw new Error(server.message);
+      const sdk = inspectVrm(bytes);
+      expect(sdk).toEqual(server.inventory);
+    }
   });
 });

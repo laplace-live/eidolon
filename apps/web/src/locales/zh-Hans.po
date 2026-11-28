@@ -527,6 +527,10 @@ msgstr "30 天"
 msgid "32-character voice ID"
 msgstr "32 位声音 ID"
 
+#: src/features/studio/appearance-labels.ts
+msgid "3D Model · VRM"
+msgstr "3D 模型 · VRM"
+
 #: src/features/usage/route.tsx
 msgid "7 Days"
 msgstr "7 天"
@@ -1020,8 +1024,8 @@ msgid "Angry"
 msgstr "生气"
 
 #: src/features/studio/model-list.tsx
-msgid "Animated 2D models of her, made in PSD2Live. The one you make active is how she looks."
-msgstr "她的 2D 动态模型，用 PSD2Live 制作。设为当前形象的那个，就是她的样子。"
+msgid "Animated 2D PSD2Live and 3D VRM models of her. The one you make active is how she looks."
+msgstr "她的 2D PSD2Live 与 3D VRM 动态模型。设为当前形象的那个，就是她的样子。"
 
 #: src/components/settings-form/labels.ts
 msgid "Anonymous Calls per Window"
@@ -2222,6 +2226,10 @@ msgstr "Eidolon 没能统计它的任务。关闭助手模式会停止所有正�
 msgid "Eidolon couldn't list its jobs. A restart interrupts any that still run; you can resume each from its page once Eidolon is back."
 msgstr "Eidolon 没能列出作业。重启会中断所有还在运行的作业，Eidolon 恢复后可以在各自的作业页面继续。"
 
+#: src/features/studio/appearance-labels.ts
+msgid "Eidolon couldn't read this model's file."
+msgstr "Eidolon 读不了这个模型文件。"
+
 #: src/features/settings/restart.ts
 msgid "Eidolon didn't come back. Start it again from the terminal."
 msgstr "Eidolon 没有重新启动。请在终端里再次启动它。"
@@ -2818,6 +2826,14 @@ msgstr "她的知识、直播存档和记忆要根据你说话的转写才能提
 msgid "Her model can't show here"
 msgstr "这里无法显示她的模型"
 
+#: src/features/studio/appearance-labels.ts
+msgid "Her model's runtime didn't start in this browser."
+msgstr "她的模型运行时没能在这个浏览器里启动。"
+
+#: src/features/studio/appearance-labels.ts
+msgid "Her model's runtime stopped while drawing her."
+msgstr "她的模型运行时在绘制她时停止了。"
+
 #: src/features/studio/model-list.tsx
 msgid "Her Models"
 msgstr "她的模型"
@@ -3045,8 +3061,8 @@ msgid "Images and text files go with your next message."
 msgstr "图片和文本文件会随下一条消息一起发送。"
 
 #: src/features/studio/model-list.tsx
-msgid "Import a .p2lrt from PSD2Live, or the folder or zip of its web export. You can drop one here too."
-msgstr "导入 PSD2Live 导出的 .p2lrt，或者它的网页导出文件夹或 zip，也可以直接拖到这里。"
+msgid "Import a .p2lrt from PSD2Live, a .vrm 3D model, or a folder or zip holding one. You can drop one here too."
+msgstr "导入 PSD2Live 导出的 .p2lrt、.vrm 3D 模型，或包含模型的文件夹与 zip，也可以直接拖到这里。"
 
 #: src/features/studio/model-list.tsx
 msgid "Import a Model"
@@ -3250,8 +3266,8 @@ msgid "It has spent {spent}, and pauses each time its spend crosses another {eac
 msgstr "它已花费 {spent}，花费每再增加 {each} 就会暂停一次。"
 
 #: src/features/studio/model-list.tsx
-msgid "It holds more than one .p2lrt model. Import the one you want on its own."
-msgstr "里面不止一个 .p2lrt 模型。请单独导入你想要的那一个。"
+msgid "It holds more than one model. Import the one you want on its own."
+msgstr "里面不止一个模型。请单独导入你想要的那一个。"
 
 #: src/features/jobs/detail.tsx
 msgid "It keeps running when you close this page."
@@ -4786,8 +4802,8 @@ msgid "Personas speak Mandarin, and the videos you build one from should be Mand
 msgstr "人设使用普通话交流，用来构建人设的视频也应当是普通话直播。"
 
 #: src/features/studio/model-list.tsx
-msgid "Pick a .p2lrt file from PSD2Live, or the folder or zip of its web export."
-msgstr "请选择 PSD2Live 导出的 .p2lrt 文件，或者它的网页导出文件夹或 zip。"
+msgid "Pick a .p2lrt file from PSD2Live, a .vrm 3D model, or a folder or zip holding one."
+msgstr "请选择 PSD2Live 导出的 .p2lrt 文件、.vrm 3D 模型，或包含模型的文件夹与 zip。"
 
 #: src/features/chats/route.tsx
 msgid "Pick a chat, or start a new one"
@@ -4943,18 +4959,6 @@ msgstr "服务商账号"
 #: src/features/settings/route.tsx
 msgid "Providers"
 msgstr "服务商"
-
-#: src/features/studio/appearance-labels.ts
-msgid "PSD2Live's runtime couldn't read this model's file."
-msgstr "PSD2Live 运行时读不了这个模型文件。"
-
-#: src/features/studio/appearance-labels.ts
-msgid "PSD2Live's runtime didn't start in this browser."
-msgstr "PSD2Live 运行时没能在这个浏览器里启动。"
-
-#: src/features/studio/appearance-labels.ts
-msgid "PSD2Live's runtime stopped while it drew her model."
-msgstr "PSD2Live 运行时在绘制她的模型时停止了。"
 
 #: src/components/voice-picker/parts.tsx
 #: src/features/subspace/share-card.tsx
@@ -6595,8 +6599,8 @@ msgid "That file couldn't be read. Pick it again."
 msgstr "读不了这个文件，请重新选择。"
 
 #: src/features/studio/model-list.tsx
-msgid "That file isn't a PSD2Live model."
-msgstr "这个文件不是 PSD2Live 模型。"
+msgid "That file isn't a valid PSD2Live or VRM model."
+msgstr "这个文件不是有效的 PSD2Live 或 VRM 模型。"
 
 #: src/lib/labels.ts
 msgid "That file name isn't allowed."
@@ -6679,8 +6683,8 @@ msgid "That value isn't valid for this setting."
 msgstr "这项设置的值无效。"
 
 #: src/features/studio/model-list.tsx
-msgid "That zip can't be read here. Unzip it, then import the .p2lrt inside."
-msgstr "这里读不了这个 zip。请先解压，再导入里面的 .p2lrt。"
+msgid "That zip can't be read here. Unzip it, then import the model inside."
+msgstr "这里读不了这个 zip。请先解压，再导入里面的模型。"
 
 #: src/features/tasks/cards.tsx
 msgid "That's the server's own claim."
@@ -7089,8 +7093,8 @@ msgid "There may not be enough free space for this audio. Free some space first,
 msgstr "可用空间可能不够存放这些音频。请先腾出空间，或者少添加一些视频。"
 
 #: src/features/studio/model-list.tsx
-msgid "There's no .p2lrt model in it."
-msgstr "里面没有 .p2lrt 模型。"
+msgid "There's no .p2lrt or .vrm model in it."
+msgstr "里面没有 .p2lrt 或 .vrm 模型。"
 
 #: src/features/chats/chat-settings.tsx
 msgid "These apply to this chat alone."

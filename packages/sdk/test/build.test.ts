@@ -20,6 +20,7 @@ import { checkAssetUrls, checkDistImports, type SdkManifest, stage } from "../sc
 const ROOT = resolve(import.meta.dirname, "../../..");
 const SDK_NODE_MODULES = resolve(import.meta.dirname, "../node_modules");
 const FIXTURE = resolve(ROOT, "apps/bot/test/local/fixtures/psd2live/tml.p2lrt");
+const VRM_FIXTURE = resolve(ROOT, "apps/bot/test/local/fixtures/vrm/test.vrm");
 const WASM_SHA256 = "d8bbff52f27aebd40baca94139f9eca5af0f9d2a07c1c70fc5c15633121862a7";
 
 /** What `check` threw, or "ok". */
@@ -58,6 +59,8 @@ describe("@laplace.live/eidolon-sdk package build", () => {
       "dist/react/index.node.js",
       "dist/react/index.d.ts",
       "dist/avatar/index.js",
+      "dist/avatar/shared.js",
+      "dist/avatar/vrm.js",
       "dist/avatar/index.d.ts",
       "dist/avatar/wasm/p2l_runtime.wasm",
       "dist/avatar/wasm/LICENSE",
@@ -146,11 +149,28 @@ describe("@laplace.live/eidolon-sdk package build", () => {
       ]);
     }
     const avatar = readFileSync(join(stagedDir, "dist/avatar/index.js"), "utf8");
+    const avatarShared = readFileSync(join(stagedDir, "dist/avatar/shared.js"), "utf8");
     expect(avatar).toContain('new URL("./wasm/p2l_runtime.wasm", import.meta.url)');
+    expect(avatar).toContain('import("./vrm.js")');
+    for (const chunk of [avatar, avatarShared]) {
+      expect([chunk.includes('"three"'), chunk.includes('"@pixiv/three-vrm"')]).toEqual([
+        false,
+        false,
+      ]);
+    }
     for (const rel of ["dist/index.js", "dist/index.node.js", "dist/react/index.js"]) {
       const bundle = readFileSync(join(stagedDir, rel), "utf8");
-      expect([rel, bundle.includes("p2l_runtime"), bundle.includes("PSD2Live")]).toEqual([
+      expect([
         rel,
+        bundle.includes("p2l_runtime"),
+        bundle.includes("PSD2Live"),
+        bundle.includes("VRMLoaderPlugin"),
+      ]).toEqual([rel, false, false, false]);
+    }
+    for (const dts of ["dist/avatar/index.d.ts", "dist/avatar/vrm/model.d.ts"]) {
+      const text = readFileSync(join(stagedDir, dts), "utf8");
+      expect([dts, text.includes('"three"'), text.includes('"@pixiv/three-vrm"')]).toEqual([
+        dts,
         false,
         false,
       ]);
@@ -212,12 +232,21 @@ describe("@laplace.live/eidolon-sdk package build", () => {
       mkdirSync(join(nm, "@laplace.live"), { recursive: true });
       symlinkSync(stagedDir, join(nm, "@laplace.live", "eidolon-sdk"), "dir");
       // Also link into stagedDir/node_modules so declarations inside stagedDir resolve peers/deps.
+      // Intentionally omit @types/three from consumer/node_modules so avatar .d.ts proves it needs none.
       for (const dest of [nm, join(stagedDir, "node_modules")]) {
         mkdirSync(dest, { recursive: true });
-        for (const pkg of ["@pipecat-ai", "@types", "react", "react-dom"]) {
+        for (const pkg of ["@pipecat-ai", "@pixiv", "three", "react", "react-dom"]) {
           const fromPkg = join(SDK_NODE_MODULES, pkg);
           const target = existsSync(fromPkg) ? fromPkg : join(ROOT, "node_modules", pkg);
           symlinkSync(target, join(dest, pkg), "dir");
+        }
+        mkdirSync(join(dest, "@types"), { recursive: true });
+        for (const typesPkg of ["react", "react-dom"]) {
+          const fromPkg = join(SDK_NODE_MODULES, "@types", typesPkg);
+          const target = existsSync(fromPkg)
+            ? fromPkg
+            : join(ROOT, "node_modules", "@types", typesPkg);
+          symlinkSync(target, join(dest, "@types", typesPkg), "dir");
         }
       }
 
@@ -243,12 +272,14 @@ describe("@laplace.live/eidolon-sdk package build", () => {
         [
           'import { EidolonClient, isAudioQuality, parseMarkup } from "@laplace.live/eidolon-sdk";',
           'import { EidolonClientProvider, useEidolonConversation } from "@laplace.live/eidolon-sdk/react";',
-          'import { AvatarStage, type Direction, directionOf, directionState, inspectPsd2liveRig, moodTags, stageMotions } from "@laplace.live/eidolon-sdk/avatar";',
+          'import { AvatarStage, type Direction, directionOf, directionState, inspectPsd2liveRig, inspectVrm, loadAvatarModel, loadVrmModel, moodTags, stageMotions, type VrmModel } from "@laplace.live/eidolon-sdk/avatar";',
           "",
           'const mood: readonly string[] = moodTags("[懒洋洋的，带点笑意]");',
           "const direction: Direction = directionOf(directionState());",
           "export const show = (canvas: HTMLCanvasElement) => new AvatarStage(canvas, { fps: 30, ...stageMotions(2)[0] }).direct(direction);",
-          "export const read = (bytes: Uint8Array) => inspectPsd2liveRig(bytes).then((inventory) => inventory.clips.length + mood.length);",
+          "export const load = (canvas: HTMLCanvasElement, bytes: Uint8Array) => loadAvatarModel(canvas, bytes);",
+          "export const load3d = (canvas: HTMLCanvasElement, bytes: Uint8Array): Promise<VrmModel> => loadVrmModel(canvas, bytes);",
+          "export const read = (bytes: Uint8Array) => inspectPsd2liveRig(bytes).then((inventory) => inventory.clips.length + inspectVrm(bytes).textures + mood.length);",
           "const client = new EidolonClient();",
           'const ok: boolean = isAudioQuality("best");',
           'const tokens = parseMarkup("[happy] hello");',
@@ -288,7 +319,10 @@ describe("@laplace.live/eidolon-sdk package build", () => {
             'const avatar = await import("@laplace.live/eidolon-sdk/avatar");',
             "const url = avatar.psd2liveRuntimeUrl();",
             `const inventory = await avatar.inspectPsd2liveRig(readFileSync(${JSON.stringify(FIXTURE)}), { runtime: readFileSync(url) });`,
-            "console.log(JSON.stringify({ url: url.href, clips: inventory.clips.map((clip) => clip.group), textures: inventory.textures }));",
+            `const vrmInventory = avatar.inspectVrm(readFileSync(${JSON.stringify(VRM_FIXTURE)}));`,
+            "let vrmErrCode = null;",
+            "try { await avatar.loadVrmModel({}, new Uint8Array([1, 2, 3])); } catch (e) { vrmErrCode = e instanceof avatar.AvatarError ? e.code : 'wrong-ctor'; }",
+            "console.log(JSON.stringify({ url: url.href, clips: inventory.clips.map((clip) => clip.group), textures: inventory.textures, vrmExpressions: vrmInventory.expressions.map((e) => e.id), vrmErrCode }));",
           ].join("\n"),
         ],
         { cwd: consumer, encoding: "utf8" },
@@ -298,6 +332,8 @@ describe("@laplace.live/eidolon-sdk package build", () => {
         url: pathToFileURL(join(realpathSync(stagedDir), "dist/avatar/wasm/p2l_runtime.wasm")).href,
         clips: ["Idle", "Blink", "Nod", "Shake", "Talk"],
         textures: 6,
+        vrmExpressions: ["happy"],
+        vrmErrCode: "rig",
       });
     } finally {
       rmSync(join(stagedDir, "node_modules"), { recursive: true, force: true });

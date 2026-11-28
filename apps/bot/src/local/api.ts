@@ -743,7 +743,7 @@ export interface ReferencesResponse {
   readonly avatar: ReferenceImage | null;
 }
 
-export const CHARACTER_MODEL_KINDS = ["psd2live"] as const;
+export const CHARACTER_MODEL_KINDS = ["psd2live", "vrm"] as const;
 export type CharacterModelKind = (typeof CHARACTER_MODEL_KINDS)[number];
 
 /** The most a model upload may be. */
@@ -777,11 +777,11 @@ export interface ModelParameter {
   readonly default: number;
 }
 
-/** What the runtime read from the file at import. */
+/** What the upload check read from the file at import. */
 export interface ModelInventory {
-  /** p2l_version() of the runtime that read it. */
+  /** Version of the runtime or adapter that read it. */
   readonly runtime: string;
-  /** META generator + generator_version, e.g. "psd2live 3.8.4". */
+  /** Tool that exported the file, e.g. "psd2live 3.8.4" or "UniGLTF-2.0"; null when absent. */
   readonly generator: string | null;
   readonly canvas: { readonly width: number; readonly height: number };
   readonly clips: readonly ModelClip[];
@@ -791,7 +791,7 @@ export interface ModelInventory {
   readonly parts: readonly ModelNamed[];
   /** Entries per group. */
   readonly poseGroups: readonly number[];
-  /** The LipSync role names a parameter. */
+  /** Whether her mouth can drive a lip-sync parameter, expression, or jaw bone. */
   readonly lipSync: boolean;
   readonly textures: number;
 }
@@ -1208,11 +1208,11 @@ export interface LocalApi {
    */
   "GET /api/local/personas/:id/models": Endpoint<undefined, CharacterModels>;
   /**
-   * A .p2lrt, its bytes the body, kept under an id the server makes from `filename`; it never
-   * becomes her active model. 400 bad-request when empty; 413 payload-too-large past
-   * MAX_MODEL_BYTES; 415 unsupported-media-type for bytes that don't start as a .p2lrt does; 400
-   * invalid-model, with the reason, when PSD2Live's runtime refuses it, its textures aren't PNGs
-   * inside the file or its inventory passes 1 MiB; 409 call-active during a call.
+   * A .p2lrt or .vrm, its bytes the body, kept under an id the server makes from `filename`; it
+   * never becomes her active model. 400 bad-request when empty; 413 payload-too-large past
+   * MAX_MODEL_BYTES; 415 unsupported-media-type for bytes without a .p2lrt or .vrm (GLB 2.0)
+   * header; 400 invalid-model, with the reason, when the check refuses it, its textures aren't
+   * embedded inside the file or its inventory passes 1 MiB; 409 call-active during a call.
    */
   "POST /api/local/personas/:id/models": Endpoint<
     Raw<"model">,
@@ -1220,8 +1220,8 @@ export interface LocalApi {
     CharacterModelUploadQuery
   >;
   /**
-   * A new file for the model, which keeps its id, name and settings, but for the moods, gestures
-   * and outfit entries naming what the new file lacks. Its errors are POST's.
+   * A new file for the model, keeping its id, name, framing when its kind is unchanged, and the
+   * settings that still name what the new file holds. Its errors are POST's.
    */
   "PUT /api/local/personas/:id/models/:model/file": Endpoint<
     Raw<"model">,
@@ -1236,7 +1236,7 @@ export interface LocalApi {
   /** Also clears her appearance.model when it names the model. */
   "DELETE /api/local/personas/:id/models/:model": Endpoint<undefined, Ok>;
   /**
-   * The model's .p2lrt while `sha256` is its file's, as immutable, which a browser caches for good.
+   * The model's binary while `sha256` is its file's, as immutable, which a browser caches for good.
    * 400 bad-request without `sha256`; 404 not-found for any other.
    */
   "GET /api/local/personas/:id/models/:model/file": Endpoint<

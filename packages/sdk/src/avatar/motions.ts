@@ -1,6 +1,15 @@
 // Motion settings for stages shown side by side so members don't breathe, idle, look away or nod in
 // unison.
 
+// Seeds per-model blink timing so separate PSD2Live or VRM instances side by side don't blink together.
+let nextSeed = 0;
+
+export function nextBlinkSeed(): number {
+  nextSeed = (nextSeed + 1) >>> 0;
+  const mixed = ((Math.random() * 0x1_0000_0000) ^ Math.imul(nextSeed, 0x9e37_79b1)) >>> 0;
+  return mixed || 1;
+}
+
 /** How a stage's idle, breathing, gaze and reactions differ in pace and phase from another's. */
 export interface AvatarStageMotion {
   /** Speed multiplier (0.25..4) for clips, mood fades, breathing, blinks, gaze and head gestures; 1 unless given. */

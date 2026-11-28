@@ -156,6 +156,7 @@ describe("a model's moods", () => {
   test("every mood has its default expressions", () => {
     expect(Object.keys(DEFAULT_MOOD_EXPRESSIONS).sort()).toEqual([...MOOD_TAGS].sort());
     expect(DEFAULT_MOOD_EXPRESSIONS.thinking).toEqual([]);
+    expect(resolveSetup(inventory()).moods).toEqual(DEFAULT_MOOD_EXPRESSIONS);
   });
 
   test("two moods show their expressions' union in tag order, at most two", () => {
@@ -177,6 +178,32 @@ describe("a model's moods", () => {
     expect(chosen.moods.sad).toEqual([]);
     expect(chosen.moods.gentle).toEqual([]);
     expect(chosen.moods.happy).toEqual(["smile"]);
+  });
+
+  test("falls back to VRM preset and custom expression names when PSD2Live ids are absent", () => {
+    const vrm = resolveSetup(
+      inventory({
+        expressions: ["happy", "angry", "sad", "relaxed", "惊", "害羞"].map((id) => ({
+          id,
+          name: id,
+        })),
+      }),
+    );
+    expect(vrm.moods).toMatchObject({
+      happy: ["happy"],
+      gentle: ["relaxed"],
+      lazy: ["relaxed"],
+      pout: ["angry"],
+      wry: ["sad", "relaxed"],
+      shy: ["害羞"],
+      sad: ["sad"],
+      angry: ["angry"],
+      surprised: ["惊"],
+      gloom: [],
+      thinking: [],
+    });
+    const customPout = resolveSetup(inventory({ expressions: [{ id: "撅嘴", name: "撅嘴" }] }));
+    expect(customPout.moods.pout).toEqual(["撅嘴"]);
   });
 
   test("gestures match a clip by group, then name, then id, unless the owner picked one it has", () => {

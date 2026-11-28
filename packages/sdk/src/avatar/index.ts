@@ -18,9 +18,17 @@ export {
   zoomBox,
 } from "./framing.ts";
 export {
+  isPsd2liveHeader,
+  type LoadAvatarModelOptions,
+  loadAvatarModel,
+  loadVrmModel,
+} from "./load.ts";
+export {
   AvatarError,
   type AvatarErrorCode,
   type AvatarModel,
+  CHARACTER_MODEL_KINDS,
+  type CharacterModelKind,
   GESTURES,
   type Gesture,
   type ModelClip,
@@ -60,3 +68,14 @@ export {
   psd2liveRuntimeUrl,
 } from "./psd2live/runtime.ts";
 export { AvatarStage, type AvatarStageOptions, type FrameClock } from "./stage.ts";
+export {
+  inspectVrm,
+  isVrmHeader,
+  VRM_CANVAS,
+  VRM_RUNTIME,
+} from "./vrm/inspect.ts";
+export type {
+  LoadVrmModelOptions,
+  VrmModel,
+  VrmSurface,
+} from "./vrm/model.ts";

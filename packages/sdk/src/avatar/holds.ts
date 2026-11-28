@@ -128,3 +128,42 @@ export function headGestureHolds(
     return { id, value: rest + SHAKE_DEPTH * half * swing, weight: envelope };
   });
 }
+
+/**
+ * Composes an outfit's parameter settings under the stage's holds into one `[value, weight]`
+ * override per parameter: `(a, w1)` under `(b, w2)` moves a value as `(c, w)` does, for
+ * `w = 1 - (1 - w1)(1 - w2)` and `c = (a·w1·(1 - w2) + b·w2) / w`. When `ranges` is given,
+ * unknown ids are skipped and values are clamped to `[min, max]`.
+ */
+export function composeParameterOverrides(
+  outfitParameters: readonly ParameterSetting[] | undefined,
+  holds: readonly ParameterHold[],
+  ranges?: ReadonlyMap<string, { readonly min: number; readonly max: number }>,
+): Map<string, readonly [number, number]> {
+  const clampToRange = (id: string, value: number): number | null => {
+    if (ranges === undefined) return value;
+    const range = ranges.get(id);
+    if (range === undefined) return null;
+    return Math.min(range.max, Math.max(range.min, value));
+  };
+  const next = new Map<string, readonly [number, number]>();
+  for (const { id, value } of outfitParameters ?? []) {
+    const clamped = clampToRange(id, value);
+    if (clamped !== null) next.set(id, [clamped, 1]);
+  }
+  for (const { id, value, weight } of holds) {
+    const w2 = Math.min(weight, 1);
+    if (!(w2 > 0)) continue;
+    const clamped = clampToRange(id, value);
+    if (clamped === null) continue;
+    const below = next.get(id);
+    if (below === undefined) {
+      next.set(id, [clamped, w2]);
+      continue;
+    }
+    const [a, w1] = below;
+    const w = 1 - (1 - w1) * (1 - w2);
+    next.set(id, [(a * w1 * (1 - w2) + clamped * w2) / w, w]);
+  }
+  return next;
+}
