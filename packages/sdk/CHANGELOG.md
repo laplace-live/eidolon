@@ -1,5 +1,11 @@
 # @laplace.live/eidolon-sdk
 
+## 0.6.0
+
+### Minor Changes
+
+- fa948c9: Support VRM 3D character models in Appearance, calls, and Companion
+
 ## 0.5.1
 
 ### Patch Changes

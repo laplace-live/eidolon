@@ -2,6 +2,27 @@
   "schema": 1,
   "releases": [
     {
+      "date": "2026-11-28T22:47:03.447Z",
+      "versions": {
+        "laplace-eidolon": "0.26.0",
+        "@laplace.live/eidolon": "0.26.0",
+        "laplace-eidolon-desktop": "0.15.0",
+        "@laplace.live/eidolon-sdk": "0.6.0"
+      },
+      "items": [
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "@laplace.live/eidolon-sdk",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Support VRM 3D character models in Appearance, calls, and Companion"
+        }
+      ]
+    },
+    {
       "date": "2026-11-28T13:28:12.916Z",
       "versions": {
         "laplace-eidolon-desktop": "0.14.0",
