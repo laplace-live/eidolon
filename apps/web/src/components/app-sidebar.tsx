@@ -30,7 +30,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarRail,
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
@@ -177,11 +176,7 @@ export function AppSidebar() {
   const side = isMobile || state === "expanded" ? "bottom" : "right";
 
   return (
-    // On the frame's ground, which the page's card borders; full-height on macOS, below the strip on Windows.
-    <Sidebar
-      collapsible="icon"
-      className="group-data-[side=left]:border-r-0 mac:pt-(--strip) win:top-(--strip) win:h-auto"
-    >
+    <Sidebar collapsible="icon" className="mac:pt-(--strip)">
       <SidebarHeader>
         <Brand />
         <SubspaceSwitcher side={side} />
@@ -228,7 +223,6 @@ export function AppSidebar() {
           </SidebarMenu>
         </SidebarFooter>
       </nav>
-      <SidebarRail className="mac:top-(--strip)" />
     </Sidebar>
   );
 }

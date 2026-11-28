@@ -149,32 +149,50 @@ test("an error in the frame gets no drag strip below the title strip, and one ou
   expect(outside).toContain("data-window-drag");
 });
 
-test("the frame marks the strip with the sidebar's state and keeps macOS #main edge-to-edge", () => {
+test("the frame renders a resizable sidebar panel group with a separator instead of a toggle rail", () => {
   const expanded = render("/", createElement(TooltipProvider, null, createElement(AppShell)));
   const strip = expanded.match(/<div [^>]*data-title-strip[^>]*>/)?.[0] ?? "";
-  expect(strip).toContain('data-sidebar="expanded"');
   expect(classesOf(strip)).toEqual(
     expect.arrayContaining(["mac:md:pointer-events-none", "mac:md:*:pointer-events-auto"]),
   );
+  expect(expanded).toContain("--sidebar-current-width:16rem");
+  expect(expanded).toContain('data-slot="resizable-panel-group"');
+  expect(expanded).toContain('id="sidebar-panel"');
+  expect(expanded).toContain("flex-basis:16rem");
+  const handle = expanded.match(/<div [^>]*data-slot="resizable-handle"[^>]*>/)?.[0] ?? "";
+  expect(handle).toContain('role="separator"');
+  expect(handle).toContain('aria-label="Resize Sidebar"');
+  expect(expanded).not.toContain('data-slot="sidebar-rail"');
   const main = expanded.match(/<main [^>]*id="main"[^>]*>/)?.[0] ?? "";
   expect(classesOf(main)).toEqual(
     expect.arrayContaining([
       "shell:mt-(--strip)",
-      "mac:md:mt-0",
+      "shell:md:mt-0",
       "mac:md:rounded-none",
       "mac:md:border-0",
     ]),
   );
 
+  const store = new Map<string, string>([
+    ["eidolon.sidebar.collapsed", "1"],
+    ["eidolon.sidebar.width", "320"],
+  ]);
   vi.stubGlobal("localStorage", {
-    getItem: (key: string) => (key === "eidolon.sidebar.collapsed" ? "1" : null),
-    setItem: () => undefined,
-    removeItem: () => undefined,
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
   });
   try {
     const collapsed = render("/", createElement(TooltipProvider, null, createElement(AppShell)));
-    const collapsedStrip = collapsed.match(/<div [^>]*data-title-strip[^>]*>/)?.[0] ?? "";
-    expect(collapsedStrip).toContain('data-sidebar="collapsed"');
+    expect(collapsed).toContain("--sidebar-current-width:3rem");
+
+    store.delete("eidolon.sidebar.collapsed");
+    const widened = render("/", createElement(TooltipProvider, null, createElement(AppShell)));
+    expect(widened).toContain("--sidebar-current-width:320px");
   } finally {
     vi.unstubAllGlobals();
   }

@@ -385,9 +385,11 @@ beside a full-height sidebar on macOS ([In the desktop app](#in-the-desktop-app)
   Studio**; **New Chat**; Home, Call, Studio, Tasks ([Tasks](#tasks)), Jobs and Usage; the chats
   ([Chats](#chats)), under a heading that leads to `/chats`; and at its foot Settings, the language
   and the theme.
-- **Collapsed**, it keeps the icons and the chats' avatars, each named in a tooltip. The logo, its
-  edge, the desktop app's strip, and ⌘B on a Mac or Ctrl+B elsewhere toggle it, and the browser
-  remembers which it was (`localStorage`'s `eidolon.sidebar.collapsed`).
+- **Collapsed and resizable**, it keeps the icons and the chats' avatars when collapsed, each named
+  in a tooltip. Dragging its edge (`react-resizable-panels`) resizes it between `12rem` and `26rem`
+  (`localStorage`'s `eidolon.sidebar.width`) and double-clicking resets to the `16rem` default; the
+  logo, the desktop app's strip, and ⌘B on a Mac or Ctrl+B elsewhere toggle collapse
+  (`eidolon.sidebar.collapsed`).
 - **On a phone**, below 768 px, it is a sheet, opened from the bar above each page or the button in
   a chat's or the call's header, or in a narrow desktop window from the strip, and following a link
   in it closes it.
