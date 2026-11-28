@@ -1,53 +1,61 @@
 # Avatars
 
 A persona can have character models: 2D models made in
-[PSD2Live](https://github.com/tsunehimatoi/psd2live), which Eidolon draws with PSD2Live's own
-runtime. Eidolon never makes a model. The owner makes one in PSD2Live, exports its `.p2lrt`, and
-imports that in the studio's Appearance section, which previews it and makes one of her models the
-one she shows, face to face on a call ([The call screen](#the-call-screen)) and, in the desktop
-app, on the owner's desktop ([The desktop companion](#the-desktop-companion)). The SDK's avatar
-entry draws a model and moves it with her: her mood from the cues she writes, her mouth from her
-voice, her gaze and gestures from a call's turns. Models live only in the owner's data home, so
-only the local app shows them.
+[PSD2Live](https://github.com/tsunehimatoi/psd2live), drawn with PSD2Live's runtime, and 3D VRM
+(0.x and 1.0) `.vrm` models, drawn with [`@pixiv/three-vrm`](https://github.com/pixiv/three-vrm)
+and Three.js. Eidolon never makes a model. The owner exports a `.p2lrt` or `.vrm` and imports it in
+the studio's Appearance section, which previews it and makes one of her models the one she shows,
+face to face on a call ([The call screen](#the-call-screen)) and, in the desktop app, on the
+owner's desktop ([The desktop companion](#the-desktop-companion)). The SDK's avatar entry draws a
+model and moves it with her: her mood from the cues she writes, her mouth from her voice, her gaze
+and gestures from a call's turns. Models live only in the owner's data home, so only the local app
+shows them.
 
-The kind is `psd2live` in code and files, "2D model" is the plain word, and the app labels one
-"2D Model · PSD2Live". A `.p2lrt` is PSD2Live's own format and needs no Cubism Core; Live2D is
-Live2D Inc.'s trademark for Cubism models, so Eidolon never calls these Live2D. In the app the
-feature is **Appearance** (形象), since "avatar" is already her picture and "models" her AI models,
-and the wire and server types are `CharacterModel*`.
+The kinds are `psd2live` ("2D Model · PSD2Live") and `vrm` ("3D Model · VRM"). A `.p2lrt` is
+PSD2Live's own format and needs no Cubism Core; Live2D is Live2D Inc.'s trademark for Cubism models,
+so Eidolon never calls these Live2D. In the app the feature is **Appearance** (形象), since "avatar"
+is already her picture and "models" her AI models, and the wire and server types are
+`CharacterModel*`.
 
 ```text
 packages/sdk/src/avatar/                 @laplace.live/eidolon-sdk/avatar: the stage, direct(),
-                                         the moods, the mouth and framing
+                                         loadAvatarModel, moods, mouth and framing
 packages/sdk/src/avatar/psd2live/        the PSD2Live adapter: runtime.ts loads the wasm, rig.ts
                                          and renderer.ts are the ported web player, model.ts the
                                          model the stage draws
 packages/sdk/src/avatar/psd2live/wasm/   PSD2Live's runtime, byte for byte, with its licenses
-apps/bot/src/local/psd2live.ts           the upload check: the same wasm, run by the local server
+packages/sdk/src/avatar/vrm/             the VRM adapter: inspect.ts (pure GLB/VRM check),
+                                         loader.ts (@pixiv/three-vrm + embedded ImageBitmap
+                                         textures + LAPLACE_outfit), idle.ts (A-pose, relaxed
+                                         hands, blink, breath) and model.ts (VrmModel)
+apps/bot/src/local/psd2live.ts           the .p2lrt upload check: the same wasm on the local server
+apps/bot/src/local/vrm.ts                the .vrm upload check: pure GLB 2.0 + VRM 0.x/1.0 check
 apps/bot/src/local/appearance.ts         her models on disk, which routes/appearance.ts serves
 apps/web/src/features/studio/            the studio's Appearance section
 apps/web/src/components/model-stage.tsx  Studio's stage, which falls back to her picture
 apps/web/src/features/call/              a call's stages, its video screen and its tiles
 apps/web/src/features/companion/         the desktop companion's page, and the main window's feed
-apps/bot/test/local/fixtures/psd2live/   tml.p2lrt, the CC0 test rig
+apps/bot/test/local/fixtures/psd2live/   tml.p2lrt, the CC0 2D test rig
+apps/bot/test/local/fixtures/vrm/        test.vrm, the redistributable VRM 1.0 test model
 ```
 
 **Licenses.** PSD2Live's runtime and its web player are MIT (`Copyright (c) 2026 PSD2Live
 contributors`). `rig.ts` and `renderer.ts` are ported from the player and keep its MIT header, and
 the wasm ships unchanged beside its `LICENSE` and the licenses of the crates compiled into it;
 `packages/sdk` keeps `LICENSE-psd2live` and `THIRD_PARTY.md`, and `NOTICE` has a PSD2Live section.
-Everything else here, the SDK's own avatar code, the server's routes and check, and the studio's
-section, is Eidolon's, under the AGPL-3.0. PSD2Live's editor is GPL-3.0, and Eidolon never bundles
-or runs it, nor Cubism Core. A model's own license is its author's: models stay in the data home,
-and the page fetches a model's file with the session's proof, which a service on another port can't
-send ([web-app.md](web-app.md#security)).
+`@pixiv/three-vrm` and `three` are MIT npm dependencies of `@laplace.live/eidolon-sdk`. Everything
+else here, the SDK's own avatar code, the server's routes and checks, and the studio's section, is
+Eidolon's, under the AGPL-3.0. PSD2Live's editor is GPL-3.0, and Eidolon never bundles or runs it,
+nor Cubism Core. A model's own license is its author's: models stay in the data home, and the page
+fetches a model's file with the session's proof, which a service on another port can't send
+([web-app.md](web-app.md#security)).
 
 ## A persona's models
 
 ```text
 <data home>/personas/<id>/models/<model>/
-  model.p2lrt    the file as imported, byte for byte
-  model.json     what PSD2Live's runtime read of it, and the owner's settings for it
+  model.p2lrt | model.vrm   the file as imported, byte for byte
+  model.json                what the check read of it, and the owner's settings for it
 ```
 
 - **Only in the data home.** The app reads a persona's models from her folder in the data home
@@ -55,13 +63,13 @@ send ([web-app.md](web-app.md#security)).
   rename. A folder that lacks either file, or holds a `model.json` the app didn't write, lists
   nothing.
 - **The id** is the folder's name, which the server makes from the uploaded file's name: without
-  `.p2lrt`, NFC and lowercase, each run of anything but `[a-z0-9_-]` a `-`, at most 64 characters,
-  `model` when nothing is left, then `-2`, `-3`… past the names taken. It is never a path a request
-  gives, nor an id written into `model.json`, and every route checks the one it is sent against the
-  persona ids' pattern, `^[a-z0-9][a-z0-9_-]{0,63}$`, before looking it up.
-- **`model.json`** holds `format` (1), `name` (the file's name without `.p2lrt` until the owner
-  renames it, a rename being one line of 1 to 64 characters), `kind` (`psd2live`), `file`
-  (`model.p2lrt`), `size`, `sha256`, `importedAt` and `updatedAt`, then:
+  `.p2lrt` or `.vrm`, NFC and lowercase, each run of anything but `[a-z0-9_-]` a `-`, at most 64
+  characters, `model` when nothing is left, then `-2`, `-3`… past the names taken. It is never a
+  path a request gives, nor an id written into `model.json`, and every route checks the one it is
+  sent against the persona ids' pattern, `^[a-z0-9][a-z0-9_-]{0,63}$`, before looking it up.
+- **`model.json`** holds `format` (1), `name` (the file's name without `.p2lrt` or `.vrm` until the
+  owner renames it, a rename being one line of 1 to 64 characters), `kind` (`psd2live` or `vrm`),
+  `file` (`model.p2lrt` or `model.vrm`), `size`, `sha256`, `importedAt` and `updatedAt`, then:
   - `inventory`, what the runtime read of the file: the version of the runtime that read it, the
     generator (`psd2live 3.8.4`), the canvas, the clips (id, name, group, duration, looping),
     expressions, hit areas, parameters with their ranges and defaults, parts, pose groups, whether
@@ -91,17 +99,18 @@ parameters; the clips `Idle`, `Blink`, `Nod`, `Shake` and `Talk`; the hit areas 
 
 Importing one:
 
-- **Only a `.p2lrt`**, recognized by its bytes (`P2LRT` and three NULs), whatever its name: an
-  empty file is 400 `bad-request`, and anything else that doesn't start so is 415
-  `unsupported-media-type`.
+- **Only a `.p2lrt` or `.vrm`**, recognized by its bytes (`P2LRT\0\0\0` for `.p2lrt`, Binary glTF
+  2.0 `glTF` + version 2 for `.vrm`), whatever its name: an empty file is 400 `bad-request`, and
+  anything else is 415 `unsupported-media-type`.
 - **At most 200 MiB** (`MAX_MODEL_BYTES`, 209,715,200 bytes), counted as it streams: past that it is
   413 `payload-too-large`, and nothing is kept.
-- **Loaded before it is kept.** The server runs the wasm the SDK ships (`psd2liveDir()`,
-  `data/psd2live/` in the npm package), in a fresh instance for each upload: every chunk's CRC is
-  checked, and every texture page must be a PNG inside the file, the kind the web player draws.
-  What the runtime refuses is 400 `invalid-model` with its reason, such as `Chunk TEXR fails its
-  CRC`, control characters stripped and at most 200 characters. A trap in the runtime ends that
-  instance alone and is refused the same way.
+- **Validated before it is kept.** For `.p2lrt`, the server runs the wasm the SDK ships
+  (`psd2liveDir()`, `data/psd2live/` in the npm package), in a fresh instance for each upload: every
+  chunk's CRC is checked, and every texture page must be a PNG inside the file. For `.vrm`,
+  `apps/bot/src/local/vrm.ts` validates the GLB 2.0 container, the `VRMC_vrm` (1.0) or `VRM` (0.x)
+  extension, the 15 required VRM humanoid bones, supported `extensionsRequired`, and that every
+  buffer and image is embedded inside the GLB binary chunk as PNG, JPEG, or WebP. What either check refuses is
+  400 `invalid-model` with its reason, control characters stripped and at most 200 characters.
 - **Loaded within 5 s** (`LOAD_DEADLINE_MS`), timed in a worker first, since the runtime's load
   grows with the square of a rig's hit areas and a 200 MiB file can hold enough to take it
   minutes: a rig that takes longer is 400 `invalid-model`, its load ended at the deadline, and only
@@ -385,11 +394,18 @@ parameters within their ranges and parts the rig has, each named once.
 
 - **One runtime instance per model.** The wasm is compiled once per URL, from its bytes, and each
   model gets an instance of its own, so a trap ends only that model and its memory goes with it.
-- **WebGL 1**, on the canvas the page gives the stage, in premultiplied alpha, with a stencil for
-  masks. `renderer.ts` draws as PSD2Live's runtime header lays down: blend modes, isolated groups
-  drawn into layers, and masks. Texture pages are decoded with `createImageBitmap`, premultiplied
-  and without color conversion. 32-bit mesh indices come from `OES_element_index_uint`; without it,
-  a model with a mesh past 65,535 vertices is refused as `webgl`.
+- **WebGL 1 (PSD2Live) and WebGL 2 (VRM)**, on the canvas the page gives the stage, in
+  premultiplied alpha. For PSD2Live, `psd2live/renderer.ts` draws blend modes, isolated groups and
+  stencil masks on WebGL 1, decoding PNG pages with `createImageBitmap`. For VRM, `vrm/model.ts`
+  renders on Three.js `WebGLRenderer` (`SRGBColorSpace`, `NoToneMapping`, key `DirectionalLight` at
+  intensity `π` for MToon's `1/π` Lambert scale) using a 30° `PerspectiveCamera` with
+  `setViewOffset` mapped onto the 2048² virtual canvas so `bustBox`, `companionBox`, `panBox` and
+  `zoomBox` behave identically to 2D rigs. Embedded GLB textures are decoded directly from their
+  `bufferView`s via `createImageBitmap` without `blob:` URLs (which `connect-src 'self'` blocks).
+  VRM 0.x models are rotated via `VRMUtils.rotateVRM0`, skeletons combined via
+  `VRMUtils.combineSkeletons`, per-primitive UniVRM morph names hoisted, `LAPLACE_outfit` entries
+  registered as `VRMExpression`s, arms dropped from T-pose into A-pose with relaxed fingers, and
+  spring bones stepped in world space at ~60 Hz.
 - **The drawing buffer** follows the canvas's CSS size times the device pixel ratio, capped at
   `maxPixelRatio` (2), and is resized as a draw finds it changed. `fps` caps the frame rate (0, the
   default, draws every animation frame), and a frame steps her by at most 0.1 s, so a stalled tab

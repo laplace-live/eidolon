@@ -212,10 +212,11 @@ the secret behind them, are the only boundary, so treat the link, the cookie, th
 - **Character models.** A model's id is a slug the server makes from the uploaded file's name,
   and then its folder's name, never a path the request gives or a value its `model.json` holds;
   every route checks one it is sent before looking it up. An upload is recognized by the `.p2lrt`
-  header, capped at 200 MiB counted as it streams, and loaded by the copy of PSD2Live's runtime
-  the app ships, every chunk's CRC checked and every texture a PNG inside the file, before
-  anything is written; the runtime's wasm imports nothing, so it touches only its own memory.
-  Models are kept only in the data home, and `appearance.model` takes only the id of one she has.
+  or `.vrm` (GLB 2.0) header, capped at 200 MiB counted as it streams, and validated before
+  anything is written: `.p2lrt` by PSD2Live's runtime wasm (every chunk's CRC checked and every
+  texture an embedded PNG) and `.vrm` by `vrm.ts` (VRM 0.x/1.0 humanoid and embedded PNG/JPEG/WebP
+  textures). Models are kept only in the data home, and `appearance.model` takes only the id of one
+  she has.
 - **Secrets at rest.** `credentials.json` is written 0600 from creation; no answer returns a key
   or quotes what a request sent; the data home, `jobs/`, `locks/` and `chats/` are created
   0700, and a chat's files 0600.
@@ -1094,7 +1095,7 @@ the other follows.
 
 Her looks have words of their own, kept apart from her picture and her AI models: **Appearance** is
 形象, its card **How She Looks** 她的形象, and a model's kind **2D Model · PSD2Live** 2D 模型 ·
-PSD2Live. **Import a Model** is 导入模型, and a model's **Make Active** carries the context `model`
+PSD2Live or **3D Model · VRM** 3D 模型 · VRM. **Import a Model** is 导入模型, and a model's **Make Active** carries the context `model`
 (设为当前形象), apart from a persona's (设为当前人设); the setting it writes, `appearance.model`, is
 **Character Model** (当前形象). 头像 stays her picture, and 模型 alone (Mind's **Models**) her AI
 models. Her moods' labels carry the context `mood` and her gestures' `gesture`

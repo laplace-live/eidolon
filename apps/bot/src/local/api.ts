@@ -743,7 +743,7 @@ export interface ReferencesResponse {
   readonly avatar: ReferenceImage | null;
 }
 
-export const CHARACTER_MODEL_KINDS = ["psd2live"] as const;
+export const CHARACTER_MODEL_KINDS = ["psd2live", "vrm"] as const;
 export type CharacterModelKind = (typeof CHARACTER_MODEL_KINDS)[number];
 
 /** The most a model upload may be. */

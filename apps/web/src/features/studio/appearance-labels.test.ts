@@ -28,7 +28,10 @@ test("every gesture has its own label", () => {
 });
 
 test("every kind of model is named for what it is", () => {
-  expect(messages(MODEL_KIND_LABELS, CHARACTER_MODEL_KINDS)).toEqual(["2D Model · PSD2Live"]);
+  expect(messages(MODEL_KIND_LABELS, CHARACTER_MODEL_KINDS)).toEqual([
+    "2D Model · PSD2Live",
+    "3D Model · VRM",
+  ]);
   expect(
     Object.values(MODEL_KIND_LABELS).some((label) => /live2d/i.test(label.message ?? "")),
   ).toBe(false);
