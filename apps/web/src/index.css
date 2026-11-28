@@ -6,6 +6,8 @@
 @custom-variant dark (&:is(.dark *));
 /* In the desktop app, whose preload marks <html> with data-shell (see the end of this file). */
 @custom-variant shell (&:where([data-shell] *));
+@custom-variant mac (&:where([data-shell="mac"] *));
+@custom-variant win (&:where([data-shell="win"] *));
 
 /* The LAPLACE wordmark: Barlow Condensed SemiBold, Latin only, the file laplace-clock ships. */
 @font-face {
@@ -210,9 +212,54 @@
  * Electron builds the regions from boxes in document order, not from what is on top, and in its
  * Chromium app-region inherits: a row's text drags with it, and a control's insides don't.
  */
+@property --shell-collapse {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+@property --sidebar-live-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 256px;
+}
+
 :root[data-shell] {
   /* 2.75rem, the row main centres the window's buttons on, or their overlay's area if taller. */
   --strip: max(2.75rem, calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)));
+  --shell-glass: var(--sidebar);
+  --strip-controls: 6rem;
+}
+
+:root[data-shell][data-shell-glass] {
+  /* Mixed in oklab: --sidebar has zero chroma, which shifts hue if interpolated in oklch. */
+  --shell-glass: color-mix(in oklab, var(--sidebar) 65%, transparent);
+}
+
+:root[data-shell="mac"]:has([data-update-version]) {
+  --strip-controls: 11.25rem;
+}
+
+/* Keep root transparency and color-scheme fixed for the window's whole life: toggling either on
+   <html> makes Chromium/macOS reconfigure the root compositor and flash the window and titlebar. */
+html[data-shell]:where([data-shell-glass]) {
+  background: transparent;
+  /* biome-ignore lint/complexity/noImportantStyles: initTheme sets color-scheme inline on <html>, which makes Blink paint an opaque dark backdrop over vibrancy/Mica. */
+  color-scheme: normal !important;
+}
+
+html[data-shell]:where([data-shell-glass]) body {
+  background: transparent;
+  color-scheme: light;
+}
+
+html[data-shell]:where([data-shell-glass].dark) body {
+  color-scheme: dark;
+}
+
+html[data-shell]:where([data-shell-glass]) #root {
+  min-height: 100svh;
+  background-color: var(--background);
 }
 
 /* Where the traffic lights end, from the area's width: for the first frame of each resize Electron
@@ -252,6 +299,99 @@
 
 [data-shell="mac"]:not([data-fullscreen]) [data-title-strip] {
   padding-inline-start: calc(var(--lights) - 0.25rem);
+}
+
+@media (width >= 48rem) {
+  html[data-shell][data-shell-glass]:has([data-slot="sidebar-wrapper"]) #root,
+  [data-shell][data-shell-glass] [data-slot="sidebar-inner"] {
+    background-color: transparent;
+  }
+
+  [data-shell="mac"] [data-slot="sidebar-wrapper"] {
+    --sidebar-live-width: var(--sidebar-current-width, var(--sidebar-width));
+  }
+
+  /* Collapsed on macOS, the rail shares the page's solid ground; expanded, vibrancy/Mica shows through. */
+  [data-shell="mac"][data-shell-glass] [data-slot="sidebar-wrapper"] {
+    background-color: color-mix(
+      in oklab,
+      var(--background) var(--shell-collapse),
+      var(--shell-glass)
+    );
+  }
+
+  [data-shell="win"][data-shell-glass] [data-slot="sidebar-wrapper"] {
+    background-color: color-mix(in oklab, var(--sidebar) var(--shell-collapse), var(--shell-glass));
+  }
+
+  [data-shell] [data-slot="sidebar-wrapper"][data-state="collapsed"] {
+    --shell-collapse: 100%;
+  }
+
+  [data-shell][data-shell-glass]
+    [data-slot="sidebar-wrapper"][data-state="expanded"]
+    :is([data-slot="sidebar"], [data-slot="resizable-handle"]) {
+    --sidebar-accent: color-mix(in oklab, var(--sidebar-foreground) 7%, transparent);
+    --sidebar-border: color-mix(in oklab, var(--sidebar-foreground) 10%, transparent);
+  }
+
+  html[data-shell][data-shell-glass].dark
+    [data-slot="sidebar-wrapper"][data-state="expanded"]
+    :is([data-slot="sidebar"], [data-slot="resizable-handle"]) {
+    --sidebar-accent: color-mix(in oklab, var(--sidebar-foreground) 10%, transparent);
+  }
+
+  /* Full-height divider while expanded; below the strip when collapsed so the top row stays unbroken. */
+  [data-shell="mac"] [data-slot="resizable-handle"]::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    background-color: var(--border);
+    pointer-events: none;
+  }
+
+  [data-shell="mac"]
+    [data-slot="sidebar-wrapper"][data-state="collapsed"]
+    [data-slot="resizable-handle"]::before {
+    top: var(--strip);
+  }
+
+  /* [data-main-header] sits at top: 0 under the strip's drag region, so its controls opt out of dragging. */
+  [data-shell="mac"]
+    [data-main-header]
+    :is(a, button, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])) {
+    -webkit-app-region: no-drag;
+  }
+
+  [data-shell="mac"] [data-main-header] {
+    padding-inline-start: max(
+      1rem,
+      calc(var(--lights, 0.75rem) + var(--strip-controls) - var(--sidebar-live-width))
+    );
+  }
+
+  /* Animate collapse/expand and double-click resets without lagging live pointer drags ([data-resizing]),
+     theme flips (--shell-collapse only), or UpdateVersion badge changes (--strip-controls). */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-slot="sidebar-wrapper"]
+      [data-slot="resizable-panel-group"]:not([data-resizing])
+      > [data-slot="resizable-panel"] {
+      transition: flex-grow 200ms linear;
+    }
+
+    [data-shell] [data-slot="sidebar-wrapper"] {
+      transition: --shell-collapse 200ms linear;
+    }
+
+    [data-shell="mac"] [data-slot="sidebar-wrapper"]:not(:has([data-resizing])) {
+      transition:
+        --shell-collapse 200ms linear,
+        --sidebar-live-width 200ms linear;
+    }
+  }
 }
 
 /* A sheet opens below the strip, clear of the window's buttons, which would cover its corner: the

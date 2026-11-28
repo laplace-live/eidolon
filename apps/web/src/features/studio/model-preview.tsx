@@ -331,8 +331,8 @@ export function ModelPreviewCard({
               className={cn(
                 "flex min-w-0 flex-col gap-3",
                 // Stacked above the tabs too, she stays in view, below MobileBar where it shows.
-                "sticky top-14 z-10 -my-2 bg-card py-2 md:top-0 shell:@max-2xl:top-0",
-                "@2xl:top-4 @2xl:z-auto @2xl:my-0 @2xl:bg-transparent @2xl:py-0",
+                "sticky top-14 z-10 -my-2 bg-card py-2 md:top-0 shell:@max-2xl:top-0 mac:md:top-(--strip)",
+                "@2xl:top-4 @2xl:z-auto @2xl:my-0 @2xl:bg-transparent @2xl:py-0 mac:@2xl:top-[calc(var(--strip)+0.5rem)]",
               )}
             >
               <div
