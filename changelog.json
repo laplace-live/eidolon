@@ -2,6 +2,41 @@
   "schema": 1,
   "releases": [
     {
+      "date": "2026-11-28T13:28:12.916Z",
+      "versions": {
+        "laplace-eidolon-desktop": "0.14.0",
+        "laplace-eidolon": "0.25.0",
+        "@laplace.live/eidolon": "0.25.0"
+      },
+      "items": [
+        {
+          "kind": "feature",
+          "packages": [
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Add translucent glass sidebar and full-height macOS window chrome"
+        },
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Make sidebar width resizable with double-click reset"
+        },
+        {
+          "kind": "fix",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Remove the left accent bar from highlighted list rows"
+        }
+      ]
+    },
+    {
       "date": "2026-11-28T07:25:31.184Z",
       "versions": {
         "laplace-eidolon-desktop": "0.13.0"
