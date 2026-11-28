@@ -146,12 +146,21 @@ export function chromeOptions(
       trafficLightPosition: { x: 16, y: (STRIP_PX - TRAFFIC_LIGHTS_PX) / 2 },
       // Without it macOS publishes no env(titlebar-area-*) for the page's insets.
       titleBarOverlay: true,
+      vibrancy: "menu",
     };
   }
-  return { titleBarStyle: "hidden", titleBarOverlay: titleBarOverlay(dark) };
+  return {
+    titleBarStyle: "hidden",
+    titleBarOverlay: titleBarOverlay(dark),
+    ...(platform === "win32" ? { backgroundMaterial: "mica" as const } : {}),
+  };
 }
 
-/** apps/web's background, so nothing flashes white behind a dark page. */
-export function backgroundColor(dark: boolean): string {
+/**
+ * Alpha-zero on macOS and Windows so vibrancy / Mica shows through translucent chrome without
+ * `transparent: true` stripping native shadows, corners or snap; solid elsewhere.
+ */
+export function backgroundColor(platform: NodeJS.Platform, dark: boolean): string {
+  if (platform === "darwin" || platform === "win32") return "#00000000";
   return dark ? "#0a0a0a" : "#ffffff";
 }

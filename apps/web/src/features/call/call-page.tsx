@@ -70,12 +70,19 @@ function Frame({
 }) {
   return (
     <section ref={ref} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
-      <header className="flex items-center gap-3 border-b px-4 py-3 sm:px-6">
+      <header
+        data-main-header
+        className="flex items-center gap-3 border-b px-4 py-3 sm:px-6 mac:md:h-(--strip) mac:md:py-0"
+      >
         <SidebarTrigger className="-ml-1.5 md:hidden shell:hidden" />
-        <Face persona={persona} size="md" speaking={speaking} />
+        <Face persona={persona} size="md" speaking={speaking} className="mac:md:size-8" />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-semibold text-base tracking-tight">{persona.name}</h2>
-          <p className="flex items-center gap-1.5 text-muted-foreground text-sm">{state}</p>
+          <h2 className="truncate font-semibold text-base tracking-tight mac:md:text-sm mac:md:leading-tight">
+            {persona.name}
+          </h2>
+          <p className="flex items-center gap-1.5 text-muted-foreground text-sm mac:md:text-xs mac:md:leading-tight">
+            {state}
+          </p>
         </div>
         {aside}
       </header>

@@ -1278,51 +1278,217 @@ async function themeAndLanguage(driven: Driven, step: Step) {
     `menus ${before.join("/")} → ${switched.join("/")} → ${back.join("/")}`,
   );
   await pick("System", "system");
+  const systemDark = await app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
+  await until(
+    "the page's theme to match system and the menu to close",
+    async () =>
+      (await page.evaluate(
+        (wantDark) =>
+          document.documentElement.classList.contains("dark") === wantDark &&
+          document.querySelector('[role="menu"]') === null,
+        systemDark,
+      ))
+        ? true
+        : null,
+    5000,
+  );
 
-  const chrome = await page.evaluate(() => {
-    const regionOf = (element: Element): string => {
-      const style = getComputedStyle(element) as CSSStyleDeclaration & Record<string, string>;
-      return style.getPropertyValue("app-region") || style.getPropertyValue("-webkit-app-region");
-    };
-    const rows = [...document.querySelectorAll("[data-window-drag]")];
-    const strip = document.querySelector("[data-title-strip]");
-    const control = strip?.querySelector("button");
-    const top = (selector: string): number | null =>
-      document.querySelector(selector)?.getBoundingClientRect().top ?? null;
-    const overlay = (
-      navigator as Navigator & { windowControlsOverlay?: { getTitlebarAreaRect(): DOMRect } }
-    ).windowControlsOverlay;
-    return {
-      shell: document.documentElement.dataset.shell ?? null,
-      rows: rows.length,
-      below: rows.filter((row) => row.closest('[data-slot="sidebar"], main') !== null).length,
-      strip: strip == null ? null : regionOf(strip),
-      height: strip?.getBoundingClientRect().height ?? 0,
-      start: control?.getBoundingClientRect().left ?? 0,
-      control: control == null ? null : regionOf(control),
-      sidebar: top('[data-slot="sidebar-container"]'),
-      card: top('[data-slot="sidebar-inset"]'),
-      lights: overlay?.getTitlebarAreaRect().x ?? 0,
-    };
-  });
+  const readChrome = () =>
+    page.evaluate(() => {
+      const regionOf = (element: Element): string => {
+        const style = getComputedStyle(element) as CSSStyleDeclaration & Record<string, string>;
+        return style.getPropertyValue("app-region") || style.getPropertyValue("-webkit-app-region");
+      };
+      const isTranslucent = (color: string): boolean => {
+        if (color === "rgba(0, 0, 0, 0)" || color === "transparent") return false;
+        return color.includes("/") || /^rgba\([^)]*,\s*0\.\d+\)$/.test(color);
+      };
+      const isSolid = (color: string): boolean =>
+        color !== "" &&
+        color !== "rgba(0, 0, 0, 0)" &&
+        color !== "transparent" &&
+        !isTranslucent(color);
+      const rows = [...document.querySelectorAll("[data-window-drag]")];
+      const strip = document.querySelector("[data-title-strip]");
+      const stripButtons = [...(strip?.querySelectorAll("button") ?? [])];
+      const control = stripButtons[0];
+      const lastControl = stripButtons.at(-1);
+      const sidebarEl = document.querySelector('[data-slot="sidebar-container"]');
+      const sidebar = sidebarEl?.getBoundingClientRect();
+      const card = document.querySelector('[data-slot="sidebar-inset"]')?.getBoundingClientRect();
+      const header = document.querySelector("[data-main-header]");
+      const headerRect = header?.getBoundingClientRect();
+      const headerFirstVisible = [...(header?.children ?? [])]
+        .find((el) => getComputedStyle(el).display !== "none")
+        ?.getBoundingClientRect();
+      const wrapper = document.querySelector('[data-slot="sidebar-wrapper"]');
+      const overlay = (
+        navigator as Navigator & { windowControlsOverlay?: { getTitlebarAreaRect(): DOMRect } }
+      ).windowControlsOverlay;
+      const rootStyle = getComputedStyle(document.documentElement);
+      const rootBg = rootStyle.backgroundColor;
+      const rootScheme = rootStyle.colorScheme;
+      const bodyBg = getComputedStyle(document.body).backgroundColor;
+      const wrapperBg = wrapper == null ? "" : getComputedStyle(wrapper).backgroundColor;
+      const dividerTop = sidebarEl == null ? "" : getComputedStyle(sidebarEl, "::before").top;
+      return {
+        shell: document.documentElement.dataset.shell ?? null,
+        sidebarState:
+          document.querySelector('[data-slot="sidebar"]')?.getAttribute("data-state") ?? null,
+        rows: rows.length,
+        below: rows.filter((row) => row.closest('[data-slot="sidebar"], main') !== null).length,
+        strip: strip == null ? null : regionOf(strip),
+        height: strip?.getBoundingClientRect().height ?? 0,
+        start: control?.getBoundingClientRect().left ?? 0,
+        end: lastControl?.getBoundingClientRect().right ?? 0,
+        control: control == null ? null : regionOf(control),
+        sidebarTop: sidebar?.top ?? null,
+        sidebarBottom: sidebar?.bottom ?? null,
+        sidebarWidth: sidebar?.width ?? 0,
+        dividerTop,
+        cardTop: card?.top ?? null,
+        cardRight: card?.right ?? null,
+        cardBottom: card?.bottom ?? null,
+        headerTop: headerRect?.top ?? null,
+        headerHeight: headerRect?.height ?? 0,
+        headerContentLeft: headerFirstVisible?.left ?? 0,
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        lights: overlay?.getTitlebarAreaRect().x ?? 0,
+        transparentRoot:
+          rootBg === "rgba(0, 0, 0, 0)" && bodyBg === "rgba(0, 0, 0, 0)" && rootScheme === "normal",
+        translucentWrapper: isTranslucent(wrapperBg),
+        solidWrapper: isSolid(wrapperBg),
+        wrapperBg,
+      };
+    });
+  const chrome = await readChrome();
   const mark = process.platform === "darwin" ? "mac" : "win";
   // Without titleBarOverlay macOS publishes no env(titlebar-area-*), and the strip's buttons sit
   // under the traffic lights.
   const clear =
     process.platform !== "darwin" || (chrome.lights > 0 && chrome.start >= chrome.lights - 8);
+  const expandedLayout =
+    process.platform === "darwin"
+      ? chrome.sidebarTop === 0 &&
+        chrome.sidebarBottom === chrome.innerHeight &&
+        chrome.dividerTop === "0px" &&
+        chrome.cardTop === 0 &&
+        chrome.cardRight === chrome.innerWidth &&
+        chrome.cardBottom === chrome.innerHeight &&
+        chrome.headerTop === 0 &&
+        chrome.headerHeight === chrome.height
+      : (chrome.sidebarTop ?? 0) >= chrome.height && (chrome.cardTop ?? 0) >= chrome.height;
   step.check(
-    "the preload marks the page, whose strip drags while its buttons don't, above the sidebar and the page",
+    "the preload marks the page, whose translucent chrome stretches the macOS sidebar and divider full height",
     chrome.shell === mark &&
+      chrome.sidebarState === "expanded" &&
       chrome.strip === "drag" &&
       chrome.control === "no-drag" &&
       chrome.below === 0 &&
-      (chrome.sidebar ?? 0) >= chrome.height &&
-      (chrome.card ?? 0) >= chrome.height &&
       chrome.height > 0 &&
+      chrome.transparentRoot &&
+      chrome.translucentWrapper &&
+      expandedLayout &&
       clear,
-    `data-shell=${chrome.shell}; the strip ${chrome.strip}, ${chrome.height} px tall, its buttons ${chrome.control} from ${chrome.start} px (the overlay's area from ${chrome.lights}); the sidebar from ${chrome.sidebar}, the page from ${chrome.card}; ${chrome.rows} drag rows, ${chrome.below} below the strip`,
+    `data-shell=${chrome.shell}; the strip ${chrome.strip}, ${chrome.height} px tall, its buttons ${chrome.control} ${chrome.start}..${chrome.end} px (lights ${chrome.lights}); sidebar ${chrome.sidebarTop}..${chrome.sidebarBottom} (divider top=${chrome.dividerTop}), card top=${chrome.cardTop} right=${chrome.cardRight}/${chrome.innerWidth} bottom=${chrome.cardBottom}/${chrome.innerHeight}, header top=${chrome.headerTop} h=${chrome.headerHeight}; wrapper=${chrome.wrapperBg}; ${chrome.rows} drag rows, ${chrome.below} below`,
   );
   await step.shot(page, "chrome");
+
+  const toggleSidebar = page
+    .locator("[data-title-strip]")
+    .getByRole("button", { name: "Toggle Sidebar" });
+  const collapseFrames = page.evaluate(
+    () =>
+      new Promise<{
+        frames: number;
+        rootChanged: boolean;
+        headerShiftedY: boolean;
+        headerOverlapped: boolean;
+      }>((resolve) => {
+        let frames = 0;
+        let rootChanged = false;
+        let headerShiftedY = false;
+        let headerOverlapped = false;
+        const start = performance.now();
+        const sample = () => {
+          frames++;
+          const root = getComputedStyle(document.documentElement);
+          const body = getComputedStyle(document.body);
+          if (
+            root.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+            body.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+            root.colorScheme !== "normal"
+          ) {
+            rootChanged = true;
+          }
+          const stripButtons = [
+            ...(document.querySelector("[data-title-strip]")?.querySelectorAll("button") ?? []),
+          ];
+          const stripEnd = stripButtons.at(-1)?.getBoundingClientRect().right ?? 0;
+          const cardTop =
+            document.querySelector('[data-slot="sidebar-inset"]')?.getBoundingClientRect().top ?? 0;
+          const header = document.querySelector("[data-main-header]");
+          const headerTop = header?.getBoundingClientRect().top ?? 0;
+          const firstChild = [...(header?.children ?? [])].find(
+            (el) => getComputedStyle(el).display !== "none",
+          );
+          const firstLeft = firstChild?.getBoundingClientRect().left ?? 0;
+          if (document.documentElement.dataset.shell === "mac") {
+            if (cardTop !== 0 || headerTop !== 0) headerShiftedY = true;
+            if (firstLeft <= stripEnd) headerOverlapped = true;
+          }
+          if (performance.now() - start < 320) requestAnimationFrame(sample);
+          else resolve({ frames, rootChanged, headerShiftedY, headerOverlapped });
+        };
+        requestAnimationFrame(sample);
+      }),
+  );
+  await toggleSidebar.click();
+  const motion = await collapseFrames;
+  const collapsed = await until(
+    "the collapsed solid chrome",
+    async () => {
+      const next = await readChrome();
+      return next.sidebarState === "collapsed" &&
+        next.solidWrapper &&
+        (process.platform !== "darwin" || next.headerContentLeft > next.end)
+        ? next
+        : null;
+    },
+    5000,
+  );
+  const collapsedLayout =
+    process.platform !== "darwin" ||
+    (collapsed.cardTop === 0 &&
+      collapsed.cardRight === collapsed.innerWidth &&
+      collapsed.cardBottom === collapsed.innerHeight &&
+      collapsed.headerTop === 0 &&
+      collapsed.headerHeight === collapsed.height &&
+      collapsed.headerContentLeft > collapsed.end &&
+      collapsed.dividerTop === `${collapsed.height}px` &&
+      !motion.rootChanged &&
+      !motion.headerShiftedY &&
+      !motion.headerOverlapped);
+  step.check(
+    "collapsing keeps the top header at top=0 across every frame, clears the strip buttons, drops the top pass-through border, and turns solid without root flash",
+    collapsed.transparentRoot && collapsed.solidWrapper && collapsedLayout,
+    `state=${collapsed.sidebarState} (${motion.frames} frames: rootChanged=${motion.rootChanged}, shiftedY=${motion.headerShiftedY}, overlapped=${motion.headerOverlapped}); divider top=${collapsed.dividerTop}; card top=${collapsed.cardTop}; header top=${collapsed.headerTop} left=${collapsed.headerContentLeft} (after strip ${collapsed.end}); wrapper=${collapsed.wrapperBg}`,
+  );
+  await step.shot(page, "chrome-collapsed");
+  await toggleSidebar.click();
+  await until(
+    "the re-expanded translucent chrome",
+    async () => {
+      const next = await readChrome();
+      return next.sidebarState === "expanded" &&
+        next.translucentWrapper &&
+        next.sidebarWidth > collapsed.sidebarWidth
+        ? next
+        : null;
+    },
+    5000,
+  );
 
   // The strip's Back and Forward, through the app's own pages and over an unsaved edit.
   const path = (): string => new URL(page.url()).pathname;

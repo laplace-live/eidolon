@@ -177,10 +177,10 @@ export function AppSidebar() {
   const side = isMobile || state === "expanded" ? "bottom" : "right";
 
   return (
-    // On the frame's ground, which the page's card borders; in the desktop app below the strip.
+    // On the frame's ground, which the page's card borders; full-height on macOS, below the strip on Windows.
     <Sidebar
       collapsible="icon"
-      className="group-data-[side=left]:border-r-0 shell:top-(--strip) shell:h-auto"
+      className="group-data-[side=left]:border-r-0 mac:pt-(--strip) win:top-(--strip) win:h-auto"
     >
       <SidebarHeader>
         <Brand />
@@ -228,7 +228,7 @@ export function AppSidebar() {
           </SidebarMenu>
         </SidebarFooter>
       </nav>
-      <SidebarRail />
+      <SidebarRail className="mac:top-(--strip)" />
     </Sidebar>
   );
 }
