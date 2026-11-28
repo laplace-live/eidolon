@@ -21,6 +21,7 @@ export {
   isPsd2liveHeader,
   type LoadAvatarModelOptions,
   loadAvatarModel,
+  loadVrmModel,
 } from "./load.ts";
 export {
   AvatarError,
@@ -73,9 +74,8 @@ export {
   VRM_CANVAS,
   VRM_RUNTIME,
 } from "./vrm/inspect.ts";
-export {
-  type LoadVrmModelOptions,
-  loadVrmModel,
+export type {
+  LoadVrmModelOptions,
   VrmModel,
-  type VrmSurface,
+  VrmSurface,
 } from "./vrm/model.ts";

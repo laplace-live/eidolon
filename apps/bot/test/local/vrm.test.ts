@@ -104,6 +104,7 @@ describe("checkVrm", () => {
               blendShapeGroups: [
                 { name: "Joy", presetName: "Joy" },
                 { name: "Surprised", presetName: "surprised" },
+                { name: "Wink", presetName: "constructor" },
                 { name: "惊", presetName: "unknown" },
                 { name: "constructor", presetName: "unknown" },
               ],
@@ -133,6 +134,7 @@ describe("checkVrm", () => {
     expect(checked.inventory.expressions.map(({ id }) => id)).toEqual([
       "happy",
       "Surprised",
+      "Wink",
       "惊",
       "Original Suit",
     ]);
@@ -190,7 +192,58 @@ describe("checkVrm", () => {
       ),
     ).toEqual(["invalid-model", "Its inventory passes 1 MiB, far more than any VRM export holds"]);
 
-    // Missing specVersion and null custom expressions must fail upload cleanly.
+    const { hips: _, ...withoutHips } = FULL_HUMAN_BONES;
+    expect(
+      refusal(
+        checkVrm(
+          buildGlb({
+            asset: { version: "2.0" },
+            nodes: FULL_NODES,
+            extensions: {
+              VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: withoutHips } },
+            },
+          }),
+        ),
+      ),
+    ).toEqual(["invalid-model", "The VRM humanoid is missing required bones: hips"]);
+
+    // Truncated PNG (header without IEND) and excessive animation samplers must fail upload cleanly.
+    expect(
+      refusal(
+        checkVrm(
+          buildGlb(
+            {
+              asset: { version: "2.0" },
+              buffers: [{ byteLength: PNG.byteLength }],
+              bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: PNG.byteLength }],
+              images: [{ bufferView: 0, mimeType: "image/png" }],
+              nodes: FULL_NODES,
+              extensions: {
+                VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: FULL_HUMAN_BONES } },
+              },
+            },
+            PNG,
+          ),
+        ),
+      ),
+    ).toEqual([
+      "invalid-model",
+      "Its textures must be PNG, JPEG, or WebP images embedded inside the .vrm file",
+    ]);
+    expect(
+      refusal(
+        checkVrm(
+          buildGlb({
+            asset: { version: "2.0" },
+            animations: [{ name: "Flood", samplers: Array(20_000).fill({ input: 0 }) }],
+            nodes: FULL_NODES,
+            extensions: {
+              VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: FULL_HUMAN_BONES } },
+            },
+          }),
+        ),
+      )[0],
+    ).toBe("invalid-model");
     expect(
       refusal(
         checkVrm(

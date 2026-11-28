@@ -4,7 +4,7 @@
 import { type VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
 import {
   type AnimationAction,
-  type AnimationClip,
+  AnimationClip,
   AnimationMixer,
   DirectionalLight,
   type Intersection,
@@ -147,8 +147,11 @@ class WebglVrmSurface implements VrmSurface {
 }
 
 interface LayerAction {
-  readonly clip: AnimationClip;
-  readonly action: AnimationAction;
+  readonly source: AnimationClip;
+  readonly loop: boolean;
+  activeClip: AnimationClip | null;
+  action: AnimationAction | null;
+  trackKey: string;
   left: number | null;
 }
 
@@ -178,7 +181,7 @@ export async function loadVrmModel(
   bytes: Uint8Array,
   o: LoadVrmModelOptions = {},
 ): Promise<VrmModel> {
-  const loaded = await loadVrmScene(bytes);
+  const loaded = await loadVrmScene(bytes, { requireImageBitmap: o.surface === undefined });
   let surface: VrmSurface | null = null;
   try {
     const scene = new Scene();
@@ -235,6 +238,7 @@ export class VrmModel implements AvatarModel {
   readonly #ramps = new Map<string, ExpressionRamp>();
   readonly #knownExpressions: ReadonlySet<string>;
   readonly #parameterRanges: ReadonlyMap<string, { readonly min: number; readonly max: number }>;
+  readonly #hasCombinedBlink: boolean;
   readonly #aaName: string | null;
   readonly #jawMorphName: string | null;
   readonly #raycaster = new Raycaster();
@@ -288,6 +292,7 @@ export class VrmModel implements AvatarModel {
       }
       return null;
     };
+    this.#hasCombinedBlink = boundExprName("blink") !== null;
     this.#aaName = boundExprName("aa");
     this.#jawMorphName = boundExprName("jawopen");
 
@@ -371,39 +376,67 @@ export class VrmModel implements AvatarModel {
     this.#run(() => {
       if (clip === null) {
         this.#stopLayer(layer);
-        this.#syncLayerWeights();
+        this.#syncLayerTracks();
         return;
       }
       const anim = this.#clips.get(clip);
       if (!anim) return;
       this.#stopLayer(layer);
       const loop = o.loop ?? false;
-      const cloned = anim.clone();
-      const action = this.#mixer.clipAction(cloned);
-      action.reset();
-      action.setLoop(loop ? LoopRepeat : LoopOnce, loop ? Infinity : 1);
-      action.clampWhenFinished = false;
-      action.play();
       const authored = this.inventory.clips.find(({ id }) => id === clip);
       const left = !loop && authored !== undefined ? authored.duration : null;
-      this.#layers.set(layer, { clip: cloned, action, left });
-      this.#syncLayerWeights();
+      this.#layers.set(layer, {
+        source: anim,
+        loop,
+        activeClip: null,
+        action: null,
+        trackKey: "",
+        left,
+      });
+      this.#syncLayerTracks();
     });
   }
 
   #stopLayer(layer: 0 | 1 | 2): void {
     const prev = this.#layers.get(layer);
     if (!prev) return;
-    prev.action.stop();
-    this.#mixer.uncacheAction(prev.clip, this.#vrm.scene);
-    this.#mixer.uncacheClip(prev.clip);
+    if (prev.action && prev.activeClip) {
+      prev.action.stop();
+      this.#mixer.uncacheAction(prev.activeClip, this.#vrm.scene);
+      this.#mixer.uncacheClip(prev.activeClip);
+    }
     this.#layers.delete(layer);
   }
 
-  #syncLayerWeights(): void {
-    const top = this.#layers.has(2) ? 2 : this.#layers.has(1) ? 1 : this.#layers.has(0) ? 0 : -1;
-    for (const [layer, entry] of this.#layers) {
-      entry.action.setEffectiveWeight(layer === top ? 1 : 0);
+  #syncLayerTracks(): void {
+    const claimed = new Set<string>();
+    for (const layer of [2, 1, 0] as const) {
+      const entry = this.#layers.get(layer);
+      if (!entry) continue;
+      const kept = entry.source.tracks.filter((track) => !claimed.has(track.name));
+      for (const track of entry.source.tracks) claimed.add(track.name);
+      const nextKey = kept.map((track) => track.name).join("\0");
+      if (entry.action !== null && entry.trackKey === nextKey) continue;
+      const savedTime = entry.action?.time ?? 0;
+      if (entry.action && entry.activeClip) {
+        entry.action.stop();
+        this.#mixer.uncacheAction(entry.activeClip, this.#vrm.scene);
+        this.#mixer.uncacheClip(entry.activeClip);
+      }
+      const masked = new AnimationClip(
+        `${entry.source.name}:L${layer}`,
+        entry.source.duration,
+        kept.map((track) => track.clone()),
+      );
+      const action = this.#mixer.clipAction(masked);
+      action.reset();
+      action.setLoop(entry.loop ? LoopRepeat : LoopOnce, entry.loop ? Infinity : 1);
+      action.clampWhenFinished = false;
+      action.play();
+      action.time = savedTime;
+      entry.activeClip = masked;
+      entry.action = action;
+      entry.trackKey = nextKey;
     }
   }
 
@@ -670,14 +703,14 @@ export class VrmModel implements AvatarModel {
       for (const [layer, active] of this.#layers) {
         if (active.left !== null) {
           active.left -= dt;
-          if (active.left <= 0 || !active.action.isRunning()) {
+          if (active.left <= 0 || (active.action !== null && !active.action.isRunning())) {
             this.#stopLayer(layer);
             expired = true;
           }
         }
       }
       if (expired) {
-        this.#syncLayerWeights();
+        this.#syncLayerTracks();
         if (this.#layers.size > 0) this.#mixer.update(0);
       }
       for (const bone of this.#procBones) {
@@ -690,9 +723,10 @@ export class VrmModel implements AvatarModel {
       em.resetValues();
       const blinkVal = this.#overrideOf(blink, "blink");
       if (blinkVal > 0) em.setValue("blink", blinkVal);
-      const blinkL = this.#overrideOf(0, "blinkLeft");
+      const separateBlink = this.#hasCombinedBlink ? 0 : blink;
+      const blinkL = this.#overrideOf(separateBlink, "blinkLeft");
       if (blinkL > 0) em.setValue("blinkLeft", blinkL);
-      const blinkR = this.#overrideOf(0, "blinkRight");
+      const blinkR = this.#overrideOf(separateBlink, "blinkRight");
       if (blinkR > 0) em.setValue("blinkRight", blinkR);
       for (const [id, ramp] of this.#ramps) {
         if (!this.#overrides.has(id) && ramp.current > 0) {

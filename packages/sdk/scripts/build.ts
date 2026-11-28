@@ -172,17 +172,26 @@ export function packageManifest(): SdkManifest {
   };
 }
 
+const lazyVrmPlugin: Plugin = {
+  name: "avatar-lazy-vrm",
+  resolveId(source) {
+    return source === "./vrm/model.ts" ? { id: "./vrm.js", external: true } : null;
+  },
+};
+
 interface BundleTarget {
   readonly entry: string;
   readonly output: string;
   readonly node: boolean;
   readonly react: boolean;
   readonly avatar?: boolean;
+  readonly lazyVrm?: boolean;
 }
 
 /**
- * Bundles `.` and `./react` for browsers and Node ESM, and `./avatar` once for both, rejecting any
- * third-party package inlined by mistake.
+ * Bundles `.` and `./react` for browsers and Node ESM, `./avatar` once for both, and `./avatar/vrm.js`
+ * as a lazy runtime chunk so PSD2Live-only consumers never load Three.js, rejecting any third-party
+ * package inlined by mistake.
  */
 async function bundle(root: string): Promise<void> {
   const targets: readonly BundleTarget[] = [
@@ -216,21 +225,33 @@ async function bundle(root: string): Promise<void> {
       node: false,
       react: false,
       avatar: true,
+      lazyVrm: true,
+    },
+    {
+      entry: join(HERE, "src/avatar/vrm/model.ts"),
+      output: join(root, "dist/avatar/vrm.js"),
+      node: false,
+      react: false,
+      avatar: true,
     },
   ];
   await Promise.all(
-    targets.map(async ({ entry, output, node, react, avatar }) => {
+    targets.map(async ({ entry, output, node, react, avatar, lazyVrm }) => {
       const baseExternal = node ? CORE_NODE_EXTERNAL : CORE_EXTERNAL;
       const externals = [
         ...baseExternal,
         ...(react ? REACT_EXTERNAL : []),
         ...(avatar ? AVATAR_EXTERNAL : []),
       ];
+      const plugins: Plugin[] = [
+        ...(node ? [nodeTransportCjsPlugin] : []),
+        ...(lazyVrm ? [lazyVrmPlugin] : []),
+      ];
       const build = await rolldown({
         input: entry,
         platform: node ? "node" : "browser",
         external: (id) => isExternal(id, externals),
-        plugins: node ? [nodeTransportCjsPlugin] : [],
+        plugins,
         // jsxDEV, from react/jsx-dev-runtime, is undefined in React's production build of that
         // module, so consumers' production renders would throw.
         transform: { jsx: { runtime: "automatic", development: false } },
@@ -328,6 +349,8 @@ export function checkDistImports(root: string, manifest: SdkManifest): void {
       if (spec.startsWith("./") || spec.startsWith("../")) {
         if (/\.(ts|tsx)$/.test(spec)) {
           violations.push(`${rel}: unrewritten TypeScript extension ${spec}`);
+        } else if (file.endsWith(".js") && !existsSync(resolve(dirname(file), spec))) {
+          violations.push(`${rel}: missing relative module ${spec}`);
         }
         continue;
       }

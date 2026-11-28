@@ -111,11 +111,13 @@ Importing one:
   extension, the 15 required VRM humanoid bones, supported `extensionsRequired`, and that every
   buffer and image is embedded inside the GLB binary chunk as PNG, JPEG, or WebP. What either check refuses is
   400 `invalid-model` with its reason, control characters stripped and at most 200 characters.
-- **Loaded within 5 s** (`LOAD_DEADLINE_MS`), timed in a worker first, since the runtime's load
-  grows with the square of a rig's hit areas and a 200 MiB file can hold enough to take it
-  minutes: a rig that takes longer is 400 `invalid-model`, its load ended at the deadline, and only
-  one that loaded within it is loaded again on the server's thread. The test rig padded to 200 MiB
-  with a chunk the runtime doesn't know takes the worker under 0.1 s, and the check 0.04 s.
+- **Loaded within 5 s** (`LOAD_DEADLINE_MS`) for `.p2lrt`, timed in a worker first, since
+  PSD2Live's runtime load grows with the square of a rig's hit areas and a 200 MiB file can hold
+  enough to take it minutes: a rig that takes longer is 400 `invalid-model`, its load ended at the
+  deadline, and only one that loaded within it is loaded again on the server's thread. The test rig
+  padded to 200 MiB with a chunk the runtime doesn't know takes the worker under 0.1 s, and the
+  check 0.04 s. For `.vrm`, `vrm.ts` bounds sampler and keyframe inspection directly on the server's
+  thread.
 - **An inventory of at most 1 MiB** (`INVENTORY_BYTES`), counting its text and 64 bytes an entry,
   about a hundred times the test rig's, since every list and status reads it back: a rig past it,
   which no export comes near, is 400 `invalid-model`, refused before the list or name that would

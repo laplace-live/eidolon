@@ -59,6 +59,7 @@ describe("@laplace.live/eidolon-sdk package build", () => {
       "dist/react/index.node.js",
       "dist/react/index.d.ts",
       "dist/avatar/index.js",
+      "dist/avatar/vrm.js",
       "dist/avatar/index.d.ts",
       "dist/avatar/wasm/p2l_runtime.wasm",
       "dist/avatar/wasm/LICENSE",
@@ -148,6 +149,11 @@ describe("@laplace.live/eidolon-sdk package build", () => {
     }
     const avatar = readFileSync(join(stagedDir, "dist/avatar/index.js"), "utf8");
     expect(avatar).toContain('new URL("./wasm/p2l_runtime.wasm", import.meta.url)');
+    expect(avatar).toContain('import("./vrm.js")');
+    expect([avatar.includes('"three"'), avatar.includes('"@pixiv/three-vrm"')]).toEqual([
+      false,
+      false,
+    ]);
     for (const rel of ["dist/index.js", "dist/index.node.js", "dist/react/index.js"]) {
       const bundle = readFileSync(join(stagedDir, rel), "utf8");
       expect([

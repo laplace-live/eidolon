@@ -221,6 +221,10 @@ describe("modelFileFrom", () => {
       new File([zip([{ path: "web/tml.p2lrt", data: RIG, method: 8 }])], "web.zip"),
     ]);
     expect((inside as File).name).toBe("tml.p2lrt");
+    const vrmInside = await modelFileFrom([
+      new File([zip([{ path: "export/milky.vrm", data: VRM_STANDIN, method: 8 }])], "vrm.zip"),
+    ]);
+    expect((vrmInside as File).name).toBe("milky.vrm");
     expect(
       await modelFileFrom([
         new File([zip([{ path: "tml.p2lrt", data: new TextEncoder().encode("nope") }])], "x.zip"),
@@ -231,7 +235,10 @@ describe("modelFileFrom", () => {
 
   test("several files are a folder's, of which one is the model", async () => {
     const rig = file(RIG, "tml.p2lrt");
+    const vrm = file(VRM_STANDIN, "milky.vrm");
     expect(await modelFileFrom([file("<html>", "index.html"), rig])).toBe(rig);
+    expect(await modelFileFrom([file("readme", "README.txt"), vrm])).toBe(vrm);
+    expect(await modelFileFrom([rig, vrm])).toBe("several");
     expect(await modelFileFrom([rig, file(RIG, "two.p2lrt")])).toBe("several");
     expect(await modelFileFrom([file("<html>", "index.html"), file("x", "p2l.js")])).toBe("none");
   });
