@@ -28,12 +28,21 @@ import {
   windowOf,
 } from "../../../apps/bot/src/chat/window.ts";
 import { fittedSize as serverFittedSize } from "../../../apps/bot/src/images.ts";
-import type { ModelInventory as ServerModelInventory } from "../../../apps/bot/src/local/api.ts";
+import {
+  CHARACTER_MODEL_KINDS as SERVER_CHARACTER_MODEL_KINDS,
+  type ModelInventory as ServerModelInventory,
+} from "../../../apps/bot/src/local/api.ts";
 import { checkRig } from "../../../apps/bot/src/local/psd2live.ts";
 import { checkVrm } from "../../../apps/bot/src/local/vrm.ts";
 import { AUDIO_QUALITIES as SERVER_AUDIO_QUALITIES } from "../../access/src/audio-quality.ts";
 import { BOT_ABOUT } from "../../runtime/src/rtvi.ts";
-import { inspectPsd2liveRig, inspectVrm, type ModelInventory } from "../src/avatar/index.ts";
+import {
+  CHARACTER_MODEL_KINDS,
+  inspectPsd2liveRig,
+  inspectVrm,
+  type ModelInventory,
+  VRM_RUNTIME,
+} from "../src/avatar/index.ts";
 import { psd2liveRuntimeUrl } from "../src/avatar/psd2live/runtime.ts";
 import { fittedSize } from "../src/chat/files.ts";
 import {
@@ -383,6 +392,12 @@ describe("a model's inventory, read by the SDK and by the server", () => {
     dv.setUint32(16, 0x4e4f534a, true);
     vrm0.set(jsonRaw, 20);
     vrm0.fill(0x20, 20 + jsonRaw.byteLength);
+
+    const sdkPkg = JSON.parse(readFileSync(join(ROOT, "packages/sdk/package.json"), "utf8")) as {
+      dependencies: Record<string, string>;
+    };
+    expect(VRM_RUNTIME).toBe(`@pixiv/three-vrm ${sdkPkg.dependencies["@pixiv/three-vrm"]}`);
+    expect(CHARACTER_MODEL_KINDS).toEqual(SERVER_CHARACTER_MODEL_KINDS);
 
     const vrm1 = new Uint8Array(
       readFileSync(join(ROOT, "apps/bot/test/local/fixtures/vrm/test.vrm")),

@@ -55,6 +55,27 @@ const SUPPORTED_REQUIRED_EXTENSIONS = new Set([
   "LAPLACE_outfit",
 ]);
 
+export const VRM1_PRESETS = new Set([
+  "aa",
+  "ih",
+  "ou",
+  "ee",
+  "oh",
+  "blink",
+  "blinkLeft",
+  "blinkRight",
+  "happy",
+  "angry",
+  "sad",
+  "relaxed",
+  "surprised",
+  "lookUp",
+  "lookDown",
+  "lookLeft",
+  "lookRight",
+  "neutral",
+]);
+
 const V0_TO_V1: Readonly<Record<string, string>> = {
   a: "aa",
   i: "ih",
@@ -92,7 +113,7 @@ const AUTOMATIC_EXPRESSIONS = new Set([
 ]);
 
 const BLINK_EXPRESSIONS = ["blink", "blinkLeft", "blinkRight"] as const;
-const LIP_SYNC_EXPRESSIONS = ["aa", "ih", "ou", "ee", "oh", "jawopen"] as const;
+const LIP_SYNC_EXPRESSIONS = ["aa", "jawopen"] as const;
 
 const REQUIRED_HUMANOID_BONES = [
   "hips",
@@ -131,8 +152,12 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function cleanText(value: unknown): string {
+export function cleanText(value: unknown): string {
   return typeof value === "string" ? value.replace(/\p{Cc}/gu, "").trim() : "";
+}
+
+export function isSafeExpressionName(name: string): boolean {
+  return name.length > 0 && name !== "__proto__" && !(name in Object.prototype);
 }
 
 export function embeddedImageMime(
@@ -188,7 +213,7 @@ export function readOutfitExpressions(payload: unknown): OutfitExpressionDef[] {
   for (const entry of payload.expressions) {
     if (!isRecord(entry)) continue;
     const name = cleanText(entry.name);
-    if (!name) continue;
+    if (!isSafeExpressionName(name)) continue;
     defs.push({
       name,
       hide: Array.isArray(entry.hide)
@@ -234,7 +259,7 @@ export interface MeshNodePart {
 }
 
 /** Mesh-bearing glTF nodes, named by node name where unique or `node:<index>` when shared/unnamed. */
-export function meshNodeParts(json: Record<string, unknown>): MeshNodePart[] {
+export function meshNodeParts(json: Record<string, unknown>, onEntry?: () => void): MeshNodePart[] {
   const nodes = Array.isArray(json.nodes) ? json.nodes : [];
   const meshes = Array.isArray(json.meshes) ? json.meshes : [];
   const raw: { nodeIndex: number; nodeName: string; label: string }[] = [];
@@ -242,6 +267,7 @@ export function meshNodeParts(json: Record<string, unknown>): MeshNodePart[] {
   for (const [nodeIndex, node] of nodes.entries()) {
     if (!isRecord(node) || typeof node.mesh !== "number") continue;
     if (!Number.isInteger(node.mesh) || node.mesh < 0 || node.mesh >= meshes.length) continue;
+    onEntry?.();
     const nodeName = cleanText(node.name);
     const mesh = meshes[node.mesh];
     const meshName = isRecord(mesh) ? cleanText(mesh.name) : "";
@@ -421,16 +447,28 @@ function validateHumanoid(
   return present.has("jaw");
 }
 
-function readClips(json: Record<string, unknown>, bin: Uint8Array | null): ModelClip[] {
+function readClips(
+  json: Record<string, unknown>,
+  bin: Uint8Array | null,
+  onEntry: () => void,
+): ModelClip[] {
   const animations = Array.isArray(json.animations) ? json.animations : [];
   const accessors = Array.isArray(json.accessors) ? json.accessors : [];
   const views = Array.isArray(json.bufferViews) ? json.bufferViews : [];
   return animations.flatMap((anim, index): ModelClip[] => {
     if (!isRecord(anim)) return [];
+    onEntry();
     let duration = 0;
     const samplers = Array.isArray(anim.samplers) ? anim.samplers : [];
     for (const sampler of samplers) {
       if (!isRecord(sampler) || typeof sampler.input !== "number") continue;
+      if (
+        !Number.isInteger(sampler.input) ||
+        sampler.input < 0 ||
+        sampler.input >= accessors.length
+      ) {
+        continue;
+      }
       const accessor = accessors[sampler.input];
       if (!isRecord(accessor)) continue;
       if (
@@ -446,19 +484,36 @@ function readClips(json: Record<string, unknown>, bin: Uint8Array | null): Model
         accessor.componentType === 5126 &&
         accessor.type === "SCALAR" &&
         typeof accessor.bufferView === "number" &&
+        Number.isInteger(accessor.bufferView) &&
+        accessor.bufferView >= 0 &&
+        accessor.bufferView < views.length &&
         typeof accessor.count === "number" &&
+        Number.isInteger(accessor.count) &&
         accessor.count > 0
       ) {
         const bv = views[accessor.bufferView];
-        if (!isRecord(bv) || typeof bv.byteLength !== "number") continue;
-        const start =
-          ((bv.byteOffset as number | undefined) ?? 0) +
-          ((accessor.byteOffset as number | undefined) ?? 0);
-        if (start + accessor.count * 4 <= bin.byteLength) {
-          const dv = new DataView(bin.buffer, bin.byteOffset + start, accessor.count * 4);
-          for (let i = 0; i < accessor.count; i++) {
-            const t = dv.getFloat32(i * 4, true);
-            if (Number.isFinite(t) && t > duration) duration = t;
+        const accOffset = accessor.byteOffset ?? 0;
+        const rawStride = isRecord(bv) ? bv.byteStride : undefined;
+        const stride = rawStride === undefined ? 4 : rawStride;
+        if (
+          isRecord(bv) &&
+          typeof bv.byteLength === "number" &&
+          typeof accOffset === "number" &&
+          Number.isInteger(accOffset) &&
+          accOffset >= 0 &&
+          typeof stride === "number" &&
+          Number.isInteger(stride) &&
+          stride >= 4 &&
+          stride <= 252
+        ) {
+          const bvOffset = (bv.byteOffset as number | undefined) ?? 0;
+          const span = (accessor.count - 1) * stride + 4;
+          if (accOffset + span <= bv.byteLength && bvOffset + accOffset + span <= bin.byteLength) {
+            const dv = new DataView(bin.buffer, bin.byteOffset + bvOffset + accOffset, span);
+            for (let i = 0; i < accessor.count; i++) {
+              const t = dv.getFloat32(i * stride, true);
+              if (Number.isFinite(t) && t > duration) duration = t;
+            }
           }
         }
       }
@@ -483,8 +538,15 @@ function outfitBindableChecker(
 ): (def: OutfitExpressionDef) => boolean {
   const nodes = Array.isArray(json.nodes) ? json.nodes : [];
   const meshes = Array.isArray(json.meshes) ? json.meshes : [];
+  const nodesByName = new Map<string, number[]>();
+  for (const [idx, node] of nodes.entries()) {
+    if (!isRecord(node) || typeof node.name !== "string") continue;
+    const list = nodesByName.get(node.name);
+    if (list) list.push(idx);
+    else nodesByName.set(node.name, [idx]);
+  }
   const hasMeshCache = new Map<number, boolean>();
-  const targetsCache = new Map<number, readonly string[]>();
+  const targetsCache = new Map<number, ReadonlySet<string>>();
   const subtreeMatches = (
     rootIndex: number,
     matchMesh: (meshIndex: number) => boolean,
@@ -518,27 +580,24 @@ function outfitBindableChecker(
     hasMeshCache.set(rootIndex, found);
     return found;
   };
-  const targetsForMesh = (meshIndex: number): readonly string[] => {
+  const targetsForMesh = (meshIndex: number): ReadonlySet<string> => {
     let names = targetsCache.get(meshIndex);
     if (!names) {
-      names = meshTargetNames(meshes[meshIndex]);
+      names = new Set(meshTargetNames(meshes[meshIndex]));
       targetsCache.set(meshIndex, names);
     }
     return names;
   };
   return (def) => {
     for (const targetName of def.hide) {
-      if (nodes.some((n, idx) => isRecord(n) && n.name === targetName && nodeHasMesh(idx))) {
-        return true;
-      }
+      const indices = nodesByName.get(targetName);
+      if (indices?.some(nodeHasMesh)) return true;
     }
     for (const morph of def.morphs) {
+      const indices = nodesByName.get(morph.node);
       if (
-        nodes.some(
-          (n, idx) =>
-            isRecord(n) &&
-            n.name === morph.node &&
-            subtreeMatches(idx, (meshIndex) => targetsForMesh(meshIndex).includes(morph.target)),
+        indices?.some((idx) =>
+          subtreeMatches(idx, (meshIndex) => targetsForMesh(meshIndex).has(morph.target)),
         )
       ) {
         return true;
@@ -548,21 +607,23 @@ function outfitBindableChecker(
   };
 }
 
-/** What a `.vrm` file holds, validated without WebGL or Three.js. */
-export function inspectVrm(bytes: Uint8Array): ModelInventory {
+export interface ParsedVrm {
+  readonly inventory: ModelInventory;
+  readonly json: Record<string, unknown>;
+  readonly bin: Uint8Array | null;
+  readonly parts: readonly MeshNodePart[];
+}
+
+export function parseVrm(bytes: Uint8Array): ParsedVrm {
   const { json, bin } = parseGlb(bytes);
   const textures = validateResources(json, bin);
   const extensions = isRecord(json.extensions) ? json.extensions : null;
   const v1 = extensions && isRecord(extensions.VRMC_vrm) ? extensions.VRMC_vrm : null;
   const v0 = !v1 && extensions && isRecord(extensions.VRM) ? extensions.VRM : null;
   if (!v1 && !v0) fail("The GLB file has no VRM 0.x or 1.0 avatar extension");
-  if (
-    v1 &&
-    typeof v1.specVersion === "string" &&
-    v1.specVersion !== "1.0" &&
-    v1.specVersion !== "1.0-beta"
-  ) {
-    fail(`Unsupported VRMC_vrm specVersion ${cleanText(v1.specVersion).slice(0, 32)}`);
+  if (v1 && v1.specVersion !== "1.0" && v1.specVersion !== "1.0-beta") {
+    const shown = typeof v1.specVersion === "string" ? cleanText(v1.specVersion).slice(0, 32) : "";
+    fail(shown ? `Unsupported VRMC_vrm specVersion ${shown}` : "Missing VRMC_vrm specVersion");
   }
 
   const nodes = Array.isArray(json.nodes) ? json.nodes : [];
@@ -586,19 +647,31 @@ export function inspectVrm(bytes: Uint8Array): ModelInventory {
     const allExpressions = new Set<string>();
     const expressions: ModelNamed[] = [];
     const addExpression = (id: string, name: string) => {
-      if (!id || allExpressions.has(id)) return;
+      if (!isSafeExpressionName(id) || allExpressions.has(id)) return;
       allExpressions.add(id);
       if (AUTOMATIC_EXPRESSIONS.has(id)) return;
       expressions.push(spendEntry({ id: spendText(id), name: spendText(name || id) }));
     };
 
     if (v1) {
+      if (v1.expressions !== undefined && v1.expressions !== null && !isRecord(v1.expressions)) {
+        fail("The VRM expressions definition must be an object");
+      }
       const exprs = isRecord(v1.expressions) ? v1.expressions : null;
-      for (const group of [exprs?.preset, exprs?.custom]) {
-        if (!isRecord(group)) continue;
-        for (const key of Object.keys(group)) {
+      if (exprs?.preset !== undefined && exprs.preset !== null) {
+        if (!isRecord(exprs.preset)) fail("The VRM preset expressions map must be an object");
+        for (const [key, def] of Object.entries(exprs.preset)) {
+          if (def === null || def === undefined) continue;
+          if (!isRecord(def)) fail("Malformed VRM preset expression");
+          if (VRM1_PRESETS.has(key)) addExpression(key, key);
+        }
+      }
+      if (exprs?.custom !== undefined && exprs.custom !== null) {
+        if (!isRecord(exprs.custom)) fail("The VRM custom expressions map must be an object");
+        for (const [key, def] of Object.entries(exprs.custom)) {
+          if (!isRecord(def)) fail("Malformed VRM custom expression");
           const clean = cleanText(key);
-          if (clean) addExpression(clean, clean);
+          if (clean && !VRM1_PRESETS.has(clean)) addExpression(clean, clean);
         }
       }
     } else if (v0) {
@@ -606,14 +679,14 @@ export function inspectVrm(bytes: Uint8Array): ModelInventory {
       const groups =
         master && Array.isArray(master.blendShapeGroups) ? master.blendShapeGroups : [];
       for (const group of groups) {
-        if (!isRecord(group)) continue;
+        if (!isRecord(group)) fail("Malformed VRM 0.x blendShapeGroup");
         const rawPreset = cleanText(group.presetName).toLowerCase();
         const rawName = cleanText(group.name);
         if (!rawPreset || rawPreset === "unknown") {
           if (rawName) addExpression(rawName, rawName);
           continue;
         }
-        const mapped = V0_TO_V1[rawPreset] ?? cleanText(group.presetName);
+        const mapped = V0_TO_V1[rawPreset] ?? rawName;
         if (mapped) addExpression(mapped, rawName || mapped);
       }
     }
@@ -654,18 +727,18 @@ export function inspectVrm(bytes: Uint8Array): ModelInventory {
       parameters.push(spendEntry({ id: spendText(expr.id), min: 0, max: 1, default: 0 }));
     }
 
-    const parts = meshNodeParts(json).map(({ id, name }) =>
-      spendEntry({ id: spendText(id), name: spendText(name) }),
-    );
-    const clips = readClips(json, bin).map((clip) =>
-      spendEntry({
-        id: spendText(clip.id),
-        name: spendText(clip.name),
-        group: spendText(clip.group),
-        duration: clip.duration,
-        looping: clip.looping,
-      }),
-    );
+    const rawParts = meshNodeParts(json, () => spend(ENTRY_BYTES));
+    const parts = rawParts.map(({ id, name }) => ({
+      id: spendText(id),
+      name: spendText(name),
+    }));
+    const clips = readClips(json, bin, () => spend(ENTRY_BYTES)).map((clip) => ({
+      id: spendText(clip.id),
+      name: spendText(clip.name),
+      group: spendText(clip.group),
+      duration: clip.duration,
+      looping: clip.looping,
+    }));
     const hitAreas: ModelNamed[] = [
       spendEntry({ id: spendText("HitAreaHead"), name: spendText("Head") }),
       spendEntry({ id: spendText("HitAreaBody"), name: spendText("Body") }),
@@ -677,17 +750,22 @@ export function inspectVrm(bytes: Uint8Array): ModelInventory {
     if (generator !== null) spendText(generator);
 
     return {
-      runtime: VRM_RUNTIME,
-      generator,
-      canvas: { ...VRM_CANVAS },
-      clips,
-      expressions,
-      hitAreas,
-      parameters,
-      parts,
-      poseGroups: [],
-      lipSync,
-      textures,
+      inventory: {
+        runtime: VRM_RUNTIME,
+        generator,
+        canvas: { ...VRM_CANVAS },
+        clips,
+        expressions,
+        hitAreas,
+        parameters,
+        parts,
+        poseGroups: [],
+        lipSync,
+        textures,
+      },
+      json,
+      bin,
+      parts: rawParts,
     };
   } catch (error) {
     if (error instanceof Oversized) {
@@ -695,4 +773,9 @@ export function inspectVrm(bytes: Uint8Array): ModelInventory {
     }
     throw error;
   }
+}
+
+/** What a `.vrm` file holds, validated without WebGL or Three.js. */
+export function inspectVrm(bytes: Uint8Array): ModelInventory {
+  return parseVrm(bytes).inventory;
 }

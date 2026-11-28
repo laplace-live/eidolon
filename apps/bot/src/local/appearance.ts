@@ -1,6 +1,6 @@
 // A persona's character models: a folder each in her models/ in the data home, never in a template,
-// holding the .p2lrt and model.json, which keeps what the runtime read of the file at import and
-// the owner's settings for it.
+// holding model.p2lrt or model.vrm and model.json, which keeps what the check read of the file at
+// import and the owner's settings for it.
 import { hash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -64,9 +64,9 @@ function namesIn(folder: string): string[] {
 }
 
 /**
- * The id a model imported from `filename` gets: its name without `.p2lrt`, NFC and lowercase, each
- * run of anything but `[a-z0-9_-]` a `-`, at most 64 characters, `model` when nothing is left,
- * then `-2`, `-3`… past the names `taken`.
+ * The id a model imported from `filename` gets: its name without `.p2lrt` or `.vrm`, NFC and
+ * lowercase, each run of anything but `[a-z0-9_-]` a `-`, at most 64 characters, `model` when
+ * nothing is left, then `-2`, `-3`… past the names `taken`.
  */
 export function modelSlug(filename: string | null, taken: ReadonlySet<string>): string {
   const base =
@@ -340,8 +340,8 @@ function kept(
 }
 
 /**
- * Puts `bytes`, a rig the runtime read as `inventory`, in place of `model`'s, which keeps its id,
- * name, framing and the settings that still name what the new rig holds.
+ * Puts `bytes`, a model read as `inventory`, in place of `model`'s, keeping its id, name, framing
+ * when `kind` is unchanged, and the settings that still name what the new file holds.
  */
 export function replaceRig(
   persona: string,

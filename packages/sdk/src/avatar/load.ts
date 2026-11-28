@@ -1,5 +1,5 @@
 // Dispatches a character model's bytes by magic header to its 2D (.p2lrt) or 3D (.vrm) loader.
-import { AvatarError, type AvatarModel } from "./model.ts";
+import { AvatarError, type AvatarModel, avatarErrorOf } from "./model.ts";
 import type { Psd2liveRuntimeSource } from "./psd2live/runtime.ts";
 import { isVrmHeader } from "./vrm/inspect.ts";
 import type { VrmSurface } from "./vrm/model.ts";
@@ -26,12 +26,22 @@ export async function loadAvatarModel(
   o: LoadAvatarModelOptions = {},
 ): Promise<AvatarModel> {
   if (isPsd2liveHeader(bytes)) {
-    const { loadPsd2liveModel } = await import("./psd2live/model.ts");
-    return loadPsd2liveModel(canvas, bytes, { runtime: o.runtime, seed: o.seed });
+    let mod: typeof import("./psd2live/model.ts");
+    try {
+      mod = await import("./psd2live/model.ts");
+    } catch (error) {
+      throw avatarErrorOf(error, "runtime");
+    }
+    return mod.loadPsd2liveModel(canvas, bytes, { runtime: o.runtime, seed: o.seed });
   }
   if (isVrmHeader(bytes)) {
-    const { loadVrmModel } = await import("./vrm/model.ts");
-    return loadVrmModel(canvas, bytes, { seed: o.seed, surface: o.vrmSurface });
+    let mod: typeof import("./vrm/model.ts");
+    try {
+      mod = await import("./vrm/model.ts");
+    } catch (error) {
+      throw avatarErrorOf(error, "runtime");
+    }
+    return mod.loadVrmModel(canvas, bytes, { seed: o.seed, surface: o.vrmSurface });
   }
   throw new AvatarError("rig", "Unsupported character model format; expected .p2lrt or .vrm");
 }

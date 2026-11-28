@@ -125,10 +125,11 @@ Importing one:
 - **Import never activates.** A new model has no settings of its own, and she shows what she showed
   before until the owner makes it hers.
 - **A new file** for a model (`PUT …/:model/file`) passes the same checks and keeps the model's id,
-  name, framing and look, and the moods, mood parameters, gestures and outfit entries that still
-  name what the new file holds. Outfit and mood parameter values are clamped into the new ranges, a
-  mood left with none of its expressions goes back to its default, and one left with none of its
-  parameters holds none.
+  name, look, framing when its kind (`psd2live` or `vrm`) is unchanged (switching kinds resets
+  framing to `{call: null, companion: null}`), and the moods, mood parameters, gestures and outfit
+  entries that still name what the new file holds. Outfit and mood parameter values are clamped into
+  the new ranges, a mood left with none of its expressions goes back to its default, and one left
+  with none of its parameters holds none.
 - **The file** is served only under its current SHA-256 (`GET …/:model/file?sha256=`), as
   immutable, and only to the app's pages: it takes the session's cookie and proof, where her avatar
   picture takes the cookie alone. A browser keeps it for good, while the desktop app's page fetches
@@ -142,9 +143,9 @@ The studio's **Appearance** section (形象), after Voice, holds **How She Looks
 lists her models, and below it, once she has one, a card named after the model picked there, its
 preview ([web-app.md](web-app.md)):
 
-- **Import a Model**, or a file dropped on the card, uploads a `.p2lrt`; given a PSD2Live `web`
-  export's folder or zip, it takes the `.p2lrt` out and leaves the rest, the export's `p2l.js` and
-  wasm included. The card lists her models, with an **Active** badge on the one she shows. **Make
+- **Import a Model**, or a file dropped on the card, uploads a `.p2lrt` or `.vrm`; given a folder
+  or zip holding one (such as a PSD2Live `web` export), it takes the model file out and leaves the
+  rest, a web export's `p2l.js` and wasm included. The card lists her models, with an **Active** badge on the one she shows. **Make
   Active** sets her `appearance.model`, with a hint while none is active, and **Model Options**
   holds Rename, Replace File and Remove, Stop Using when clearing her own `appearance.model` would
   change what she shows, and in the desktop app Show in Finder or Show in Explorer.
@@ -191,8 +192,9 @@ each frame the stage applies what it was given to the model, then updates and dr
   three layers, the mouth, gaze and how far it turns her and how strongly breathing sways her,
   advancing clips and behaviors to a starting pose, a role's parameters, parameters held over
   the rest, an outfit, bounds, hit tests, an alpha read, and update, draw and dispose.
-  `loadPsd2liveModel` gives the PSD2Live one, on a runtime instance of its own, and
-  `inspectPsd2liveRig` reads a file's inventory without WebGL.
+  `loadAvatarModel` dispatches by file header to `loadPsd2liveModel` (`.p2lrt`, on a wasm runtime
+  instance of its own) or `loadVrmModel` (`.vrm`, on Three.js and `@pixiv/three-vrm`), while
+  `inspectPsd2liveRig` and `inspectVrm` read a file's inventory without WebGL.
 - **`direct()`** is a pure reducer from a call's events to a `DirectionState`, from which
   `directionOf()` reads her `Direction`. Both are plain data, so the reducer can run where the call
   runs and what it gives cross a `MessagePort` to where she is drawn.
@@ -304,7 +306,10 @@ and `crying loudly` lend sad for 3 s. Fish's emotion and tone cues lend their mo
 
 **A model's own choices.** `model.json`'s `moods` replaces a mood's defaults with up to two of the
 model's expressions, an empty list showing none, and its `gestures` picks the clip `idle`, `talk`,
-`nod` or `shake` plays. Without them a mood shows the defaults the rig has, and a gesture plays the
+`nod` or `shake` plays. Without them a mood shows the first candidate per slot the model has
+(`DEFAULT_MOOD_CANDIDATES`: PSD2Live's standard ids above first, then VRM 1.0/0.x presets `happy`,
+`relaxed`, `pout` and common VRoid/Blender custom names such as `困`, `撅嘴`, `害羞`, `脸红`,
+`惊`, `黑脸`, `阴沉`), and a gesture plays the
 clip whose group, name or id, tried in that order and whatever their case, is `Idle`, `Talk`, `Nod`
 or `Shake`: PSD2Live's editor names clip ids `modifier:m32:…` under the name and group `Idle`, so an
 id alone finds nothing. An expression or clip id the rig lacks changes nothing, where the upstream
@@ -633,18 +638,26 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
     at once; ids it lacks; the head's bounds and a hit test; refusals with the runtime's reasons;
     holds written over an outfit's parameters as one override; a look that scales how far she
     turns; and on a stage, a nod with no clip that dips her AngleY and leaves it where it was.
-  - `avatar-moods.test.ts` also resolves a model's mood parameters and look.
-  - `parity.test.ts` holds `inspectPsd2liveRig`'s inventory equal to the server's upload check on
-    the test rig, and `build.test.ts` the pack: the avatar bundle, the wasm's SHA-256, the license
-    files, every asset its bundle names, and a Node import that reads the rig with the packed wasm.
-- **The server** (`pnpm test apps/bot/test/local`): `psd2live.test.ts` checks the upload check on
-  the test rig, on PNG and zip bytes, on a cut-off file, a flipped byte inside a chunk and a changed
-  version, on a texture page that isn't a PNG inside the file, and on rigs it rewrites past the
-  inventory's 1 MiB, a long name within it kept whole, and on one whose load passes a deadline,
-  ended there; `appearance.test.ts` the ids, the folder an import makes, the 200 MiB limit declared
-  and streamed, the call refusal, the active model, every route, PATCH's checks of `look` and
-  `moodParameters`, a `model.json` written before them, and ids that try to leave their folder.
-  `static.test.ts` pins the CSP, its `'wasm-unsafe-eval'` included, and the wasm's type.
+  - `avatar-vrm.test.ts` runs `inspectVrm` and `loadVrmModel` (on a headless `VrmSurface`) across
+    the VRM 1.0 test fixture and synthetic VRM 0.x/1.0 scenes: `LAPLACE_outfit` opacity and morph
+    binds, `overrideMouth` unblocking, glTF clip layers, head gestures, spring-bone exclusion on
+    `HitAreaHead`, and raycast `hitTest` over hidden and faded outfit parts.
+  - `avatar-moods.test.ts` also resolves a model's mood parameters, VRM expression fallbacks, and
+    look.
+  - `parity.test.ts` holds `inspectPsd2liveRig`'s and `inspectVrm`'s inventories, `VRM_RUNTIME`, and
+    `CHARACTER_MODEL_KINDS` equal to the server's upload checks and `package.json` pins, and
+    `build.test.ts` the pack: the avatar bundle, the wasm's SHA-256, the license files, every asset
+    its bundle names, and a Node import that reads both fixtures.
+- **The server** (`pnpm test apps/bot/test/local`): `psd2live.test.ts` checks the `.p2lrt` upload
+  check on the test rig, on PNG and zip bytes, on a cut-off file, a flipped byte inside a chunk and
+  a changed version, on a texture page that isn't a PNG inside the file, and on rigs it rewrites
+  past the inventory's 1 MiB, a long name within it kept whole, and on one whose load passes a
+  deadline, ended there; `vrm.test.ts` checks `checkVrm` on the VRM 1.0 fixture, VRM 0.x presets,
+  `LAPLACE_outfit`, malformed GLBs/accessors/expressions, bad textures and `>1 MiB` inventories;
+  `appearance.test.ts` the ids, the folder an import makes, cross-kind file replacement, the 200 MiB
+  limit declared and streamed, the call refusal, the active model, every route, PATCH's checks of
+  `look` and `moodParameters`, a `model.json` written before them, and ids that try to leave their
+  folder. `static.test.ts` pins the CSP, its `'wasm-unsafe-eval'` included, and the wasm's type.
 - **The app's call** (`pnpm test apps/web`), on Node with no browser: `target.test.ts` holds
   whom a call is with and how each page shows it, `signals.test.ts` what moves her and the tick,
   `stages.test.ts` her stages on fake parts, through a call's end into the next call and a group

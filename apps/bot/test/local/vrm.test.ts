@@ -102,8 +102,10 @@ describe("checkVrm", () => {
             },
             blendShapeMaster: {
               blendShapeGroups: [
-                { name: "Joy", presetName: "joy" },
+                { name: "Joy", presetName: "Joy" },
+                { name: "Surprised", presetName: "surprised" },
                 { name: "惊", presetName: "unknown" },
+                { name: "constructor", presetName: "unknown" },
               ],
             },
           },
@@ -130,6 +132,7 @@ describe("checkVrm", () => {
     expect(checked.inventory.parts).toEqual([{ id: "袖子.001", name: "袖子.001" }]);
     expect(checked.inventory.expressions.map(({ id }) => id)).toEqual([
       "happy",
+      "Surprised",
       "惊",
       "Original Suit",
     ]);
@@ -186,5 +189,66 @@ describe("checkVrm", () => {
         ),
       ),
     ).toEqual(["invalid-model", "Its inventory passes 1 MiB, far more than any VRM export holds"]);
+
+    // Missing specVersion and null custom expressions must fail upload cleanly.
+    expect(
+      refusal(
+        checkVrm(
+          buildGlb({
+            asset: { version: "2.0" },
+            nodes: FULL_NODES,
+            extensions: { VRMC_vrm: { humanoid: { humanBones: FULL_HUMAN_BONES } } },
+          }),
+        ),
+      )[0],
+    ).toBe("invalid-model");
+    expect(
+      refusal(
+        checkVrm(
+          buildGlb({
+            asset: { version: "2.0" },
+            nodes: FULL_NODES,
+            extensions: {
+              VRMC_vrm: {
+                specVersion: "1.0",
+                humanoid: { humanBones: FULL_HUMAN_BONES },
+                expressions: { custom: { wink: null } },
+              },
+            },
+          }),
+        ),
+      )[0],
+    ).toBe("invalid-model");
+
+    // Negative/non-integer accessor offsets in animations must not throw RangeError.
+    const negChecked = checkVrm(
+      buildGlb(
+        {
+          asset: { version: "2.0" },
+          buffers: [{ byteLength: 4 }],
+          bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 4 }],
+          accessors: [
+            { componentType: 5126, type: "SCALAR", bufferView: 0, byteOffset: -100_000, count: 1 },
+          ],
+          animations: [{ name: "Idle", samplers: [{ input: 0 }] }],
+          nodes: FULL_NODES,
+          extensions: {
+            VRMC_vrm: {
+              specVersion: "1.0",
+              humanoid: { humanBones: FULL_HUMAN_BONES },
+              expressions: {
+                preset: { ih: {}, happy: null, unknownPreset: {} },
+                custom: JSON.parse('{"__proto__":{},"constructor":{},"happy":{},"wink":{}}'),
+              },
+            },
+          },
+        },
+        new Uint8Array([0, 0, 0, 0]),
+      ),
+    );
+    if (!negChecked.ok) throw new Error(negChecked.message);
+    expect(negChecked.inventory.clips[0]?.duration).toBe(0);
+    expect(negChecked.inventory.lipSync).toBe(false);
+    expect(negChecked.inventory.expressions.map(({ id }) => id)).toEqual(["wink"]);
   });
 });

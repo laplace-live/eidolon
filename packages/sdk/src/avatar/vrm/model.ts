@@ -15,6 +15,7 @@ import {
   NoToneMapping,
   type Object3D,
   PerspectiveCamera,
+  type Quaternion,
   Raycaster,
   Scene,
   SkinnedMesh,
@@ -24,6 +25,7 @@ import {
   WebGLRenderer,
 } from "three";
 import type { Bounds, View } from "../framing.ts";
+import { composeParameterOverrides } from "../holds.ts";
 import {
   AvatarError,
   type AvatarModel,
@@ -145,8 +147,16 @@ class WebglVrmSurface implements VrmSurface {
 }
 
 interface LayerAction {
+  readonly clip: AnimationClip;
   readonly action: AnimationAction;
   left: number | null;
+}
+
+interface ProceduralBone {
+  readonly raw: Object3D;
+  readonly rest: Quaternion;
+  readonly restInv: Quaternion;
+  readonly delta: Quaternion;
 }
 
 interface ExpressionRamp {
@@ -214,6 +224,11 @@ export class VrmModel implements AvatarModel {
   readonly #bitmaps: readonly ImageBitmap[];
   readonly #springBoneSet: ReadonlySet<Object3D>;
   readonly #headBoneSet: ReadonlySet<Object3D>;
+  readonly #normHead: Object3D | null;
+  readonly #normChest: Object3D | null;
+  readonly #normSpine: Object3D | null;
+  readonly #normJaw: Object3D | null;
+  readonly #procBones: readonly ProceduralBone[];
   readonly #mixer: AnimationMixer;
   readonly #clips = new Map<string, AnimationClip>();
   readonly #layers = new Map<0 | 1 | 2, LayerAction>();
@@ -223,6 +238,10 @@ export class VrmModel implements AvatarModel {
   readonly #aaName: string | null;
   readonly #jawMorphName: string | null;
   readonly #raycaster = new Raycaster();
+  readonly #ndc = new Vector2();
+  readonly #scratchVec = new Vector3();
+  #restHeight = 1.6;
+  #lastView: { ew: number; eh: number; x: number; y: number; zoom: number } | null = null;
   #worn: ModelOutfitLike | null = null;
   #holds: readonly ParameterHold[] = [];
   #overrides = new Map<string, readonly [number, number]>();
@@ -261,9 +280,16 @@ export class VrmModel implements AvatarModel {
     }
 
     const exprMap = this.#vrm.expressionManager?.expressionMap ?? {};
-    const byLower = new Map(Object.keys(exprMap).map((k) => [k.toLowerCase(), k]));
-    this.#aaName = byLower.get("aa") ?? null;
-    this.#jawMorphName = byLower.get("jawopen") ?? null;
+    const boundExprName = (lower: string): string | null => {
+      for (const [key, expr] of Object.entries(exprMap)) {
+        if (Object.hasOwn(exprMap, key) && key.toLowerCase() === lower && expr.binds.length > 0) {
+          return key;
+        }
+      }
+      return null;
+    };
+    this.#aaName = boundExprName("aa");
+    this.#jawMorphName = boundExprName("jawopen");
 
     if (this.#vrm.lookAt) this.#vrm.lookAt.autoUpdate = false;
 
@@ -273,6 +299,7 @@ export class VrmModel implements AvatarModel {
     }
     this.#springBoneSet = springBones;
 
+    const humanoid = this.#vrm.humanoid;
     const headBones = new Set<Object3D>();
     for (const name of [
       VRMHumanBoneName.Head,
@@ -280,14 +307,38 @@ export class VrmModel implements AvatarModel {
       VRMHumanBoneName.RightEye,
       VRMHumanBoneName.Jaw,
     ]) {
-      const raw = this.#vrm.humanoid.getRawBoneNode(name);
+      const raw = humanoid.getRawBoneNode(name);
       if (raw) headBones.add(raw);
     }
     this.#headBoneSet = headBones;
 
+    this.#normHead = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
+    this.#normChest = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Chest);
+    this.#normSpine = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
+    this.#normJaw = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Jaw);
+
     this.#idle = new VrmIdle(this.#vrm, seed);
-    this.#vrm.humanoid.update();
+    humanoid.update();
     worldSpaceSpringBones(this.#vrm);
+
+    const procBones: ProceduralBone[] = [];
+    for (const name of [
+      VRMHumanBoneName.Head,
+      VRMHumanBoneName.Chest,
+      VRMHumanBoneName.Spine,
+      VRMHumanBoneName.Jaw,
+    ]) {
+      const raw = humanoid.getRawBoneNode(name);
+      if (!raw) continue;
+      const rest = raw.quaternion.clone();
+      procBones.push({
+        raw,
+        rest,
+        restInv: rest.clone().invert(),
+        delta: rest.clone().identity(),
+      });
+    }
+    this.#procBones = procBones;
 
     this.#mixer = new AnimationMixer(this.#vrm.scene);
     for (const [index, anim] of loaded.animations.entries()) {
@@ -318,27 +369,42 @@ export class VrmModel implements AvatarModel {
     o: { readonly loop?: boolean; readonly priority?: number } = {},
   ): void {
     this.#run(() => {
-      const prev = this.#layers.get(layer);
       if (clip === null) {
-        if (prev) {
-          prev.action.stop();
-          this.#layers.delete(layer);
-        }
+        this.#stopLayer(layer);
+        this.#syncLayerWeights();
         return;
       }
       const anim = this.#clips.get(clip);
       if (!anim) return;
-      if (prev) prev.action.stop();
+      this.#stopLayer(layer);
       const loop = o.loop ?? false;
-      const action = this.#mixer.clipAction(anim);
+      const cloned = anim.clone();
+      const action = this.#mixer.clipAction(cloned);
       action.reset();
       action.setLoop(loop ? LoopRepeat : LoopOnce, loop ? Infinity : 1);
       action.clampWhenFinished = false;
       action.play();
       const authored = this.inventory.clips.find(({ id }) => id === clip);
       const left = !loop && authored !== undefined ? authored.duration : null;
-      this.#layers.set(layer, { action, left });
+      this.#layers.set(layer, { clip: cloned, action, left });
+      this.#syncLayerWeights();
     });
+  }
+
+  #stopLayer(layer: 0 | 1 | 2): void {
+    const prev = this.#layers.get(layer);
+    if (!prev) return;
+    prev.action.stop();
+    this.#mixer.uncacheAction(prev.clip, this.#vrm.scene);
+    this.#mixer.uncacheClip(prev.clip);
+    this.#layers.delete(layer);
+  }
+
+  #syncLayerWeights(): void {
+    const top = this.#layers.has(2) ? 2 : this.#layers.has(1) ? 1 : this.#layers.has(0) ? 0 : -1;
+    for (const [layer, entry] of this.#layers) {
+      entry.action.setEffectiveWeight(layer === top ? 1 : 0);
+    }
   }
 
   mouth(level: number): void {
@@ -385,9 +451,6 @@ export class VrmModel implements AvatarModel {
     if (role === "AngleX") return ["HeadAngleX"];
     if (role === "AngleY") return ["HeadAngleY"];
     if (role === "AngleZ") return ["HeadAngleZ"];
-    if (role === "LipSync" && this.inventory.lipSync) {
-      return this.#aaName !== null ? [this.#aaName] : [];
-    }
     return [];
   }
 
@@ -448,17 +511,29 @@ export class VrmModel implements AvatarModel {
     this.#run(() => {
       const ew = Math.max(1, this.#canvas.clientWidth || 1);
       const eh = Math.max(1, this.#canvas.clientHeight || 1);
-      const fit = Math.min(ew / VRM_CANVAS.width, eh / VRM_CANVAS.height);
-      const scale = fit * (view.zoom > 0 ? view.zoom : 1);
-      this.#camera.aspect = 1;
-      this.#camera.setViewOffset(
-        VRM_CANVAS.width,
-        VRM_CANVAS.height,
-        VRM_CANVAS.width / 2 - (ew / 2 + view.x) / scale,
-        VRM_CANVAS.height / 2 - (eh / 2 + view.y) / scale,
-        ew / scale,
-        eh / scale,
-      );
+      const zoom = view.zoom > 0 ? view.zoom : 1;
+      const last = this.#lastView;
+      if (
+        last === null ||
+        last.ew !== ew ||
+        last.eh !== eh ||
+        last.x !== view.x ||
+        last.y !== view.y ||
+        last.zoom !== zoom
+      ) {
+        const fit = Math.min(ew / VRM_CANVAS.width, eh / VRM_CANVAS.height);
+        const scale = fit * zoom;
+        this.#camera.aspect = 1;
+        this.#camera.setViewOffset(
+          VRM_CANVAS.width,
+          VRM_CANVAS.height,
+          VRM_CANVAS.width / 2 - (ew / 2 + view.x) / scale,
+          VRM_CANVAS.height / 2 - (eh / 2 + view.y) / scale,
+          ew / scale,
+          eh / scale,
+        );
+        this.#lastView = { ew, eh, x: view.x, y: view.y, zoom };
+      }
       this.#surface.render(pixelRatio, { width: ew, height: eh }, this.#camera);
     });
   }
@@ -472,9 +547,24 @@ export class VrmModel implements AvatarModel {
       const ndcY = 1 - ((clientY - rect.top) / rect.height) * 2;
       if (ndcX < -1 || ndcX > 1 || ndcY < -1 || ndcY > 1) return null;
       this.#vrm.scene.updateMatrixWorld(true);
-      this.#raycaster.setFromCamera(new Vector2(ndcX, ndcY), this.#camera);
-      const hits = this.#raycaster.intersectObject(this.#vrm.scene, true);
-      const hit = hits.find((entry) => this.#isHitVisible(entry));
+      const meshes: Mesh[] = [];
+      const collect = (node: Object3D): void => {
+        if (!node.visible) return;
+        if (node instanceof Mesh) {
+          if (
+            Array.isArray(node.material) ||
+            !(node.material?.transparent && node.material.opacity <= 0.01)
+          ) {
+            meshes.push(node);
+          }
+        }
+        for (const child of node.children) collect(child);
+      };
+      collect(this.#vrm.scene);
+      if (meshes.length === 0) return null;
+      this.#raycaster.setFromCamera(this.#ndc.set(ndcX, ndcY), this.#camera);
+      const hits = this.#raycaster.intersectObjects(meshes, false);
+      const hit = hits.find((entry) => this.#isHitFaceVisible(entry));
       if (!hit) return null;
       const neckY = this.#neckSplitY();
       if (neckY !== null && hit.point.y >= neckY) return "HitAreaHead";
@@ -482,18 +572,9 @@ export class VrmModel implements AvatarModel {
     });
   }
 
-  #isHitVisible(entry: Intersection): boolean {
-    // Raycaster.intersectObject recurses into children even when an ancestor Group is hidden.
-    let curr: Object3D | null = entry.object;
-    while (curr !== null) {
-      if (!curr.visible) return false;
-      if (curr === this.#vrm.scene) break;
-      curr = curr.parent;
-    }
-    if (entry.object instanceof Mesh) {
-      const material = Array.isArray(entry.object.material)
-        ? entry.object.material[entry.face?.materialIndex ?? 0]
-        : entry.object.material;
+  #isHitFaceVisible(entry: Intersection): boolean {
+    if (entry.object instanceof Mesh && Array.isArray(entry.object.material)) {
+      const material = entry.object.material[entry.face?.materialIndex ?? 0];
       if (material?.transparent && material.opacity <= 0.01) return false;
     }
     return true;
@@ -527,26 +608,11 @@ export class VrmModel implements AvatarModel {
   }
 
   #composeOverrides(): void {
-    const next = new Map<string, readonly [number, number]>();
-    for (const { id, value } of this.#worn?.parameters ?? []) {
-      const range = this.#parameterRanges.get(id);
-      if (range) next.set(id, [MathUtils.clamp(value, range.min, range.max), 1]);
-    }
-    for (const { id, value, weight } of this.#holds) {
-      const range = this.#parameterRanges.get(id);
-      const w2 = Math.min(weight, 1);
-      if (!range || !(w2 > 0)) continue;
-      const clamped = MathUtils.clamp(value, range.min, range.max);
-      const below = next.get(id);
-      if (below === undefined) {
-        next.set(id, [clamped, w2]);
-        continue;
-      }
-      const [a, w1] = below;
-      const w = 1 - (1 - w1) * (1 - w2);
-      next.set(id, [(a * w1 * (1 - w2) + clamped * w2) / w, w]);
-    }
-    this.#overrides = next;
+    this.#overrides = composeParameterOverrides(
+      this.#worn?.parameters,
+      this.#holds,
+      this.#parameterRanges,
+    );
   }
 
   #overrideOf(base: number, id: string): number {
@@ -557,27 +623,9 @@ export class VrmModel implements AvatarModel {
   }
 
   #stepFrame(dt: number, stepSprings: boolean): void {
-    const bodyDriven = this.#layers.size > 0;
-    if (bodyDriven) {
-      this.#mixer.update(dt);
-      for (const [layer, active] of this.#layers) {
-        if (active.left !== null) {
-          active.left -= dt;
-          if (active.left <= 0 || !active.action.isRunning()) {
-            active.action.stop();
-            this.#layers.delete(layer);
-          }
-        }
-      }
-    }
-
     const { blink, chestX } = this.#idle.step(dt * 1000, this.#sway);
-    const humanoid = this.#vrm.humanoid;
-    const head = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
-    const chest = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Chest);
-    const spine = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
-    const cs = chest ? CHEST_SHARE : 0;
-    const ss = spine ? SPINE_SHARE : 0;
+    const cs = this.#normChest ? CHEST_SHARE : 0;
+    const ss = this.#normSpine ? SPINE_SHARE : 0;
     const headYawShare = 1 - cs - ss;
     const headPitchShare = 1 - (cs + ss) * TORSO_TILT;
 
@@ -591,43 +639,85 @@ export class VrmModel implements AvatarModel {
     const pitchRad = this.#axisSign * -pitchDeg * MathUtils.DEG2RAD;
     const rollRad = this.#axisSign * -rollDeg * MathUtils.DEG2RAD;
 
-    if (head) {
-      head.rotation.set(pitchRad * headPitchShare, yawRad * headYawShare, rollRad * headPitchShare);
-    }
-    if (chest) {
-      chest.rotation.x = (bodyDriven ? chest.rotation.x : 0) + chestX + pitchRad * cs * TORSO_TILT;
-      chest.rotation.y = (bodyDriven ? chest.rotation.y : 0) + yawRad * cs;
-      chest.rotation.z = (bodyDriven ? chest.rotation.z : 0) + rollRad * cs * TORSO_TILT;
-    }
-    if (spine) {
-      spine.rotation.x = (bodyDriven ? spine.rotation.x : 0) + pitchRad * ss * TORSO_TILT;
-      spine.rotation.y = (bodyDriven ? spine.rotation.y : 0) + yawRad * ss;
-      spine.rotation.z = (bodyDriven ? spine.rotation.z : 0) + rollRad * ss * TORSO_TILT;
+    this.#normHead?.rotation.set(
+      pitchRad * headPitchShare,
+      yawRad * headYawShare,
+      rollRad * headPitchShare,
+    );
+    this.#normChest?.rotation.set(
+      chestX + pitchRad * cs * TORSO_TILT,
+      yawRad * cs,
+      rollRad * cs * TORSO_TILT,
+    );
+    this.#normSpine?.rotation.set(
+      pitchRad * ss * TORSO_TILT,
+      yawRad * ss,
+      rollRad * ss * TORSO_TILT,
+    );
+    if (this.#normJaw && this.#aaName === null && this.#jawMorphName === null) {
+      this.#normJaw.rotation.set(this.#axisSign * this.#mouthLevel * JAW_OPEN_RAD, 0, 0);
     }
 
-    const jaw = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Jaw);
-    if (jaw && this.#aaName === null && this.#jawMorphName === null) {
-      jaw.rotation.set(this.#axisSign * this.#mouthLevel * JAW_OPEN_RAD, 0, 0);
+    this.#vrm.humanoid.update();
+
+    if (this.#layers.size > 0) {
+      for (const bone of this.#procBones) {
+        bone.delta.copy(bone.raw.quaternion).multiply(bone.restInv);
+        bone.raw.quaternion.copy(bone.rest);
+      }
+      this.#mixer.update(dt);
+      let expired = false;
+      for (const [layer, active] of this.#layers) {
+        if (active.left !== null) {
+          active.left -= dt;
+          if (active.left <= 0 || !active.action.isRunning()) {
+            this.#stopLayer(layer);
+            expired = true;
+          }
+        }
+      }
+      if (expired) {
+        this.#syncLayerWeights();
+        if (this.#layers.size > 0) this.#mixer.update(0);
+      }
+      for (const bone of this.#procBones) {
+        bone.raw.quaternion.premultiply(bone.delta);
+      }
     }
 
     const em = this.#vrm.expressionManager;
     if (em) {
       em.resetValues();
-      em.setValue("blink", this.#overrideOf(blink, "blink"));
-      em.setValue("blinkLeft", this.#overrideOf(0, "blinkLeft"));
-      em.setValue("blinkRight", this.#overrideOf(0, "blinkRight"));
-      for (const { id } of this.inventory.expressions) {
+      const blinkVal = this.#overrideOf(blink, "blink");
+      if (blinkVal > 0) em.setValue("blink", blinkVal);
+      const blinkL = this.#overrideOf(0, "blinkLeft");
+      if (blinkL > 0) em.setValue("blinkLeft", blinkL);
+      const blinkR = this.#overrideOf(0, "blinkRight");
+      if (blinkR > 0) em.setValue("blinkRight", blinkR);
+      for (const [id, ramp] of this.#ramps) {
+        if (!this.#overrides.has(id) && ramp.current > 0) {
+          let weight = ramp.current;
+          if (this.#mouthLevel > 0 && this.#mouthOverrides.has(id)) {
+            weight *= 1 - 0.5 * this.#mouthLevel;
+          }
+          em.setValue(id, MathUtils.clamp(weight, 0, 1));
+        }
+      }
+      for (const id of this.#overrides.keys()) {
+        if (!this.#knownExpressions.has(id)) continue;
         const ramp = this.#ramps.get(id)?.current ?? 0;
         let weight = this.#overrideOf(ramp, id);
         if (weight > 0 && this.#mouthLevel > 0 && this.#mouthOverrides.has(id)) {
           weight *= 1 - 0.5 * this.#mouthLevel;
         }
-        em.setValue(id, MathUtils.clamp(weight, 0, 1));
+        if (weight > 0) em.setValue(id, MathUtils.clamp(weight, 0, 1));
       }
-      if (this.#aaName !== null) {
-        em.setValue(this.#aaName, this.#mouthLevel);
-      } else if (this.#jawMorphName !== null) {
-        em.setValue(this.#jawMorphName, this.#mouthLevel);
+      if (this.#mouthLevel > 0) {
+        if (this.#aaName !== null) {
+          em.setValue(this.#aaName, this.#mouthLevel);
+        } else if (this.#jawMorphName !== null) {
+          em.setValue(this.#jawMorphName, this.#mouthLevel);
+        }
       }
     }
 
@@ -637,7 +727,6 @@ export class VrmModel implements AvatarModel {
       this.#vrm.lookAt.pitch = -this.#lookY * GAZE_EYE_DEG * this.#lookStrength;
     }
 
-    humanoid.update();
     this.#vrm.lookAt?.update(dt);
     em?.update();
     this.#vrm.nodeConstraintManager?.update();
@@ -661,6 +750,7 @@ export class VrmModel implements AvatarModel {
     const minY = box ? box.min.y : 0;
     const maxY = box ? box.max.y : 1.6;
     const height = Math.max(0.1, maxY - minY);
+    this.#restHeight = height;
     const centerX = box ? (box.min.x + box.max.x) / 2 : 0;
     const centerY = (minY + maxY) / 2;
     const centerZ = box ? (box.min.z + box.max.z) / 2 : 0;
@@ -745,7 +835,7 @@ export class VrmModel implements AvatarModel {
     const neck = this.#vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Neck);
     const anchor = neck ?? head;
     if (!anchor) return null;
-    return anchor.getWorldPosition(new Vector3()).y;
+    return anchor.getWorldPosition(this.#scratchVec).y;
   }
 
   #headBounds(): Bounds | null {
@@ -754,10 +844,12 @@ export class VrmModel implements AvatarModel {
       this.#vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Head) ??
       this.#vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Neck);
     if (!headNode) return null;
-    const headPos = headNode.getWorldPosition(new Vector3());
-    const full = this.#worldBox();
-    const avatarHeight = full ? Math.max(0.1, full.max.y - full.min.y) : 1.6;
-    const floorY = headPos.y - avatarHeight * 0.04;
+    const headPos = headNode.getWorldPosition(this.#scratchVec);
+    const headX = headPos.x;
+    const headY = headPos.y;
+    const headZ = headPos.z;
+    const avatarHeight = this.#restHeight;
+    const floorY = headY - avatarHeight * 0.04;
 
     let cachedMesh: Mesh | null = null;
     let skinIndex: ReturnType<Mesh["geometry"]["getAttribute"]> | undefined;
@@ -792,8 +884,8 @@ export class VrmModel implements AvatarModel {
 
     const r = avatarHeight * 0.11;
     return this.#projectWorldBox({
-      min: new Vector3(headPos.x - r, headPos.y - r * 0.3, headPos.z - r),
-      max: new Vector3(headPos.x + r, headPos.y + r * 1.7, headPos.z + r),
+      min: new Vector3(headX - r, headY - r * 0.3, headZ - r),
+      max: new Vector3(headX + r, headY + r * 1.7, headZ + r),
     });
   }
 
