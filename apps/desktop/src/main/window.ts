@@ -1,8 +1,10 @@
 // The app's main window: no system title bar, its bounds kept across launches, closed only by
 // a quit. Main keeps whether it shows itself: Electron reports an occluded window as hidden. In
 // background mode main keeps that state alone, and never puts the window on screen.
+import { release } from "node:os";
 import { join } from "node:path";
 import { app, BrowserWindow, nativeTheme, screen } from "electron";
+import { GLASS_SWITCH } from "../shared/bridge.ts";
 import { backgroundWindowOptions, showCalls } from "./background.ts";
 import { background } from "./instance.ts";
 import { mainLog } from "./log.ts";
@@ -11,6 +13,7 @@ import {
   BOUNDS_FILE,
   backgroundColor,
   chromeOptions,
+  hasWindowGlass,
   keptMaximized,
   MIN_SIZE,
   placement,
@@ -108,6 +111,8 @@ export function createWindow(hooks: WindowHooks, hidden = false): BrowserWindow 
     workAreas(screen.getPrimaryDisplay(), screen.getAllDisplays()),
   );
   const dark = nativeTheme.shouldUseDarkColors;
+  const osRelease = release();
+  const glass = hasWindowGlass(process.platform, osRelease);
   const win = new BrowserWindow({
     ...(saved.x === undefined ? {} : { x: saved.x, y: saved.y }),
     width: saved.width,
@@ -116,11 +121,12 @@ export function createWindow(hooks: WindowHooks, hidden = false): BrowserWindow 
     minHeight: MIN_SIZE.height,
     show: false,
     title: "LAPLACE Eidolon",
-    backgroundColor: backgroundColor(dark),
-    ...chromeOptions(process.platform, dark),
+    backgroundColor: backgroundColor(process.platform, dark, osRelease),
+    ...chromeOptions(process.platform, dark, osRelease),
     ...backgroundWindowOptions(process.platform, background),
     webPreferences: {
       preload: join(app.getAppPath(), "dist", "preload", "index.cjs"),
+      ...(glass ? { additionalArguments: [GLASS_SWITCH] } : {}),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,

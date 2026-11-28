@@ -55,10 +55,12 @@ export function Face({
   persona,
   size,
   speaking = false,
+  className,
 }: {
   readonly persona: PersonaAvatarProps["persona"];
   readonly size: "sm" | "md" | "xl";
   readonly speaking?: boolean;
+  readonly className?: string;
 }) {
   return (
     <PersonaAvatar
@@ -67,6 +69,7 @@ export function Face({
       className={cn(
         "motion-safe:transition-shadow",
         speaking && "ring-2 ring-success ring-offset-2 ring-offset-card",
+        className,
       )}
     />
   );

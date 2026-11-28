@@ -14,10 +14,16 @@ export type WindowKind = "main" | "companion";
 
 /** The switch main gives her renderer (additionalArguments), which her preload finds in process.argv. */
 export const COMPANION_SWITCH = "--eidolon-window=companion";
+/** The switch main gives the window's renderer when native OS glass (vibrancy or Mica) backs it. */
+export const GLASS_SWITCH = "--eidolon-glass";
 
 /** Which window a preload runs in, by its renderer's arguments. */
 export function windowKindOf(argv: readonly string[]): WindowKind {
   return argv.includes(COMPANION_SWITCH) ? "companion" : "main";
+}
+
+export function hasGlassSwitch(argv: readonly string[]): boolean {
+  return argv.includes(GLASS_SWITCH);
 }
 
 /**

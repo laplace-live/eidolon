@@ -5344,6 +5344,10 @@ msgstr "Reset Framing"
 msgid "Reset Position"
 msgstr "Reset Position"
 
+#: src/components/app-shell.tsx
+msgid "Resize Sidebar"
+msgstr "Resize Sidebar"
+
 #: src/features/home/readiness-labels.ts
 #: src/features/settings/notices.tsx
 #: src/features/settings/restart-button.tsx

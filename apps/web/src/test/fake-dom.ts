@@ -2,7 +2,6 @@
 // pulling a browser or jsdom dependency into `apps/web`.
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { vi } from "vitest";
 
 interface FakeNode {
   readonly nodeType: number;
@@ -26,21 +25,176 @@ function escapeHtml(text: string): string {
 }
 
 function createFakeDom() {
+  function FakeDomNode() {}
+  Object.assign(FakeDomNode, {
+    DOCUMENT_POSITION_DISCONNECTED: 1,
+    DOCUMENT_POSITION_PRECEDING: 2,
+    DOCUMENT_POSITION_FOLLOWING: 4,
+    DOCUMENT_POSITION_CONTAINS: 8,
+    DOCUMENT_POSITION_CONTAINED_BY: 16,
+  });
+  function FakeHTMLElement() {}
+  Object.setPrototypeOf(FakeHTMLElement.prototype, FakeDomNode.prototype);
   class FakeIFrameElement {}
+  class FakeResizeObserver {
+    private readonly callback: (entries: unknown[]) => void;
+    private readonly targets = new Set<unknown>();
+    constructor(callback: (entries: unknown[]) => void) {
+      this.callback = callback;
+    }
+    observe(target: { getBoundingClientRect?: () => FakeDOMRect }) {
+      this.targets.add(target);
+      queueMicrotask(() => {
+        if (!this.targets.has(target)) return;
+        const rect = target.getBoundingClientRect?.() ?? new FakeDOMRect(0, 0, 1024, 768);
+        this.callback([
+          {
+            target,
+            contentRect: rect,
+            borderBoxSize: [{ inlineSize: rect.width, blockSize: rect.height }],
+            contentBoxSize: [{ inlineSize: rect.width, blockSize: rect.height }],
+          },
+        ]);
+      });
+    }
+    unobserve(target: unknown) {
+      this.targets.delete(target);
+    }
+    disconnect() {
+      this.targets.clear();
+    }
+  }
+  class FakeDOMRect {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+    readonly left: number;
+    constructor(x = 0, y = 0, width = 0, height = 0) {
+      this.x = x;
+      this.y = y;
+      this.width = width;
+      this.height = height;
+      this.top = y;
+      this.left = x;
+      this.right = x + width;
+      this.bottom = y + height;
+    }
+    toJSON() {
+      return {};
+    }
+  }
+  const defaultRect = () => new FakeDOMRect(0, 0, 1024, 768);
+  const computedStyle = (el?: {
+    style?: { flexGrow?: string; flexBasis?: string; getPropertyValue?: (name: string) => string };
+  }) => ({
+    flexGrow: el?.style?.flexGrow || "0",
+    flexBasis: el?.style?.flexBasis || "0px",
+    fontSize: "16px",
+    getPropertyValue: (name: string) => el?.style?.getPropertyValue?.(name) ?? "",
+  });
+
+  const walkOrder = (root: FakeNode): FakeNode[] => [root, ...root.childNodes.flatMap(walkOrder)];
+  const topRoot = (start: FakeNode): FakeNode => {
+    let cur = start;
+    while (cur.parentNode !== null) cur = cur.parentNode;
+    return cur;
+  };
 
   const makeElement = (tag: string): FakeNode => {
     const children: FakeNode[] = [];
     const attrs = new Map<string, string>();
+    const styles = new Map<string, string>();
+    const syncStyleAttr = () => {
+      if (styles.size === 0) attrs.delete("style");
+      else {
+        attrs.set("style", [...styles.entries()].map(([k, v]) => `${k}: ${v}`).join("; "));
+      }
+    };
+    const toKebab = (prop: string) =>
+      prop.startsWith("--") ? prop : prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+    const style = new Proxy(
+      {
+        setProperty(name: string, value: string | null) {
+          if (value === null || value === "") styles.delete(name);
+          else styles.set(name, String(value));
+          syncStyleAttr();
+        },
+        removeProperty(name: string) {
+          const prev = styles.get(name) ?? "";
+          styles.delete(name);
+          syncStyleAttr();
+          return prev;
+        },
+        getPropertyValue(name: string) {
+          return styles.get(name) ?? "";
+        },
+      },
+      {
+        get(target, prop, receiver) {
+          if (typeof prop === "string" && !(prop in target)) {
+            return styles.get(toKebab(prop)) ?? "";
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+        set(target, prop, value, receiver) {
+          if (typeof prop === "string" && !(prop in target)) {
+            const name = toKebab(prop);
+            if (value === null || value === undefined || value === "") styles.delete(name);
+            else styles.set(name, String(value));
+            syncStyleAttr();
+            return true;
+          }
+          return Reflect.set(target, prop, value, receiver);
+        },
+      },
+    );
     const node: FakeNode & Record<string, unknown> = {
       nodeType: 1,
       nodeName: tag,
       tagName: tag.toUpperCase(),
       ownerDocument: doc,
       childNodes: children,
+      get children() {
+        return children.filter((c) => c.nodeType === 1);
+      },
       attrs,
       parentNode: null,
-      style: { setProperty() {}, removeProperty() {} },
+      isConnected: true,
+      get clientWidth() {
+        return attrs.has("data-separator") || attrs.get("role") === "separator"
+          ? 0
+          : attrs.has("data-panel")
+            ? 512
+            : 1024;
+      },
+      clientHeight: 768,
+      clientLeft: 0,
+      clientTop: 0,
+      scrollLeft: 0,
+      scrollTop: 0,
+      get offsetWidth() {
+        return attrs.has("data-separator") || attrs.get("role") === "separator"
+          ? 0
+          : attrs.has("data-panel")
+            ? 512
+            : 1024;
+      },
+      offsetHeight: 768,
+      offsetLeft: 0,
+      offsetTop: 0,
+      style,
       nodeValue: "",
+      set id(value: string) {
+        if (value) attrs.set("id", String(value));
+        else attrs.delete("id");
+      },
+      get id() {
+        return attrs.get("id") ?? "";
+      },
       set className(value: string) {
         attrs.set("class", value);
       },
@@ -84,13 +238,42 @@ function createFakeDom() {
       },
       addEventListener() {},
       removeEventListener() {},
+      getAttribute(name: string) {
+        return attrs.get(name) ?? null;
+      },
+      hasAttribute(name: string) {
+        return attrs.has(name);
+      },
       setAttribute(name: string, value: string) {
         attrs.set(name, String(value));
       },
       removeAttribute(name: string) {
         attrs.delete(name);
       },
+      getBoundingClientRect: () =>
+        attrs.has("data-separator") || attrs.get("role") === "separator"
+          ? new FakeDOMRect(0, 0, 0, 768)
+          : attrs.has("data-panel")
+            ? new FakeDOMRect(0, 0, 512, 768)
+            : defaultRect(),
+      closest: () => null,
+      contains(other: unknown) {
+        let cur = other as FakeNode | null | undefined;
+        while (cur) {
+          if (cur === node) return true;
+          cur = cur.parentNode;
+        }
+        return false;
+      },
+      compareDocumentPosition(other: FakeNode) {
+        if (other === node) return 0;
+        const r = topRoot(node);
+        if (topRoot(other) !== r) return 1;
+        const order = walkOrder(r);
+        return order.indexOf(other) < order.indexOf(node) ? 2 : 4;
+      },
     };
+    Object.setPrototypeOf(node, FakeHTMLElement.prototype);
     return node;
   };
 
@@ -150,23 +333,43 @@ function createFakeDom() {
     addEventListener() {},
     removeEventListener() {},
     getElementById: () => null,
-    defaultView: { HTMLIFrameElement: FakeIFrameElement },
+    head: null as unknown as FakeNode,
+    body: null as unknown as FakeNode,
+    documentElement: null as unknown as FakeNode,
+    defaultView: null as unknown,
     activeElement: null,
   };
+  doc.head = makeElement("head");
+  doc.body = makeElement("body");
+  doc.documentElement = makeElement("html");
+  const win = {
+    event: undefined,
+    document: doc,
+    navigator: {},
+    Node: FakeDomNode,
+    HTMLElement: FakeHTMLElement,
+    HTMLIFrameElement: FakeIFrameElement,
+    DOMRect: FakeDOMRect,
+    ResizeObserver: FakeResizeObserver,
+    getComputedStyle: computedStyle,
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  doc.defaultView = win;
 
   return {
     container: makeElement("div"),
     doc,
-    win: {
-      event: undefined,
-      document: doc,
-      navigator: {},
-      setTimeout: globalThis.setTimeout.bind(globalThis),
-      clearTimeout: globalThis.clearTimeout.bind(globalThis),
-      addEventListener() {},
-      removeEventListener() {},
-    },
+    win,
+    FakeDomNode,
+    FakeHTMLElement,
     FakeIFrameElement,
+    FakeDOMRect,
+    FakeResizeObserver,
+    computedStyle,
   };
 }
 
@@ -180,10 +383,26 @@ export interface MountedRoot {
 /** Mounts React 19 in Node for boundary/effect tests; call `unmount()` in `afterEach`. */
 export async function mountFakeDom(initial: ReactNode): Promise<MountedRoot> {
   const dom = createFakeDom();
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("HTMLIFrameElement", dom.FakeIFrameElement);
-  vi.stubGlobal("window", dom.win);
-  vi.stubGlobal("document", dom.doc);
+  const globals: Record<string, unknown> = {
+    IS_REACT_ACT_ENVIRONMENT: true,
+    Node: dom.FakeDomNode,
+    HTMLElement: dom.FakeHTMLElement,
+    HTMLIFrameElement: dom.FakeIFrameElement,
+    DOMRect: dom.FakeDOMRect,
+    ResizeObserver: dom.FakeResizeObserver,
+    getComputedStyle: dom.computedStyle,
+    window: dom.win,
+    document: dom.doc,
+  };
+  const previous = new Map<string, PropertyDescriptor | undefined>();
+  for (const [key, value] of Object.entries(globals)) {
+    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, {
+      configurable: true,
+      writable: true,
+      value,
+    });
+  }
 
   let root: Root | null = createRoot(dom.container as unknown as Element, {
     onCaughtError: () => {},
@@ -211,7 +430,10 @@ export async function mountFakeDom(initial: ReactNode): Promise<MountedRoot> {
         root = null;
         await act(async () => current.unmount());
       }
-      vi.unstubAllGlobals();
+      for (const [key, desc] of previous) {
+        if (desc === undefined) Reflect.deleteProperty(globalThis, key);
+        else Object.defineProperty(globalThis, key, desc);
+      }
     },
   };
 }

@@ -377,17 +377,19 @@ or chat turn reads the saved setting.
 The app is a sidebar and the page beside it, as a desktop chat app is (`components/app-shell.tsx`
 and `components/app-sidebar.tsx`, on shadcn's `Sidebar`). From `md` up the sidebar sits on its own
 ground, with no border, and the page in a card with a hairline border and a rounded top left
-corner, 0.5rem down in a browser and below the title strip in the desktop app
-([In the desktop app](#in-the-desktop-app)):
+corner, 0.5rem down in a browser, below the title strip on Windows, and full-height edge-to-edge
+beside a full-height sidebar on macOS ([In the desktop app](#in-the-desktop-app)):
 
 - **The sidebar**, top to bottom: the logo, which leads home, and the button that collapses it;
   the persona calls reach, whose menu switches her and has **New Persona** and **Open the
   Studio**; **New Chat**; Home, Call, Studio, Tasks ([Tasks](#tasks)), Jobs and Usage; the chats
   ([Chats](#chats)), under a heading that leads to `/chats`; and at its foot Settings, the language
   and the theme.
-- **Collapsed**, it keeps the icons and the chats' avatars, each named in a tooltip. The logo, its
-  edge, the desktop app's strip, and ⌘B on a Mac or Ctrl+B elsewhere toggle it, and the browser
-  remembers which it was (`localStorage`'s `eidolon.sidebar.collapsed`).
+- **Collapsed and resizable**, it keeps the icons and the chats' avatars when collapsed, each named
+  in a tooltip. Dragging its edge (`react-resizable-panels`) resizes it between `12rem` and `26rem`
+  (`localStorage`'s `eidolon.sidebar.width`) and double-clicking resets to the `16rem` default; the
+  logo, the desktop app's strip, and ⌘B on a Mac or Ctrl+B elsewhere toggle collapse
+  (`eidolon.sidebar.collapsed`).
 - **On a phone**, below 768 px, it is a sheet, opened from the bar above each page or the button in
   a chat's or the call's header, or in a narrow desktop window from the strip, and following a link
   in it closes it.
@@ -456,22 +458,35 @@ has none of them, and without them nothing below happens.
   ([avatar.md](avatar.md#the-desktop-companion)); the one thing her page asks of it is
   `appearance`, after her menu changed her model or her outfit, which has this page read her
   models, the personas and status again. Her menu's call picks never cross it: they come from main.
-- **The marks** on `<html>`: `data-shell`, `mac` or `win`, and on macOS `data-fullscreen` while the
-  window is fullscreen. The preload sets `data-shell` as `<html>` is created, before the page's
-  script runs and before its first paint, and `data-fullscreen` as the window enters and leaves
-  fullscreen; nothing in the page depends on when a mark lands. The chrome they turn on is in
-  `index.css`, at its end, and the `shell:` variant there styles a component only in the desktop
-  app. The desktop companion's page gets `data-companion` instead, never `data-shell` or
-  `data-fullscreen`, and `window.eidolonCompanion` instead of `eidolonDesktop`, so `desktop()` is
-  null there and her page asks `companion()`.
+- **The marks** on `<html>`: `data-shell` (`mac` or `win`), `data-shell-glass` when macOS vibrancy
+  or Windows 11 22H2+ Mica backs the window, and on macOS `data-fullscreen` while the
+  window is fullscreen. The preload sets `data-shell` and `data-shell-glass` as `<html>` is created,
+  before the page's script runs and before its first paint, and `data-fullscreen` as the window
+  enters and leaves fullscreen; nothing in the page depends on when a mark lands. The chrome they
+  turn on is in `index.css`, at its end, and the `shell:`, `mac:` and `win:` variants there style
+  components in the desktop app and per OS. The desktop companion's page gets `data-companion`
+  instead, never `data-shell`, `data-shell-glass` or `data-fullscreen`, and
+  `window.eidolonCompanion` instead of `eidolonDesktop`, so `desktop()` is null there and her page
+  asks `companion()`.
 
-**The chrome.** The window has no title bar. A strip across its top stands in for it
+**The chrome.** The window has no title bar. A strip at its top stands in for it
 (`components/title-strip.tsx`), with the window's own buttons, then **Go Back**, **Go Forward** and
-the sidebar's toggle, plus a trailing `<UpdateVersion />` badge when an update is available,
+the sidebar's toggle, plus a `<UpdateVersion />` badge when an update is available,
 downloading, downloaded, installing, or in error (clicking it opens `<UpdateDialogHost />` mounted
 in `router.tsx`; `<UpdateVersion />` also appears in Setup's header, and `lib/update-check.ts`
-handles manual checks with Sonner toasts when idle). The sidebar and the
-page's card sit below it, on its ground. Go Back and
+handles manual checks with Sonner toasts when idle). When `data-shell-glass` is set, `<html>` and
+`<body>` keep a fixed transparent ground (`color-scheme: normal` on `<html>` so Blink paints no
+opaque dark canvas and never flashes the window or titlebar on toggle) while standalone screens
+paint `#root` solid; from `md` up while the sidebar is expanded, `[data-slot="sidebar-wrapper"]`
+tints with `--shell-glass` (`color-mix(in oklab, var(--sidebar) 65%, transparent)`) over macOS
+`vibrancy: "menu"` or Windows 11 22H2+ `backgroundMaterial: "mica"` (older Windows builds omit
+`data-shell-glass` and keep `--sidebar` solid). On macOS from `md` up both the sidebar (`pt-(--strip)`)
+and `#main` run full height edge-to-edge (`mt-0 rounded-none border-0`) with a full-height vertical
+`::before` divider; on Windows the full-width top drag strip and the sidebar below it keep their
+layout. When the sidebar is collapsed, `[data-slot="sidebar-wrapper"]` transitions to solid
+(`--background` on macOS, `--sidebar` on Windows), and on macOS `#main` and `[data-main-header]`
+stay at `top: 0` while `[data-main-header]` shifts `padding-inline-start` past the strip buttons
+and the divider starts below `--strip`. Go Back and
 Go Forward step through the Navigation API's entries, which hold the app's own pages alone, never
 the loading page main showed before the first, and are disabled where there is none. The strip is
 2.75rem tall, the row main centres the traffic lights on and Windows' caption buttons' height, or as
@@ -481,9 +496,11 @@ header and `MobileBar`, none of which shows. A row marked `data-window-drag` sta
 title bar: the window drags by it, while its links, buttons and fields keep their clicks. The rows
 are the strip, setup's header, and the strip atop an error, the sign-in screen and the loading
 spinner outside the frame (`WindowDragStrip`, which renders nothing in the card: `BelowTitleStrip`).
-No row of a page or of the sidebar is one, and the call bar never is. A page scrolls in the card,
-below the strip, as setup's does below its header, so no scrollbar runs under Windows' caption
-buttons, which take every press over them. The rows keep clear of the window's buttons, whose place
+No row of a page or of the sidebar is one, and the call bar never is. On Windows, and below `md`, a
+page scrolls in the card below the strip, as setup's does below its header, so no scrollbar runs
+under Windows' caption buttons, which take every press over them; on macOS from `md` up `#main`
+scrolls full height under `PageLayout`'s sticky `--strip` frosted scrim or `[data-main-header]`. The
+rows keep clear of the window's buttons, whose place
 the overlay gives as `env(titlebar-area-*)`:
 
 - **macOS:** the traffic lights sit at the strip's left, its buttons just after them, and setup's

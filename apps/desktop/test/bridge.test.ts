@@ -227,11 +227,14 @@ describe("accepts", () => {
   });
 });
 
-test("a preload's window is the companion's only with her switch among its arguments", () => {
+test("a preload's window is the companion's only with her switch among its arguments", async () => {
+  const { GLASS_SWITCH, hasGlassSwitch } = await import("../src/shared/bridge.ts");
   expect(windowKindOf(["/Eidolon", "--type=renderer", COMPANION_SWITCH])).toBe("companion");
   expect(windowKindOf(["/Eidolon", "--type=renderer"])).toBe("main");
   expect(windowKindOf([])).toBe("main");
   expect(windowKindOf(["--eidolon-window=companion-x", "eidolon-window=companion"])).toBe("main");
+  expect(hasGlassSwitch(["/Eidolon", "--type=renderer", GLASS_SWITCH])).toBe(true);
+  expect(hasGlassSwitch(["/Eidolon", "--type=renderer", "--eidolon-glass-x"])).toBe(false);
 });
 
 test("the theme setting and the language take exactly apps/web's values", () => {
