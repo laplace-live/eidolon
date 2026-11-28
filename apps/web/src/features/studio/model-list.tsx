@@ -101,17 +101,17 @@ function maxModelSize(lang: Lang): string {
 function fileProblemText(problem: ModelFileProblem, lang: Lang): string {
   switch (problem) {
     case "type":
-      return t`Pick a .p2lrt file from PSD2Live, or the folder or zip of its web export.`;
+      return t`Pick a .p2lrt file from PSD2Live, a .vrm 3D model, or a folder or zip holding one.`;
     case "size":
       return t`A model can be up to ${ph({ max: maxModelSize(lang) })}.`;
     case "header":
-      return t`That file isn't a PSD2Live model.`;
+      return t`That file isn't a valid PSD2Live or VRM model.`;
     case "none":
-      return t`There's no .p2lrt model in it.`;
+      return t`There's no .p2lrt or .vrm model in it.`;
     case "several":
-      return t`It holds more than one .p2lrt model. Import the one you want on its own.`;
+      return t`It holds more than one model. Import the one you want on its own.`;
     case "zip":
-      return t`That zip can't be read here. Unzip it, then import the .p2lrt inside.`;
+      return t`That zip can't be read here. Unzip it, then import the model inside.`;
     case "read":
       return t`That file couldn't be read. Pick it again.`;
   }
@@ -513,7 +513,7 @@ export function ModelListCard({
   return (
     <SectionCard
       title={t`How She Looks`}
-      description={t`Animated 2D models of her, made in PSD2Live. The one you make active is how she looks.`}
+      description={t`Animated 2D PSD2Live and 3D VRM models of her. The one you make active is how she looks.`}
       // One import button at a time: the empty state carries it while there are no models.
       action={empty ? undefined : importMenu("outline")}
     >
@@ -541,7 +541,7 @@ export function ModelListCard({
             title={t`No models yet`}
             description={
               waiting ??
-              t`Import a .p2lrt from PSD2Live, or the folder or zip of its web export. You can drop one here too.`
+              t`Import a .p2lrt from PSD2Live, a .vrm 3D model, or a folder or zip holding one. You can drop one here too.`
             }
             action={importMenu("default")}
           />

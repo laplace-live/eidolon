@@ -4,7 +4,7 @@
 import {
   AvatarStage,
   type Box,
-  loadPsd2liveModel,
+  loadAvatarModel,
   type ModelOutfitLike,
   type ResolvedSetup,
 } from "@laplace.live/eidolon-sdk/avatar";
@@ -87,7 +87,7 @@ export function ModelStage({
     };
     const stage = new AvatarStage(canvas, { reducedMotion, onError: fail });
     setFailed(false);
-    loadPsd2liveModel(canvas, new Uint8Array(bytes)).then((loaded) => {
+    loadAvatarModel(canvas, new Uint8Array(bytes)).then((loaded) => {
       if (!live) {
         loaded.dispose();
         return;

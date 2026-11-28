@@ -22,6 +22,7 @@ const PACK_DIR = join(HERE, "pack");
 const CORE_EXTERNAL = ["@pipecat-ai/client-js", "@pipecat-ai/small-webrtc-transport"] as const;
 const CORE_NODE_EXTERNAL = ["@pipecat-ai/client-js", "node:module"] as const;
 const REACT_EXTERNAL = ["react", "react/*"] as const;
+const AVATAR_EXTERNAL = ["three", "three/*", "@pixiv/three-vrm", "@pixiv/three-vrm/*"] as const;
 
 // @pipecat-ai/small-webrtc-transport's ESM build imports "lodash/cloneDeep" without an extension,
 // which fails Node's native ESM resolver; its CJS build resolves cleanly through createRequire:
@@ -129,7 +130,7 @@ export function packageManifest(): SdkManifest {
     name: own.name,
     version: own.version,
     description:
-      "TypeScript and React client SDK for LAPLACE Eidolon WebRTC voice calls, stateless chats and PSD2Live avatars",
+      "TypeScript and React client SDK for LAPLACE Eidolon WebRTC voice calls, stateless chats, and PSD2Live / VRM avatars",
     license: own.license,
     repository: {
       type: "git",
@@ -176,6 +177,7 @@ interface BundleTarget {
   readonly output: string;
   readonly node: boolean;
   readonly react: boolean;
+  readonly avatar?: boolean;
 }
 
 /**
@@ -213,12 +215,17 @@ async function bundle(root: string): Promise<void> {
       output: join(root, "dist/avatar/index.js"),
       node: false,
       react: false,
+      avatar: true,
     },
   ];
   await Promise.all(
-    targets.map(async ({ entry, output, node, react }) => {
+    targets.map(async ({ entry, output, node, react, avatar }) => {
       const baseExternal = node ? CORE_NODE_EXTERNAL : CORE_EXTERNAL;
-      const externals = react ? [...baseExternal, ...REACT_EXTERNAL] : [...baseExternal];
+      const externals = [
+        ...baseExternal,
+        ...(react ? REACT_EXTERNAL : []),
+        ...(avatar ? AVATAR_EXTERNAL : []),
+      ];
       const build = await rolldown({
         input: entry,
         platform: node ? "node" : "browser",

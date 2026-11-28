@@ -2,7 +2,7 @@
 
 `@laplace.live/eidolon-sdk` (`packages/sdk`) is the browser TypeScript and React SDK for calling an
 Eidolon bot over SmallWebRTC, running stateless browser-stored chats against `/api/chat/*`, and
-drawing a persona's PSD2Live model that moves with the call.
+drawing a persona's 2D PSD2Live or 3D VRM model that moves with the call.
 
 Three entries ship in the npm package, licensed under `AGPL-3.0-only`:
 
@@ -17,12 +17,13 @@ Three entries ship in the npm package, licensed under `AGPL-3.0-only`:
   `useEidolonMediaTrack`, `useEidolonNetworkInfo`, `useEidolonWatchdog`, `useEidolonConversation`,
   `useEidolonAudioLevel`, and `useEidolonMicDevices`.
 - **`@laplace.live/eidolon-sdk/avatar`** (`./avatar`): `AvatarStage`, `stageMotions`,
-  `loadPsd2liveModel`, `inspectPsd2liveRig`, `resolveSetup`, the direction reducer (`direct`,
-  `directionOf`, `directionState`), the mood table (`moodTags`, `soundCueEffect`,
-  `DEFAULT_MOOD_EXPRESSIONS`), the mouth (`MouthMeter`, `mouthCurve`), framing (`bustBox`,
-  `companionBox`, `viewFor`, `panBox`, `zoomBox`) and the runtime's loader
-  (`compilePsd2liveRuntime`, `psd2liveRuntimeUrl`). It includes PSD2Live's web player, ported, and
-  ships its runtime: both are MIT ([Avatars](#avatars-eidolon-sdkavatar)).
+  `loadAvatarModel`, `loadPsd2liveModel`, `inspectPsd2liveRig`, `loadVrmModel`, `inspectVrm`,
+  `resolveSetup`, the direction reducer (`direct`, `directionOf`, `directionState`), the mood table
+  (`moodTags`, `soundCueEffect`, `DEFAULT_MOOD_EXPRESSIONS`), the mouth (`MouthMeter`, `mouthCurve`),
+  framing (`bustBox`, `companionBox`, `viewFor`, `panBox`, `zoomBox`) and the PSD2Live runtime
+  loader (`compilePsd2liveRuntime`, `psd2liveRuntimeUrl`). It includes PSD2Live's web player,
+  ported, ships its runtime, and renders VRM 0.x/1.0 models through `@pixiv/three-vrm` and `three`
+  ([Avatars](#avatars-eidolon-sdkavatar)).
 
 The SDK sits on top of `@pipecat-ai/client-js` and `@pipecat-ai/small-webrtc-transport` (exact
 versions in `packages/sdk/package.json`) and hides their transport quirks so downstream apps import

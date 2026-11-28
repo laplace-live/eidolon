@@ -355,7 +355,7 @@ app's second, with rules of its own.
   `ipcMain.handle`: `chooseFolder` (the folder dialog, below), `loginItem` and `setLoginItem(on)`
   ([Open at Login](#open-at-login)), `terminalCommand` and `setTerminalCommand(action)` ([the
   terminal command](#the-terminal-command)); `revealModel({persona, model})`, an invoke whose main
-  shows `<data home>/personas/<persona>/models/<model>/model.p2lrt` selected in Finder or Explorer,
+  shows `<data home>/personas/<persona>/models/<model>/model.p2lrt` (or `model.vrm`) selected in Finder or Explorer,
   both ids lowercase slugs, and answers whether the file was there; and the [desktop
   companion](#the-desktop-companion)'s eight: `companion()`, `setCompanion(change)`, `popOut()` and
   `resetCompanionPlace()`, four more invokes, each answering her `CompanionState`;

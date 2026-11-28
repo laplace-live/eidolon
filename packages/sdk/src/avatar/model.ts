@@ -2,7 +2,12 @@
 // parameters, gesture → clip) resolves against what its file holds: the owner's choices first, then
 // the standard names PSD2Live gives a generated rig.
 import type { Bounds, View } from "./framing.ts";
-import { DEFAULT_MOOD_EXPRESSIONS, MOOD_TAGS, type MoodTag } from "./moods.ts";
+import { MOOD_TAGS, type MoodTag } from "./moods.ts";
+
+/** Every character model format the stage loads. */
+export const CHARACTER_MODEL_KINDS = ["psd2live", "vrm"] as const;
+
+export type CharacterModelKind = (typeof CHARACTER_MODEL_KINDS)[number];
 
 /** What a model does on its own clips: idles, talks while she speaks, and nods or shakes her head. */
 export const GESTURES = ["idle", "talk", "nod", "shake"] as const;
@@ -81,7 +86,7 @@ export type ModelOutfitLike = Pick<ModelOutfit, "poses" | "parameters" | "hidden
 
 /** A model the stage draws. Every method may throw an AvatarError, after which it is unusable. */
 export interface AvatarModel {
-  readonly kind: "psd2live";
+  readonly kind: CharacterModelKind;
   readonly inventory: ModelInventory;
   /** Shows exactly these expressions; an id the model lacks is ignored, and a list of only those changes nothing. */
   setExpressions(ids: readonly string[]): void;
@@ -178,6 +183,24 @@ export interface ResolvedSetup {
 const MAX_EXPRESSIONS = 2;
 const MAX_MOOD_PARAMETERS = 8;
 
+/**
+ * Default expression candidates per mood slot: PSD2Live's generated ids come first in every slot,
+ * followed by VRM 1.0 / 0.x presets and common VRoid / Blender custom names when those are absent.
+ */
+const DEFAULT_MOOD_CANDIDATES: Readonly<Record<MoodTag, readonly (readonly string[])[]>> = {
+  happy: [["smile", "happy"]],
+  gentle: [["smile", "relaxed", "happy"]],
+  lazy: [["sleepy", "困", "relaxed"]],
+  pout: [["angry", "pout", "撅嘴"]],
+  wry: [["sad"], ["smile", "relaxed", "happy"]],
+  shy: [["shy", "害羞", "脸红"]],
+  sad: [["sad"]],
+  angry: [["angry"]],
+  surprised: [["surprised", "惊"]],
+  gloom: [["gloom", "黑脸", "阴沉"]],
+  thinking: [],
+};
+
 /** The clip a group, name or id names, tried in that order, whatever its case; null for none. */
 export function clipFor(clips: readonly ModelClip[], wanted: string): string | null {
   const key = wanted.toLowerCase();
@@ -199,8 +222,27 @@ export function resolveSetup(
   overrides: SetupOverrides = {},
 ): ResolvedSetup {
   const expressions = new Set(inventory.expressions.map(({ id }) => id));
+  const byLower = new Map<string, string>();
+  for (const { id } of inventory.expressions) {
+    const key = id.toLowerCase();
+    if (!byLower.has(key)) byLower.set(key, id);
+  }
   const known = (ids: readonly string[]) =>
     [...new Set(ids)].filter((id) => expressions.has(id)).slice(0, MAX_EXPRESSIONS);
+  const defaultFor = (tag: MoodTag): string[] => {
+    const picked: string[] = [];
+    for (const slot of DEFAULT_MOOD_CANDIDATES[tag]) {
+      let match: string | undefined;
+      for (const candidate of slot) {
+        match = expressions.has(candidate) ? candidate : byLower.get(candidate.toLowerCase());
+        if (match !== undefined) break;
+      }
+      if (match !== undefined && !picked.includes(match) && picked.length < MAX_EXPRESSIONS) {
+        picked.push(match);
+      }
+    }
+    return picked;
+  };
   const ranges = new Map(inventory.parameters.map((parameter) => [parameter.id, parameter]));
   const held = (settings: readonly ParameterSetting[]) => {
     const kept: ParameterSetting[] = [];
@@ -217,7 +259,7 @@ export function resolveSetup(
   const moodParameters = {} as Record<MoodTag, readonly ParameterSetting[]>;
   for (const tag of MOOD_TAGS) {
     const chosen = overrides.moods !== undefined && Object.hasOwn(overrides.moods, tag);
-    moods[tag] = known(chosen ? (overrides.moods?.[tag] ?? []) : DEFAULT_MOOD_EXPRESSIONS[tag]);
+    moods[tag] = chosen ? known(overrides.moods?.[tag] ?? []) : defaultFor(tag);
     const parameters = overrides.moodParameters;
     moodParameters[tag] = held(
       parameters !== undefined && Object.hasOwn(parameters, tag) ? (parameters[tag] ?? []) : [],
