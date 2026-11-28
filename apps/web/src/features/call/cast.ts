@@ -34,8 +34,8 @@ export async function loadCastModel(
   if (model === undefined) return null;
   const bytes = await queryClient.query(characterModelFileQuery(member.id, model.id, model.sha256));
   signal.throwIfAborted();
-  const { loadPsd2liveModel } = await import("./avatar-loader");
-  const loaded = await loadPsd2liveModel(canvas, new Uint8Array(bytes));
+  const { loadAvatarModel } = await import("./avatar-loader");
+  const loaded = await loadAvatarModel(canvas, new Uint8Array(bytes));
   try {
     signal.throwIfAborted();
     // Bounds are read at the pose of the last update, which is none until the first.

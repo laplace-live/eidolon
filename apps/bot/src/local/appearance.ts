@@ -1,6 +1,6 @@
 // A persona's character models: a folder each in her models/ in the data home, never in a template,
-// holding the .p2lrt and model.json, which keeps what the runtime read of the file at import and
-// the owner's settings for it.
+// holding model.p2lrt or model.vrm and model.json, which keeps what the check read of the file at
+// import and the owner's settings for it.
 import { hash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import {
   type ActiveCharacterModel,
   CHARACTER_MODEL_KINDS,
   type CharacterModel,
+  type CharacterModelKind,
   type CharacterModelPatch,
   type ModelBox,
   type ModelInventory,
@@ -19,6 +20,7 @@ import { PERSONA_ID, userFolder, writeDataFile } from "./write.ts";
 
 export const MODELS_DIR = "models";
 export const RIG_FILE = "model.p2lrt";
+export const VRM_FILE = "model.vrm";
 export const MANIFEST_FILE = "model.json";
 
 const MAX_ID = 64;
@@ -43,9 +45,13 @@ function modelsDir(persona: string): string {
   return join(personaHomeDir(persona), MODELS_DIR);
 }
 
-/** Model `model`'s .p2lrt; `model` is a model id. */
-export function rigPath(persona: string, model: string): string {
-  return join(modelsDir(persona), model, RIG_FILE);
+function modelFileFor(kind: CharacterModelKind): string {
+  return kind === "vrm" ? VRM_FILE : RIG_FILE;
+}
+
+/** Model `model`'s stored binary (`model.p2lrt` or `model.vrm`). */
+export function modelFilePath(persona: string, model: Pick<CharacterModel, "id" | "kind">): string {
+  return join(modelsDir(persona), model.id, modelFileFor(model.kind));
 }
 
 /** Every name in `folder`, sorted; none when it isn't one. */
@@ -58,16 +64,16 @@ function namesIn(folder: string): string[] {
 }
 
 /**
- * The id a model imported from `filename` gets: its name without `.p2lrt`, NFC and lowercase, each
- * run of anything but `[a-z0-9_-]` a `-`, at most 64 characters, `model` when nothing is left,
- * then `-2`, `-3`… past the names `taken`.
+ * The id a model imported from `filename` gets: its name without `.p2lrt` or `.vrm`, NFC and
+ * lowercase, each run of anything but `[a-z0-9_-]` a `-`, at most 64 characters, `model` when
+ * nothing is left, then `-2`, `-3`… past the names `taken`.
  */
 export function modelSlug(filename: string | null, taken: ReadonlySet<string>): string {
   const base =
     (filename ?? "")
       .normalize("NFC")
       .toLowerCase()
-      .replace(/\.p2lrt$/, "")
+      .replace(/\.(?:p2lrt|vrm)$/, "")
       .replace(/[^a-z0-9_-]+/g, "-")
       .replace(/^[-_]+/, "")
       .slice(0, MAX_ID)
@@ -91,7 +97,7 @@ function nameOf(value: unknown): string | null {
 function nameFrom(filename: string | null): string {
   const stem = (filename ?? "")
     .normalize("NFC")
-    .replace(/\.p2lrt$/i, "")
+    .replace(/\.(?:p2lrt|vrm)$/i, "")
     .replace(/\p{Cc}/gu, "");
   return [...stem.trim()].slice(0, MAX_NAME).join("").trim();
 }
@@ -198,8 +204,9 @@ export function readModel(persona: string, model: string): CharacterModel | null
   }
   if (!isPlainObject(parsed)) return null;
   const { format, file, ...fields } = parsed;
-  if (format !== 1 || file !== RIG_FILE || !isModelFields(fields)) return null;
-  if (!existsSync(join(folder, RIG_FILE))) return null;
+  if (format !== 1 || !isModelFields(fields)) return null;
+  const expectedFile = modelFileFor((fields as ModelFields).kind);
+  if (file !== expectedFile || !existsSync(join(folder, expectedFile))) return null;
   // Picked, never spread: an id written into the file would stand for another folder.
   const { name, kind, size, sha256, importedAt, updatedAt } = fields as ModelFields;
   const { inventory, framing, moods, gestures, outfits, outfit } = fields as ModelFields;
@@ -244,7 +251,7 @@ export function activeModel(
 
 function save(persona: string, model: CharacterModel): void {
   const { id, name, kind, ...rest } = model;
-  const manifest = { format: 1, name, kind, file: RIG_FILE, ...rest };
+  const manifest = { format: 1, name, kind, file: modelFileFor(kind), ...rest };
   writeDataFile(
     join(modelsDir(persona), id, MANIFEST_FILE),
     `${JSON.stringify(manifest, null, 2)}\n`,
@@ -252,14 +259,15 @@ function save(persona: string, model: CharacterModel): void {
 }
 
 /**
- * Keeps `bytes`, a rig the runtime read as `inventory`, as a new model of hers with no settings of
- * its own, under an id and a name made from `filename`, the name numbered past her other models'.
+ * Keeps `bytes`, a model read as `inventory`, as a new model of hers with no settings of its own,
+ * under an id and a name made from `filename`, the name numbered past her other models'.
  */
 export function importModel(
   persona: string,
   filename: string | null,
   bytes: Uint8Array,
   inventory: ModelInventory,
+  kind: CharacterModelKind = "psd2live",
 ): CharacterModel {
   const id = modelSlug(filename, new Set(namesIn(modelsDir(persona))));
   const names = new Set(listModels(persona).map(({ name }) => name));
@@ -267,7 +275,7 @@ export function importModel(
   const model: CharacterModel = {
     id,
     name: freeName(nameFrom(filename) || id, names),
-    kind: "psd2live",
+    kind,
     size: bytes.byteLength,
     sha256: hash("sha256", bytes, "hex"),
     importedAt: now,
@@ -283,7 +291,7 @@ export function importModel(
   };
   const folder = join(modelsDir(persona), id);
   try {
-    writeDataFile(join(folder, RIG_FILE), bytes);
+    writeDataFile(join(folder, modelFileFor(kind)), bytes);
     save(persona, model);
   } catch (error) {
     // A folder without both files lists nothing, and would keep its id taken for good.
@@ -332,33 +340,49 @@ function kept(
 }
 
 /**
- * Puts `bytes`, a rig the runtime read as `inventory`, in place of `model`'s, which keeps its id,
- * name, framing and the settings that still name what the new rig holds.
+ * Puts `bytes`, a model read as `inventory`, in place of `model`'s, keeping its id, name, framing
+ * when `kind` is unchanged, and the settings that still name what the new file holds.
  */
 export function replaceRig(
   persona: string,
   model: CharacterModel,
   bytes: Uint8Array,
   inventory: ModelInventory,
+  kind: CharacterModelKind = model.kind,
 ): CharacterModel {
+  const sameKind = kind === model.kind;
   const replaced: CharacterModel = {
     ...model,
+    kind,
     size: bytes.byteLength,
     sha256: hash("sha256", bytes, "hex"),
     updatedAt: new Date().toISOString(),
     inventory,
+    framing: sameKind ? model.framing : { call: null, companion: null },
     ...kept(model, inventory),
   };
-  const rig = rigPath(persona, model.id);
-  const before = readFileSync(rig);
-  writeDataFile(rig, bytes);
+  const oldPath = modelFilePath(persona, model);
+  const nextPath = modelFilePath(persona, replaced);
+  if (sameKind) {
+    const before = readFileSync(oldPath);
+    writeDataFile(oldPath, bytes);
+    try {
+      save(persona, replaced);
+    } catch (error) {
+      // model.json still names the old file, whose URL would serve the new one for good.
+      writeDataFile(oldPath, before);
+      throw error;
+    }
+    return replaced;
+  }
+  writeDataFile(nextPath, bytes);
   try {
     save(persona, replaced);
   } catch (error) {
-    // model.json still names the old file, whose URL would serve the new one for good.
-    writeDataFile(rig, before);
+    rmSync(nextPath, { force: true });
     throw error;
   }
+  rmSync(oldPath, { force: true });
   return replaced;
 }
 

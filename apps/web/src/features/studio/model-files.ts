@@ -1,32 +1,34 @@
-// A model picked or dropped for import: a .p2lrt as PSD2Live exports it, the folder of its web
-// export, or that folder zipped. The page checks what it can before the upload, and the server
-// loads the model again before it keeps it.
+// A model picked or dropped for import: a .p2lrt from PSD2Live, a .vrm 3D model, a folder holding
+// one, or that folder zipped. The page checks what it can before the upload, and the server checks
+// the model again before it keeps it.
+import { isPsd2liveHeader as isP2lrtHeader, isVrmHeader } from "@laplace.live/eidolon-sdk/avatar";
 import type { MAX_MODEL_BYTES as LIMIT } from "@/lib/api";
+
+export { isP2lrtHeader, isVrmHeader };
 
 /** The server refuses larger models. */
 export const MAX_MODEL_BYTES: typeof LIMIT = 209_715_200;
 
-/** A file input's `accept`: a .p2lrt, or a web export zipped. */
-export const MODEL_ACCEPT = ".p2lrt,.zip,application/zip";
+/** A file input's `accept`: a .p2lrt, a .vrm, or a zip holding one. */
+export const MODEL_ACCEPT = ".p2lrt,.vrm,.zip,application/zip";
 
 /**
  * Why nothing can be imported from what was picked: not a model or a zip (`type`), too large
- * (`size`), a .p2lrt by name but not by its bytes (`header`), no .p2lrt in a folder or zip
+ * (`size`), a model by name but not by its bytes (`header`), no model in a folder or zip
  * (`none`), more than one (`several`), a zip this page can't read (`zip`), or a file the browser
  * couldn't read, such as one changed since it was picked (`read`).
  */
 export type ModelFileProblem = "type" | "size" | "header" | "none" | "several" | "zip" | "read";
 
-/** What every .p2lrt starts with: "P2LRT" and three NULs, as the server checks it. */
-const MAGIC = [0x50, 0x32, 0x4c, 0x52, 0x54, 0, 0, 0] as const;
-
-export function isP2lrtHeader(head: Uint8Array): boolean {
-  return MAGIC.every((byte, index) => head[index] === byte);
-}
+const HEADER_SLICE = 12;
 
 function extensionOf(name: string): string {
   const dot = name.lastIndexOf(".");
   return dot <= 0 ? "" : name.slice(dot).toLowerCase();
+}
+
+function isModelExtension(ext: string): boolean {
+  return ext === ".p2lrt" || ext === ".vrm";
 }
 
 function baseName(path: string): string {
@@ -39,16 +41,16 @@ function isMacExtra(path: string): boolean {
 }
 
 function isModelPath(path: string): boolean {
-  return !path.endsWith("/") && extensionOf(path) === ".p2lrt" && !isMacExtra(path);
+  return !path.endsWith("/") && isModelExtension(extensionOf(path)) && !isMacExtra(path);
 }
 
 /** Why a file can't go up as a model by its name and size; null when it can. */
 export function modelFileProblem(file: Pick<File, "name" | "size">): "type" | "size" | null {
-  if (extensionOf(file.name) !== ".p2lrt") return "type";
+  if (!isModelExtension(extensionOf(file.name))) return "type";
   return file.size > MAX_MODEL_BYTES ? "size" : null;
 }
 
-/** The one .p2lrt among a folder's files, by the paths the folder picker gives them. */
+/** The one .p2lrt or .vrm among a folder's files, by the paths the folder picker gives them. */
 export function pickFromFolder<F extends Pick<File, "name" | "webkitRelativePath">>(
   files: readonly F[],
 ): F | "none" | "several" {
@@ -156,9 +158,9 @@ async function inflated(data: Blob, size: number): Promise<Uint8Array<ArrayBuffe
 }
 
 /**
- * The one .p2lrt in a zip, such as PSD2Live's web export zipped, read from the zip's own file list
- * without unpacking anything else. An entry is never inflated past `limit`, nor past the size its
- * zip claims for it, so a zip built to unpack huge stops at once.
+ * The one .p2lrt or .vrm in a zip, such as PSD2Live's web export zipped, read from the zip's own
+ * file list without unpacking anything else. An entry is never inflated past `limit`, nor past the
+ * size its zip claims for it, so a zip built to unpack huge stops at once.
  */
 export async function p2lrtFromZip(
   zip: Blob,
@@ -198,8 +200,9 @@ export async function p2lrtFromZip(
 async function checked(file: File): Promise<File | ModelFileProblem> {
   const problem = modelFileProblem(file);
   if (problem !== null) return problem;
-  const head = new Uint8Array(await file.slice(0, MAGIC.length).arrayBuffer());
-  return isP2lrtHeader(head) ? file : "header";
+  const head = new Uint8Array(await file.slice(0, HEADER_SLICE).arrayBuffer());
+  const ok = extensionOf(file.name) === ".vrm" ? isVrmHeader(head) : isP2lrtHeader(head);
+  return ok ? file : "header";
 }
 
 async function chosen(files: readonly File[]): Promise<File | ModelFileProblem> {
@@ -224,8 +227,8 @@ async function chosen(files: readonly File[]): Promise<File | ModelFileProblem> 
 }
 
 /**
- * The .p2lrt to import from what was picked or dropped: one .p2lrt, one zip holding one, or the
- * files of a folder holding one; else why there is none.
+ * The .p2lrt or .vrm to import from what was picked or dropped: one model file, one zip holding
+ * one, or the files of a folder holding one; else why there is none.
  */
 export async function modelFileFrom(files: readonly File[]): Promise<File | ModelFileProblem> {
   try {
@@ -277,7 +280,7 @@ async function entriesIn(folder: FileSystemDirectoryEntry): Promise<FileSystemEn
   }
 }
 
-/** The .p2lrt files under what was dropped, each folder read all the way down. */
+/** The .p2lrt or .vrm files under what was dropped, each folder read all the way down. */
 async function modelEntries(dropped: readonly FileSystemEntry[]): Promise<FileSystemFileEntry[]> {
   const found: FileSystemFileEntry[] = [];
   const queue = [...dropped];
@@ -294,8 +297,8 @@ async function modelEntries(dropped: readonly FileSystemEntry[]): Promise<FileSy
 }
 
 /**
- * The .p2lrt to import from a drop: as from a picker, unless a folder is among what was dropped,
- * which is read for the one model under it, as the folder picker finds it.
+ * The .p2lrt or .vrm to import from a drop: as from a picker, unless a folder is among what was
+ * dropped, which is read for the one model under it, as the folder picker finds it.
  */
 export async function modelFileFromDrop(dropped: Dropped): Promise<File | ModelFileProblem> {
   const entries = dropped.entries.filter((entry) => entry !== null);

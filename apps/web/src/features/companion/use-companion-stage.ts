@@ -6,7 +6,7 @@ import {
   type Bounds,
   type Box,
   type FrameClock,
-  loadPsd2liveModel,
+  loadAvatarModel,
   type MouthSource,
   type ResolvedSetup,
 } from "@laplace.live/eidolon-sdk/avatar";
@@ -87,7 +87,7 @@ export function useCompanionStage(
     };
     const stage = new AvatarStage(canvas, { fps: 30, reducedMotion, onError: fail, clock });
     setFailed(false);
-    loadPsd2liveModel(canvas, new Uint8Array(bytes)).then((loaded) => {
+    loadAvatarModel(canvas, new Uint8Array(bytes)).then((loaded) => {
       const { model, setup, outfit, mouth } = latest.current;
       if (!live || model === null || setup === null) {
         loaded.dispose();

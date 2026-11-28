@@ -4,7 +4,7 @@
 // environment and the backend, which the window, the desktop companion and the task notifications
 // follow.
 import "./instance.ts";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type AboutPanelOptionsOptions,
@@ -113,8 +113,24 @@ const APP_USER_MODEL_ID = "live.laplace.eidolon";
 const TOAST_ACTIVATOR_CLSID = "{75F1E873-F478-41C1-9698-DBCAB1E2A111}";
 /** dev.ts's switch: Vite serves every path but the backend's. Unpackaged runs only. */
 const DEV_SWITCH = "eidolon-dev-server";
-/** A model's rig in its folder, as the server names it (RIG_FILE in apps/bot/src/local/appearance.ts). */
-const MODEL_FILE = "model.p2lrt";
+/** A model's binary in its folder, as the server names it (RIG_FILE / VRM_FILE in appearance.ts). */
+const MODEL_FILES = ["model.p2lrt", "model.vrm"] as const;
+
+function modelBinaryIn(folder: string): string | undefined {
+  try {
+    const manifest = JSON.parse(readFileSync(join(folder, "model.json"), "utf8")) as {
+      file?: unknown;
+    };
+    if (
+      typeof manifest.file === "string" &&
+      (MODEL_FILES as readonly string[]).includes(manifest.file)
+    ) {
+      const declared = join(folder, manifest.file);
+      if (existsSync(declared)) return declared;
+    }
+  } catch {}
+  return MODEL_FILES.map((name) => join(folder, name)).find((path) => existsSync(path));
+}
 
 function open(path: string): void {
   native.openPath(path).then(
@@ -669,8 +685,9 @@ function run(): void {
         resetCompanionPlace: () => companionFlow.resetPlace(),
         revealModel: ({ persona, model }) => {
           const home = backend.home ?? dataHome(process.env);
-          const file = join(home, "personas", persona, "models", model, MODEL_FILE);
-          if (!existsSync(file)) return false;
+          const folder = join(home, "personas", persona, "models", model);
+          const file = modelBinaryIn(folder);
+          if (file === undefined) return false;
           native.showItemInFolder(file);
           return true;
         },

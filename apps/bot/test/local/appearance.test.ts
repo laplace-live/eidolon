@@ -82,6 +82,8 @@ afterEach(async () => {
 const MILKY = "milky-green";
 const RIG = readFileSync(join(import.meta.dirname, "fixtures/psd2live/tml.p2lrt"));
 const SHA256 = "59c68b11c223d31828261d3420e015c091ce29dc29e23072e71b93c6f283ed81";
+const VRM = readFileSync(join(import.meta.dirname, "fixtures/vrm/test.vrm"));
+const VRM_SHA256 = "574171bca604608dd8b3197b3424d4b46b1ca0e8a417c4ab5547c011439a4fda";
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]);
 const NOD = "modifier:m34:6d6f74696f6e";
 const MIB = 1024 * 1024;
@@ -149,6 +151,7 @@ describe("model ids", () => {
   test("are slugs of the file's name, `model` when it makes none, then -2, -3…", () => {
     const none = new Set<string>();
     expect(modelSlug("Tml.P2LRT", none)).toBe("tml");
+    expect(modelSlug("Milky Green Summer Suit.VRM", none)).toBe("milky-green-summer-suit");
     expect(modelSlug("My Model v1.2.p2lrt", none)).toBe("my-model-v1-2");
     expect(modelSlug("__a (1).p2lrt", none)).toBe("a-1");
     expect(modelSlug("奶绿.p2lrt", none)).toBe("model");
@@ -200,6 +203,45 @@ describe("importing", () => {
       listed.body.models.map((model: CharacterModel) => model.id),
     ]).toEqual([null, ["model", "model-2", "tml", "tml-2"]]);
     expect(existsSync(personaYaml())).toBe(false);
+  });
+
+  test("imports a .vrm 3D model as model.vrm and switches kinds cleanly on PUT file", async () => {
+    const created = await upload("Summer Suit.vrm", VRM);
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      id: "summer-suit",
+      name: "Summer Suit",
+      kind: "vrm",
+      size: VRM.length,
+      sha256: VRM_SHA256,
+    });
+    expect(readdirSync(folderOf("summer-suit")).sort()).toEqual(["model.json", "model.vrm"]);
+    expect(manifestOf("summer-suit").file).toBe("model.vrm");
+
+    const file = await api(
+      "GET",
+      `/personas/${MILKY}/models/summer-suit/file?sha256=${VRM_SHA256}`,
+    );
+    expect(Buffer.from(await file.arrayBuffer())).toEqual(VRM);
+
+    // Frame the VRM, then replace its file with a .p2lrt: framing resets and model.vrm is removed.
+    await call("PATCH", `/personas/${MILKY}/models/summer-suit`, {
+      framing: { call: { x: 10, y: 20, width: 300, height: 400 }, companion: null },
+    });
+    const switched = await call(
+      "PUT",
+      `/personas/${MILKY}/models/summer-suit/file`,
+      RIG,
+      "application/octet-stream",
+    );
+    expect(switched.status).toBe(200);
+    expect(switched.body).toMatchObject({
+      id: "summer-suit",
+      kind: "psd2live",
+      sha256: SHA256,
+      framing: { call: null, companion: null },
+    });
+    expect(readdirSync(folderOf("summer-suit")).sort()).toEqual(["model.json", "model.p2lrt"]);
   });
 
   test("numbers a name another of her models has, so the same file twice lists apart", async () => {
@@ -271,6 +313,25 @@ describe("importing", () => {
       "application/octet-stream",
     );
     expect([replace.status, replace.body.error.code]).toEqual([409, "call-active"]);
+    calls = 0;
+    // A call connecting while a VRM upload streams must also refuse with 409 call-active.
+    let chunkStep = 0;
+    const midCallVrm = await upload(
+      "streamed.vrm",
+      new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          if (chunkStep++ === 0) {
+            controller.enqueue(VRM.subarray(0, 64));
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          calls = 1;
+          controller.enqueue(VRM.subarray(64));
+          controller.close();
+        },
+      }),
+    );
+    expect([midCallVrm.status, midCallVrm.body.error.code]).toEqual([409, "call-active"]);
     calls = 0;
     expect(readdirSync(join(personaHomeDir(MILKY), "models"))).toEqual(["tml"]);
   });
@@ -585,6 +646,17 @@ describe("the file", () => {
       "content-length": String(RIG.length),
     });
     expect(Buffer.from(await response.arrayBuffer())).toEqual(RIG);
+
+    await upload("avatar.vrm", VRM);
+    const vrmResponse = await api(
+      "GET",
+      `/personas/${MILKY}/models/avatar/file?sha256=${VRM_SHA256}`,
+    );
+    expect([vrmResponse.status, vrmResponse.headers.get("content-type")]).toEqual([
+      200,
+      "model/gltf-binary",
+    ]);
+    expect(Buffer.from(await vrmResponse.arrayBuffer())).toEqual(VRM);
 
     // The cookie alone reads pictures, never a model.
     const cookie = await fetch(`${booted.base}/api/local${path}?sha256=${SHA256}`, {

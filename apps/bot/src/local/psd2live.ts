@@ -258,7 +258,7 @@ function inventoryOf(runtime: P2lRuntime, rig: Pointer): RigCheck {
   };
 }
 
-function isRigFile(bytes: Uint8Array): boolean {
+export function isRigFile(bytes: Uint8Array): boolean {
   return MAGIC.every((byte, index) => bytes[index] === byte);
 }
 

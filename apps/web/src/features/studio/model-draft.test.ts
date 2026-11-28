@@ -469,6 +469,10 @@ describe("a new file", () => {
       ],
       outfit: "outfit-1",
     });
+    expect(keptDraft(draft, rig, { resetFraming: true }).framing).toEqual({
+      call: null,
+      companion: null,
+    });
   });
 });
 

@@ -42,7 +42,7 @@ async function refresh(queryClient: QueryClient, persona: string): Promise<void>
   ]);
 }
 
-/** Keeps a .p2lrt as a new model of hers; it never becomes her active one by itself. */
+/** Keeps a .p2lrt or .vrm as a new model of hers; it never becomes her active one by itself. */
 export function useImportModel(persona: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -60,7 +60,7 @@ export function useImportModel(persona: string) {
   });
 }
 
-/** Puts a new .p2lrt in place of a model's, keeping what of its settings the new one still has. */
+/** Puts a new .p2lrt or .vrm in place of a model's, keeping what of its settings the new one still has. */
 export function useReplaceModelFile(persona: string) {
   const queryClient = useQueryClient();
   return useMutation({

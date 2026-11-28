@@ -2,6 +2,7 @@ import { deflateRawSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
 import {
   isP2lrtHeader,
+  isVrmHeader,
   MAX_MODEL_BYTES,
   MODEL_ACCEPT,
   ModelUpload,
@@ -15,6 +16,8 @@ import {
 const HEADER = [0x50, 0x32, 0x4c, 0x52, 0x54, 0, 0, 0];
 /** A stand-in for a .p2lrt: its header, then a body that deflates well. */
 const RIG = Uint8Array.from([...HEADER, ...new TextEncoder().encode("rig ".repeat(500))]);
+const VRM_HEAD = [0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0, 32, 0, 0, 0];
+const VRM_STANDIN = Uint8Array.from([...VRM_HEAD, ...new Uint8Array(20)]);
 
 interface Entry {
   readonly path: string;
@@ -75,31 +78,37 @@ async function bytesOf(blob: Blob): Promise<number[]> {
 
 const file = (data: Uint8Array<ArrayBuffer> | string, name: string) => new File([data], name);
 
-test("a picker takes a .p2lrt or a zip, as large as the server takes", () => {
-  expect(MODEL_ACCEPT.split(",")).toEqual([".p2lrt", ".zip", "application/zip"]);
+test("a picker takes a .p2lrt, a .vrm, or a zip, as large as the server takes", () => {
+  expect(MODEL_ACCEPT.split(",")).toEqual([".p2lrt", ".vrm", ".zip", "application/zip"]);
   expect(MAX_MODEL_BYTES).toBe(200 * 1024 * 1024);
 });
 
 describe("modelFileProblem", () => {
-  test("a .p2lrt in any case is a model, up to the server's limit", () => {
+  test("a .p2lrt or .vrm in any case is a model, up to the server's limit", () => {
     expect(modelFileProblem({ name: "tml.p2lrt", size: 3_471_396 })).toBeNull();
+    expect(modelFileProblem({ name: "Milky.VRM", size: 88_876_368 })).toBeNull();
     expect(modelFileProblem({ name: "TML.P2LRT", size: MAX_MODEL_BYTES })).toBeNull();
     expect(modelFileProblem({ name: "tml.p2lrt", size: MAX_MODEL_BYTES + 1 })).toBe("size");
+    expect(modelFileProblem({ name: "milky.vrm", size: MAX_MODEL_BYTES + 1 })).toBe("size");
   });
 
   test("anything else is the wrong type", () => {
     expect(modelFileProblem({ name: "tml.png", size: 10 })).toBe("type");
     expect(modelFileProblem({ name: "p2lrt", size: 10 })).toBe("type");
     expect(modelFileProblem({ name: ".p2lrt", size: 10 })).toBe("type");
+    expect(modelFileProblem({ name: ".vrm", size: 10 })).toBe("type");
   });
 });
 
-test("the header is the server's: P2LRT and three NULs", () => {
+test("the headers match the server's: P2LRT + 3 NULs, or GLB 2.0", () => {
   expect(isP2lrtHeader(Uint8Array.from(HEADER))).toBe(true);
   expect(isP2lrtHeader(RIG)).toBe(true);
   expect(isP2lrtHeader(Uint8Array.from(HEADER.slice(0, 4)))).toBe(false);
   expect(isP2lrtHeader(Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))).toBe(false);
   expect(isP2lrtHeader(new Uint8Array())).toBe(false);
+  expect(isVrmHeader(VRM_STANDIN)).toBe(true);
+  expect(isVrmHeader(RIG)).toBe(false);
+  expect(isVrmHeader(Uint8Array.from(VRM_HEAD.slice(0, 8)))).toBe(false);
 });
 
 describe("pickFromFolder", () => {
@@ -195,10 +204,14 @@ describe("p2lrtFromZip", () => {
 });
 
 describe("modelFileFrom", () => {
-  test("a .p2lrt goes as it is, once its header is a model's", async () => {
+  test("a .p2lrt or .vrm goes as it is, once its header matches its extension", async () => {
     const rig = file(RIG, "tml.p2lrt");
+    const vrm = file(VRM_STANDIN, "milky.vrm");
     expect(await modelFileFrom([rig])).toBe(rig);
+    expect(await modelFileFrom([vrm])).toBe(vrm);
     expect(await modelFileFrom([file("PNG?", "fake.p2lrt")])).toBe("header");
+    expect(await modelFileFrom([file(RIG, "wrong.vrm")])).toBe("header");
+    expect(await modelFileFrom([file(VRM_STANDIN, "wrong.p2lrt")])).toBe("header");
     expect(await modelFileFrom([file(RIG, "tml.png")])).toBe("type");
     expect(await modelFileFrom([])).toBe("none");
   });
@@ -208,6 +221,10 @@ describe("modelFileFrom", () => {
       new File([zip([{ path: "web/tml.p2lrt", data: RIG, method: 8 }])], "web.zip"),
     ]);
     expect((inside as File).name).toBe("tml.p2lrt");
+    const vrmInside = await modelFileFrom([
+      new File([zip([{ path: "export/milky.vrm", data: VRM_STANDIN, method: 8 }])], "vrm.zip"),
+    ]);
+    expect((vrmInside as File).name).toBe("milky.vrm");
     expect(
       await modelFileFrom([
         new File([zip([{ path: "tml.p2lrt", data: new TextEncoder().encode("nope") }])], "x.zip"),
@@ -218,7 +235,10 @@ describe("modelFileFrom", () => {
 
   test("several files are a folder's, of which one is the model", async () => {
     const rig = file(RIG, "tml.p2lrt");
+    const vrm = file(VRM_STANDIN, "milky.vrm");
     expect(await modelFileFrom([file("<html>", "index.html"), rig])).toBe(rig);
+    expect(await modelFileFrom([file("readme", "README.txt"), vrm])).toBe(vrm);
+    expect(await modelFileFrom([rig, vrm])).toBe("several");
     expect(await modelFileFrom([rig, file(RIG, "two.p2lrt")])).toBe("several");
     expect(await modelFileFrom([file("<html>", "index.html"), file("x", "p2l.js")])).toBe("none");
   });
