@@ -23,7 +23,7 @@ export interface SectionLayoutProps {
 
 /**
  * Whether `box`'s top is above where `scrollIntoView` puts it, its scroll margin below the top of
- * the box it scrolls in: the frame, which starts below the title strip in the desktop app.
+ * the box it scrolls in: the frame, which starts below the title strip on Windows and at 0 on macOS.
  */
 export function scrolledPast(box: Element): boolean {
   let port = box.parentElement;
@@ -56,12 +56,15 @@ export function SectionLayout({ nav, active, label, children }: SectionLayoutPro
 
   return (
     // Below md a browser scrolls the page under MobileBar's h-14, which the desktop app never shows.
-    <div ref={root} className="@container scroll-mt-20 md:scroll-mt-6 shell:scroll-mt-6">
+    <div
+      ref={root}
+      className="@container scroll-mt-20 md:scroll-mt-6 shell:scroll-mt-6 mac:md:scroll-mt-[calc(var(--strip)+1.5rem)]"
+    >
       <div className="flex flex-col gap-8 @3xl:grid @3xl:grid-cols-[13rem_minmax(0,1fr)] @3xl:items-start @3xl:gap-10">
         <nav
           ref={scroller}
           aria-label={label}
-          className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 sm:-mx-6 sm:px-6 @3xl:sticky @3xl:top-10 @3xl:mx-0 @3xl:flex-col @3xl:overflow-visible @3xl:px-0"
+          className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 sm:-mx-6 sm:px-6 @3xl:sticky @3xl:top-10 @3xl:mx-0 @3xl:flex-col @3xl:overflow-visible @3xl:px-0 mac:@3xl:top-[calc(var(--strip)+2.5rem)]"
         >
           {nav.map((item) => {
             const current = item.id === active;

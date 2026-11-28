@@ -2,6 +2,7 @@
 // native menus, dialogs and the caption buttons follow; the fullscreen mark on macOS; the page's
 // language and its unsaved edits; the versions its bridge carries; the folder dialog, the system
 // options and the desktop companion it asks main for; and her menu's picks for its call.
+import { release } from "node:os";
 import { type BrowserWindow, ipcMain, nativeTheme } from "electron";
 import {
   accepts,
@@ -17,15 +18,19 @@ import {
 import { type AppInvokes, appInvokes } from "./app-invokes.ts";
 import { ipcSender } from "./senders.ts";
 import { mainWindow } from "./window.ts";
-import { titleBarOverlay } from "./window-options.ts";
+import { backgroundColor, hasWindowGlass, titleBarOverlay } from "./window-options.ts";
 
 /** Per window: the caption buttons' colour on Windows, and the fullscreen mark on macOS. */
 export function dressWindow(win: BrowserWindow): void {
   if (process.platform === "win32") {
+    const osRelease = release();
+    const glass = hasWindowGlass("win32", osRelease);
     // The glyphs are the OS's to draw, in the colour they're handed at each theme change.
     const recolour = (): void => {
       if (win.isDestroyed()) return;
-      win.setTitleBarOverlay(titleBarOverlay(nativeTheme.shouldUseDarkColors));
+      const dark = nativeTheme.shouldUseDarkColors;
+      win.setTitleBarOverlay(titleBarOverlay(dark));
+      if (!glass) win.setBackgroundColor(backgroundColor("win32", dark, osRelease));
     };
     nativeTheme.on("updated", recolour);
     win.once("closed", () => nativeTheme.off("updated", recolour));

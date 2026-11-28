@@ -1514,7 +1514,8 @@ async function themeAndLanguage(driven: Driven, step: Step) {
     5000,
   );
   await step.shot(page, "chrome-resized");
-  await page.mouse.dblclick(Math.round(widened.handleX), handleY);
+  // Off-center inside Separator's 10px hit target, exercising document capture-phase dblclick.
+  await page.mouse.dblclick(Math.round(widened.handleX) + 3, handleY);
   const reset = await until(
     "double-click reset to default sidebar width",
     async () => {
@@ -1526,12 +1527,36 @@ async function themeAndLanguage(driven: Driven, step: Step) {
     },
     5000,
   );
+  // Dragging shut must not overwrite the pre-collapse width with minSize (12rem) on re-expand.
+  await page.mouse.move(Math.round(reset.handleX), handleY);
+  await page.mouse.down();
+  await page.mouse.move(10, handleY, { steps: 8 });
+  await page.mouse.up();
+  await until(
+    "drag-collapsed sidebar",
+    async () => ((await readChrome()).sidebarState === "collapsed" ? true : null),
+    5000,
+  );
+  await toggleSidebar.click();
+  const afterDragCollapse = await until(
+    "re-expanded sidebar at default width",
+    async () => {
+      const next = await readChrome();
+      return next.sidebarState === "expanded" &&
+        Math.abs(Math.round(next.sidebarWidth) - defaultWidth) <= 1 &&
+        next.storedWidth === null
+        ? next
+        : null;
+    },
+    5000,
+  );
   step.check(
-    "the sidebar separator ignores clicks, drags to resize, and double-clicks back to the default width",
+    "the sidebar separator ignores clicks, drags to resize or collapse, and double-clicks back to the default width",
     afterSingleClick.sidebarState === "expanded" &&
       Math.abs(Math.round(afterSingleClick.sidebarWidth) - defaultWidth) <= 1 &&
-      reset.sidebarState === "expanded",
-    `click=${afterSingleClick.sidebarState}@${Math.round(afterSingleClick.sidebarWidth)}px → drag=${Math.round(widened.sidebarWidth)}px (stored=${widened.storedWidth}) → dblclick=${Math.round(reset.sidebarWidth)}px (stored=${String(reset.storedWidth)})`,
+      reset.sidebarState === "expanded" &&
+      afterDragCollapse.sidebarState === "expanded",
+    `click=${afterSingleClick.sidebarState}@${Math.round(afterSingleClick.sidebarWidth)}px → drag=${Math.round(widened.sidebarWidth)}px (stored=${widened.storedWidth}) → dblclick=${Math.round(reset.sidebarWidth)}px (stored=${String(reset.storedWidth)}) → drag-collapse→toggle=${Math.round(afterDragCollapse.sidebarWidth)}px`,
   );
 
   // The strip's Back and Forward, through the app's own pages and over an unsaved edit.

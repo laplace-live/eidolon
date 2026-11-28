@@ -58,7 +58,7 @@ export function TitleStrip() {
     <div
       data-window-drag
       data-title-strip
-      className="fixed inset-x-0 top-0 z-20 hidden h-(--strip) items-center gap-0.5 px-2 shell:flex mac:md:pointer-events-none mac:md:*:pointer-events-auto"
+      className="fixed inset-x-0 top-0 z-30 hidden h-(--strip) items-center gap-0.5 px-2 shell:flex mac:md:pointer-events-none mac:md:*:pointer-events-auto"
     >
       <Labelled label={t`Go Back`}>
         <Button variant="ghost" size="icon-sm" disabled={!back} onClick={() => traverse("back")}>
@@ -78,7 +78,7 @@ export function TitleStrip() {
       <Labelled label={t`Toggle Sidebar`}>
         <SidebarTrigger />
       </Labelled>
-      <UpdateVersion className="ml-auto min-w-0 shrink mac:md:ml-1" />
+      <UpdateVersion className="ml-auto min-w-0 shrink mac:md:ml-1 mac:md:max-w-20" />
     </div>
   );
 }

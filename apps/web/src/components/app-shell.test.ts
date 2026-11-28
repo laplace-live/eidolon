@@ -1,11 +1,11 @@
-// A page has no row the window drags by: the desktop app's strip, above the frame the page scrolls
-// in, stands in for the title bar, and an error there gets no strip of its own. Setup, outside the
+// A page has no row the window drags by: the desktop app's strip at the window's top stands in for
+// the title bar, and an error in the frame gets no strip of its own. Setup, outside the
 // frame, scrolls below its own header, so no scrollbar runs under Windows' caption buttons, which
 // take a press over them. Rendered to markup, with the macros stubbed.
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement, type FunctionComponent, type ReactNode } from "react";
+import { createElement, type FunctionComponent, type ReactNode, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { Route, Router, type RouterOptions, Switch } from "wouter";
@@ -13,10 +13,11 @@ import { createBrowserHistory } from "@/lib/navigation";
 import { mountFakeDom } from "@/test/fake-dom";
 import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
+let mobileViewport = false;
 vi.doMock("@lingui/core/macro", linguiMacro);
 vi.doMock("@lingui/react/macro", linguiReactMacro);
 // Their stores have no server snapshot, and neither a phone's sheet nor the theme is checked here.
-vi.doMock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.doMock("@/hooks/use-mobile", () => ({ useIsMobile: () => mobileViewport }));
 vi.doMock("@/components/preferences", () => ({
   LanguageSwitch: () => null,
   ThemeMenu: () => null,
@@ -119,6 +120,7 @@ test("an error in the frame gets no drag strip below the title strip, and one ou
   try {
     const inside = mounted.container.innerHTML;
     expect(inside).toContain("Something went wrong");
+    expect(inside).toContain("mac:md:pt-[calc(var(--strip)+1.5rem)]");
     const rows = [...inside.matchAll(/<[^>]*data-window-drag[^>]*>/g)].map((row) => row[0]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toContain("data-title-strip");
@@ -147,6 +149,7 @@ test("an error in the frame gets no drag strip below the title strip, and one ou
     ),
   );
   expect(outside).toContain("data-window-drag");
+  expect(outside).not.toContain("mac:md:pt-[calc(var(--strip)+1.5rem)]");
 });
 
 test("the frame renders a resizable sidebar panel group with a separator instead of a toggle rail", () => {
@@ -195,5 +198,61 @@ test("the frame renders a resizable sidebar panel group with a separator instead
     expect(widened).toContain("--sidebar-current-width:320px");
   } finally {
     vi.unstubAllGlobals();
+  }
+});
+
+test("crossing the mobile breakpoint keeps the active route subtree mounted", async () => {
+  const i18n = setupI18n({ locale: "en", messages: { en: {} } });
+  const history = createBrowserHistory(null);
+  let mounts = 0;
+  let rerenderShell: (() => void) | null = null;
+  const Child = () => {
+    useState(() => {
+      mounts++;
+      return 0;
+    });
+    return createElement("p", null, "Draft alive");
+  };
+  const Probe = () => {
+    const [, setTick] = useState(0);
+    rerenderShell = () => setTick((n) => n + 1);
+    return createElement(AppShell, null, createElement(Child));
+  };
+  mobileViewport = false;
+  const mounted = await mountFakeDom(
+    createElement(
+      I18nProvider,
+      { i18n },
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(
+          TooltipProvider,
+          null,
+          createElement(
+            Router as FunctionComponent<RouterOptions>,
+            { hook: history.hook, searchHook: history.searchHook },
+            createElement(Probe),
+          ),
+        ),
+      ),
+    ),
+  );
+  try {
+    expect(mounts).toBe(1);
+    expect(mounted.container.innerHTML).toContain('id="sidebar-panel"');
+    mobileViewport = true;
+    await mounted.act(() => rerenderShell?.());
+    expect(mounts).toBe(1);
+    expect(mounted.container.innerHTML).not.toContain('id="sidebar-panel"');
+    expect(mounted.container.innerHTML).toContain("Draft alive");
+    mobileViewport = false;
+    await mounted.act(() => rerenderShell?.());
+    expect(mounts).toBe(1);
+    expect(mounted.container.innerHTML).toContain('id="sidebar-panel"');
+  } finally {
+    mobileViewport = false;
+    history.dispose();
+    await mounted.unmount();
   }
 });

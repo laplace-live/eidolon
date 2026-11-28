@@ -6,7 +6,7 @@ import { Link, useLocation, useSearch } from "wouter";
 import { LockedScreen } from "@/components/locked-screen";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { WindowDragStrip } from "@/components/window-drag-strip";
+import { useBelowTitleStrip, WindowDragStrip } from "@/components/window-drag-strip";
 import {
   activeSubspaceServer,
   subspaceQuery,
@@ -16,6 +16,7 @@ import { ApiError, call, errorDetail } from "@/lib/api";
 import { toastError } from "@/lib/feedback";
 import { errorMessage } from "@/lib/labels";
 import { useOnNavigate } from "@/lib/navigation";
+import { cn } from "@/lib/utils";
 
 interface ErrorBoundaryProps {
   readonly resetKey: string;
@@ -147,6 +148,7 @@ export function RouteError({
   const resolved = status ?? (error instanceof ApiError ? error.status : null);
   // Error boundaries outside AppProviders (e.g., standalone tests) may lack QueryClientProvider.
   const hasQueryClient = useContext(QueryClientContext) !== undefined;
+  const belowStrip = useBelowTitleStrip();
   if (resolved === 401) {
     return <LockedScreen expired={false} />;
   }
@@ -154,7 +156,12 @@ export function RouteError({
   return (
     <>
       <WindowDragStrip />
-      <div className="mx-auto flex max-w-lg flex-col gap-4 p-6">
+      <div
+        className={cn(
+          "mx-auto flex max-w-lg flex-col gap-4 p-6",
+          belowStrip && "mac:md:pt-[calc(var(--strip)+1.5rem)]",
+        )}
+      >
         <Alert variant="destructive">
           <AlertTitle>
             {resolved === 404 ? t`This page doesn't exist.` : t`Something went wrong`}

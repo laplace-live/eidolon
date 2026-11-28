@@ -36,13 +36,19 @@ function ResizableHandle({
   );
 }
 
+const useGroupRef = ResizablePrimitive.useGroupRef;
+const useIsResizing = ResizablePrimitive.useIsResizing;
 const usePanelRef = ResizablePrimitive.usePanelRef;
+type GroupImperativeHandle = ResizablePrimitive.GroupImperativeHandle;
 type PanelImperativeHandle = ResizablePrimitive.PanelImperativeHandle;
 
 export {
+  type GroupImperativeHandle,
   type PanelImperativeHandle,
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
+  useGroupRef,
+  useIsResizing,
   usePanelRef,
 };
