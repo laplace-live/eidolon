@@ -1,5 +1,15 @@
 # @laplace.live/eidolon
 
+## 0.25.0
+
+### Minor Changes
+
+- ab16a1f: Make sidebar width resizable with double-click reset
+
+### Patch Changes
+
+- 4f0a376: Remove the left accent bar from highlighted list rows
+
 ## 0.24.0
 
 ### Minor Changes
