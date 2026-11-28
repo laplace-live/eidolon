@@ -249,3 +249,5 @@ apps/web/dist/
 
 # The status `pnpm run version` hands scripts/changelog.ts, which deletes it once read.
 .changeset/.status.json
+
+references/
