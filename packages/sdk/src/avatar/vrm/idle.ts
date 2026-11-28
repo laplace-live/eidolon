@@ -2,6 +2,9 @@
 // relaxed finger curl on the normalized humanoid, seeded auto-blink, and chest breathing sway.
 import { type VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
 import { MathUtils, Quaternion, Vector3 } from "three";
+import { nextBlinkSeed } from "../motions.ts";
+
+export { nextBlinkSeed };
 
 const BLINK_MIN_MS = 2000;
 const BLINK_MAX_MS = 6000;
@@ -31,14 +34,6 @@ const RELAXED_BEND = [
   [18, 26, 14],
   [22, 30, 16],
 ] as const;
-
-let nextSeed = 0;
-
-export function nextBlinkSeed(): number {
-  nextSeed = (nextSeed + 1) >>> 0;
-  const mixed = ((Math.random() * 0x1_0000_0000) ^ Math.imul(nextSeed, 0x9e37_79b1)) >>> 0;
-  return mixed || 1;
-}
 
 function seededRandom(seed: number): () => number {
   let state = seed >>> 0 || 1;
@@ -126,11 +121,10 @@ export class VrmIdle {
     this.#seed = seed >>> 0;
     this.#rand = seededRandom(this.#seed);
     this.#blinkAt = nextBlinkInterval(this.#rand());
-    this.applyRestPose();
+    this.#applyRestPose();
   }
 
-  /** Drops the arms out of T-pose into an A-pose and curls the fingers onto their rest pose. */
-  applyRestPose(): void {
+  #applyRestPose(): void {
     const humanoid = this.#vrm.humanoid;
     const drop = specAxisSign(this.#vrm) * -A_POSE_ARM_Z;
     humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftUpperArm)?.rotation.set(0, 0, drop);

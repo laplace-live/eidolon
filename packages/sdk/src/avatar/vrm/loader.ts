@@ -9,6 +9,7 @@ import {
   VRMExpressionMaterialColorBind,
   VRMExpressionMorphTargetBind,
   VRMExpressionTextureTransformBind,
+  VRMHumanBoneName,
   VRMLoaderPlugin,
   VRMMetaLoaderPlugin,
   VRMUtils,
@@ -32,8 +33,7 @@ import {
   Texture,
   type Wrapping,
 } from "three";
-import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { DRACO_GLTF_CONFIG, DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import type { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import {
   type GLTF,
   GLTFLoader,
@@ -42,68 +42,15 @@ import {
 } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { avatarErrorOf, type ModelInventory } from "../model.ts";
 import {
+  cleanText,
   embeddedImageMime,
   hoistPrimitiveTargetNames,
-  inspectVrm,
   isRecord,
-  meshNodeParts,
+  isSafeExpressionName,
+  parseVrm,
   readOutfitExpressions,
+  VRM1_PRESETS,
 } from "./inspect.ts";
-
-const ARKIT_SHAPES = [
-  "browDownLeft",
-  "browDownRight",
-  "browInnerUp",
-  "browOuterUpLeft",
-  "browOuterUpRight",
-  "cheekPuff",
-  "cheekSquintLeft",
-  "cheekSquintRight",
-  "eyeBlinkLeft",
-  "eyeBlinkRight",
-  "eyeLookDownLeft",
-  "eyeLookDownRight",
-  "eyeLookInLeft",
-  "eyeLookInRight",
-  "eyeLookOutLeft",
-  "eyeLookOutRight",
-  "eyeLookUpLeft",
-  "eyeLookUpRight",
-  "eyeSquintLeft",
-  "eyeSquintRight",
-  "eyeWideLeft",
-  "eyeWideRight",
-  "jawForward",
-  "jawLeft",
-  "jawOpen",
-  "jawRight",
-  "mouthClose",
-  "mouthDimpleLeft",
-  "mouthDimpleRight",
-  "mouthFrownLeft",
-  "mouthFrownRight",
-  "mouthFunnel",
-  "mouthLeft",
-  "mouthLowerDownLeft",
-  "mouthLowerDownRight",
-  "mouthPressLeft",
-  "mouthPressRight",
-  "mouthPucker",
-  "mouthRight",
-  "mouthRollLower",
-  "mouthRollUpper",
-  "mouthShrugLower",
-  "mouthShrugUpper",
-  "mouthSmileLeft",
-  "mouthSmileRight",
-  "mouthStretchLeft",
-  "mouthStretchRight",
-  "mouthUpperUpLeft",
-  "mouthUpperUpRight",
-  "noseSneerLeft",
-  "noseSneerRight",
-  "tongueOut",
-] as const;
 
 const WEBGL_WRAPPINGS: Readonly<Record<number, Wrapping>> = {
   33071: ClampToEdgeWrapping,
@@ -125,11 +72,23 @@ const WEBGL_MIN_FILTERS: Readonly<Record<number, MinificationTextureFilter>> = {
   9987: LinearMipmapLinearFilter,
 };
 
-let dracoLoader: DRACOLoader | null = null;
+const CANONICAL_VRM0_BONES = new Map<string, string>(
+  [...Object.values(VRMHumanBoneName), "leftThumbIntermediate", "rightThumbIntermediate"].map(
+    (name) => [name.toLowerCase(), name],
+  ),
+);
 
-function sharedDracoLoader(): DRACOLoader {
-  dracoLoader ??= new DRACOLoader().setDecoderPath(DRACO_GLTF_CONFIG);
-  return dracoLoader;
+let dracoLoaderPromise: Promise<DRACOLoader> | null = null;
+
+function sharedDracoLoader(): Promise<DRACOLoader> {
+  dracoLoaderPromise ??= import("three/examples/jsm/loaders/DRACOLoader.js").then(
+    ({ DRACO_GLTF_CONFIG, DRACOLoader: Loader }) => new Loader().setDecoderPath(DRACO_GLTF_CONFIG),
+    (error) => {
+      dracoLoaderPromise = null;
+      throw avatarErrorOf(error, "runtime");
+    },
+  );
+  return dracoLoaderPromise;
 }
 
 function mimeTypeOf(bytes: Uint8Array, declared: unknown): string {
@@ -138,14 +97,20 @@ function mimeTypeOf(bytes: Uint8Array, declared: unknown): string {
     : (embeddedImageMime(bytes) ?? "image/png");
 }
 
-function embeddedTexturePlugin(parser: GLTFParser, bitmaps: ImageBitmap[]): GLTFLoaderPlugin {
-  const decoded = new Map<number, Promise<ImageBitmap | null>>();
+function embeddedTexturePlugin(
+  parser: GLTFParser,
+  bin: Uint8Array | null,
+  bitmaps: ImageBitmap[],
+): GLTFLoaderPlugin {
+  const baseTextures = new Map<number, Promise<Texture>>();
   return {
-    name: "EidolonEmbeddedTextures",
+    // Replaces GLTFLoader's built-in EXT_texture_webp plugin, which fetches blob: URLs blocked by CSP.
+    name: "EXT_texture_webp",
     async loadTexture(textureIndex: number): Promise<Texture> {
       const json = parser.json as unknown as Record<string, unknown>;
       const textures = Array.isArray(json.textures) ? json.textures : [];
       const images = Array.isArray(json.images) ? json.images : [];
+      const views = Array.isArray(json.bufferViews) ? json.bufferViews : [];
       const samplers = Array.isArray(json.samplers) ? json.samplers : [];
       const textureDef = textures[textureIndex];
       if (!isRecord(textureDef)) throw new Error(`Missing texture ${textureIndex}`);
@@ -155,34 +120,40 @@ function embeddedTexturePlugin(parser: GLTFParser, bitmaps: ImageBitmap[]): GLTF
           : null;
       const sourceIndex = typeof webpExt?.source === "number" ? webpExt.source : textureDef.source;
       if (typeof sourceIndex !== "number") throw new Error(`Texture ${textureIndex} has no image`);
-      const imageDef = images[sourceIndex];
-      if (!isRecord(imageDef) || typeof imageDef.bufferView !== "number") {
-        throw new Error(`Image ${sourceIndex} has no embedded bufferView`);
-      }
-      const viewIndex = imageDef.bufferView;
-      let pending = decoded.get(sourceIndex);
-      if (!pending) {
-        pending = (async () => {
-          const bufferView = (await parser.getDependency("bufferView", viewIndex)) as ArrayBuffer;
-          if (typeof createImageBitmap !== "function") return null;
-          const bytes = new Uint8Array(bufferView);
-          const blob = new Blob([bytes], { type: mimeTypeOf(bytes, imageDef.mimeType) });
-          const bitmap = await createImageBitmap(blob, {
-            premultiplyAlpha: "none",
-            colorSpaceConversion: "none",
-          });
-          bitmaps.push(bitmap);
-          return bitmap;
+      let basePending = baseTextures.get(sourceIndex);
+      if (!basePending) {
+        basePending = (async () => {
+          const imageDef = images[sourceIndex];
+          if (!isRecord(imageDef) || typeof imageDef.bufferView !== "number" || bin === null) {
+            throw new Error(`Image ${sourceIndex} has no embedded bufferView`);
+          }
+          const bv = views[imageDef.bufferView];
+          if (!isRecord(bv) || typeof bv.byteLength !== "number") {
+            throw new Error(`Malformed bufferView for image ${sourceIndex}`);
+          }
+          const offset = (bv.byteOffset as number | undefined) ?? 0;
+          const slice = bin.subarray(offset, offset + bv.byteLength);
+          const base = new Texture();
+          if (typeof createImageBitmap === "function") {
+            const copy = new Uint8Array(slice.byteLength);
+            copy.set(slice);
+            const blob = new Blob([copy], { type: mimeTypeOf(slice, imageDef.mimeType) });
+            const bitmap = await createImageBitmap(blob, {
+              premultiplyAlpha: "none",
+              colorSpaceConversion: "none",
+            });
+            bitmaps.push(bitmap);
+            base.image = bitmap;
+            base.flipY = false;
+            base.needsUpdate = true;
+          }
+          return base;
         })();
-        decoded.set(sourceIndex, pending);
+        baseTextures.set(sourceIndex, basePending);
       }
-      const bitmap = await pending;
-      const texture = new Texture();
-      if (bitmap) {
-        texture.image = bitmap;
-        texture.flipY = false;
-        texture.needsUpdate = true;
-      }
+      const base = await basePending;
+      const texture = base.clone();
+      if (base.image) texture.needsUpdate = true;
       if (typeof textureDef.name === "string") texture.name = textureDef.name;
       const sampler =
         typeof textureDef.sampler === "number" && isRecord(samplers[textureDef.sampler])
@@ -191,6 +162,8 @@ function embeddedTexturePlugin(parser: GLTFParser, bitmaps: ImageBitmap[]): GLTF
       texture.magFilter = WEBGL_MAG_FILTERS[sampler?.magFilter as number] ?? LinearFilter;
       texture.minFilter =
         WEBGL_MIN_FILTERS[sampler?.minFilter as number] ?? LinearMipmapLinearFilter;
+      texture.generateMipmaps =
+        texture.minFilter !== NearestFilter && texture.minFilter !== LinearFilter;
       texture.wrapS = WEBGL_WRAPPINGS[sampler?.wrapS as number] ?? RepeatWrapping;
       texture.wrapT = WEBGL_WRAPPINGS[sampler?.wrapT as number] ?? RepeatWrapping;
       parser.associations.set(texture, { textures: textureIndex });
@@ -205,7 +178,7 @@ function acceptedLicenseUrls(json: unknown): string[] {
   const ext = isRecord(json) && isRecord(json.extensions) ? json.extensions : null;
   const v1 = ext && isRecord(ext.VRMC_vrm) ? ext.VRMC_vrm : null;
   const meta = v1 && isRecord(v1.meta) ? v1.meta : null;
-  const url = typeof meta?.licenseUrl === "string" ? meta.licenseUrl : null;
+  const url = typeof meta?.licenseUrl === "string" && meta.licenseUrl ? meta.licenseUrl : null;
   return url && url !== DEFAULT_VRM1_LICENSE ? [DEFAULT_VRM1_LICENSE, url] : [DEFAULT_VRM1_LICENSE];
 }
 
@@ -215,20 +188,71 @@ function vrmCompatPlugin(parser: GLTFParser): GLTFLoaderPlugin {
     beforeRoot() {
       hoistPrimitiveTargetNames(parser.json);
       const raw = parser.json as unknown as Record<string, unknown>;
-      if (isRecord(raw.extensions)) {
-        const used = Array.isArray(raw.extensionsUsed) ? [...raw.extensionsUsed] : [];
-        for (const key of ["VRMC_vrm", "VRM", "VRMC_springBone", "VRMC_node_constraint"]) {
-          if (isRecord(raw.extensions[key]) && !used.includes(key)) used.push(key);
+      if (!isRecord(raw.extensions)) return null;
+      const used = Array.isArray(raw.extensionsUsed) ? [...raw.extensionsUsed] : [];
+      for (const key of ["VRMC_vrm", "VRM", "VRMC_springBone", "VRMC_node_constraint"]) {
+        if (isRecord(raw.extensions[key]) && !used.includes(key)) used.push(key);
+      }
+      raw.extensionsUsed = used;
+
+      if (isRecord(raw.extensions.VRMC_vrm)) {
+        const v1 = raw.extensions.VRMC_vrm;
+        if (!isRecord(v1.meta)) {
+          v1.meta = { name: "", authors: [], licenseUrl: DEFAULT_VRM1_LICENSE };
+        } else if (typeof v1.meta.licenseUrl !== "string" || !v1.meta.licenseUrl) {
+          v1.meta.licenseUrl = DEFAULT_VRM1_LICENSE;
         }
-        raw.extensionsUsed = used;
-        if (isRecord(raw.extensions.VRMC_vrm) && !isRecord(raw.extensions.VRMC_vrm.meta)) {
-          raw.extensions.VRMC_vrm.meta = {
-            name: "",
-            authors: [],
-            licenseUrl: DEFAULT_VRM1_LICENSE,
-          };
-        } else if (isRecord(raw.extensions.VRM) && !isRecord(raw.extensions.VRM.meta)) {
-          raw.extensions.VRM.meta = {};
+        if (isRecord(v1.expressions)) {
+          if (isRecord(v1.expressions.preset)) {
+            const preset = Object.create(null) as Record<string, unknown>;
+            for (const [key, def] of Object.entries(v1.expressions.preset)) {
+              if (isSafeExpressionName(key) && VRM1_PRESETS.has(key) && isRecord(def)) {
+                preset[key] = def;
+              }
+            }
+            v1.expressions.preset = preset;
+          }
+          if (isRecord(v1.expressions.custom)) {
+            const custom = Object.create(null) as Record<string, unknown>;
+            for (const [key, def] of Object.entries(v1.expressions.custom)) {
+              const clean = cleanText(key);
+              if (
+                isSafeExpressionName(clean) &&
+                !VRM1_PRESETS.has(clean) &&
+                isRecord(def) &&
+                !(clean in custom)
+              ) {
+                custom[clean] = def;
+              }
+            }
+            v1.expressions.custom = custom;
+          }
+        }
+      } else if (isRecord(raw.extensions.VRM)) {
+        const v0 = raw.extensions.VRM;
+        if (!isRecord(v0.meta)) v0.meta = {};
+        if (isRecord(v0.humanoid) && Array.isArray(v0.humanoid.humanBones)) {
+          for (const entry of v0.humanoid.humanBones) {
+            if (!isRecord(entry) || typeof entry.bone !== "string") continue;
+            const canonical = CANONICAL_VRM0_BONES.get(entry.bone.toLowerCase());
+            if (canonical) entry.bone = canonical;
+          }
+        }
+        if (isRecord(v0.blendShapeMaster) && Array.isArray(v0.blendShapeMaster.blendShapeGroups)) {
+          v0.blendShapeMaster.blendShapeGroups = v0.blendShapeMaster.blendShapeGroups.filter(
+            (group) => {
+              if (!isRecord(group)) return false;
+              if (typeof group.presetName === "string") {
+                group.presetName = cleanText(group.presetName).toLowerCase();
+              }
+              if (typeof group.name === "string") {
+                const clean = cleanText(group.name);
+                if (clean && !isSafeExpressionName(clean)) return false;
+                group.name = clean;
+              }
+              return true;
+            },
+          );
         }
       }
       return null;
@@ -244,21 +268,51 @@ function ensureExpressionManager(vrm: VRM): VRMExpressionManager {
   return vrm.expressionManager!;
 }
 
+interface MaterialRest {
+  readonly material: Material;
+  readonly opacity: number;
+  readonly transparent: boolean;
+  readonly depthWrite: boolean;
+}
+
 class OutfitOpacityBind implements VRMExpressionBind {
-  readonly #materials: readonly { readonly material: Material; readonly rest: number }[];
+  readonly #materials: readonly MaterialRest[];
 
   constructor(materials: readonly Material[]) {
-    this.#materials = materials.map((material) => ({ material, rest: material.opacity }));
+    this.#materials = materials.map((material) => ({
+      material,
+      opacity: material.opacity,
+      transparent: material.transparent,
+      depthWrite: material.depthWrite,
+    }));
   }
 
   applyWeight(weight: number): void {
-    for (const { material, rest } of this.#materials) {
-      material.opacity = Math.min(material.opacity, rest * (1 - weight));
+    if (!(weight > 0)) return;
+    for (const rest of this.#materials) {
+      const { material } = rest;
+      const next = Math.min(material.opacity, rest.opacity * (1 - weight));
+      material.opacity = next;
+      if (next < 1) {
+        if (!material.transparent) {
+          material.transparent = true;
+          material.needsUpdate = true;
+        }
+        material.depthWrite = false;
+      }
     }
   }
 
   clearAppliedWeight(): void {
-    for (const { material, rest } of this.#materials) material.opacity = rest;
+    for (const rest of this.#materials) {
+      const { material } = rest;
+      material.opacity = rest.opacity;
+      material.depthWrite = rest.depthWrite;
+      if (material.transparent !== rest.transparent) {
+        material.transparent = rest.transparent;
+        material.needsUpdate = true;
+      }
+    }
   }
 }
 
@@ -289,7 +343,11 @@ class MorphOffsetBind implements VRMExpressionBind {
   }
 }
 
-function ownedMaterials(roots: readonly Object3D[], cloned: Map<Mesh, Material[]>): Material[] {
+function ownedMaterials(
+  roots: readonly Object3D[],
+  cloned: Map<Mesh, Material[]>,
+  clonesByOriginal: Map<Material, Material[]>,
+): Material[] {
   const owned: Material[] = [];
   for (const object of roots) {
     object.traverse((child) => {
@@ -301,7 +359,9 @@ function ownedMaterials(roots: readonly Object3D[], cloned: Map<Mesh, Material[]
       }
       const list = (Array.isArray(child.material) ? child.material : [child.material]).map((m) => {
         const copy = m.clone();
-        copy.transparent = true;
+        const group = clonesByOriginal.get(m);
+        if (group) group.push(copy);
+        else clonesByOriginal.set(m, [copy]);
         return copy;
       });
       child.material = Array.isArray(child.material) ? list : list[0]!;
@@ -312,6 +372,49 @@ function ownedMaterials(roots: readonly Object3D[], cloned: Map<Mesh, Material[]
   return owned;
 }
 
+function retargetClonedMaterials(vrm: VRM, clonesByOriginal: Map<Material, Material[]>): void {
+  if (clonesByOriginal.size === 0) return;
+  const liveMaterials = new Set<Material>();
+  vrm.scene.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    const list = Array.isArray(object.material) ? object.material : [object.material];
+    for (const mat of list) if (mat) liveMaterials.add(mat);
+  });
+
+  for (const expression of vrm.expressionManager?.expressions ?? []) {
+    for (const bind of [...expression.binds]) {
+      if (!(bind instanceof VRMExpressionMaterialColorBind)) continue;
+      const clones = clonesByOriginal.get(bind.material);
+      if (!clones) continue;
+      for (const copy of clones) {
+        expression.addBind(
+          new VRMExpressionMaterialColorBind({
+            material: copy,
+            type: bind.type,
+            targetValue: bind.targetValue.clone(),
+            targetAlpha: bind.targetAlpha,
+          }),
+        );
+      }
+      if (!liveMaterials.has(bind.material)) expression.deleteBind(bind);
+    }
+  }
+
+  if (vrm.materials) {
+    const kept = vrm.materials.filter((mat) => liveMaterials.has(mat as unknown as Material));
+    const have = new Set<unknown>(kept);
+    for (const clones of clonesByOriginal.values()) {
+      for (const copy of clones) {
+        if (!have.has(copy)) {
+          have.add(copy);
+          kept.push(copy as unknown as NonNullable<VRM["materials"]>[number]);
+        }
+      }
+    }
+    vrm.materials.splice(0, vrm.materials.length, ...kept);
+  }
+}
+
 function registerOutfitExpressions(
   vrm: VRM,
   rawJson: Record<string, unknown>,
@@ -320,25 +423,31 @@ function registerOutfitExpressions(
   const extensions = isRecord(rawJson.extensions) ? rawJson.extensions : null;
   if (!extensions || !isRecord(extensions.LAPLACE_outfit)) return;
   const rawNodes = Array.isArray(rawJson.nodes) ? rawJson.nodes : [];
-  // GLTFLoader sanitizes Object3D.name (stripping "." and turning spaces into "_"), so resolve
-  // against raw glTF node names first to match inspectVrm/checkVrm.
-  const nodesByName = (name: string): Object3D[] => {
-    const matched: Object3D[] = [];
-    for (const [index, entry] of rawNodes.entries()) {
-      const node = gltfNodes[index];
-      if (node && isRecord(entry) && entry.name === name) matched.push(node);
-    }
-    if (matched.length > 0) return matched;
+  // GLTFLoader sanitizes Object3D.name (stripping "." and turning spaces into "_"), so index raw
+  // glTF node names first to match inspectVrm/checkVrm.
+  const rawByName = new Map<string, Object3D[]>();
+  for (const [index, entry] of rawNodes.entries()) {
+    const node = gltfNodes[index];
+    if (!node || !isRecord(entry) || typeof entry.name !== "string") continue;
+    const list = rawByName.get(entry.name);
+    if (list) list.push(node);
+    else rawByName.set(entry.name, [node]);
+  }
+  const nodesByName = (name: string): readonly Object3D[] => {
+    const matched = rawByName.get(name);
+    if (matched && matched.length > 0) return matched;
     const fallback = vrm.scene.getObjectByName(name);
     return fallback ? [fallback] : [];
   };
   const cloned = new Map<Mesh, Material[]>();
+  const clonesByOriginal = new Map<Material, Material[]>();
   for (const def of readOutfitExpressions(extensions.LAPLACE_outfit)) {
-    if (vrm.expressionManager?.getExpression(def.name) != null) continue;
+    const existingMap = vrm.expressionManager?.expressionMap;
+    if (existingMap && Object.hasOwn(existingMap, def.name)) continue;
     const binds: VRMExpressionBind[] = [];
     const materials: Material[] = [];
     for (const target of def.hide) {
-      materials.push(...ownedMaterials(nodesByName(target), cloned));
+      materials.push(...ownedMaterials(nodesByName(target), cloned, clonesByOriginal));
     }
     if (materials.length > 0) binds.push(new OutfitOpacityBind(materials));
     for (const morph of def.morphs) {
@@ -358,11 +467,18 @@ function registerOutfitExpressions(
     for (const bind of binds) expression.addBind(bind);
     ensureExpressionManager(vrm).registerExpression(expression);
   }
-  const clones = [...cloned.values()].flat();
-  vrm.materials?.push(...(clones as unknown as NonNullable<VRM["materials"]>));
+  retargetClonedMaterials(vrm, clonesByOriginal);
 }
 
-function registerMorphExpressions(vrm: VRM): void {
+function registerJawMorphExpression(vrm: VRM): void {
+  const exprMap = vrm.expressionManager?.expressionMap ?? {};
+  const hasBoundExpr = (lower: string): boolean =>
+    Object.entries(exprMap).some(
+      ([name, expr]) =>
+        Object.hasOwn(exprMap, name) && name.toLowerCase() === lower && expr.binds.length > 0,
+    );
+  if (hasBoundExpr("aa") || hasBoundExpr("jawopen")) return;
+
   const meshes: [Mesh, Map<string, number>][] = [];
   vrm.scene.traverse((object) => {
     if (!(object instanceof Mesh) || !object.morphTargetDictionary) return;
@@ -376,34 +492,22 @@ function registerMorphExpressions(vrm: VRM): void {
       ),
     ]);
   });
-  const have = new Set(
-    Object.keys(vrm.expressionManager?.expressionMap ?? {}).map((name) => name.toLowerCase()),
-  );
-  const allNames = new Set([...have, ...meshes.flatMap(([, byLower]) => [...byLower.keys()])]);
-  const fullArkit = ARKIT_SHAPES.every((shape) => allNames.has(shape.toLowerCase()));
-  const register = (shape: string, lower: string) => {
-    if (have.has(lower)) return;
-    const expression = new VRMExpression(shape);
-    let count = 0;
+  for (const lower of ["jawopen", "mouthopen"] as const) {
+    const binds: VRMExpressionMorphTargetBind[] = [];
     for (const [mesh, byLower] of meshes) {
       const index = byLower.get(lower);
       if (index !== undefined) {
-        expression.addBind(
-          new VRMExpressionMorphTargetBind({ primitives: [mesh], index, weight: 1 }),
-        );
-        count++;
+        binds.push(new VRMExpressionMorphTargetBind({ primitives: [mesh], index, weight: 1 }));
       }
     }
-    if (count === 0) return;
-    have.add(lower);
+    if (binds.length === 0) continue;
+    const existing = vrm.expressionManager?.getExpression("jawOpen");
+    if (existing) vrm.expressionManager?.unregisterExpression(existing);
+    const expression = new VRMExpression("jawOpen");
+    for (const bind of binds) expression.addBind(bind);
     vrm.scene.add(expression);
     ensureExpressionManager(vrm).registerExpression(expression);
-  };
-  if (fullArkit) {
-    for (const shape of ARKIT_SHAPES) register(shape, shape.toLowerCase());
-  } else if (!have.has("aa")) {
-    register("jawOpen", "jawopen");
-    if (!have.has("jawopen")) register("jawOpen", "mouthopen");
+    return;
   }
 }
 
@@ -436,20 +540,7 @@ export function disposeVrmScene(root: Object3D | null, bitmaps: readonly ImageBi
       bitmap.close();
     } catch {}
   }
-  if (!root) return;
-  root.traverse((object) => {
-    if (!(object instanceof Mesh)) return;
-    const materials = Array.isArray(object.material) ? object.material : [object.material];
-    for (const material of materials) {
-      if (!material) continue;
-      for (const value of Object.values(material)) {
-        if (value instanceof Texture) {
-          (value.source?.data as { close?: () => void } | null)?.close?.();
-        }
-      }
-    }
-  });
-  VRMUtils.deepDispose(root);
+  if (root) VRMUtils.deepDispose(root);
 }
 
 export interface LoadedVrmScene {
@@ -462,7 +553,12 @@ export interface LoadedVrmScene {
 }
 
 export async function loadVrmScene(bytes: Uint8Array): Promise<LoadedVrmScene> {
-  const inventory = inspectVrm(bytes);
+  const { inventory, json: parsedJson, bin, parts } = parseVrm(bytes);
+  const usedExtensions = new Set(
+    Array.isArray(parsedJson.extensionsUsed)
+      ? parsedJson.extensionsUsed.filter((ext): ext is string => typeof ext === "string")
+      : [],
+  );
   const bitmaps: ImageBitmap[] = [];
   let gltf: GLTF | null = null;
   try {
@@ -476,8 +572,21 @@ export async function loadVrmScene(bytes: Uint8Array): Promise<LoadedVrmScene> {
           }),
         }),
     );
-    loader.register((parser) => embeddedTexturePlugin(parser, bitmaps));
-    loader.setDRACOLoader(sharedDracoLoader()).setMeshoptDecoder(MeshoptDecoder);
+    loader.register((parser) => embeddedTexturePlugin(parser, bin, bitmaps));
+    if (usedExtensions.has("KHR_draco_mesh_compression")) {
+      loader.setDRACOLoader(await sharedDracoLoader());
+    }
+    if (usedExtensions.has("EXT_meshopt_compression")) {
+      try {
+        const { MeshoptDecoder } = await import(
+          "three/examples/jsm/libs/meshopt_decoder.module.js"
+        );
+        await MeshoptDecoder.ready;
+        loader.setMeshoptDecoder(MeshoptDecoder);
+      } catch (error) {
+        throw avatarErrorOf(error, "runtime");
+      }
+    }
     const buffer =
       bytes.buffer instanceof ArrayBuffer &&
       bytes.byteOffset === 0 &&
@@ -495,7 +604,7 @@ export async function loadVrmScene(bytes: Uint8Array): Promise<LoadedVrmScene> {
     VRMUtils.combineSkeletons(gltf.scene);
     const rawJson = gltf.parser.json as unknown as Record<string, unknown>;
     const gltfNodes = (await gltf.parser.getDependencies("node")) as Object3D[];
-    registerMorphExpressions(vrm);
+    registerJawMorphExpression(vrm);
     registerOutfitExpressions(vrm, rawJson, gltfNodes);
     fadeMaterialExpressions(vrm);
 
@@ -513,7 +622,7 @@ export async function loadVrmScene(bytes: Uint8Array): Promise<LoadedVrmScene> {
     });
 
     const partNodes = new Map<string, Object3D>();
-    for (const part of meshNodeParts(rawJson)) {
+    for (const part of parts) {
       const node = gltfNodes[part.nodeIndex];
       if (node) partNodes.set(part.id, node);
     }

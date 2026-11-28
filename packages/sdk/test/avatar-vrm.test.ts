@@ -349,6 +349,42 @@ describe("inspectVrm", () => {
       fail(
         buildGlb({
           asset: { version: "2.0" },
+          extensions: { VRMC_vrm: { humanoid: { humanBones: {} } } },
+        }),
+      ),
+    ).toMatch(/specVersion/);
+    expect(
+      fail(
+        buildGlb(
+          {
+            asset: { version: "2.0" },
+            buffers: [{ byteLength: 4 }],
+            bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 4 }],
+            accessors: [
+              {
+                componentType: 5126,
+                type: "SCALAR",
+                bufferView: 0,
+                byteOffset: -100_000,
+                count: 1,
+              },
+            ],
+            animations: [{ samplers: [{ input: 0 }] }],
+            extensions: {
+              VRMC_vrm: {
+                specVersion: "1.0",
+                humanoid: { humanBones: {} },
+              },
+            },
+          },
+          new Uint8Array([0, 0, 0, 0]),
+        ),
+      ),
+    ).toMatch(/missing required bones/);
+    expect(
+      fail(
+        buildGlb({
+          asset: { version: "2.0" },
           extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: {} } } },
         }),
       ),
@@ -432,9 +468,36 @@ describe("VrmModel", () => {
       hiddenParts: ["袖子.001"],
     });
     model.mouth(0.9);
+
+    // Rest head bounds before playing Idle (hips at y = 0.90).
+    model.update(0);
+    const restHead = model.bounds("HitAreaHead")!;
+    expect(restHead).not.toBeNull();
+
+    // Layer 0 Idle clip translates hips upward (0.90 -> 0.92 over 1.5 s), moving HitAreaHead up
+    // on the 2048² virtual canvas without humanoid.update() wiping out raw bone keyframes.
+    model.lookAt(0.5, 0.4);
     model.play("anim:0", 0, { loop: true });
-    model.advance(0.5);
-    model.update(1 / 60);
+    model.advance(0.75);
+    const midHead = model.bounds("HitAreaHead")!;
+    expect(midHead.y0).toBeLessThan(restHead.y0 - 2);
+
+    // Procedural spine/chest rotations stay bounded across 120 frames with clip + gaze + breath.
+    const settledX = midHead.x0;
+    for (let i = 0; i < 120; i++) model.update(1 / 60);
+    const afterFrames = model.bounds("HitAreaHead")!;
+    expect(Math.abs(afterFrames.x0 - settledX)).toBeLessThan(30);
+
+    // Playing the same clip once on layer 2 must not kill layer 0's loop when layer 2 finishes.
+    model.play("anim:0", 2, { priority: 2 });
+    model.update(1.6);
+    model.play(null, 0);
+    model.update(0);
+    model.play("anim:0", 0, { loop: true });
+    model.play("anim:0", 2, { priority: 2 });
+    model.update(1.6);
+    model.update(0.75);
+    expect(model.bounds("HitAreaHead")!.y0).toBeLessThan(restHead.y0 - 2);
 
     const frames: ((now: number) => void)[] = [];
     const stage = new AvatarStage(canvas, {
@@ -684,6 +747,60 @@ describe("VrmModel", () => {
     expect(model.hitTest(headX, headY)).toBe("HitAreaHead");
     expect(model.hitTest(torsoX, torsoY)).toBe("HitAreaBody");
 
+    model.dispose();
+  });
+
+  test("handles EXT_texture_webp without blob: fetches and partial VRMC_vrm.meta without licenseUrl", async () => {
+    // Minimal 1x1 lossless WebP container header + VP8L chunk
+    const tinyWebp = Uint8Array.from([
+      0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38,
+      0x4c, 0x0d, 0x00, 0x00, 0x00, 0x2f, 0x00, 0x00, 0x00, 0x10, 0x07, 0x10, 0x11, 0x11, 0x88,
+      0x88, 0xfe, 0x07, 0x00,
+    ]);
+    const boneNodes = REQUIRED_BONES.map(([name, translation, children]) => ({
+      name,
+      translation: [...translation],
+      ...(children.length > 0 ? { children: [...children] } : {}),
+    }));
+    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const glb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: tinyWebp.byteLength }],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: tinyWebp.byteLength }],
+        images: [{ bufferView: 0, mimeType: "image/webp" }],
+        textures: [
+          { extensions: { EXT_texture_webp: { source: 0 } } },
+          { extensions: { EXT_texture_webp: { source: 0 } } },
+        ],
+        materials: [
+          {
+            name: "SharedAtlas",
+            pbrMetallicRoughness: { baseColorTexture: { index: 0 } },
+            emissiveTexture: { index: 1 },
+          },
+        ],
+        nodes: boneNodes,
+        scenes: [{ nodes: [0] }],
+        scene: 0,
+        extensionsUsed: ["VRMC_vrm", "EXT_texture_webp"],
+        extensionsRequired: ["EXT_texture_webp"],
+        extensions: {
+          VRMC_vrm: {
+            specVersion: "1.0",
+            // Partial meta omitting licenseUrl must be normalized by vrmCompatPlugin.
+            meta: { name: "WebpMetaModel", authors: ["Test"] },
+            humanoid: { humanBones },
+          },
+        },
+      },
+      tinyWebp,
+    );
+    const surface = fakeSurface();
+    const canvas = fakeCanvas(200, 200);
+    const model = await loadVrmModel(canvas, glb, { seed: 1, surface });
+    expect(model.inventory.textures).toBe(1);
+    model.update(0);
     model.dispose();
   });
 });

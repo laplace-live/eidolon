@@ -1025,7 +1025,7 @@ msgstr "生气"
 
 #: src/features/studio/model-list.tsx
 msgid "Animated 2D PSD2Live and 3D VRM models of her. The one you make active is how she looks."
-msgstr "她的 2D PSD2Live 与 3D VRM 动态模型。设为启用的那一个就是她的外观。"
+msgstr "她的 2D PSD2Live 与 3D VRM 动态模型。设为当前形象的那个，就是她的样子。"
 
 #: src/components/settings-form/labels.ts
 msgid "Anonymous Calls per Window"

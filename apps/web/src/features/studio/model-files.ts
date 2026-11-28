@@ -50,7 +50,7 @@ export function modelFileProblem(file: Pick<File, "name" | "size">): "type" | "s
   return file.size > MAX_MODEL_BYTES ? "size" : null;
 }
 
-/** The one .p2lrt among a folder's files, by the paths the folder picker gives them. */
+/** The one .p2lrt or .vrm among a folder's files, by the paths the folder picker gives them. */
 export function pickFromFolder<F extends Pick<File, "name" | "webkitRelativePath">>(
   files: readonly F[],
 ): F | "none" | "several" {
@@ -158,9 +158,9 @@ async function inflated(data: Blob, size: number): Promise<Uint8Array<ArrayBuffe
 }
 
 /**
- * The one .p2lrt in a zip, such as PSD2Live's web export zipped, read from the zip's own file list
- * without unpacking anything else. An entry is never inflated past `limit`, nor past the size its
- * zip claims for it, so a zip built to unpack huge stops at once.
+ * The one .p2lrt or .vrm in a zip, such as PSD2Live's web export zipped, read from the zip's own
+ * file list without unpacking anything else. An entry is never inflated past `limit`, nor past the
+ * size its zip claims for it, so a zip built to unpack huge stops at once.
  */
 export async function p2lrtFromZip(
   zip: Blob,
@@ -227,8 +227,8 @@ async function chosen(files: readonly File[]): Promise<File | ModelFileProblem> 
 }
 
 /**
- * The .p2lrt to import from what was picked or dropped: one .p2lrt, one zip holding one, or the
- * files of a folder holding one; else why there is none.
+ * The .p2lrt or .vrm to import from what was picked or dropped: one model file, one zip holding
+ * one, or the files of a folder holding one; else why there is none.
  */
 export async function modelFileFrom(files: readonly File[]): Promise<File | ModelFileProblem> {
   try {
@@ -280,7 +280,7 @@ async function entriesIn(folder: FileSystemDirectoryEntry): Promise<FileSystemEn
   }
 }
 
-/** The .p2lrt files under what was dropped, each folder read all the way down. */
+/** The .p2lrt or .vrm files under what was dropped, each folder read all the way down. */
 async function modelEntries(dropped: readonly FileSystemEntry[]): Promise<FileSystemFileEntry[]> {
   const found: FileSystemFileEntry[] = [];
   const queue = [...dropped];
@@ -297,8 +297,8 @@ async function modelEntries(dropped: readonly FileSystemEntry[]): Promise<FileSy
 }
 
 /**
- * The .p2lrt to import from a drop: as from a picker, unless a folder is among what was dropped,
- * which is read for the one model under it, as the folder picker finds it.
+ * The .p2lrt or .vrm to import from a drop: as from a picker, unless a folder is among what was
+ * dropped, which is read for the one model under it, as the folder picker finds it.
  */
 export async function modelFileFromDrop(dropped: Dropped): Promise<File | ModelFileProblem> {
   const entries = dropped.entries.filter((entry) => entry !== null);

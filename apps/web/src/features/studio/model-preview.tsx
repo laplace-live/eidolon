@@ -222,7 +222,10 @@ export function ModelPreviewCard({
     current = {
       ...state,
       saved: model,
-      draft: model.sha256 === state.saved.sha256 ? rebased : keptDraft(rebased, model.inventory),
+      draft:
+        model.sha256 === state.saved.sha256
+          ? rebased
+          : keptDraft(rebased, model.inventory, { resetFraming: model.kind !== state.saved.kind }),
     };
     setState(current);
   }
