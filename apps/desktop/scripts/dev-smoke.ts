@@ -1315,6 +1315,7 @@ async function themeAndLanguage(driven: Driven, step: Step) {
       const lastControl = stripButtons.at(-1);
       const sidebarEl = document.querySelector('[data-slot="sidebar-container"]');
       const sidebar = sidebarEl?.getBoundingClientRect();
+      const handleEl = document.querySelector('[data-slot="resizable-handle"]');
       const card = document.querySelector('[data-slot="sidebar-inset"]')?.getBoundingClientRect();
       const header = document.querySelector("[data-main-header]");
       const headerRect = header?.getBoundingClientRect();
@@ -1330,11 +1331,12 @@ async function themeAndLanguage(driven: Driven, step: Step) {
       const rootScheme = rootStyle.colorScheme;
       const bodyBg = getComputedStyle(document.body).backgroundColor;
       const wrapperBg = wrapper == null ? "" : getComputedStyle(wrapper).backgroundColor;
-      const dividerTop = sidebarEl == null ? "" : getComputedStyle(sidebarEl, "::before").top;
+      const dividerTop = handleEl == null ? "" : getComputedStyle(handleEl, "::before").top;
       return {
         shell: document.documentElement.dataset.shell ?? null,
         sidebarState:
           document.querySelector('[data-slot="sidebar"]')?.getAttribute("data-state") ?? null,
+        storedWidth: localStorage.getItem("eidolon.sidebar.width"),
         rows: rows.length,
         below: rows.filter((row) => row.closest('[data-slot="sidebar"], main') !== null).length,
         strip: strip == null ? null : regionOf(strip),
@@ -1345,6 +1347,7 @@ async function themeAndLanguage(driven: Driven, step: Step) {
         sidebarTop: sidebar?.top ?? null,
         sidebarBottom: sidebar?.bottom ?? null,
         sidebarWidth: sidebar?.width ?? 0,
+        handleX: handleEl?.getBoundingClientRect().left ?? 0,
         dividerTop,
         cardTop: card?.top ?? null,
         cardRight: card?.right ?? null,
@@ -1477,17 +1480,58 @@ async function themeAndLanguage(driven: Driven, step: Step) {
   );
   await step.shot(page, "chrome-collapsed");
   await toggleSidebar.click();
-  await until(
+  const reexpanded = await until(
     "the re-expanded translucent chrome",
     async () => {
       const next = await readChrome();
       return next.sidebarState === "expanded" &&
         next.translucentWrapper &&
-        next.sidebarWidth > collapsed.sidebarWidth
+        Math.round(next.sidebarWidth) === Math.round(chrome.sidebarWidth)
         ? next
         : null;
     },
     5000,
+  );
+
+  const defaultWidth = Math.round(reexpanded.sidebarWidth);
+  const handleX = Math.round(reexpanded.handleX);
+  const handleY = Math.round(reexpanded.innerHeight / 2);
+  await page.mouse.click(handleX, handleY);
+  const afterSingleClick = await readChrome();
+  await page.mouse.move(handleX, handleY);
+  await page.mouse.down();
+  await page.mouse.move(handleX + 80, handleY, { steps: 6 });
+  await page.mouse.up();
+  const widened = await until(
+    "the widened sidebar",
+    async () => {
+      const next = await readChrome();
+      return Math.abs(Math.round(next.sidebarWidth) - (defaultWidth + 80)) <= 2 &&
+        next.storedWidth !== null
+        ? next
+        : null;
+    },
+    5000,
+  );
+  await step.shot(page, "chrome-resized");
+  await page.mouse.dblclick(Math.round(widened.handleX), handleY);
+  const reset = await until(
+    "double-click reset to default sidebar width",
+    async () => {
+      const next = await readChrome();
+      return Math.abs(Math.round(next.sidebarWidth) - defaultWidth) <= 1 &&
+        next.storedWidth === null
+        ? next
+        : null;
+    },
+    5000,
+  );
+  step.check(
+    "the sidebar separator ignores clicks, drags to resize, and double-clicks back to the default width",
+    afterSingleClick.sidebarState === "expanded" &&
+      Math.abs(Math.round(afterSingleClick.sidebarWidth) - defaultWidth) <= 1 &&
+      reset.sidebarState === "expanded",
+    `click=${afterSingleClick.sidebarState}@${Math.round(afterSingleClick.sidebarWidth)}px → drag=${Math.round(widened.sidebarWidth)}px (stored=${widened.storedWidth}) → dblclick=${Math.round(reset.sidebarWidth)}px (stored=${String(reset.storedWidth)})`,
   );
 
   // The strip's Back and Forward, through the app's own pages and over an unsaved edit.

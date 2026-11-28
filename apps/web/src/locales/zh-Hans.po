@@ -5344,6 +5344,10 @@ msgstr "重置取景"
 msgid "Reset Position"
 msgstr "重置位置"
 
+#: src/components/app-shell.tsx
+msgid "Resize Sidebar"
+msgstr "调整侧边栏宽度"
+
 #: src/features/home/readiness-labels.ts
 #: src/features/settings/notices.tsx
 #: src/features/settings/restart-button.tsx

@@ -400,8 +400,8 @@ app's second, with rules of its own.
   `FolderPolicy` after it.
 - **Chrome.** No system title bar, and an alpha-zero `#00000000` window background (never
   `transparent: true`, which would strip native shadows, corners and snap) so OS glass shows through
-  the web app's translucent frame ([web-app.md](web-app.md#in-the-desktop-app)): shell pages and
-  collapsed or standalone screens paint a solid `body` over it. On macOS, `hiddenInset`, the traffic
+  the web app's translucent frame ([web-app.md](web-app.md#in-the-desktop-app)), while shell pages
+  paint a solid `body` over it. On macOS, `hiddenInset`, the traffic
   lights at `{x: 16, y: 15}`, centred on the web app's 44 px strip as macOS 27 draws them, 14 px
   tall, `titleBarOverlay: true` (without which macOS publishes no `env(titlebar-area-*)` for the
   page's insets), and `vibrancy: "menu"`. On Windows, a hidden title bar under a transparent 44 px

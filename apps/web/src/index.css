@@ -297,11 +297,6 @@ html[data-shell] #root {
     background-color: transparent;
   }
 
-  /* Transition only the collapse ratio so theme switches flip --sidebar/--background immediately. */
-  [data-shell] [data-slot="sidebar-wrapper"] {
-    transition: --shell-collapse 200ms linear;
-  }
-
   /* Collapsed on macOS, the rail shares the page's solid ground; expanded, vibrancy/Mica shows through. */
   [data-shell="mac"] [data-slot="sidebar-wrapper"] {
     background-color: color-mix(
@@ -315,7 +310,7 @@ html[data-shell] #root {
     background-color: color-mix(in oklab, var(--sidebar) var(--shell-collapse), var(--shell-glass));
   }
 
-  [data-shell] [data-slot="sidebar-wrapper"]:has(> [data-slot="sidebar"][data-state="collapsed"]) {
+  [data-shell] [data-slot="sidebar-wrapper"]:has([data-slot="sidebar"][data-state="collapsed"]) {
     --shell-collapse: 100%;
   }
 
@@ -329,20 +324,20 @@ html[data-shell] #root {
   }
 
   /* Full-height divider while expanded; below the strip when collapsed so the top row stays unbroken. */
-  [data-shell="mac"] [data-slot="sidebar-container"]::before {
+  [data-shell="mac"] [data-slot="resizable-handle"]::before {
     content: "";
     position: absolute;
     top: 0;
-    right: 0;
     bottom: 0;
+    left: 0;
     width: 1px;
     background-color: var(--border);
     pointer-events: none;
   }
 
   [data-shell="mac"]
-    [data-slot="sidebar"][data-state="collapsed"]
-    [data-slot="sidebar-container"]::before {
+    [data-slot="sidebar-wrapper"]:has([data-slot="sidebar"][data-state="collapsed"])
+    [data-slot="resizable-handle"]::before {
     top: var(--strip);
   }
 
@@ -354,27 +349,31 @@ html[data-shell] #root {
   }
 
   [data-shell="mac"] [data-main-header] {
-    transition: padding-inline-start 200ms linear;
+    padding-inline-start: max(
+      1rem,
+      calc(
+        var(--lights, 0.75rem) +
+        var(--strip-controls) -
+        var(--sidebar-current-width, var(--sidebar-width))
+      )
+    );
   }
 
-  [data-shell="mac"]:not([data-fullscreen])
-    [data-slot="sidebar"][data-state="collapsed"]
-    ~ #main
-    [data-main-header] {
-    padding-inline-start: calc(var(--lights) + var(--strip-controls) - var(--sidebar-width-icon));
-  }
+  /* Animate collapse/expand and double-click resets without lagging live pointer drags ([data-resizing])
+     or theme flips (--shell-collapse only). */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-slot="sidebar-wrapper"]
+      [data-slot="resizable-panel-group"]:not([data-resizing])
+      > [data-slot="resizable-panel"] {
+      transition: flex-grow 200ms linear;
+    }
 
-  [data-shell="mac"][data-fullscreen]
-    [data-slot="sidebar"][data-state="collapsed"]
-    ~ #main
-    [data-main-header] {
-    padding-inline-start: calc(0.75rem + var(--strip-controls) - var(--sidebar-width-icon));
-  }
+    [data-shell] [data-slot="sidebar-wrapper"] {
+      transition: --shell-collapse 200ms linear;
+    }
 
-  @media (prefers-reduced-motion: reduce) {
-    [data-shell] [data-slot="sidebar-wrapper"],
-    [data-shell="mac"] [data-main-header] {
-      transition: none;
+    [data-shell="mac"] [data-slot="resizable-panel-group"]:not([data-resizing]) [data-main-header] {
+      transition: padding-inline-start 200ms linear;
     }
   }
 }
