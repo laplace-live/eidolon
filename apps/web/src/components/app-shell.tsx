@@ -176,17 +176,23 @@ export function AppShell({ children }: { readonly children?: ReactNode }) {
       else if (!next && !panel.isCollapsed()) panel.collapse();
     }
   };
-  const syncSidebarPanel = () => {
+  const syncSidebarPanel = (
+    currentLayout: Record<string, number> | undefined = groupHandle.current?.getLayout(),
+  ) => {
     if (!needsSyncRef.current) return;
-    const layout = groupHandle.current?.getLayout();
-    if (layout?.["sidebar-panel"] === undefined) return;
-    needsSyncRef.current = false;
-    const panel = sidebarPanel.current;
-    if (panel !== null) {
-      if (widthRef.current !== null) panel.resize(widthRef.current);
-      if (!openRef.current) panel.collapse();
+    if (currentLayout?.["sidebar-panel"] === undefined) return;
+    const targetOpen = openRef.current;
+    const targetWidth = widthRef.current;
+    try {
+      const panel = sidebarPanel.current;
+      if (panel !== null) {
+        if (!targetOpen) panel.collapse();
+        else if (targetWidth !== null) panel.resize(targetWidth);
+      }
+    } finally {
+      needsSyncRef.current = false;
     }
-    applyCurrentWidth(openRef.current, widthRef.current);
+    applyCurrentWidth(targetOpen, targetWidth);
   };
 
   // Keep defaultSize={SIDEBAR_WIDTH} on the panel so Separator double-click always targets 16rem,
@@ -258,7 +264,12 @@ export function AppShell({ children }: { readonly children?: ReactNode }) {
           orientation="horizontal"
           className="min-h-0 flex-1 win:md:pt-(--strip)"
           onLayoutChanged={(layout, meta) => {
-            syncSidebarPanel();
+            if (needsSyncRef.current && layout["sidebar-panel"] !== undefined) {
+              // Group invokes initial onLayoutChanged inside its mount layout effect before subscribing
+              // its mutableState layout listener; deferring one microtask lets Pr record the synced size.
+              queueMicrotask(() => syncSidebarPanel());
+              return;
+            }
             if (!meta.isUserInteraction) return;
             const panel = sidebarPanel.current;
             if (panel === null) return;

@@ -14,6 +14,7 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs";
+import { release } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import type { ElectronApplication, Locator, Page } from "playwright-core";
@@ -32,7 +33,7 @@ import {
 } from "../src/main/companion.ts";
 import { COMPANION_PAGE } from "../src/main/policy.ts";
 import { STRINGS } from "../src/main/strings.ts";
-import type { Rectangle } from "../src/main/window-options.ts";
+import { hasWindowGlass, type Rectangle } from "../src/main/window-options.ts";
 import { BRIDGE } from "../src/shared/bridge.ts";
 import { buildApp, missingBuilds } from "./dev-smoke/build.ts";
 import { type Microphone, microphoneWav } from "./dev-smoke/speech.ts";
@@ -1334,6 +1335,7 @@ async function themeAndLanguage(driven: Driven, step: Step) {
       const dividerTop = handleEl == null ? "" : getComputedStyle(handleEl, "::before").top;
       return {
         shell: document.documentElement.dataset.shell ?? null,
+        shellGlass: document.documentElement.hasAttribute("data-shell-glass"),
         sidebarState:
           document.querySelector('[data-slot="sidebar"]')?.getAttribute("data-state") ?? null,
         storedWidth: localStorage.getItem("eidolon.sidebar.width"),
@@ -1367,6 +1369,7 @@ async function themeAndLanguage(driven: Driven, step: Step) {
     });
   const chrome = await readChrome();
   const mark = process.platform === "darwin" ? "mac" : "win";
+  const glass = hasWindowGlass(process.platform, release());
   // Without titleBarOverlay macOS publishes no env(titlebar-area-*), and the strip's buttons sit
   // under the traffic lights.
   const clear =
@@ -1382,19 +1385,22 @@ async function themeAndLanguage(driven: Driven, step: Step) {
         chrome.headerTop === 0 &&
         chrome.headerHeight === chrome.height
       : (chrome.sidebarTop ?? 0) >= chrome.height && (chrome.cardTop ?? 0) >= chrome.height;
+  const expectedExpandedSurface = glass
+    ? chrome.transparentRoot && chrome.translucentWrapper
+    : !chrome.transparentRoot && chrome.solidWrapper;
   step.check(
     "the preload marks the page, whose translucent chrome stretches the macOS sidebar and divider full height",
     chrome.shell === mark &&
+      chrome.shellGlass === glass &&
       chrome.sidebarState === "expanded" &&
       chrome.strip === "drag" &&
       chrome.control === "no-drag" &&
       chrome.below === 0 &&
       chrome.height > 0 &&
-      chrome.transparentRoot &&
-      chrome.translucentWrapper &&
+      expectedExpandedSurface &&
       expandedLayout &&
       clear,
-    `data-shell=${chrome.shell}; the strip ${chrome.strip}, ${chrome.height} px tall, its buttons ${chrome.control} ${chrome.start}..${chrome.end} px (lights ${chrome.lights}); sidebar ${chrome.sidebarTop}..${chrome.sidebarBottom} (divider top=${chrome.dividerTop}), card top=${chrome.cardTop} right=${chrome.cardRight}/${chrome.innerWidth} bottom=${chrome.cardBottom}/${chrome.innerHeight}, header top=${chrome.headerTop} h=${chrome.headerHeight}; wrapper=${chrome.wrapperBg}; ${chrome.rows} drag rows, ${chrome.below} below`,
+    `data-shell=${chrome.shell} glass=${chrome.shellGlass}/${glass}; the strip ${chrome.strip}, ${chrome.height} px tall, its buttons ${chrome.control} ${chrome.start}..${chrome.end} px (lights ${chrome.lights}); sidebar ${chrome.sidebarTop}..${chrome.sidebarBottom} (divider top=${chrome.dividerTop}), card top=${chrome.cardTop} right=${chrome.cardRight}/${chrome.innerWidth} bottom=${chrome.cardBottom}/${chrome.innerHeight}, header top=${chrome.headerTop} h=${chrome.headerHeight}; wrapper=${chrome.wrapperBg}; ${chrome.rows} drag rows, ${chrome.below} below`,
   );
   await step.shot(page, "chrome");
 
@@ -1402,7 +1408,7 @@ async function themeAndLanguage(driven: Driven, step: Step) {
     .locator("[data-title-strip]")
     .getByRole("button", { name: "Toggle Sidebar" });
   const collapseFrames = page.evaluate(
-    () =>
+    (expectGlass) =>
       new Promise<{
         frames: number;
         rootChanged: boolean;
@@ -1418,11 +1424,11 @@ async function themeAndLanguage(driven: Driven, step: Step) {
           frames++;
           const root = getComputedStyle(document.documentElement);
           const body = getComputedStyle(document.body);
-          if (
-            root.backgroundColor !== "rgba(0, 0, 0, 0)" ||
-            body.backgroundColor !== "rgba(0, 0, 0, 0)" ||
-            root.colorScheme !== "normal"
-          ) {
+          const rootTransparent =
+            root.backgroundColor === "rgba(0, 0, 0, 0)" &&
+            body.backgroundColor === "rgba(0, 0, 0, 0)" &&
+            root.colorScheme === "normal";
+          if (rootTransparent !== expectGlass) {
             rootChanged = true;
           }
           const stripButtons = [
@@ -1446,6 +1452,7 @@ async function themeAndLanguage(driven: Driven, step: Step) {
         };
         requestAnimationFrame(sample);
       }),
+    glass,
   );
   await toggleSidebar.click();
   const motion = await collapseFrames;
@@ -1461,6 +1468,28 @@ async function themeAndLanguage(driven: Driven, step: Step) {
     },
     5000,
   );
+  const updateBadgeClearsImmediately =
+    process.platform !== "darwin" ||
+    (await page.evaluate(() => {
+      const strip = document.querySelector("[data-title-strip]");
+      const header = document.querySelector("[data-main-header]");
+      const firstChild = [...(header?.children ?? [])].find(
+        (el) => getComputedStyle(el).display !== "none",
+      );
+      if (strip === null || firstChild === undefined) return false;
+      const probe = document.createElement("button");
+      probe.setAttribute("data-update-version", "");
+      probe.style.width = "80px";
+      probe.style.marginLeft = "4px";
+      strip.appendChild(probe);
+      try {
+        const badgeRight = probe.getBoundingClientRect().right;
+        const childLeft = firstChild.getBoundingClientRect().left;
+        return childLeft > badgeRight;
+      } finally {
+        probe.remove();
+      }
+    }));
   const collapsedLayout =
     process.platform !== "darwin" ||
     (collapsed.cardTop === 0 &&
@@ -1472,20 +1501,23 @@ async function themeAndLanguage(driven: Driven, step: Step) {
       collapsed.dividerTop === `${collapsed.height}px` &&
       !motion.rootChanged &&
       !motion.headerShiftedY &&
-      !motion.headerOverlapped);
+      !motion.headerOverlapped &&
+      updateBadgeClearsImmediately);
   step.check(
     "collapsing keeps the top header at top=0 across every frame, clears the strip buttons, drops the top pass-through border, and turns solid without root flash",
-    collapsed.transparentRoot && collapsed.solidWrapper && collapsedLayout,
-    `state=${collapsed.sidebarState} (${motion.frames} frames: rootChanged=${motion.rootChanged}, shiftedY=${motion.headerShiftedY}, overlapped=${motion.headerOverlapped}); divider top=${collapsed.dividerTop}; card top=${collapsed.cardTop}; header top=${collapsed.headerTop} left=${collapsed.headerContentLeft} (after strip ${collapsed.end}); wrapper=${collapsed.wrapperBg}`,
+    (glass ? collapsed.transparentRoot : !collapsed.transparentRoot) &&
+      collapsed.solidWrapper &&
+      collapsedLayout,
+    `state=${collapsed.sidebarState} (${motion.frames} frames: rootChanged=${motion.rootChanged}, shiftedY=${motion.headerShiftedY}, overlapped=${motion.headerOverlapped}, updateClear=${updateBadgeClearsImmediately}); divider top=${collapsed.dividerTop}; card top=${collapsed.cardTop}; header top=${collapsed.headerTop} left=${collapsed.headerContentLeft} (after strip ${collapsed.end}); wrapper=${collapsed.wrapperBg}`,
   );
   await step.shot(page, "chrome-collapsed");
   await toggleSidebar.click();
   const reexpanded = await until(
-    "the re-expanded translucent chrome",
+    "the re-expanded sidebar chrome",
     async () => {
       const next = await readChrome();
       return next.sidebarState === "expanded" &&
-        next.translucentWrapper &&
+        (glass ? next.translucentWrapper : next.solidWrapper) &&
         Math.round(next.sidebarWidth) === Math.round(chrome.sidebarWidth)
         ? next
         : null;
@@ -1514,8 +1546,21 @@ async function themeAndLanguage(driven: Driven, step: Step) {
     5000,
   );
   await step.shot(page, "chrome-resized");
+  await page.reload();
+  const reloadedWidened = await until(
+    "the persisted widened sidebar after reload",
+    async () => {
+      const next = await readChrome();
+      return next.sidebarState === "expanded" &&
+        Math.abs(Math.round(next.sidebarWidth) - Math.round(widened.sidebarWidth)) <= 2 &&
+        next.storedWidth === widened.storedWidth
+        ? next
+        : null;
+    },
+    5000,
+  );
   // Off-center inside Separator's 10px hit target, exercising document capture-phase dblclick.
-  await page.mouse.dblclick(Math.round(widened.handleX) + 3, handleY);
+  await page.mouse.dblclick(Math.round(reloadedWidened.handleX) + 3, handleY);
   const reset = await until(
     "double-click reset to default sidebar width",
     async () => {
