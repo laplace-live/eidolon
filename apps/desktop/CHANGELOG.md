@@ -1,5 +1,16 @@
 # laplace-eidolon-desktop
 
+## 0.14.0
+
+### Minor Changes
+
+- 0e88996: Add translucent glass sidebar and full-height macOS window chrome
+- ab16a1f: Make sidebar width resizable with double-click reset
+
+### Patch Changes
+
+- 4f0a376: Remove the left accent bar from highlighted list rows
+
 ## 0.13.0
 
 ### Minor Changes
