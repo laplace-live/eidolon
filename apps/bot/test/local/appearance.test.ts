@@ -314,6 +314,25 @@ describe("importing", () => {
     );
     expect([replace.status, replace.body.error.code]).toEqual([409, "call-active"]);
     calls = 0;
+    // A call connecting while a VRM upload streams must also refuse with 409 call-active.
+    let chunkStep = 0;
+    const midCallVrm = await upload(
+      "streamed.vrm",
+      new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          if (chunkStep++ === 0) {
+            controller.enqueue(VRM.subarray(0, 64));
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          calls = 1;
+          controller.enqueue(VRM.subarray(64));
+          controller.close();
+        },
+      }),
+    );
+    expect([midCallVrm.status, midCallVrm.body.error.code]).toEqual([409, "call-active"]);
+    calls = 0;
     expect(readdirSync(join(personaHomeDir(MILKY), "models"))).toEqual(["tml"]);
   });
 
@@ -627,6 +646,17 @@ describe("the file", () => {
       "content-length": String(RIG.length),
     });
     expect(Buffer.from(await response.arrayBuffer())).toEqual(RIG);
+
+    await upload("avatar.vrm", VRM);
+    const vrmResponse = await api(
+      "GET",
+      `/personas/${MILKY}/models/avatar/file?sha256=${VRM_SHA256}`,
+    );
+    expect([vrmResponse.status, vrmResponse.headers.get("content-type")]).toEqual([
+      200,
+      "model/gltf-binary",
+    ]);
+    expect(Buffer.from(await vrmResponse.arrayBuffer())).toEqual(VRM);
 
     // The cookie alone reads pictures, never a model.
     const cookie = await fetch(`${booted.base}/api/local${path}?sha256=${SHA256}`, {

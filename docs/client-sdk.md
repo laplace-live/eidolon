@@ -276,9 +276,9 @@ call's turns. The local app's Studio previews a persona's models with it.
   idle under every nod. A clip authored to loop, which never ends by itself, stops after one
   pass. With `loop`, a clip that ends by itself starts again instead.
 - **`resolveSetup(inventory, overrides?)`** turns a model's owner's choices into what the stage
-  plays: each mood's expressions (the owner's, else the first matching expression per slot from
-  `DEFAULT_MOOD_CANDIDATES` — PSD2Live's standard ids first, then VRM 1.0/0.x presets and common
-  VRoid/Blender custom names — at most two) and the parameters it holds (`moodParameters`, the
+  plays: each mood's expressions (the owner's, else `DEFAULT_MOOD_EXPRESSIONS` first and then VRM
+  1.0/0.x presets and common VRoid/Blender custom names per slot, kept to the ids the model has, at
+  most two) and the parameters it holds (`moodParameters`, the
   owner's alone, kept to
   the rig's parameters, each once at a value within its range, at most eight), each gesture's clip
   (`idle`, `talk`, `nod`, `shake`: the owner's clip, else the clip whose group, name or id is
@@ -401,7 +401,8 @@ decides every cue in `CUE_EMOJI`.
   `LICENSE-psd2live` and `THIRD_PARTY.md`, and `NOTICE` names the holder. The bundle drops
   comments, so the pack carries the license files whole. PSD2Live's editor is GPL-3.0 and none of
   it is here.
-- **The pack** holds `dist/avatar/index.js` (one bundle, for browsers and Node alike),
+- **The pack** holds `dist/avatar/index.js` (for browsers and Node alike, with `dist/avatar/vrm.js`
+  loaded on demand for `.vrm` models),
   `dist/avatar/index.d.ts`, `dist/avatar/wasm/` (`p2l_runtime.wasm`, its `LICENSE` and
   `THIRD_PARTY_LICENSES.md`), and `LICENSE-psd2live` and `THIRD_PARTY.md` beside the AGPL
   `LICENSE`. rolldown keeps the runtime's `new URL` as written and copies nothing, so the build

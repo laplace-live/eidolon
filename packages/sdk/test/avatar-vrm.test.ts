@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { VRMExpressionManager } from "@pixiv/three-vrm";
 import { Vector3 } from "three";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   AvatarError,
   AvatarStage,
@@ -417,7 +418,7 @@ describe("inspectVrm", () => {
 });
 
 describe("VrmModel", () => {
-  test("loads VRM 1.0, unblocks overrideMouth during speech, frames, draws, and disposes", async () => {
+  test("loads VRM 1.0, frames, draws, and disposes", async () => {
     const surface = fakeSurface();
     const canvas = fakeCanvas(400, 500);
     const model = await loadAvatarModel(canvas, TEST_VRM, { seed: 42, vrmSurface: surface });
@@ -437,7 +438,7 @@ describe("VrmModel", () => {
     const comp = companionBox(whole!);
     expect(bust.height).toBeLessThan(comp.height);
 
-    // happy in test.vrm authors overrideMouth: "block"; speech still drives mouth cleanly.
+    // happy in test.vrm authors isBinary: true and overrideBlink: "blend" with textureTransformBinds.
     model.setExpressions(["happy"]);
     model.mouth(0.8);
     model.lookAt(0.5, -0.3);
@@ -757,18 +758,38 @@ describe("VrmModel", () => {
       0x4c, 0x0d, 0x00, 0x00, 0x00, 0x2f, 0x00, 0x00, 0x00, 0x10, 0x07, 0x10, 0x11, 0x11, 0x88,
       0x88, 0xfe, 0x07, 0x00,
     ]);
-    const boneNodes = REQUIRED_BONES.map(([name, translation, children]) => ({
-      name,
-      translation: [...translation],
-      ...(children.length > 0 ? { children: [...children] } : {}),
-    }));
+    const triFloats = new Float32Array([-0.1, 1.4, 0, 0.1, 1.4, 0, 0, 1.6, 0]);
+    const triBytes = new Uint8Array(triFloats.buffer);
+    const bin = new Uint8Array(triBytes.byteLength + tinyWebp.byteLength);
+    bin.set(triBytes, 0);
+    bin.set(tinyWebp, triBytes.byteLength);
+
+    const boneNodes: { name: string; translation: number[]; children?: number[] }[] =
+      REQUIRED_BONES.map(([name, translation, children]) => ({
+        name,
+        translation: [...translation],
+        ...(children.length > 0 ? { children: [...children] } : {}),
+      }));
     const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
     const glb = buildGlb(
       {
         asset: { version: "2.0" },
-        buffers: [{ byteLength: tinyWebp.byteLength }],
-        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: tinyWebp.byteLength }],
-        images: [{ bufferView: 0, mimeType: "image/webp" }],
+        buffers: [{ byteLength: bin.byteLength }],
+        bufferViews: [
+          { buffer: 0, byteOffset: 0, byteLength: triBytes.byteLength },
+          { buffer: 0, byteOffset: triBytes.byteLength, byteLength: tinyWebp.byteLength },
+        ],
+        accessors: [
+          {
+            bufferView: 0,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [-0.1, 1.4, 0],
+            max: [0.1, 1.6, 0],
+          },
+        ],
+        images: [{ bufferView: 1, mimeType: "image/png" }],
         textures: [
           { extensions: { EXT_texture_webp: { source: 0 } } },
           { extensions: { EXT_texture_webp: { source: 0 } } },
@@ -780,8 +801,9 @@ describe("VrmModel", () => {
             emissiveTexture: { index: 1 },
           },
         ],
-        nodes: boneNodes,
-        scenes: [{ nodes: [0] }],
+        meshes: [{ name: "Quad", primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+        nodes: [...boneNodes, { name: "QuadNode", mesh: 0 }],
+        scenes: [{ nodes: [0, boneNodes.length] }],
         scene: 0,
         extensionsUsed: ["VRMC_vrm", "EXT_texture_webp"],
         extensionsRequired: ["EXT_texture_webp"],
@@ -794,13 +816,227 @@ describe("VrmModel", () => {
           },
         },
       },
-      tinyWebp,
+      bin,
     );
-    const surface = fakeSurface();
-    const canvas = fakeCanvas(200, 200);
-    const model = await loadVrmModel(canvas, glb, { seed: 1, surface });
-    expect(model.inventory.textures).toBe(1);
-    model.update(0);
-    model.dispose();
+
+    const decodedBlobs: string[] = [];
+    let closedCount = 0;
+    const prevBitmap = globalThis.createImageBitmap;
+    const prevFetch = globalThis.fetch;
+    (globalThis as Record<string, unknown>).createImageBitmap = async (source: Blob) => {
+      decodedBlobs.push(source.type);
+      return {
+        width: 1,
+        height: 1,
+        close() {
+          closedCount++;
+        },
+      } as ImageBitmap;
+    };
+    globalThis.fetch = (async () => {
+      throw new Error("Unexpected network/blob fetch during embedded VRM texture decode");
+    }) as typeof fetch;
+
+    try {
+      const surface = fakeSurface();
+      const canvas = fakeCanvas(200, 200);
+      const model = await loadVrmModel(canvas, glb, { seed: 1, surface });
+      expect(model.inventory.textures).toBe(1);
+      // Both texture entries share source 0, and byte signature overrides mismatched declared PNG mime.
+      expect(decodedBlobs).toEqual(["image/webp"]);
+      model.update(0);
+      model.dispose();
+      expect(closedCount).toBe(1);
+    } finally {
+      (globalThis as Record<string, unknown>).createImageBitmap = prevBitmap;
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test("unblocks overrideMouth during speech, blinks separate eyelids, and keeps lower-layer bones moving under partial gestures", async () => {
+    // 3 base vertices + 4 morph targets: 0=happy(+0.1 Y), 1=aa(-0.1 Y), 2=blinkL(+0.05 X), 3=blinkR(-0.05 X)
+    // Animation 0 (Idle): hips translation (0 -> 0.1 Y) + head rotation (0 -> 0.2 Y)
+    // Animation 1 (Nod): head rotation only (0 -> -0.3 X)
+    const floats = new Float32Array([
+      // 0: base positions (3 * vec3 = 36B, offset 0)
+      -0.1, 0, 0, 0.1, 0, 0, 0, 0.15, 0,
+      // 1: morph 0 happy (+0.1 Y on v2, offset 36)
+      0, 0, 0, 0, 0, 0, 0, 0.1, 0,
+      // 2: morph 1 aa (+0.2 Y on v2, offset 72)
+      0, 0, 0, 0, 0, 0, 0, 0.2, 0,
+      // 3: morph 2 blinkLeft (+0.1 X on v0, offset 108)
+      -0.1, 0, 0, 0, 0, 0, 0, 0, 0,
+      // 4: morph 3 blinkRight (+0.1 X on v1, offset 144)
+      0, 0, 0, 0.1, 0, 0, 0, 0, 0,
+      // 5: anim times [0, 1] (2 * scalar = 8B, offset 180)
+      0, 1,
+      // 6: idle hips translation [0, 0.9, 0 -> 0, 1.0, 0] (2 * vec3 = 24B, offset 188)
+      0, 0.9, 0, 0, 1.0, 0,
+      // 7: idle head quaternion [0,0,0,1 -> 0, 0.198669, 0, 0.980067] (2 * vec4 = 32B, offset 212)
+      0, 0, 0, 1, 0, 0.1986693, 0, 0.9800666,
+      // 8: nod head quaternion [0,0,0,1 -> 0.2955202, 0, 0, 0.9553365] (2 * vec4 = 32B, offset 244)
+      0, 0, 0, 1, 0.2955202, 0, 0, 0.9553365,
+    ]);
+    const bin = new Uint8Array(floats.buffer);
+    const boneNodes: { name: string; translation: number[]; children?: number[] }[] =
+      REQUIRED_BONES.map(([name, translation, children]) => ({
+        name,
+        translation: [...translation],
+        ...(children.length > 0 ? { children: [...children] } : {}),
+      }));
+    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const faceNode = boneNodes.length;
+    const hipsMeshNode = boneNodes.length + 1;
+    // FaceNode sits under head (node 2); HipsMesh sits under hips (node 0) at y=0.90..1.05 so its
+    // lower edge (bounds().y1) moves ONLY when Idle's hips.translation track stays active.
+    boneNodes[0] = { ...boneNodes[0]!, children: [...boneNodes[0]!.children!, hipsMeshNode] };
+    boneNodes[2] = { ...boneNodes[2]!, children: [faceNode] };
+
+    const glb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: bin.byteLength }],
+        bufferViews: [
+          { buffer: 0, byteOffset: 0, byteLength: 36 },
+          { buffer: 0, byteOffset: 36, byteLength: 36 },
+          { buffer: 0, byteOffset: 72, byteLength: 36 },
+          { buffer: 0, byteOffset: 108, byteLength: 36 },
+          { buffer: 0, byteOffset: 144, byteLength: 36 },
+          { buffer: 0, byteOffset: 180, byteLength: 8 },
+          { buffer: 0, byteOffset: 188, byteLength: 24 },
+          { buffer: 0, byteOffset: 212, byteLength: 32 },
+          { buffer: 0, byteOffset: 244, byteLength: 32 },
+        ],
+        accessors: [
+          {
+            bufferView: 0,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [-0.1, 0, 0],
+            max: [0.1, 0.15, 0],
+          },
+          { bufferView: 1, componentType: 5126, count: 3, type: "VEC3" },
+          { bufferView: 2, componentType: 5126, count: 3, type: "VEC3" },
+          { bufferView: 3, componentType: 5126, count: 3, type: "VEC3" },
+          { bufferView: 4, componentType: 5126, count: 3, type: "VEC3" },
+          { bufferView: 5, componentType: 5126, count: 2, type: "SCALAR", min: [0], max: [1] },
+          { bufferView: 6, componentType: 5126, count: 2, type: "VEC3" },
+          { bufferView: 7, componentType: 5126, count: 2, type: "VEC4" },
+          { bufferView: 8, componentType: 5126, count: 2, type: "VEC4" },
+        ],
+        meshes: [
+          {
+            name: "Face",
+            primitives: [
+              {
+                attributes: { POSITION: 0 },
+                targets: [{ POSITION: 1 }, { POSITION: 2 }, { POSITION: 3 }, { POSITION: 4 }],
+                extras: { targetNames: ["Happy", "Aa", "BlinkL", "BlinkR"] },
+              },
+            ],
+          },
+        ],
+        nodes: [...boneNodes, { name: "FaceNode", mesh: 0 }, { name: "HipsMesh", mesh: 0 }],
+        scenes: [{ nodes: [0] }],
+        scene: 0,
+        animations: [
+          {
+            name: "Idle",
+            samplers: [
+              { input: 5, output: 6 },
+              { input: 5, output: 7 },
+            ],
+            channels: [
+              { sampler: 0, target: { node: 0, path: "translation" } },
+              { sampler: 1, target: { node: 2, path: "rotation" } },
+            ],
+          },
+          {
+            name: "Nod",
+            samplers: [{ input: 5, output: 8 }],
+            channels: [{ sampler: 0, target: { node: 2, path: "rotation" } }],
+          },
+        ],
+        extensionsUsed: ["VRMC_vrm"],
+        extensions: {
+          VRMC_vrm: {
+            specVersion: "1.0",
+            meta: {
+              name: "OverrideAndBlink",
+              authors: ["Test"],
+              licenseUrl: "https://vrm.dev/licenses/1.0/",
+            },
+            humanoid: { humanBones },
+            expressions: {
+              preset: {
+                happy: {
+                  morphTargetBinds: [{ node: faceNode, index: 0, weight: 1 }],
+                  overrideMouth: "block",
+                },
+                aa: {
+                  morphTargetBinds: [{ node: faceNode, index: 1, weight: 1 }],
+                },
+                blinkLeft: {
+                  morphTargetBinds: [{ node: faceNode, index: 2, weight: 1 }],
+                },
+                blinkRight: {
+                  morphTargetBinds: [{ node: faceNode, index: 3, weight: 1 }],
+                },
+              },
+            },
+          },
+        },
+      },
+      bin,
+    );
+
+    const setSpy = vi.spyOn(VRMExpressionManager.prototype, "setValue");
+    try {
+      const surface = fakeSurface();
+      const canvas = fakeCanvas(300, 400);
+      const model = await loadVrmModel(canvas, glb, { seed: 1, surface });
+
+      // 1. Speech unblocks happy's overrideMouth="block": happy attenuates to 1 - 0.5*0.8 = 0.6 while aa = 0.8.
+      setSpy.mockClear();
+      model.setExpressions(["happy"]);
+      model.mouth(0.8);
+      model.advance(0.5);
+      const speechCalls = new Map(setSpy.mock.calls.map(([k, v]) => [k, v]));
+      expect(speechCalls.get("happy")).toBeCloseTo(0.6, 5);
+      expect(speechCalls.get("aa")).toBeCloseTo(0.8, 5);
+
+      // 2. Separate-eyelid auto-blink: with no combined "blink" expression, blinkLeft and blinkRight close automatically.
+      model.mouth(0);
+      model.setExpressions([]);
+      model.advance(0.5);
+      setSpy.mockClear();
+      let maxBlinkL = 0;
+      let maxBlinkR = 0;
+      for (let i = 0; i < 320; i++) {
+        model.update(0.02);
+        for (const [k, v] of setSpy.mock.calls) {
+          if (k === "blinkLeft") maxBlinkL = Math.max(maxBlinkL, v);
+          if (k === "blinkRight") maxBlinkR = Math.max(maxBlinkR, v);
+        }
+        setSpy.mockClear();
+      }
+      expect(maxBlinkL).toBeGreaterThan(0.8);
+      expect(maxBlinkR).toBeGreaterThan(0.8);
+
+      // 3. Partial layer override: Idle (layer 0) moves hips Y upward; Nod (layer 2) animates head only.
+      // Playing Nod on layer 2 must NOT freeze hips Y (bounds().y1 on HipsMesh) driven by Idle on layer 0!
+      model.play("anim:0", 0, { loop: true });
+      model.update(0);
+      const restBounds = model.bounds()!;
+      model.play("anim:1", 2, { priority: 2 });
+      model.update(0.5);
+      const layeredBounds = model.bounds()!;
+      expect(layeredBounds.y1).toBeLessThan(restBounds.y1 - 20);
+
+      model.dispose();
+    } finally {
+      setSpy.mockRestore();
+    }
   });
 });

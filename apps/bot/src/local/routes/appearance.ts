@@ -91,6 +91,8 @@ async function readUpload(
     kind = "psd2live";
     checked = checkRig(bytes);
   } else if (isVrmFile(bytes)) {
+    const started = callRefusal(app);
+    if (started !== null) return started;
     kind = "vrm";
     checked = checkVrm(bytes);
   } else {
@@ -193,7 +195,7 @@ export function appearanceRoutes(app: LocalApp): LocalRouteSpec[] {
         return fileResponse(
           request,
           modelFilePath(id, model),
-          imageHeaders("application/octet-stream"),
+          imageHeaders(model.kind === "vrm" ? "model/gltf-binary" : "application/octet-stream"),
         );
       }),
     },

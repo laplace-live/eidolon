@@ -4,7 +4,7 @@
 // environment and the backend, which the window, the desktop companion and the task notifications
 // follow.
 import "./instance.ts";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type AboutPanelOptionsOptions,
@@ -115,6 +115,22 @@ const TOAST_ACTIVATOR_CLSID = "{75F1E873-F478-41C1-9698-DBCAB1E2A111}";
 const DEV_SWITCH = "eidolon-dev-server";
 /** A model's binary in its folder, as the server names it (RIG_FILE / VRM_FILE in appearance.ts). */
 const MODEL_FILES = ["model.p2lrt", "model.vrm"] as const;
+
+function modelBinaryIn(folder: string): string | undefined {
+  try {
+    const manifest = JSON.parse(readFileSync(join(folder, "model.json"), "utf8")) as {
+      file?: unknown;
+    };
+    if (
+      typeof manifest.file === "string" &&
+      (MODEL_FILES as readonly string[]).includes(manifest.file)
+    ) {
+      const declared = join(folder, manifest.file);
+      if (existsSync(declared)) return declared;
+    }
+  } catch {}
+  return MODEL_FILES.map((name) => join(folder, name)).find((path) => existsSync(path));
+}
 
 function open(path: string): void {
   native.openPath(path).then(
@@ -670,9 +686,7 @@ function run(): void {
         revealModel: ({ persona, model }) => {
           const home = backend.home ?? dataHome(process.env);
           const folder = join(home, "personas", persona, "models", model);
-          const file = MODEL_FILES.map((name) => join(folder, name)).find((path) =>
-            existsSync(path),
-          );
+          const file = modelBinaryIn(folder);
           if (file === undefined) return false;
           native.showItemInFolder(file);
           return true;

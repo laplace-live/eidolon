@@ -15,7 +15,7 @@ pnpm add @laplace.live/eidolon-sdk
 React bindings require `react >= 18` when importing `@laplace.live/eidolon-sdk/react`.
 
 The avatar entry needs WebGL (WebGL 1 for `.p2lrt`, WebGL 2 for `.vrm`) and a page whose CSP
-allows `'wasm-unsafe-eval'` in `script-src` (plus `blob:` in `worker-src` for Draco/Meshopt VRM
+allows `'wasm-unsafe-eval'` in `script-src` (plus `blob:` in `worker-src` for Draco-compressed VRM
 meshes). Bundlers that resolve `new URL("…", import.meta.url)` (Vite, webpack 5) ship PSD2Live's
 runtime and Draco's decoder by themselves; elsewhere, pass PSD2Live's URL, bytes or compiled module
 as `runtime`.

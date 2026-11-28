@@ -40,7 +40,7 @@ import {
   type GLTFLoaderPlugin,
   type GLTFParser,
 } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { avatarErrorOf, type ModelInventory } from "../model.ts";
+import { AvatarError, avatarErrorOf, type ModelInventory } from "../model.ts";
 import {
   cleanText,
   embeddedImageMime,
@@ -91,16 +91,11 @@ function sharedDracoLoader(): Promise<DRACOLoader> {
   return dracoLoaderPromise;
 }
 
-function mimeTypeOf(bytes: Uint8Array, declared: unknown): string {
-  return typeof declared === "string" && declared.startsWith("image/")
-    ? declared
-    : (embeddedImageMime(bytes) ?? "image/png");
-}
-
 function embeddedTexturePlugin(
   parser: GLTFParser,
   bin: Uint8Array | null,
   bitmaps: ImageBitmap[],
+  requireImageBitmap: boolean,
 ): GLTFLoaderPlugin {
   const baseTextures = new Map<number, Promise<Texture>>();
   return {
@@ -133,20 +128,26 @@ function embeddedTexturePlugin(
           }
           const offset = (bv.byteOffset as number | undefined) ?? 0;
           const slice = bin.subarray(offset, offset + bv.byteLength);
-          const base = new Texture();
-          if (typeof createImageBitmap === "function") {
-            const copy = new Uint8Array(slice.byteLength);
-            copy.set(slice);
-            const blob = new Blob([copy], { type: mimeTypeOf(slice, imageDef.mimeType) });
-            const bitmap = await createImageBitmap(blob, {
-              premultiplyAlpha: "none",
-              colorSpaceConversion: "none",
-            });
-            bitmaps.push(bitmap);
-            base.image = bitmap;
-            base.flipY = false;
-            base.needsUpdate = true;
+          const mime = embeddedImageMime(slice);
+          if (!mime) throw new Error(`Image ${sourceIndex} is not a valid PNG, JPEG, or WebP`);
+          if (typeof createImageBitmap !== "function") {
+            if (requireImageBitmap) {
+              throw new AvatarError("runtime", "createImageBitmap is not available");
+            }
+            return new Texture();
           }
+          const base = new Texture();
+          const copy = new Uint8Array(slice.byteLength);
+          copy.set(slice);
+          const blob = new Blob([copy], { type: mime });
+          const bitmap = await createImageBitmap(blob, {
+            premultiplyAlpha: "none",
+            colorSpaceConversion: "none",
+          });
+          bitmaps.push(bitmap);
+          base.image = bitmap;
+          base.flipY = false;
+          base.needsUpdate = true;
           return base;
         })();
         baseTextures.set(sourceIndex, basePending);
@@ -552,7 +553,10 @@ export interface LoadedVrmScene {
   readonly bitmaps: readonly ImageBitmap[];
 }
 
-export async function loadVrmScene(bytes: Uint8Array): Promise<LoadedVrmScene> {
+export async function loadVrmScene(
+  bytes: Uint8Array,
+  o: { readonly requireImageBitmap?: boolean } = {},
+): Promise<LoadedVrmScene> {
   const { inventory, json: parsedJson, bin, parts } = parseVrm(bytes);
   const usedExtensions = new Set(
     Array.isArray(parsedJson.extensionsUsed)
@@ -572,7 +576,9 @@ export async function loadVrmScene(bytes: Uint8Array): Promise<LoadedVrmScene> {
           }),
         }),
     );
-    loader.register((parser) => embeddedTexturePlugin(parser, bin, bitmaps));
+    loader.register((parser) =>
+      embeddedTexturePlugin(parser, bin, bitmaps, o.requireImageBitmap ?? true),
+    );
     if (usedExtensions.has("KHR_draco_mesh_compression")) {
       loader.setDRACOLoader(await sharedDracoLoader());
     }

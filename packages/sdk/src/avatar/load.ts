@@ -2,7 +2,7 @@
 import { AvatarError, type AvatarModel, avatarErrorOf } from "./model.ts";
 import type { Psd2liveRuntimeSource } from "./psd2live/runtime.ts";
 import { isVrmHeader } from "./vrm/inspect.ts";
-import type { VrmSurface } from "./vrm/model.ts";
+import type { LoadVrmModelOptions, VrmModel, VrmSurface } from "./vrm/model.ts";
 
 const P2LRT_MAGIC = [0x50, 0x32, 0x4c, 0x52, 0x54, 0, 0, 0] as const;
 
@@ -17,6 +17,21 @@ export interface LoadAvatarModelOptions {
   readonly runtime?: Psd2liveRuntimeSource;
   readonly seed?: number;
   readonly vrmSurface?: VrmSurface;
+}
+
+/** Loads a `.vrm` model to draw on `canvas`, pulling in the VRM / Three.js adapter on demand. */
+export async function loadVrmModel(
+  canvas: HTMLCanvasElement,
+  bytes: Uint8Array,
+  o: LoadVrmModelOptions = {},
+): Promise<VrmModel> {
+  let mod: typeof import("./vrm/model.ts");
+  try {
+    mod = await import("./vrm/model.ts");
+  } catch (error) {
+    throw avatarErrorOf(error, "runtime");
+  }
+  return mod.loadVrmModel(canvas, bytes, o);
 }
 
 /** Loads a `.p2lrt` or `.vrm` character model onto `canvas` based on its file header. */
@@ -35,13 +50,7 @@ export async function loadAvatarModel(
     return mod.loadPsd2liveModel(canvas, bytes, { runtime: o.runtime, seed: o.seed });
   }
   if (isVrmHeader(bytes)) {
-    let mod: typeof import("./vrm/model.ts");
-    try {
-      mod = await import("./vrm/model.ts");
-    } catch (error) {
-      throw avatarErrorOf(error, "runtime");
-    }
-    return mod.loadVrmModel(canvas, bytes, { seed: o.seed, surface: o.vrmSurface });
+    return loadVrmModel(canvas, bytes, { seed: o.seed, surface: o.vrmSurface });
   }
   throw new AvatarError("rig", "Unsupported character model format; expected .p2lrt or .vrm");
 }

@@ -1,7 +1,6 @@
 // Server-side .vrm check: validates the GLB 2.0 container, VRM 0.x / 1.0 avatar extension,
 // required humanoid bones, and embedded PNG/JPEG/WebP textures without loading Three.js, producing
 // the exact ModelInventory that @laplace.live/eidolon-sdk/avatar's inspectVrm produces.
-import { sendableImageType } from "@eidolon/chat";
 import { isPlainObject } from "@eidolon/config";
 import type { ModelClip, ModelInventory, ModelNamed, ModelParameter } from "./api.ts";
 import type { RigCheck } from "./psd2live.ts";
@@ -138,8 +137,99 @@ function cleanText(value: unknown): string {
   return typeof value === "string" ? value.replace(/\p{Cc}/gu, "").trim() : "";
 }
 
+const MAX_ANIMATION_SAMPLERS = 16_384;
+const MAX_ANIMATION_SAMPLES = 1_000_000;
+
 function isSafeExpressionName(name: string): boolean {
   return name.length > 0 && name !== "__proto__" && !(name in Object.prototype);
+}
+
+function embeddedImageMime(bytes: Uint8Array): "image/png" | "image/jpeg" | "image/webp" | null {
+  if (
+    bytes.byteLength >= 45 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (view.getUint32(8, false) !== 13 || view.getUint32(12, false) !== 0x49484452) return null;
+    let at = 8;
+    while (at + 12 <= bytes.byteLength) {
+      const len = view.getUint32(at, false);
+      const type = view.getUint32(at + 4, false);
+      const next = at + 12 + len;
+      if (next > bytes.byteLength) return null;
+      if (type === 0x49454e44) return len === 0 && next === bytes.byteLength ? "image/png" : null;
+      at = next;
+    }
+    return null;
+  }
+  if (bytes.byteLength >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    let at = 2;
+    while (at < bytes.byteLength) {
+      if (bytes[at] !== 0xff) return null;
+      while (at < bytes.byteLength && bytes[at] === 0xff) at++;
+      if (at >= bytes.byteLength) return null;
+      const marker = bytes[at]!;
+      at++;
+      if (marker === 0xd9) return at === bytes.byteLength ? "image/jpeg" : null;
+      if (marker === 0x00 || marker === 0xd8) return null;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+      if (at + 2 > bytes.byteLength) return null;
+      const segLen = (bytes[at]! << 8) | bytes[at + 1]!;
+      if (segLen < 2 || at + segLen > bytes.byteLength) return null;
+      at += segLen;
+      if (marker === 0xda) {
+        while (at < bytes.byteLength) {
+          if (bytes[at] !== 0xff) {
+            at++;
+            continue;
+          }
+          let probe = at + 1;
+          while (probe < bytes.byteLength && bytes[probe] === 0xff) probe++;
+          if (probe >= bytes.byteLength) return null;
+          const nextMarker = bytes[probe]!;
+          if (nextMarker === 0x00 || (nextMarker >= 0xd0 && nextMarker <= 0xd7)) {
+            at = probe + 1;
+            continue;
+          }
+          break;
+        }
+      }
+    }
+    return null;
+  }
+  if (
+    bytes.byteLength >= 20 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (view.getUint32(4, true) + 8 !== bytes.byteLength) return null;
+    let at = 12;
+    let hasImage = false;
+    while (at + 8 <= bytes.byteLength) {
+      const fourcc = view.getUint32(at, false);
+      if (fourcc === 0x56503820 || fourcc === 0x5650384c || fourcc === 0x56503858) hasImage = true;
+      const size = view.getUint32(at + 4, true);
+      const next = at + 8 + size + (size & 1);
+      if (next > bytes.byteLength) return null;
+      at = next;
+    }
+    return hasImage && at === bytes.byteLength ? "image/webp" : null;
+  }
+  return null;
 }
 
 function refused(message: string): RigCheck {
@@ -357,7 +447,7 @@ function validateResources(json: Record<string, unknown>, bin: Uint8Array | null
     const bv = views[viewIndex] as Record<string, unknown>;
     const offset = (bv.byteOffset as number | undefined) ?? 0;
     const length = bv.byteLength as number;
-    if (sendableImageType(bin.subarray(offset, offset + length)) === null) {
+    if (embeddedImageMime(bin.subarray(offset, offset + length)) === null) {
       fail("Its textures must be PNG, JPEG, or WebP images embedded inside the .vrm file");
     }
   }
@@ -406,11 +496,81 @@ function readClips(
   const animations = Array.isArray(json.animations) ? json.animations : [];
   const accessors = Array.isArray(json.accessors) ? json.accessors : [];
   const views = Array.isArray(json.bufferViews) ? json.bufferViews : [];
+  const accessorMax = new Map<number, number>();
+  let totalSamplers = 0;
+  let scannedSamples = 0;
+  const durationOfAccessor = (inputIndex: number): number => {
+    const cached = accessorMax.get(inputIndex);
+    if (cached !== undefined) return cached;
+    const accessor = accessors[inputIndex];
+    if (!isPlainObject(accessor)) {
+      accessorMax.set(inputIndex, 0);
+      return 0;
+    }
+    if (
+      Array.isArray(accessor.max) &&
+      typeof accessor.max[0] === "number" &&
+      Number.isFinite(accessor.max[0])
+    ) {
+      const val = Math.max(0, accessor.max[0]);
+      accessorMax.set(inputIndex, val);
+      return val;
+    }
+    let maxTime = 0;
+    if (
+      bin !== null &&
+      accessor.componentType === 5126 &&
+      accessor.type === "SCALAR" &&
+      typeof accessor.bufferView === "number" &&
+      Number.isInteger(accessor.bufferView) &&
+      accessor.bufferView >= 0 &&
+      accessor.bufferView < views.length &&
+      typeof accessor.count === "number" &&
+      Number.isInteger(accessor.count) &&
+      accessor.count > 0
+    ) {
+      scannedSamples += accessor.count;
+      if (scannedSamples > MAX_ANIMATION_SAMPLES) {
+        fail("Animation keyframe count exceeds inspection limit");
+      }
+      const bv = views[accessor.bufferView];
+      const accOffset = accessor.byteOffset ?? 0;
+      const rawStride = isPlainObject(bv) ? bv.byteStride : undefined;
+      const stride = rawStride === undefined ? 4 : rawStride;
+      if (
+        isPlainObject(bv) &&
+        typeof bv.byteLength === "number" &&
+        typeof accOffset === "number" &&
+        Number.isInteger(accOffset) &&
+        accOffset >= 0 &&
+        typeof stride === "number" &&
+        Number.isInteger(stride) &&
+        stride >= 4 &&
+        stride <= 252
+      ) {
+        const bvOffset = (bv.byteOffset as number | undefined) ?? 0;
+        const span = (accessor.count - 1) * stride + 4;
+        if (accOffset + span <= bv.byteLength && bvOffset + accOffset + span <= bin.byteLength) {
+          const dv = new DataView(bin.buffer, bin.byteOffset + bvOffset + accOffset, span);
+          for (let i = 0; i < accessor.count; i++) {
+            const t = dv.getFloat32(i * stride, true);
+            if (Number.isFinite(t) && t > maxTime) maxTime = t;
+          }
+        }
+      }
+    }
+    accessorMax.set(inputIndex, maxTime);
+    return maxTime;
+  };
   return animations.flatMap((anim, index): ModelClip[] => {
     if (!isPlainObject(anim)) return [];
     onEntry();
     let duration = 0;
     const samplers = Array.isArray(anim.samplers) ? anim.samplers : [];
+    totalSamplers += samplers.length;
+    if (totalSamplers > MAX_ANIMATION_SAMPLERS) {
+      fail("Animation sampler count exceeds inspection limit");
+    }
     for (const sampler of samplers) {
       if (!isPlainObject(sampler) || typeof sampler.input !== "number") continue;
       if (
@@ -420,54 +580,7 @@ function readClips(
       ) {
         continue;
       }
-      const accessor = accessors[sampler.input];
-      if (!isPlainObject(accessor)) continue;
-      if (
-        Array.isArray(accessor.max) &&
-        typeof accessor.max[0] === "number" &&
-        Number.isFinite(accessor.max[0])
-      ) {
-        duration = Math.max(duration, accessor.max[0]);
-        continue;
-      }
-      if (
-        bin !== null &&
-        accessor.componentType === 5126 &&
-        accessor.type === "SCALAR" &&
-        typeof accessor.bufferView === "number" &&
-        Number.isInteger(accessor.bufferView) &&
-        accessor.bufferView >= 0 &&
-        accessor.bufferView < views.length &&
-        typeof accessor.count === "number" &&
-        Number.isInteger(accessor.count) &&
-        accessor.count > 0
-      ) {
-        const bv = views[accessor.bufferView];
-        const accOffset = accessor.byteOffset ?? 0;
-        const rawStride = isPlainObject(bv) ? bv.byteStride : undefined;
-        const stride = rawStride === undefined ? 4 : rawStride;
-        if (
-          isPlainObject(bv) &&
-          typeof bv.byteLength === "number" &&
-          typeof accOffset === "number" &&
-          Number.isInteger(accOffset) &&
-          accOffset >= 0 &&
-          typeof stride === "number" &&
-          Number.isInteger(stride) &&
-          stride >= 4 &&
-          stride <= 252
-        ) {
-          const bvOffset = (bv.byteOffset as number | undefined) ?? 0;
-          const span = (accessor.count - 1) * stride + 4;
-          if (accOffset + span <= bv.byteLength && bvOffset + accOffset + span <= bin.byteLength) {
-            const dv = new DataView(bin.buffer, bin.byteOffset + bvOffset + accOffset, span);
-            for (let i = 0; i < accessor.count; i++) {
-              const t = dv.getFloat32(i * stride, true);
-              if (Number.isFinite(t) && t > duration) duration = t;
-            }
-          }
-        }
-      }
+      duration = Math.max(duration, durationOfAccessor(sampler.input));
     }
     const rawName = cleanText(anim.name);
     const id = `anim:${index}`;
@@ -646,7 +759,7 @@ export function checkVrm(bytes: Uint8Array): RigCheck {
           if (rawName) addExpression(rawName, rawName);
           continue;
         }
-        const mapped = V0_TO_V1[rawPreset] ?? rawName;
+        const mapped = Object.hasOwn(V0_TO_V1, rawPreset) ? V0_TO_V1[rawPreset] : rawName;
         if (mapped) addExpression(mapped, rawName || mapped);
       }
     }

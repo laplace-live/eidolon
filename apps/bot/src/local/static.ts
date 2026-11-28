@@ -8,7 +8,7 @@ import { webDist } from "@eidolon/config";
 import { isInside } from "./write.ts";
 
 /**
- * `blob:` lets the WebRTC client load its AudioWorklets and Three.js's Draco/Meshopt workers run,
+ * `blob:` lets the WebRTC client load its AudioWorklets and Three.js's Draco worker run,
  * `'wasm-unsafe-eval'` lets PSD2Live's runtime and VRM's Draco/Meshopt decoders compile and allows
  * no eval, and `https:` lets voice covers and samples load from Fish. same-origin, not no-referrer:
  * under no-referrer a page's own POSTs send `Origin: null`, which the API refuses.
