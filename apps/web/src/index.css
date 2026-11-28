@@ -221,33 +221,37 @@
 :root[data-shell] {
   /* 2.75rem, the row main centres the window's buttons on, or their overlay's area if taller. */
   --strip: max(2.75rem, calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)));
-  /* Mixed in oklab: --sidebar has zero chroma, which shifts hue if interpolated in oklch. */
-  --shell-glass: color-mix(in oklab, var(--sidebar) 65%, transparent);
+  --shell-glass: var(--sidebar);
   --strip-controls: 6rem;
 }
 
+:root[data-shell][data-shell-glass] {
+  /* Mixed in oklab: --sidebar has zero chroma, which shifts hue if interpolated in oklch. */
+  --shell-glass: color-mix(in oklab, var(--sidebar) 65%, transparent);
+}
+
 :root[data-shell="mac"]:has([data-update-version]) {
-  --strip-controls: 10.5rem;
+  --strip-controls: 11.25rem;
 }
 
 /* Keep root transparency and color-scheme fixed for the window's whole life: toggling either on
    <html> makes Chromium/macOS reconfigure the root compositor and flash the window and titlebar. */
-html[data-shell] {
+html[data-shell]:where([data-shell-glass]) {
   background: transparent;
   /* biome-ignore lint/complexity/noImportantStyles: initTheme sets color-scheme inline on <html>, which makes Blink paint an opaque dark backdrop over vibrancy/Mica. */
   color-scheme: normal !important;
 }
 
-html[data-shell] body {
+html[data-shell]:where([data-shell-glass]) body {
   background: transparent;
   color-scheme: light;
 }
 
-html[data-shell]:where(.dark) body {
+html[data-shell]:where([data-shell-glass].dark) body {
   color-scheme: dark;
 }
 
-html[data-shell] #root {
+html[data-shell]:where([data-shell-glass]) #root {
   min-height: 100svh;
   background-color: var(--background);
 }
@@ -292,13 +296,13 @@ html[data-shell] #root {
 }
 
 @media (width >= 48rem) {
-  html[data-shell]:has([data-slot="sidebar-wrapper"]) #root,
-  [data-shell] [data-slot="sidebar-inner"] {
+  html[data-shell][data-shell-glass]:has([data-slot="sidebar-wrapper"]) #root,
+  [data-shell][data-shell-glass] [data-slot="sidebar-inner"] {
     background-color: transparent;
   }
 
   /* Collapsed on macOS, the rail shares the page's solid ground; expanded, vibrancy/Mica shows through. */
-  [data-shell="mac"] [data-slot="sidebar-wrapper"] {
+  [data-shell="mac"][data-shell-glass] [data-slot="sidebar-wrapper"] {
     background-color: color-mix(
       in oklab,
       var(--background) var(--shell-collapse),
@@ -306,20 +310,24 @@ html[data-shell] #root {
     );
   }
 
-  [data-shell="win"] [data-slot="sidebar-wrapper"] {
+  [data-shell="win"][data-shell-glass] [data-slot="sidebar-wrapper"] {
     background-color: color-mix(in oklab, var(--sidebar) var(--shell-collapse), var(--shell-glass));
   }
 
-  [data-shell] [data-slot="sidebar-wrapper"]:has([data-slot="sidebar"][data-state="collapsed"]) {
+  [data-shell] [data-slot="sidebar-wrapper"][data-state="collapsed"] {
     --shell-collapse: 100%;
   }
 
-  html[data-shell]:has([data-slot="sidebar"][data-state="expanded"]) {
+  [data-shell][data-shell-glass]
+    [data-slot="sidebar-wrapper"][data-state="expanded"]
+    :is([data-slot="sidebar"], [data-slot="resizable-handle"]) {
     --sidebar-accent: color-mix(in oklab, var(--sidebar-foreground) 7%, transparent);
     --sidebar-border: color-mix(in oklab, var(--sidebar-foreground) 10%, transparent);
   }
 
-  html[data-shell].dark:has([data-slot="sidebar"][data-state="expanded"]) {
+  html[data-shell][data-shell-glass].dark
+    [data-slot="sidebar-wrapper"][data-state="expanded"]
+    :is([data-slot="sidebar"], [data-slot="resizable-handle"]) {
     --sidebar-accent: color-mix(in oklab, var(--sidebar-foreground) 10%, transparent);
   }
 
@@ -336,14 +344,14 @@ html[data-shell] #root {
   }
 
   [data-shell="mac"]
-    [data-slot="sidebar-wrapper"]:has([data-slot="sidebar"][data-state="collapsed"])
+    [data-slot="sidebar-wrapper"][data-state="collapsed"]
     [data-slot="resizable-handle"]::before {
     top: var(--strip);
   }
 
-  /* #main sits at top: 0 under the strip's drag region, so its own controls opt out of dragging. */
+  /* [data-main-header] sits at top: 0 under the strip's drag region, so its controls opt out of dragging. */
   [data-shell="mac"]
-    #main
+    [data-main-header]
     :is(a, button, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])) {
     -webkit-app-region: no-drag;
   }

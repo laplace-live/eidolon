@@ -8,6 +8,7 @@ import {
   backgroundColor,
   chromeOptions,
   DEFAULT_SIZE,
+  hasWindowGlass,
   keptMaximized,
   MIN_SIZE,
   placement,
@@ -151,11 +152,21 @@ describe("the chrome", () => {
     expect(chromeOptions("darwin", true)).toEqual(chromeOptions("darwin", false));
   });
 
-  test("Windows: no title bar, the caption buttons over a transparent 44 px overlay in the theme's glyphs, with Mica", () => {
-    expect(chromeOptions("win32", false)).toEqual({
+  test("Windows: no title bar, a transparent 44 px overlay in the theme's glyphs, and Mica on Windows 11 22H2+", () => {
+    expect(hasWindowGlass("darwin", "24.0.0")).toBe(true);
+    expect(hasWindowGlass("win32", "10.0.22621")).toBe(true);
+    expect(hasWindowGlass("win32", "10.0.26100")).toBe(true);
+    expect(hasWindowGlass("win32", "10.0.22000")).toBe(false);
+    expect(hasWindowGlass("win32", "10.0.19045")).toBe(false);
+    expect(hasWindowGlass("linux", "6.8.0")).toBe(false);
+    expect(chromeOptions("win32", false, "10.0.22621")).toEqual({
       titleBarStyle: "hidden",
       titleBarOverlay: { color: "#00000000", symbolColor: "#1f1f1f", height: 44 },
       backgroundMaterial: "mica",
+    });
+    expect(chromeOptions("win32", false, "10.0.19045")).toEqual({
+      titleBarStyle: "hidden",
+      titleBarOverlay: { color: "#00000000", symbolColor: "#1f1f1f", height: 44 },
     });
     expect(chromeOptions("linux", false)).toEqual({
       titleBarStyle: "hidden",
@@ -169,11 +180,15 @@ describe("the chrome", () => {
     expect(symbolColor(false)).not.toBe(symbolColor(true));
   });
 
-  test("the window's background is alpha-zero on macOS and Windows for vibrancy and Mica, and solid elsewhere", () => {
+  test("the window's background is alpha-zero on macOS and Windows 11 22H2+ for vibrancy and Mica, and solid elsewhere", () => {
     expect(backgroundColor("darwin", false)).toBe("#00000000");
     expect(backgroundColor("darwin", true)).toBe("#00000000");
-    expect(backgroundColor("win32", false)).toBe("#00000000");
-    expect(backgroundColor("win32", true)).toBe("#00000000");
+    expect(backgroundColor("win32", false, "10.0.22621")).toBe("#00000000");
+    expect(backgroundColor("win32", true, "10.0.22621")).toBe("#00000000");
+    expect(backgroundColor("win32", false, "10.0.19045")).toBe("#ffffff");
+    expect(backgroundColor("win32", true, "10.0.19045")).toBe("#0a0a0a");
+    expect(backgroundColor("win32", false, "10.0.22000")).toBe("#ffffff");
+    expect(backgroundColor("win32", true, "10.0.22000")).toBe("#0a0a0a");
     expect(backgroundColor("linux", false)).toBe("#ffffff");
     expect(backgroundColor("linux", true)).toBe("#0a0a0a");
   });

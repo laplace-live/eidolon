@@ -1,5 +1,5 @@
 // A section picked far down a long one starts at its own top, measured from the box it scrolls in:
-// the frame, which in the desktop app starts 2.75rem down, below the title strip.
+// the frame, which starts 2.75rem down on Windows and at 0 on macOS.
 import { afterEach, expect, test, vi } from "vitest";
 import { scrolledPast } from "./section-layout";
 

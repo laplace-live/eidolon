@@ -117,6 +117,7 @@ function SidebarProvider({
     <SidebarContext.Provider value={contextValue}>
       <div
         data-slot="sidebar-wrapper"
+        data-state={state}
         style={
           {
             "--sidebar-width": SIDEBAR_WIDTH,
@@ -196,7 +197,7 @@ function Sidebar({
 
   return (
     <div
-      className="group hidden size-full min-h-0 w-(--sidebar-width) flex-col text-sidebar-foreground group-data-[collapsible=icon]:w-(--sidebar-width-icon) in-data-[panel]:w-full! md:flex"
+      className="group hidden h-full min-h-0 w-(--sidebar-width) flex-col text-sidebar-foreground data-[collapsible=icon]:w-(--sidebar-width-icon) in-data-[panel]:w-full! md:flex"
       data-state={state}
       data-collapsible={state === "collapsed" ? collapsible : ""}
       data-variant={variant}

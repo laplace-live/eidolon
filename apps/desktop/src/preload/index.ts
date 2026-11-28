@@ -3,11 +3,15 @@
 // and in the desktop companion's as hers. It gives each page its own bridge to main, and hands the
 // app page and hers the port main pairs them with.
 import { contextBridge, ipcRenderer } from "electron";
-import { BRIDGE, versionsOf, windowKindOf } from "../shared/bridge.ts";
+import { BRIDGE, hasGlassSwitch, versionsOf, windowKindOf } from "../shared/bridge.ts";
 import { bridgeFor, companionBridge, desktopBridge, shellBridge } from "./bridges.ts";
 
 const kind = windowKindOf(process.argv);
-const marks = { shell: process.platform === "darwin" ? "mac" : "win", fullscreen: false };
+const marks = {
+  shell: process.platform === "darwin" ? "mac" : "win",
+  glass: hasGlassSwitch(process.argv),
+  fullscreen: false,
+};
 
 function mark(root: HTMLElement): void {
   // Never the shell's marks on hers: a drag region swallows clicks, whatever their alpha.
@@ -16,6 +20,7 @@ function mark(root: HTMLElement): void {
     return;
   }
   root.dataset.shell = marks.shell;
+  root.toggleAttribute("data-shell-glass", marks.glass);
   root.toggleAttribute("data-fullscreen", marks.fullscreen);
 }
 
