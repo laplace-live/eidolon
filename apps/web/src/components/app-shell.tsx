@@ -1,5 +1,6 @@
-// The app's frame: the sidebar, the page beside it in a card, and the call, which outlives the
-// page. In the desktop app both sit below the strip that stands in for the title bar.
+// The app's frame: the sidebar, the page beside it, and the call, which outlives the page. On
+// macOS the translucent sidebar and main surface run top to bottom; on Windows both sit below the
+// translucent top drag strip.
 
 import { useLingui } from "@lingui/react/macro";
 import { Fragment, type ReactNode, Suspense, useRef, useState } from "react";
@@ -47,8 +48,12 @@ export function PageLayout({ children }: { readonly children?: ReactNode }) {
   return (
     <>
       <MobileBar />
+      <div
+        aria-hidden
+        className="pointer-events-none sticky top-0 z-10 -mb-(--strip) hidden h-(--strip) shrink-0 bg-background/85 backdrop-blur-md mac:md:block"
+      />
       <div id="content" tabIndex={-1} className="outline-none">
-        <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">{children}</div>
+        <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 mac:md:pt-12">{children}</div>
       </div>
     </>
   );
@@ -93,7 +98,7 @@ export function AppShell({ children }: { readonly children?: ReactNode }) {
           id="main"
           ref={main}
           tabIndex={-1}
-          className="min-w-0 overflow-y-auto outline-none md:mt-2 md:rounded-tl-xl md:border-t md:border-l shell:mt-(--strip) shell:border-t"
+          className="min-w-0 overflow-y-auto outline-none md:mt-2 md:rounded-tl-xl md:border-t md:border-l shell:mt-(--strip) shell:border-t mac:md:mt-0 mac:md:rounded-none mac:md:border-0"
         >
           <BelowTitleStrip>
             <RouteBoundary fallback={(error) => <RouteError error={error} />}>

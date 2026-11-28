@@ -141,17 +141,23 @@ describe("the chrome", () => {
     expect(strip("desktop/src/shell/shell.css")).toBe(STRIP_PX);
   });
 
-  test("macOS: the traffic lights inset and centred on the page's 44 px strip, with the overlay on", () => {
+  test("macOS: the traffic lights inset and centred on the page's 44 px strip, with the overlay and menu vibrancy on", () => {
     expect(chromeOptions("darwin", false)).toEqual({
       titleBarStyle: "hiddenInset",
       trafficLightPosition: { x: 16, y: 15 },
       titleBarOverlay: true,
+      vibrancy: "menu",
     });
     expect(chromeOptions("darwin", true)).toEqual(chromeOptions("darwin", false));
   });
 
-  test("Windows: no title bar, the caption buttons over a transparent 44 px overlay in the theme's glyphs", () => {
+  test("Windows: no title bar, the caption buttons over a transparent 44 px overlay in the theme's glyphs, with Mica", () => {
     expect(chromeOptions("win32", false)).toEqual({
+      titleBarStyle: "hidden",
+      titleBarOverlay: { color: "#00000000", symbolColor: "#1f1f1f", height: 44 },
+      backgroundMaterial: "mica",
+    });
+    expect(chromeOptions("linux", false)).toEqual({
       titleBarStyle: "hidden",
       titleBarOverlay: { color: "#00000000", symbolColor: "#1f1f1f", height: 44 },
     });
@@ -163,8 +169,12 @@ describe("the chrome", () => {
     expect(symbolColor(false)).not.toBe(symbolColor(true));
   });
 
-  test("the window's own colour is apps/web's background, so nothing flashes behind the page", () => {
-    expect(backgroundColor(false)).toBe("#ffffff");
-    expect(backgroundColor(true)).toBe("#0a0a0a");
+  test("the window's background is alpha-zero on macOS and Windows for vibrancy and Mica, and solid elsewhere", () => {
+    expect(backgroundColor("darwin", false)).toBe("#00000000");
+    expect(backgroundColor("darwin", true)).toBe("#00000000");
+    expect(backgroundColor("win32", false)).toBe("#00000000");
+    expect(backgroundColor("win32", true)).toBe("#00000000");
+    expect(backgroundColor("linux", false)).toBe("#ffffff");
+    expect(backgroundColor("linux", true)).toBe("#0a0a0a");
   });
 });

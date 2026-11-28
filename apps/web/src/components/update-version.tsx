@@ -19,6 +19,7 @@ export function UpdateVersion({ className }: { readonly className?: string }) {
       <TooltipTrigger asChild>
         <Button
           type="button"
+          data-update-version
           variant="ghost"
           size="xs"
           aria-label={label}
@@ -32,7 +33,7 @@ export function UpdateVersion({ className }: { readonly className?: string }) {
           {update.phase === "error" && (
             <CircleExclamationPointIcon className="size-3.5 text-destructive" />
           )}
-          <span>v{update.version}</span>
+          <span className="truncate">v{update.version}</span>
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom">{label}</TooltipContent>

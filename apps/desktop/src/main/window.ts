@@ -116,7 +116,7 @@ export function createWindow(hooks: WindowHooks, hidden = false): BrowserWindow 
     minHeight: MIN_SIZE.height,
     show: false,
     title: "LAPLACE Eidolon",
-    backgroundColor: backgroundColor(dark),
+    backgroundColor: backgroundColor(process.platform, dark),
     ...chromeOptions(process.platform, dark),
     ...backgroundWindowOptions(process.platform, background),
     webPreferences: {

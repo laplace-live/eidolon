@@ -148,3 +148,34 @@ test("an error in the frame gets no drag strip below the title strip, and one ou
   );
   expect(outside).toContain("data-window-drag");
 });
+
+test("the frame marks the strip with the sidebar's state and keeps macOS #main edge-to-edge", () => {
+  const expanded = render("/", createElement(TooltipProvider, null, createElement(AppShell)));
+  const strip = expanded.match(/<div [^>]*data-title-strip[^>]*>/)?.[0] ?? "";
+  expect(strip).toContain('data-sidebar="expanded"');
+  expect(classesOf(strip)).toEqual(
+    expect.arrayContaining(["mac:md:pointer-events-none", "mac:md:*:pointer-events-auto"]),
+  );
+  const main = expanded.match(/<main [^>]*id="main"[^>]*>/)?.[0] ?? "";
+  expect(classesOf(main)).toEqual(
+    expect.arrayContaining([
+      "shell:mt-(--strip)",
+      "mac:md:mt-0",
+      "mac:md:rounded-none",
+      "mac:md:border-0",
+    ]),
+  );
+
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => (key === "eidolon.sidebar.collapsed" ? "1" : null),
+    setItem: () => undefined,
+    removeItem: () => undefined,
+  });
+  try {
+    const collapsed = render("/", createElement(TooltipProvider, null, createElement(AppShell)));
+    const collapsedStrip = collapsed.match(/<div [^>]*data-title-strip[^>]*>/)?.[0] ?? "";
+    expect(collapsedStrip).toContain('data-sidebar="collapsed"');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
