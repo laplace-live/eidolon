@@ -59,6 +59,7 @@ describe("@laplace.live/eidolon-sdk package build", () => {
       "dist/react/index.node.js",
       "dist/react/index.d.ts",
       "dist/avatar/index.js",
+      "dist/avatar/shared.js",
       "dist/avatar/vrm.js",
       "dist/avatar/index.d.ts",
       "dist/avatar/wasm/p2l_runtime.wasm",
@@ -148,12 +149,15 @@ describe("@laplace.live/eidolon-sdk package build", () => {
       ]);
     }
     const avatar = readFileSync(join(stagedDir, "dist/avatar/index.js"), "utf8");
+    const avatarShared = readFileSync(join(stagedDir, "dist/avatar/shared.js"), "utf8");
     expect(avatar).toContain('new URL("./wasm/p2l_runtime.wasm", import.meta.url)');
     expect(avatar).toContain('import("./vrm.js")');
-    expect([avatar.includes('"three"'), avatar.includes('"@pixiv/three-vrm"')]).toEqual([
-      false,
-      false,
-    ]);
+    for (const chunk of [avatar, avatarShared]) {
+      expect([chunk.includes('"three"'), chunk.includes('"@pixiv/three-vrm"')]).toEqual([
+        false,
+        false,
+      ]);
+    }
     for (const rel of ["dist/index.js", "dist/index.node.js", "dist/react/index.js"]) {
       const bundle = readFileSync(join(stagedDir, rel), "utf8");
       expect([
@@ -316,7 +320,9 @@ describe("@laplace.live/eidolon-sdk package build", () => {
             "const url = avatar.psd2liveRuntimeUrl();",
             `const inventory = await avatar.inspectPsd2liveRig(readFileSync(${JSON.stringify(FIXTURE)}), { runtime: readFileSync(url) });`,
             `const vrmInventory = avatar.inspectVrm(readFileSync(${JSON.stringify(VRM_FIXTURE)}));`,
-            "console.log(JSON.stringify({ url: url.href, clips: inventory.clips.map((clip) => clip.group), textures: inventory.textures, vrmExpressions: vrmInventory.expressions.map((e) => e.id) }));",
+            "let vrmErrCode = null;",
+            "try { await avatar.loadVrmModel({}, new Uint8Array([1, 2, 3])); } catch (e) { vrmErrCode = e instanceof avatar.AvatarError ? e.code : 'wrong-ctor'; }",
+            "console.log(JSON.stringify({ url: url.href, clips: inventory.clips.map((clip) => clip.group), textures: inventory.textures, vrmExpressions: vrmInventory.expressions.map((e) => e.id), vrmErrCode }));",
           ].join("\n"),
         ],
         { cwd: consumer, encoding: "utf8" },
@@ -327,6 +333,7 @@ describe("@laplace.live/eidolon-sdk package build", () => {
         clips: ["Idle", "Blink", "Nod", "Shake", "Talk"],
         textures: 6,
         vrmExpressions: ["happy"],
+        vrmErrCode: "rig",
       });
     } finally {
       rmSync(join(stagedDir, "node_modules"), { recursive: true, force: true });

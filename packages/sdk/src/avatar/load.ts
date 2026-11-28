@@ -1,5 +1,6 @@
 // Dispatches a character model's bytes by magic header to its 2D (.p2lrt) or 3D (.vrm) loader.
 import { AvatarError, type AvatarModel, avatarErrorOf } from "./model.ts";
+import { loadPsd2liveModel } from "./psd2live/model.ts";
 import type { Psd2liveRuntimeSource } from "./psd2live/runtime.ts";
 import { isVrmHeader } from "./vrm/inspect.ts";
 import type { LoadVrmModelOptions, VrmModel, VrmSurface } from "./vrm/model.ts";
@@ -41,13 +42,7 @@ export async function loadAvatarModel(
   o: LoadAvatarModelOptions = {},
 ): Promise<AvatarModel> {
   if (isPsd2liveHeader(bytes)) {
-    let mod: typeof import("./psd2live/model.ts");
-    try {
-      mod = await import("./psd2live/model.ts");
-    } catch (error) {
-      throw avatarErrorOf(error, "runtime");
-    }
-    return mod.loadPsd2liveModel(canvas, bytes, { runtime: o.runtime, seed: o.seed });
+    return loadPsd2liveModel(canvas, bytes, { runtime: o.runtime, seed: o.seed });
   }
   if (isVrmHeader(bytes)) {
     return loadVrmModel(canvas, bytes, { seed: o.seed, surface: o.vrmSurface });
