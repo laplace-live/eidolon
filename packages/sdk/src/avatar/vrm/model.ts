@@ -162,6 +162,11 @@ interface ProceduralBone {
   readonly delta: Quaternion;
 }
 
+interface HumanoidBoneSnapshot {
+  readonly raw: Object3D;
+  readonly animQuat: Quaternion;
+}
+
 interface ExpressionRamp {
   target: number;
   current: number;
@@ -232,6 +237,8 @@ export class VrmModel implements AvatarModel {
   readonly #normSpine: Object3D | null;
   readonly #normJaw: Object3D | null;
   readonly #procBones: readonly ProceduralBone[];
+  readonly #humanoidSnapshots: readonly HumanoidBoneSnapshot[];
+  readonly #hipsSnapshot: { readonly raw: Object3D; readonly animPos: Vector3 } | null;
   readonly #mixer: AnimationMixer;
   readonly #clips = new Map<string, AnimationClip>();
   readonly #layers = new Map<0 | 1 | 2, LayerAction>();
@@ -345,6 +352,18 @@ export class VrmModel implements AvatarModel {
     }
     this.#procBones = procBones;
 
+    const seenRaw = new Set<Object3D>();
+    const humanoidSnapshots: HumanoidBoneSnapshot[] = [];
+    for (const name of Object.values(VRMHumanBoneName)) {
+      const raw = humanoid.getRawBoneNode(name);
+      if (!raw || seenRaw.has(raw)) continue;
+      seenRaw.add(raw);
+      humanoidSnapshots.push({ raw, animQuat: raw.quaternion.clone() });
+    }
+    this.#humanoidSnapshots = humanoidSnapshots;
+    const rawHips = humanoid.getRawBoneNode(VRMHumanBoneName.Hips);
+    this.#hipsSnapshot = rawHips ? { raw: rawHips, animPos: rawHips.position.clone() } : null;
+
     this.#mixer = new AnimationMixer(this.#vrm.scene);
     for (const [index, anim] of loaded.animations.entries()) {
       this.#clips.set(`anim:${index}`, anim);
@@ -374,27 +393,52 @@ export class VrmModel implements AvatarModel {
     o: { readonly loop?: boolean; readonly priority?: number } = {},
   ): void {
     this.#run(() => {
-      if (clip === null) {
-        this.#stopLayer(layer);
-        this.#syncLayerTracks();
-        return;
-      }
-      const anim = this.#clips.get(clip);
-      if (!anim) return;
+      if (clip !== null && !this.#clips.has(clip)) return;
+      this.#restoreMixerPose();
       this.#stopLayer(layer);
-      const loop = o.loop ?? false;
-      const authored = this.inventory.clips.find(({ id }) => id === clip);
-      const left = !loop && authored !== undefined ? authored.duration : null;
-      this.#layers.set(layer, {
-        source: anim,
-        loop,
-        activeClip: null,
-        action: null,
-        trackKey: "",
-        left,
-      });
+      if (clip !== null) {
+        const anim = this.#clips.get(clip)!;
+        const loop = o.loop ?? false;
+        const authored = this.inventory.clips.find(({ id }) => id === clip);
+        const left = !loop && authored !== undefined ? authored.duration : null;
+        this.#layers.set(layer, {
+          source: anim,
+          loop,
+          activeClip: null,
+          action: null,
+          trackKey: "",
+          left,
+        });
+      }
       this.#syncLayerTracks();
+      this.#saveMixerPose();
+      this.#applyProceduralPose();
     });
+  }
+
+  #restoreMixerPose(): void {
+    // PropertyMixer.apply skips unchanged keyframes, so restore the pure mixer pose after humanoid.update().
+    for (const snap of this.#humanoidSnapshots) {
+      snap.raw.quaternion.copy(snap.animQuat);
+    }
+    if (this.#hipsSnapshot) {
+      this.#hipsSnapshot.raw.position.copy(this.#hipsSnapshot.animPos);
+    }
+  }
+
+  #saveMixerPose(): void {
+    for (const snap of this.#humanoidSnapshots) {
+      snap.animQuat.copy(snap.raw.quaternion);
+    }
+    if (this.#hipsSnapshot) {
+      this.#hipsSnapshot.animPos.copy(this.#hipsSnapshot.raw.position);
+    }
+  }
+
+  #applyProceduralPose(): void {
+    for (const bone of this.#procBones) {
+      bone.raw.quaternion.premultiply(bone.delta);
+    }
   }
 
   #stopLayer(layer: 0 | 1 | 2): void {
@@ -692,12 +736,12 @@ export class VrmModel implements AvatarModel {
     }
 
     this.#vrm.humanoid.update();
+    for (const bone of this.#procBones) {
+      bone.delta.copy(bone.raw.quaternion).multiply(bone.restInv);
+    }
 
     if (this.#layers.size > 0) {
-      for (const bone of this.#procBones) {
-        bone.delta.copy(bone.raw.quaternion).multiply(bone.restInv);
-        bone.raw.quaternion.copy(bone.rest);
-      }
+      this.#restoreMixerPose();
       this.#mixer.update(dt);
       let expired = false;
       for (const [layer, active] of this.#layers) {
@@ -713,9 +757,8 @@ export class VrmModel implements AvatarModel {
         this.#syncLayerTracks();
         if (this.#layers.size > 0) this.#mixer.update(0);
       }
-      for (const bone of this.#procBones) {
-        bone.raw.quaternion.premultiply(bone.delta);
-      }
+      this.#saveMixerPose();
+      this.#applyProceduralPose();
     }
 
     const em = this.#vrm.expressionManager;

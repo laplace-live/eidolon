@@ -414,6 +414,76 @@ describe("inspectVrm", () => {
         }),
       ),
     ).toMatch(/KHR_texture_basisu/);
+
+    const makeJpeg = (entropyBytes: number, commentPayload?: Uint8Array): Uint8Array => {
+      const comLen = commentPayload ? 4 + commentPayload.byteLength : 0;
+      const out = new Uint8Array(2 + comLen + 4 + entropyBytes + 2);
+      let at = 0;
+      out[at++] = 0xff;
+      out[at++] = 0xd8;
+      if (commentPayload) {
+        const segLen = 2 + commentPayload.byteLength;
+        out[at++] = 0xff;
+        out[at++] = 0xfe;
+        out[at++] = (segLen >> 8) & 0xff;
+        out[at++] = segLen & 0xff;
+        out.set(commentPayload, at);
+        at += commentPayload.byteLength;
+      }
+      out[at++] = 0xff;
+      out[at++] = 0xda;
+      out[at++] = 0x00;
+      out[at++] = 0x02;
+      out.fill(0x42, at, at + entropyBytes);
+      at += entropyBytes;
+      out[at++] = 0xff;
+      out[at++] = 0xd9;
+      return out;
+    };
+
+    const sharedJpeg = makeJpeg(8_192);
+    const allBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const allBoneNodes = REQUIRED_BONES.map(([name]) => ({ name }));
+    expect(
+      inspectVrm(
+        buildGlb(
+          {
+            asset: { version: "2.0" },
+            buffers: [{ byteLength: sharedJpeg.byteLength }],
+            bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: sharedJpeg.byteLength }],
+            images: Array(1_000).fill({ bufferView: 0, mimeType: "image/jpeg" }),
+            nodes: allBoneNodes,
+            extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: allBones } } },
+          },
+          sharedJpeg,
+        ),
+      ).textures,
+    ).toBe(1_000);
+
+    const j0 = makeJpeg(16_000);
+    const j1 = makeJpeg(4, j0);
+    const j2 = makeJpeg(4, j1);
+    const j3 = makeJpeg(4, j2);
+    expect(
+      fail(
+        buildGlb(
+          {
+            asset: { version: "2.0" },
+            buffers: [{ byteLength: j3.byteLength }],
+            bufferViews: [
+              { buffer: 0, byteOffset: 0, byteLength: j3.byteLength },
+              { buffer: 0, byteOffset: 6, byteLength: j2.byteLength },
+              { buffer: 0, byteOffset: 12, byteLength: j1.byteLength },
+              { buffer: 0, byteOffset: 18, byteLength: j0.byteLength },
+            ],
+            images: [{ bufferView: 0 }, { bufferView: 1 }, { bufferView: 2 }, { bufferView: 3 }],
+            nodes: allBoneNodes,
+            extensions: { VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: allBones } } },
+          },
+          j3,
+        ),
+      ),
+    ).toMatch(/Embedded texture bytes exceed inspection limit/);
   });
 });
 
@@ -854,9 +924,9 @@ describe("VrmModel", () => {
   });
 
   test("unblocks overrideMouth during speech, blinks separate eyelids, and keeps lower-layer bones moving under partial gestures", async () => {
-    // 3 base vertices + 4 morph targets: 0=happy(+0.1 Y), 1=aa(-0.1 Y), 2=blinkL(+0.05 X), 3=blinkR(-0.05 X)
-    // Animation 0 (Idle): hips translation (0 -> 0.1 Y) + head rotation (0 -> 0.2 Y)
-    // Animation 1 (Nod): head rotation only (0 -> -0.3 X)
+    // 3 base vertices + 4 morph targets: 0=happy(+0.1 Y), 1=aa(+0.2 Y), 2=blinkL(-0.1 X), 3=blinkR(+0.1 X)
+    // Animation 0 (Idle): hips translation (0.9 -> 1.0 Y) + head rotation (0 -> +0.4 rad Y)
+    // Animation 1 (Nod): head rotation only (0 -> +0.6 rad X)
     const floats = new Float32Array([
       // 0: base positions (3 * vec3 = 36B, offset 0)
       -0.1, 0, 0, 0.1, 0, 0, 0, 0.15, 0,
@@ -864,7 +934,7 @@ describe("VrmModel", () => {
       0, 0, 0, 0, 0, 0, 0, 0.1, 0,
       // 2: morph 1 aa (+0.2 Y on v2, offset 72)
       0, 0, 0, 0, 0, 0, 0, 0.2, 0,
-      // 3: morph 2 blinkLeft (+0.1 X on v0, offset 108)
+      // 3: morph 2 blinkLeft (-0.1 X on v0, offset 108)
       -0.1, 0, 0, 0, 0, 0, 0, 0, 0,
       // 4: morph 3 blinkRight (+0.1 X on v1, offset 144)
       0, 0, 0, 0.1, 0, 0, 0, 0, 0,
@@ -1038,5 +1108,159 @@ describe("VrmModel", () => {
     } finally {
       setSpy.mockRestore();
     }
+  });
+
+  test("preserves constant and STEP clip poses across mixer frames alongside procedural gaze", async () => {
+    // Constant / STEP keyframes on head (procedural bone), leftUpperArm (humanoid bone), and hips.translation.
+    const floats = new Float32Array([
+      // 0: mesh positions (3 * vec3 = 36B, offset 0) — extends 0.3m along +X/+Y so Z-rotations shift bounds
+      0,
+      0,
+      0,
+      0.3,
+      0,
+      0,
+      0,
+      0.3,
+      0,
+      // 1: anim times [0, 1] (2 * scalar = 8B, offset 36)
+      0,
+      1,
+      // 2: constant head rotation (+60 deg Z: sin(30)=0.5, cos(30)=0.8660254) (2 * vec4 = 32B, offset 44)
+      0,
+      0,
+      0.5,
+      0.8660254,
+      0,
+      0,
+      0.5,
+      0.8660254,
+      // 3: STEP arm rotation (+90 deg Z: sin(45)=SQRT1_2, cos(45)=SQRT1_2) (2 * vec4 = 32B, offset 76)
+      0,
+      0,
+      Math.SQRT1_2,
+      Math.SQRT1_2,
+      0,
+      0,
+      Math.SQRT1_2,
+      Math.SQRT1_2,
+      // 4: constant hips translation [0, 1.15, 0] (2 * vec3 = 24B, offset 108)
+      0,
+      1.15,
+      0,
+      0,
+      1.15,
+      0,
+    ]);
+    const bin = new Uint8Array(floats.buffer);
+    const boneNodes: { name: string; translation: number[]; children?: number[] }[] =
+      REQUIRED_BONES.map(([name, translation, children]) => ({
+        name,
+        translation: [...translation],
+        ...(children.length > 0 ? { children: [...children] } : {}),
+      }));
+    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const leftUpperArmIndex = REQUIRED_BONES.findIndex(([name]) => name === "leftUpperArm");
+    const headMesh = boneNodes.length;
+    const armMesh = boneNodes.length + 1;
+    boneNodes[2] = { ...boneNodes[2]!, children: [headMesh] };
+    boneNodes[leftUpperArmIndex] = {
+      ...boneNodes[leftUpperArmIndex]!,
+      children: [...(boneNodes[leftUpperArmIndex]!.children ?? []), armMesh],
+    };
+
+    const glb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: bin.byteLength }],
+        bufferViews: [
+          { buffer: 0, byteOffset: 0, byteLength: 36 },
+          { buffer: 0, byteOffset: 36, byteLength: 8 },
+          { buffer: 0, byteOffset: 44, byteLength: 32 },
+          { buffer: 0, byteOffset: 76, byteLength: 32 },
+          { buffer: 0, byteOffset: 108, byteLength: 24 },
+        ],
+        accessors: [
+          {
+            bufferView: 0,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [0, 0, 0],
+            max: [0.3, 0.3, 0],
+          },
+          { bufferView: 1, componentType: 5126, count: 2, type: "SCALAR", min: [0], max: [1] },
+          { bufferView: 2, componentType: 5126, count: 2, type: "VEC4" },
+          { bufferView: 3, componentType: 5126, count: 2, type: "VEC4" },
+          { bufferView: 4, componentType: 5126, count: 2, type: "VEC3" },
+        ],
+        meshes: [{ name: "Flag", primitives: [{ attributes: { POSITION: 0 } }] }],
+        nodes: [...boneNodes, { name: "HeadFlag", mesh: 0 }, { name: "ArmFlag", mesh: 0 }],
+        scenes: [{ nodes: [0] }],
+        scene: 0,
+        animations: [
+          {
+            name: "HoldPose",
+            samplers: [
+              { input: 1, output: 2, interpolation: "LINEAR" },
+              { input: 1, output: 3, interpolation: "STEP" },
+              { input: 1, output: 4, interpolation: "STEP" },
+            ],
+            channels: [
+              { sampler: 0, target: { node: 2, path: "rotation" } },
+              { sampler: 1, target: { node: leftUpperArmIndex, path: "rotation" } },
+              { sampler: 2, target: { node: 0, path: "translation" } },
+            ],
+          },
+        ],
+        extensionsUsed: ["VRMC_vrm"],
+        extensions: {
+          VRMC_vrm: {
+            specVersion: "1.0",
+            meta: {
+              name: "HeldPose",
+              authors: ["Test"],
+              licenseUrl: "https://vrm.dev/licenses/1.0/",
+            },
+            humanoid: { humanBones },
+          },
+        },
+      },
+      bin,
+    );
+
+    const surface = fakeSurface();
+    const canvas = fakeCanvas(300, 400);
+    const model = await loadVrmModel(canvas, glb, { seed: 1, surface });
+    model.lookAt(0.4, 0);
+    model.advance(0.1);
+    const restWhole = model.bounds()!;
+
+    model.play("anim:0", 0, { loop: true });
+    model.update(0.2);
+    const frame1Whole = model.bounds()!;
+    // Head rotated +60 deg Z (pushing HeadFlag into -X -> x0 left), leftUpperArm rotated +90 deg Z
+    // (pulling ArmFlag inward from +X -> x1 left), and hips rose +0.25m (-> y0 up).
+    expect(frame1Whole.x0).toBeLessThan(restWhole.x0 - 150);
+    expect(frame1Whole.x1).toBeLessThan(restWhole.x1 - 100);
+    expect(frame1Whole.y0).toBeLessThan(restWhole.y0 - 150);
+
+    // Frame 2 has identical keyframe values (accu1 === accu0 in Three.js PropertyMixer):
+    // neither head, leftUpperArm, nor hips may snap back toward rest!
+    model.update(0.2);
+    const frame2Whole = model.bounds()!;
+    expect(Math.abs(frame2Whole.x0 - frame1Whole.x0)).toBeLessThan(5);
+    expect(Math.abs(frame2Whole.x1 - frame1Whole.x1)).toBeLessThan(5);
+    expect(Math.abs(frame2Whole.y0 - frame1Whole.y0)).toBeLessThan(5);
+
+    // Stopping the clip restores the rest pose cleanly.
+    model.play(null, 0);
+    model.update(0.2);
+    const stoppedWhole = model.bounds()!;
+    expect(Math.abs(stoppedWhole.x0 - restWhole.x0)).toBeLessThan(5);
+    expect(Math.abs(stoppedWhole.x1 - restWhole.x1)).toBeLessThan(5);
+    expect(Math.abs(stoppedWhole.y0 - restWhole.y0)).toBeLessThan(5);
+
+    model.dispose();
   });
 });

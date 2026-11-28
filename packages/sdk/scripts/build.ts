@@ -172,84 +172,79 @@ export function packageManifest(): SdkManifest {
   };
 }
 
-const lazyVrmPlugin: Plugin = {
-  name: "avatar-lazy-vrm",
-  resolveId(source) {
-    return source === "./vrm/model.ts" ? { id: "./vrm.js", external: true } : null;
-  },
-};
-
-interface BundleTarget {
-  readonly entry: string;
-  readonly output: string;
-  readonly node: boolean;
-  readonly react: boolean;
-  readonly avatar?: boolean;
-  readonly lazyVrm?: boolean;
-}
+type BundleTarget =
+  | {
+      readonly kind: "file";
+      readonly entry: string;
+      readonly output: string;
+      readonly node: boolean;
+      readonly react: boolean;
+    }
+  | {
+      readonly kind: "avatar";
+      readonly entries: Readonly<Record<string, string>>;
+      readonly outDir: string;
+    };
 
 /**
- * Bundles `.` and `./react` for browsers and Node ESM, `./avatar` once for both, and `./avatar/vrm.js`
- * as a lazy runtime chunk so PSD2Live-only consumers never load Three.js, rejecting any third-party
- * package inlined by mistake.
+ * Bundles `.` and `./react` for browsers and Node ESM, and code-splits `./avatar` into `index.js`,
+ * `shared.js`, and a lazy `vrm.js` chunk so PSD2Live-only consumers never load Three.js while both
+ * avatar chunks share one `AvatarError` constructor. Rejects any third-party package inlined by mistake.
  */
 async function bundle(root: string): Promise<void> {
   const targets: readonly BundleTarget[] = [
     {
+      kind: "file",
       entry: join(HERE, "src/index.ts"),
       output: join(root, "dist/index.js"),
       node: false,
       react: false,
     },
     {
+      kind: "file",
       entry: join(HERE, "src/index.ts"),
       output: join(root, "dist/index.node.js"),
       node: true,
       react: false,
     },
     {
+      kind: "file",
       entry: join(HERE, "src/react/index.ts"),
       output: join(root, "dist/react/index.js"),
       node: false,
       react: true,
     },
     {
+      kind: "file",
       entry: join(HERE, "src/react/index.ts"),
       output: join(root, "dist/react/index.node.js"),
       node: true,
       react: true,
     },
     {
-      entry: join(HERE, "src/avatar/index.ts"),
-      output: join(root, "dist/avatar/index.js"),
-      node: false,
-      react: false,
-      avatar: true,
-      lazyVrm: true,
-    },
-    {
-      entry: join(HERE, "src/avatar/vrm/model.ts"),
-      output: join(root, "dist/avatar/vrm.js"),
-      node: false,
-      react: false,
-      avatar: true,
+      kind: "avatar",
+      entries: {
+        index: join(HERE, "src/avatar/index.ts"),
+        vrm: join(HERE, "src/avatar/vrm/model.ts"),
+      },
+      outDir: join(root, "dist/avatar"),
     },
   ];
   await Promise.all(
-    targets.map(async ({ entry, output, node, react, avatar, lazyVrm }) => {
-      const baseExternal = node ? CORE_NODE_EXTERNAL : CORE_EXTERNAL;
+    targets.map(async (target) => {
+      const isNode = target.kind === "file" && target.node;
+      const isReact = target.kind === "file" && target.react;
+      const isAvatar = target.kind === "avatar";
+      const baseExternal = isNode ? CORE_NODE_EXTERNAL : CORE_EXTERNAL;
       const externals = [
         ...baseExternal,
-        ...(react ? REACT_EXTERNAL : []),
-        ...(avatar ? AVATAR_EXTERNAL : []),
+        ...(isReact ? REACT_EXTERNAL : []),
+        ...(isAvatar ? AVATAR_EXTERNAL : []),
       ];
-      const plugins: Plugin[] = [
-        ...(node ? [nodeTransportCjsPlugin] : []),
-        ...(lazyVrm ? [lazyVrmPlugin] : []),
-      ];
+      const plugins: Plugin[] = isNode ? [nodeTransportCjsPlugin] : [];
       const build = await rolldown({
-        input: entry,
-        platform: node ? "node" : "browser",
+        input: target.kind === "file" ? target.entry : target.entries,
+        platform: isNode ? "node" : "browser",
         external: (id) => isExternal(id, externals),
         plugins,
         // jsxDEV, from react/jsx-dev-runtime, is undefined in React's production build of that
@@ -257,14 +252,27 @@ async function bundle(root: string): Promise<void> {
         transform: { jsx: { runtime: "automatic", development: false } },
       });
       let moduleIds: readonly string[];
+      const label =
+        target.kind === "file" ? relative(root, target.output) : relative(root, target.outDir);
       try {
-        const { output: chunks } = await build.write({
-          file: output,
-          format: "es",
-          codeSplitting: false,
-          // The React entry calls createContext at import, which React Server Components lack.
-          ...(react ? { banner: '"use client";' } : {}),
-        });
+        const { output: chunks } =
+          target.kind === "file"
+            ? await build.write({
+                file: target.output,
+                format: "es",
+                codeSplitting: false,
+                // The React entry calls createContext at import, which React Server Components lack.
+                ...(isReact ? { banner: '"use client";' } : {}),
+              })
+            : await build.write({
+                dir: target.outDir,
+                format: "es",
+                entryFileNames: "[name].js",
+                chunkFileNames: "[name].js",
+                codeSplitting: {
+                  groups: [{ name: "shared", minShareCount: 2 }],
+                },
+              });
         moduleIds = chunks.flatMap((chunk) => (chunk.type === "chunk" ? chunk.moduleIds : []));
       } finally {
         await build.close();
@@ -274,7 +282,7 @@ async function bundle(root: string): Promise<void> {
         .filter((pkg): pkg is string => pkg !== null);
       if (inlined.length > 0) {
         throw new Error(
-          `Unexpected node_modules packages inlined into ${relative(root, output)}: ${[...new Set(inlined)].join(", ")}`,
+          `Unexpected node_modules packages inlined into ${label}: ${[...new Set(inlined)].join(", ")}`,
         );
       }
     }),

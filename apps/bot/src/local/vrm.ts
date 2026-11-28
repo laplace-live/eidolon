@@ -137,6 +137,8 @@ function cleanText(value: unknown): string {
   return typeof value === "string" ? value.replace(/\p{Cc}/gu, "").trim() : "";
 }
 
+const MAX_IMAGES = 4_096;
+const MAX_IMAGE_SCAN_BYTES = 512 * 1024 * 1024;
 const MAX_ANIMATION_SAMPLERS = 16_384;
 const MAX_ANIMATION_SAMPLES = 1_000_000;
 
@@ -430,6 +432,12 @@ function validateResources(json: Record<string, unknown>, bin: Uint8Array | null
     }
   }
   const images = Array.isArray(json.images) ? json.images : [];
+  if (images.length > MAX_IMAGES) {
+    fail("Texture image count exceeds inspection limit");
+  }
+  const checkedImageRanges = new Set<string>();
+  const maxImageScanBytes = bin !== null ? Math.min(MAX_IMAGE_SCAN_BYTES, bin.byteLength * 2) : 0;
+  let scannedImageBytes = 0;
   for (const image of images) {
     if (!isPlainObject(image) || typeof image.uri === "string") {
       fail("Its textures must be PNG, JPEG, or WebP images embedded inside the .vrm file");
@@ -447,9 +455,16 @@ function validateResources(json: Record<string, unknown>, bin: Uint8Array | null
     const bv = views[viewIndex] as Record<string, unknown>;
     const offset = (bv.byteOffset as number | undefined) ?? 0;
     const length = bv.byteLength as number;
+    const rangeKey = `${offset}:${length}`;
+    if (checkedImageRanges.has(rangeKey)) continue;
+    scannedImageBytes += length;
+    if (scannedImageBytes > maxImageScanBytes) {
+      fail("Embedded texture bytes exceed inspection limit");
+    }
     if (embeddedImageMime(bin.subarray(offset, offset + length)) === null) {
       fail("Its textures must be PNG, JPEG, or WebP images embedded inside the .vrm file");
     }
+    checkedImageRanges.add(rangeKey);
   }
   return images.length;
 }

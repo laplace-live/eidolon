@@ -304,4 +304,101 @@ describe("checkVrm", () => {
     expect(negChecked.inventory.lipSync).toBe(false);
     expect(negChecked.inventory.expressions.map(({ id }) => id)).toEqual(["wink"]);
   });
+
+  test("caches repeated image bufferViews and caps overlapping embedded texture scans", () => {
+    const makeJpeg = (entropyBytes: number, commentPayload?: Uint8Array): Uint8Array => {
+      const comLen = commentPayload ? 4 + commentPayload.byteLength : 0;
+      const out = new Uint8Array(2 + comLen + 4 + entropyBytes + 2);
+      let at = 0;
+      out[at++] = 0xff;
+      out[at++] = 0xd8;
+      if (commentPayload) {
+        const segLen = 2 + commentPayload.byteLength;
+        out[at++] = 0xff;
+        out[at++] = 0xfe;
+        out[at++] = (segLen >> 8) & 0xff;
+        out[at++] = segLen & 0xff;
+        out.set(commentPayload, at);
+        at += commentPayload.byteLength;
+      }
+      out[at++] = 0xff;
+      out[at++] = 0xda;
+      out[at++] = 0x00;
+      out[at++] = 0x02;
+      out.fill(0x42, at, at + entropyBytes);
+      at += entropyBytes;
+      out[at++] = 0xff;
+      out[at++] = 0xd9;
+      return out;
+    };
+
+    const sharedJpeg = makeJpeg(8_192);
+    const sharedChecked = checkVrm(
+      buildGlb(
+        {
+          asset: { version: "2.0" },
+          buffers: [{ byteLength: sharedJpeg.byteLength }],
+          bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: sharedJpeg.byteLength }],
+          images: Array(1_000).fill({ bufferView: 0, mimeType: "image/jpeg" }),
+          nodes: FULL_NODES,
+          extensions: {
+            VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: FULL_HUMAN_BONES } },
+          },
+        },
+        sharedJpeg,
+      ),
+    );
+    if (!sharedChecked.ok) throw new Error(sharedChecked.message);
+    expect(sharedChecked.inventory.textures).toBe(1_000);
+
+    // 4 nested valid JPEGs at distinct (offset, length) ranges inside one ~16 KiB buffer (> 2x bin).
+    const j0 = makeJpeg(16_000);
+    const j1 = makeJpeg(4, j0);
+    const j2 = makeJpeg(4, j1);
+    const j3 = makeJpeg(4, j2);
+    expect(
+      refusal(
+        checkVrm(
+          buildGlb(
+            {
+              asset: { version: "2.0" },
+              buffers: [{ byteLength: j3.byteLength }],
+              bufferViews: [
+                { buffer: 0, byteOffset: 0, byteLength: j3.byteLength },
+                { buffer: 0, byteOffset: 6, byteLength: j2.byteLength },
+                { buffer: 0, byteOffset: 12, byteLength: j1.byteLength },
+                { buffer: 0, byteOffset: 18, byteLength: j0.byteLength },
+              ],
+              images: [{ bufferView: 0 }, { bufferView: 1 }, { bufferView: 2 }, { bufferView: 3 }],
+              nodes: FULL_NODES,
+              extensions: {
+                VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: FULL_HUMAN_BONES } },
+              },
+            },
+            j3,
+          ),
+        ),
+      ),
+    ).toEqual(["invalid-model", "Embedded texture bytes exceed inspection limit"]);
+
+    expect(
+      refusal(
+        checkVrm(
+          buildGlb(
+            {
+              asset: { version: "2.0" },
+              buffers: [{ byteLength: sharedJpeg.byteLength }],
+              bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: sharedJpeg.byteLength }],
+              images: Array(5_000).fill({ bufferView: 0 }),
+              nodes: FULL_NODES,
+              extensions: {
+                VRMC_vrm: { specVersion: "1.0", humanoid: { humanBones: FULL_HUMAN_BONES } },
+              },
+            },
+            sharedJpeg,
+          ),
+        ),
+      ),
+    ).toEqual(["invalid-model", "Texture image count exceeds inspection limit"]);
+  });
 });

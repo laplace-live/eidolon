@@ -97,7 +97,7 @@ function embeddedTexturePlugin(
   bitmaps: ImageBitmap[],
   requireImageBitmap: boolean,
 ): GLTFLoaderPlugin {
-  const baseTextures = new Map<number, Promise<Texture>>();
+  const baseTextures = new Map<string, Promise<Texture>>();
   return {
     // Replaces GLTFLoader's built-in EXT_texture_webp plugin, which fetches blob: URLs blocked by CSP.
     name: "EXT_texture_webp",
@@ -115,19 +115,21 @@ function embeddedTexturePlugin(
           : null;
       const sourceIndex = typeof webpExt?.source === "number" ? webpExt.source : textureDef.source;
       if (typeof sourceIndex !== "number") throw new Error(`Texture ${textureIndex} has no image`);
-      let basePending = baseTextures.get(sourceIndex);
+      const imageDef = images[sourceIndex];
+      if (!isRecord(imageDef) || typeof imageDef.bufferView !== "number" || bin === null) {
+        throw new Error(`Image ${sourceIndex} has no embedded bufferView`);
+      }
+      const bv = views[imageDef.bufferView];
+      if (!isRecord(bv) || typeof bv.byteLength !== "number") {
+        throw new Error(`Malformed bufferView for image ${sourceIndex}`);
+      }
+      const offset = (bv.byteOffset as number | undefined) ?? 0;
+      const length = bv.byteLength;
+      const rangeKey = `${offset}:${length}`;
+      let basePending = baseTextures.get(rangeKey);
       if (!basePending) {
         basePending = (async () => {
-          const imageDef = images[sourceIndex];
-          if (!isRecord(imageDef) || typeof imageDef.bufferView !== "number" || bin === null) {
-            throw new Error(`Image ${sourceIndex} has no embedded bufferView`);
-          }
-          const bv = views[imageDef.bufferView];
-          if (!isRecord(bv) || typeof bv.byteLength !== "number") {
-            throw new Error(`Malformed bufferView for image ${sourceIndex}`);
-          }
-          const offset = (bv.byteOffset as number | undefined) ?? 0;
-          const slice = bin.subarray(offset, offset + bv.byteLength);
+          const slice = bin.subarray(offset, offset + length);
           const mime = embeddedImageMime(slice);
           if (!mime) throw new Error(`Image ${sourceIndex} is not a valid PNG, JPEG, or WebP`);
           if (typeof createImageBitmap !== "function") {
@@ -150,7 +152,7 @@ function embeddedTexturePlugin(
           base.needsUpdate = true;
           return base;
         })();
-        baseTextures.set(sourceIndex, basePending);
+        baseTextures.set(rangeKey, basePending);
       }
       const base = await basePending;
       const texture = base.clone();
