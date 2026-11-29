@@ -328,17 +328,27 @@ html[data-shell]:where([data-shell-glass]) #root {
     --shell-collapse: 100%;
   }
 
+  /* theme.json's own, when it sets them (--ui-*, lib/ui-theme.ts), over the glass's. */
   [data-shell][data-shell-glass]
     [data-slot="sidebar-wrapper"][data-state="expanded"]
     :is([data-slot="sidebar"], [data-slot="resizable-handle"]) {
-    --sidebar-accent: color-mix(in oklab, var(--sidebar-foreground) 7%, transparent);
-    --sidebar-border: color-mix(in oklab, var(--sidebar-foreground) 10%, transparent);
+    --sidebar-accent: var(
+      --ui-sidebar-accent,
+      color-mix(in oklab, var(--sidebar-foreground) 7%, transparent)
+    );
+    --sidebar-border: var(
+      --ui-sidebar-border,
+      color-mix(in oklab, var(--sidebar-foreground) 10%, transparent)
+    );
   }
 
   html[data-shell][data-shell-glass].dark
     [data-slot="sidebar-wrapper"][data-state="expanded"]
     :is([data-slot="sidebar"], [data-slot="resizable-handle"]) {
-    --sidebar-accent: color-mix(in oklab, var(--sidebar-foreground) 10%, transparent);
+    --sidebar-accent: var(
+      --ui-sidebar-accent,
+      color-mix(in oklab, var(--sidebar-foreground) 10%, transparent)
+    );
   }
 
   /* Full-height divider while expanded; below the strip when collapsed so the top row stays unbroken. */

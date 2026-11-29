@@ -251,6 +251,7 @@ server log's line that holds what went wrong, and the app shows it beside the de
 | Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
 | Tasks | `GET tasks?chat=`, `GET tasks/:id`, `GET tasks/:id/events?after=`, `POST tasks/:id/approve`, `POST tasks/:id/continue`, `DELETE tasks/:id` | The app's tasks, which she starts in a chat with `start_task`, and the answers and Stop of each one's card; no route starts, steers or deletes a task ([assistant.md](assistant.md#the-routes)) |
 | Commands and MCP | `GET assistant/commands`, `DELETE assistant/commands/:id`, `GET mcp`, `PUT mcp/servers/:name` | The commands tasks run without asking, and taking one back; the MCP servers `mcp.json` gives tasks, never an `env` value or a secret, and turning one on or off or taking back a tool's Always, which only a card adds ([assistant.md](assistant.md#the-routes)) |
+| Look | `GET ui`, `GET ui/live`, `GET ui/mods/:name/main.js`, `PUT ui/mods/:name`, `PUT ui/mods/:name/error` | `{theme, themeProblem, layout, layoutProblem, mods, modsProblem}`: `ui/theme.json` and `ui/layout.json` as each last checked out, every mod, and why a file doesn't check out now; `live` streams it as NDJSON at once and at each change; a mod's main.js, turning one on or off, and what a page found wrong with one ([The look](#the-look), [Mods](#mods)) |
 
 The bot's own routes stay, behind the guard: `POST /api/offer` and `/api/offer/preflight` take
 the session and call as [the local viewer](#the-local-viewer-and-memory), with no quota;
@@ -384,9 +385,30 @@ beside a full-height sidebar on macOS ([In the desktop app](#in-the-desktop-app)
 
 - **The sidebar**, top to bottom: the logo, which leads home, and the button that collapses it;
   the persona calls reach, whose menu switches her and has **New Persona** and **Open the
-  Studio**; **New Chat**; Home, Call, Studio, Tasks ([Tasks](#tasks)), Jobs and Usage; the chats
-  ([Chats](#chats)), under a heading that leads to `/chats`; and at its foot Settings, the language
-  and the theme.
+  Studio**; **New Chat**; Home, Call, Studio, Tasks ([Tasks](#tasks)), Jobs and Usage, then the
+  pages mods add ([Mods](#mods)); the chats ([Chats](#chats)), under a heading that leads to
+  `/chats`; and at its foot Settings, the language and the theme.
+- **`<data home>/ui/layout.json` arranges it**, through the folder and stream that carry
+  `theme.json` ([The look](#the-look)):
+
+  ```json
+  { "start": "chats", "sidebar": { "order": ["call", "tasks"], "hidden": ["jobs", "usage"] } }
+  ```
+
+  `start` is the page the app opens on, where `/`, the logo and every link home lead: `home` (the
+  default), `call`, `chats`, `studio`, `tasks`, `jobs`, `usage` or `settings`. While it names
+  another page, Home moves to `/home`; while the page it names can't show, as Tasks can't with her
+  assistant off, `/` stays Home. `sidebar.order` lists pages to put first, the rest following in
+  the app's order; only the pages move. `sidebar.hidden` leaves out pages, `new-chat` or `chats`,
+  never Settings, and a page left out still opens from its links. `pnpm laplace-layout`
+  (`eidolon layout`) prints the sidebar as the file arranges it; `set` checks each
+  `start=<page>`, `sidebar.order=<pages>` or `sidebar.hidden=<names>`, names separated by commas,
+  before it writes any, and `unset` and `reset` work as `eidolon theme`'s. The names and the check
+  are `@eidolon/config/ui-layout` (`packages/config/src/ui-layout.ts`), which
+  `lib/ui-layout.test.ts` holds the page's to. The page keeps the last layout in `localStorage`
+  (`eidolon.uiLayout`) and lays the sidebar out from it at boot, before the stream answers; `/`
+  waits for the server's word, up to 1.5 s, before it opens a page the kept layout names, since a
+  save while no page was open may have changed it.
 - **Collapsed and resizable**, it keeps the icons and the chats' avatars when collapsed, each named
   in a tooltip. Dragging its edge (`react-resizable-panels`) resizes it between `12rem` and `26rem`
   (`localStorage`'s `eidolon.sidebar.width`) and double-clicking resets to the `16rem` default; the
@@ -413,6 +435,111 @@ beside a full-height sidebar on macOS ([In the desktop app](#in-the-desktop-app)
   shows everywhere else (each stage view keeps its own error boundary so a WebGL throw never hits
   `AppShell` and drops the call). Actions that would break or be refused during a call (setup
   links, restart, persona switch, model import) wait while a call is up.
+
+## The look
+
+The app's colors and corner radius are `index.css`'s tokens (`--background`, `--sidebar`,
+`--primary`, `--radius` and the rest), and `<data home>/ui/theme.json` sets any of them over it,
+for the light theme, the dark one or both:
+
+```json
+{ "light": { "sidebar": "oklch(0.96 0.02 75)" }, "dark": { "sidebar": "oklch(0.24 0.02 60)" } }
+```
+
+- **Who writes it:** the owner, any agent they point at the folder, or her, in a task, through the
+  built-in `customize-ui` skill ([assistant.md](assistant.md#the-built-in-skills)), which runs
+  `eidolon theme` behind the task's card. `pnpm laplace-theme` (`eidolon theme`) prints every token
+  with what it colors, its defaults and what the file sets; `set` checks each
+  `light.<token>=<color>`, `dark.<token>=<color>` or `radius=<length>` before it writes any, `unset`
+  puts values back to their defaults, and `reset` removes the file. At each start the server writes
+  `ui/AGENTS.md`, the rules of `theme.json` and `layout.json` ([The layout](#the-layout)) with
+  every token's defaults and every place on the sidebar, for an agent working in the folder, and a
+  `CLAUDE.md` that imports it. The tokens, their defaults and the check are
+  `@eidolon/config/ui-theme` (`packages/config/src/ui-theme.ts`), whose `UI_TOKENS` its test holds
+  to `index.css`.
+- **What it takes:** colors alone, each read whole as CSS writes it: `oklch()`, `oklab()`,
+  `lch()`, `lab()`, `rgb()`, `hsl()`, `hwb()`, `color()`, `color-mix()`, a hex color, a color name,
+  or `var(--token)` for another token's color. No `url()`, `env()`, `attr()` or other value that
+  could make the page load something, and no `var()` chain that leads back to its token, through a
+  default too. `radius` is a length in `rem`, `px` or `em`. Every reason a file doesn't check out is
+  named, one to a line.
+- **Live:** the server stats `theme.json` and `layout.json` every 300 ms (`UiFolder`,
+  `apps/bot/src/local/ui.ts`), reads them 80 ms after either changes, and `GET /api/local/ui/live`
+  streams each new state as an NDJSON line to every page that follows it. It polls because macOS's folder watch hands it a save late:
+  some 200 ms when idle, and past 20 s on a loaded test run. A page follows while it shows and lets
+  the stream go while its tab is hidden, since a browser keeps six connections per server across
+  all its tabs; it reconnects as it shows again, and after a restart (`hooks/use-ui.ts`,
+  `lib/ui-live.ts`).
+- **Applied** as a style element after `index.css`, with a rule for `:root:not(.dark)` and one for
+  `:root.dark`, so each theme's values follow the theme switch; each declaration is set through the
+  CSSOM, where a value can't close its rule. The last theme applied is kept in `localStorage`
+  (`eidolon.uiTheme`) and applied at boot, before the first paint.
+- **A file that doesn't check out** changes nothing: the server keeps what it last set, writes why
+  to `ui/theme.error` or `ui/layout.error` and deletes it once the file checks out, and the page
+  says so once in a toast; one that hasn't checked out since the server started leaves the page
+  what it shows. `eidolon theme` and `eidolon layout` name the same reasons and exit 1.
+- **This computer's own:** `/api/local/ui` and `ui/live` answer locally while Subspace points the
+  app at another server, and refuse a remote peer ([subspace.md](subspace.md#local-proxy--desktop-isolation)).
+- **Not covered:** fonts, spacing, and any layout but [layout.json's](#the-layout). The desktop
+  window's frame, and its ground before the
+  page paints, keep their light or dark colors, and under macOS vibrancy or Windows Mica the
+  expanded sidebar mixes its own `sidebar-accent` and `sidebar-border` from `sidebar-foreground`.
+
+## Mods
+
+A mod is code the app runs, for what [theme.json and layout.json](#the-look) can't do: a page of
+its own, a section at the foot of Home, CSS beyond the colors. Each is
+`<data home>/ui/mods/<name>/main.js` (lowercase letters, digits and hyphens), an ES module whose
+default export gets the app's API: `page`, `section`, `style`, `toast`, `navigate`, `api` (the
+local API with the page's session), `onStop`, the app's `React` and some of its components
+(`app.ui`). The server writes the API as TypeScript to `ui/mods/eidolon.d.ts` at each start, and
+the folder's `AGENTS.md` says how mods work; `@eidolon/config/ui-mods`
+(`packages/config/src/ui-mods.ts`) holds both and the folder's rules.
+
+- **On only while `ui/mods.json` turns it on** (`{"on": ["notes"]}`, in the order mods load). A
+  `mods.json` that doesn't check out keeps the mods it last turned on, with `ui/mods.error`, as
+  the other files do.
+- **Who writes them:** the owner, any agent they point at the folder, or her through the built-in
+  `ui-mod` skill ([assistant.md](assistant.md#the-built-in-skills)). `pnpm laplace-mod`
+  (`eidolon mod`) lists them with what a page found wrong; `new` writes a first main.js; `add
+  <name> <file>` copies one in after Node checks it parses as a module (`node --check`, saying
+  where it doesn't); `on`, `off` (`--all` whatever `mods.json` holds) and `remove`. A task's
+  command that could change a mod asks the owner at every permission level, unreviewed, and never
+  for good ([assistant.md](assistant.md#approvals)).
+- **Shared mods** live on GitHub: a folder holding `mods/<name>/main.js`, a `RECIPE.md` (the
+  brief to build it from scratch) and a `preview.png`, in a repository with the topic
+  `eidolon-mod`, which lists them. `eidolon mod show <name>` prints a mod to share. Adding one is
+  an agent reading it first: the folder's `AGENTS.md` and the `ui-mod` skill have it clone the
+  repository, run nothing from it, read the recipe and main.js, and tell the owner what it does,
+  before `eidolon mod add <name> <file> --from <folder URL at a commit>`. `--from` takes a commit,
+  never a branch, writes `ui/mods/<name>/origin.json` (the folder, and the hash of the main.js
+  added from it), and won't replace a mod made here or one from another folder. `eidolon mod` and
+  Settings → Mods show where each came from, and whether its main.js changed here since.
+- **How a page runs one** (`lib/mods.ts`): `GET /api/local/ui/mods/:name/main.js` with the session's
+  proof, then `import()` from a `blob:` URL, which the app's policy allows and which an import of
+  the route itself couldn't send the proof to. Every open window runs a mod again as soon as its
+  `main.js` is saved, after stopping the last version: what it added goes, and what it handed
+  `onStop` runs. Its pages are at `/mods/<name>/<id>`, on the sidebar after the app's pages, which
+  `layout.json` doesn't move or leave out.
+- **What goes wrong** stays in that mod: a failed import or setup leaves it off in that window,
+  and each page and section renders inside its own boundary. The page shows the error once in a
+  toast and sends it to `PUT ui/mods/:name/error`, which keeps it in `ui/mods/<name>/main.error`
+  with the hash of the `main.js` it is about, the mod's own stack frames alone; a `main.js` saved
+  since starts with none. Settings → Mods lists every mod with its switch, which writes
+  `mods.json` (`PUT ui/mods/:name`), and its error.
+- **Safe mode:** `?safe` in the app's address (any page) runs no mods in that tab, through its
+  reloads, until **Turn Mods Back On** on the bar it shows (`lib/safe-mode.ts`); Settings → Mods
+  has **Reload without Mods**, and the desktop app has it in the View menu on macOS and the tray's
+  menu on Windows, which work while a mod has the page frozen.
+- **Trusted, not sandboxed:** a mod runs on the app's origin with all of its power, so it can do
+  anything the owner can in the app, answering a task's card included. `connect-src 'self'` keeps
+  its `fetch` and sockets to the app's own server, but an image or media from any https address
+  still loads, and its address can carry data out. The routes are this computer's under Subspace
+  and refuse a remote peer, as the look's are.
+- **Not covered:** a mod that hangs the page's thread freezes that window until it is reloaded
+  without mods; a task under Full Access writing a mod by a way the gate doesn't recognize, which
+  a command run as the owner can; Tailwind classes the app's own pages don't use, which a mod
+  styles with `app.style()`.
 
 ## In the desktop app
 

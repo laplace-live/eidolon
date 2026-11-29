@@ -10,11 +10,13 @@ import {
   Suspense,
   useContext,
   useEffect,
+  useState,
   useSyncExternalStore,
 } from "react";
 import { Redirect, Route, Router, Switch, useLocation } from "wouter";
 import { AppShell, FrameLayout, PageLayout } from "@/components/app-shell";
 import { LockedScreen } from "@/components/locked-screen";
+import { ModPageRoute } from "@/components/mods";
 import { RouteBoundary, RouteError } from "@/components/route-error";
 import { Spinner } from "@/components/ui/spinner";
 import { UpdateDialogHost } from "@/components/update-dialog";
@@ -22,6 +24,7 @@ import { WindowDragStrip } from "@/components/window-drag-strip";
 import { CompanionError, Nothing } from "@/features/companion/quiet";
 import { firstRunRedirect } from "@/features/setup/first-run";
 import { useSubspaceHostEpoch, useSubspaceHostSync } from "@/features/subspace/queries";
+import { useUiFolder, useUiLayoutState } from "@/hooks/use-ui";
 import { ApiError, call, type Status } from "@/lib/api";
 import {
   createBrowserHistory,
@@ -29,6 +32,7 @@ import {
   type NavigateOptions,
 } from "@/lib/navigation";
 import { statusQuery } from "@/lib/query";
+import { startPath } from "@/lib/ui-layout";
 
 function lazyRoute(load: () => Promise<{ readonly Component: ComponentType }>) {
   return lazy(async () => ({ default: (await load()).Component }));
@@ -182,8 +186,35 @@ export function SessionGate({
   return children ?? null;
 }
 
+/** How long `/` waits for the server's layout.json before it takes the last page's word. */
+const START_WAIT_MS = 1500;
+
+/** `/`: Home, or the page layout.json opens the app on, which the logo and every link home lead to. */
+function StartRoute() {
+  const { layout, confirmed } = useUiLayoutState();
+  const { data: status } = useQuery(statusQuery);
+  const [waited, setWaited] = useState(false);
+  // The layout the last page kept may be out of date: one opening another page waits for the
+  // server's, which a hidden tab or a server that doesn't answer cuts short.
+  const waiting = !confirmed && !waited && (layout?.start ?? "home") !== "home";
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setWaited(true), START_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  if (waiting) return null;
+  const target = startPath(layout, status);
+  if (target !== "/") return <Redirect key={target} to={target} replace />;
+  return (
+    <PageLayout>
+      <HomeRoute />
+    </PageLayout>
+  );
+}
+
 export function AppRoutes() {
   useSubspaceHostSync();
+  useUiFolder();
   const hostEpoch = useSubspaceHostEpoch();
   return (
     <Switch>
@@ -201,7 +232,8 @@ export function AppRoutes() {
           <RouteBoundary fallback={(error) => <RouteError error={error} />}>
             <AppShell>
               <Switch>
-                <Route path="/">
+                <Route path="/">{() => <StartRoute />}</Route>
+                <Route path="/home">
                   {() => (
                     <PageLayout>
                       <HomeRoute />
@@ -255,6 +287,13 @@ export function AppRoutes() {
                     <FrameLayout>
                       <CallRoute />
                     </FrameLayout>
+                  )}
+                </Route>
+                <Route path="/mods/:mod/:page">
+                  {() => (
+                    <PageLayout>
+                      <ModPageRoute />
+                    </PageLayout>
                   )}
                 </Route>
                 <Route>{() => <RouteError status={404} />}</Route>

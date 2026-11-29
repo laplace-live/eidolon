@@ -4,7 +4,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./lock": "./src/lock.ts"
+    "./lock": "./src/lock.ts",
+    "./ui": "./src/ui.ts",
+    "./ui-layout": "./src/ui-layout.ts",
+    "./ui-mods": "./src/ui-mods.ts",
+    "./ui-theme": "./src/ui-theme.ts"
   },
   "dependencies": {
     "undici": "7.30.2",

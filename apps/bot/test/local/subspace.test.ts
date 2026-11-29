@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatSummary } from "@eidolon/chat";
 import { killTree, newId, spawnProcess } from "@eidolon/config";
+import { uiDir } from "@eidolon/config/ui";
+import { writeTheme } from "@eidolon/config/ui-theme";
 import {
   parsePairingInput,
   performPairingHandshake,
@@ -18,6 +20,7 @@ import {
   type ErrorBody,
   EXPECTED_HOST_HEADER,
   type SubspaceStateResponse,
+  type UiState,
 } from "../../src/local/api.ts";
 import { createLocalRouter } from "../../src/local/router.ts";
 import { subspaceRoutes } from "../../src/local/routes/subspace.ts";
@@ -189,6 +192,13 @@ describe("Local server Subspace proxy & host switching", () => {
     const subRes = await fetch(`${local.base}/api/local/subspace`, { headers: local.session });
     expect(subRes.status).toBe(200);
     expect(((await subRes.json()) as SubspaceStateResponse).activeHostId).toBe(remoteId);
+
+    // 3b. /api/local/ui is this computer's look, whichever server the app talks to.
+    writeTheme({ light: { primary: "#111111" }, dark: {}, radius: null });
+    writeTheme({ light: { primary: "#222222" }, dark: {}, radius: null }, uiDir(remoteHome));
+    const uiRes = await fetch(`${local.base}/api/local/ui`, { headers: local.session });
+    expect(uiRes.status).toBe(200);
+    expect(((await uiRes.json()) as UiState).theme?.light).toEqual({ primary: "#111111" });
 
     // 4. X-Eidolon-Target: local bypasses the active Subspace proxy.
     const bypassedChatsRes = await fetch(`${local.base}/api/local/chats`, {

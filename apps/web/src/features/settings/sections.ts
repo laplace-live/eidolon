@@ -11,6 +11,7 @@ export const SECTIONS = [
   "downloads",
   "assistant",
   "skills",
+  "mods",
   "subspace",
   "desktop",
   "permissions",
@@ -139,6 +140,8 @@ export const CARDS: Readonly<Record<Named, readonly CardSpec[]>> = {
   ],
   // No rows: its card is the owner's skill folders.
   skills: [],
+  // No rows: its card is the data home's ui/mods, this computer's whichever server the app reaches.
+  mods: [],
   subspace: [{ id: "subspaceRelay", paths: ["subspace.relayUrl", "subspace.authUrl"] }],
   // No rows: its card asks the desktop app, never the server.
   desktop: [],

@@ -45,6 +45,7 @@ import { skillsRoutes } from "./routes/skills.ts";
 import { statusRoutes } from "./routes/status.ts";
 import { subspaceRoutes } from "./routes/subspace.ts";
 import { addAssistantFolder, tasksRoutes } from "./routes/tasks.ts";
+import { uiRoutes } from "./routes/ui.ts";
 import { usageRoutes } from "./routes/usage.ts";
 import { voicesRoutes } from "./routes/voices.ts";
 import { authenticator, sessionRoutes } from "./session.ts";
@@ -52,6 +53,7 @@ import type { StaticSite } from "./static.ts";
 import { assistantProblem, defaultStatusDeps } from "./status.ts";
 import { TaskManager } from "./tasks/manager.ts";
 import type { LocalToken } from "./token.ts";
+import { UiFolder } from "./ui.ts";
 
 /** Every route the local router serves, besides the session exchange. */
 export function localRouteModules(
@@ -59,6 +61,7 @@ export function localRouteModules(
   chats: () => ChatRunner,
   tasks: TaskManager,
   subspace?: SubspaceManager | null,
+  ui?: UiFolder,
 ): LocalRouteSpec[] {
   return [
     ...statusRoutes(app, defaultStatusDeps, tasks),
@@ -76,6 +79,7 @@ export function localRouteModules(
     ...mcpRoutes(tasks),
     ...skillsRoutes(tasks),
     ...subspaceRoutes(subspace),
+    ...uiRoutes(ui),
   ];
 }
 
@@ -94,8 +98,9 @@ export interface LocalExtensionOptions {
 
 export interface LocalAppExtension extends LocalExtension {
   /**
-   * Loads the app's tasks and Subspace tunnels once the server listens: a start that can't bind
-   * its port exits, and would cut a resumed task or Subspace tunnel off.
+   * Loads the app's tasks and Subspace tunnels, and starts following its ui folder, once the
+   * server listens: a start that can't bind its port exits, and would cut a resumed task or
+   * Subspace tunnel off.
    */
   startTasks(): Promise<void>;
 }
@@ -110,7 +115,9 @@ function isLocalOnlySubspacePath(pathname: string): boolean {
     pathname === "/api/local/session" ||
     pathname.startsWith("/api/local/session/") ||
     pathname === "/api/local/subspace" ||
-    pathname.startsWith("/api/local/subspace/")
+    pathname.startsWith("/api/local/subspace/") ||
+    pathname === "/api/local/ui" ||
+    pathname.startsWith("/api/local/ui/")
   );
 }
 
@@ -221,6 +228,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
   const stopHooks: (() => Promise<void>)[] = [];
   let manager: TaskManager | null = null;
   let subspaceManager: SubspaceManager | null = null;
+  let uiFolder: UiFolder | null = null;
   let authenticateRequest: Authenticate | null = null;
   let botFallbackHandler: Fallback | null = null;
   const origins = options.origins ?? new Set<string>();
@@ -300,7 +308,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
             return localError(
               403,
               "forbidden",
-              "Remote peers cannot access this computer's Subspace or session settings",
+              "Remote peers cannot access this computer's Subspace, session, theme, layout or mods settings",
             );
           }
           const headers = new Headers(request.headers);
@@ -322,6 +330,9 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
       });
       subspaceManager = subspace;
       onStop(() => subspace.stop());
+      const ui = new UiFolder();
+      uiFolder = ui;
+      onStop(async () => ui.stop());
 
       const guardHost = (
         request: Request,
@@ -451,7 +462,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
 
       const specs = [
         ...sessionRoutes(app, options.token, options.nowSeconds),
-        ...localRouteModules(app, chats, tasks, subspace),
+        ...localRouteModules(app, chats, tasks, subspace, ui),
       ];
       const localRouter = createLocalRouter(specs, authenticate);
       rawRoutes[`${LOCAL_PREFIX}/*`] = localRouter;
@@ -532,6 +543,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
     },
 
     async startTasks() {
+      uiFolder?.start();
       await manager?.boot();
       await subspaceManager?.boot();
     },

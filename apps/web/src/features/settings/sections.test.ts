@@ -157,6 +157,7 @@ describe("the Desktop section", () => {
       "downloads",
       "assistant",
       "skills",
+      "mods",
       "subspace",
       "desktop",
       "advanced",

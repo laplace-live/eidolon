@@ -12,6 +12,7 @@ import {
   MonitorIcon,
   OrbitIcon,
   PlugIcon,
+  PuzzleIcon,
   SettingsIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
@@ -32,6 +33,7 @@ import { AssistantCard, KindsCard } from "./assistant";
 import { AllowedCommandsCard } from "./commands-card";
 import { DesktopCard } from "./desktop-card";
 import { McpServersCard } from "./mcp-card";
+import { ModsCard } from "./mods-card";
 import { Notices } from "./notices";
 import { PermissionsSection } from "./permissions-card";
 import {
@@ -52,6 +54,7 @@ const ICONS: Readonly<Record<SectionId, ReactNode>> = {
   downloads: <DownloadIcon />,
   assistant: <BriefcaseIcon />,
   skills: <WandSparklesIcon />,
+  mods: <PuzzleIcon />,
   subspace: <OrbitIcon />,
   desktop: <MonitorIcon />,
   permissions: <ShieldCheckIcon />,
@@ -65,6 +68,7 @@ const SECTION_LABELS: Readonly<Record<SectionId, MessageDescriptor>> = {
   downloads: msg`Downloads`,
   assistant: msg`Assistant Mode`,
   skills: msg`Skills`,
+  mods: msg`Mods`,
   subspace: msg`Subspace`,
   desktop: msg`Desktop`,
   permissions: msg`Permissions`,
@@ -153,6 +157,7 @@ function Section({ section }: { readonly section: SectionId }) {
             </>
           )}
           {section === "skills" && <SkillsCard />}
+          {section === "mods" && <ModsCard />}
           {section === "desktop" && <DesktopCard />}
           {section === "permissions" && <PermissionsSection />}
         </>

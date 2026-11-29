@@ -25,6 +25,8 @@ export interface MenuActions {
   readonly about: () => void;
   /** Turns the desktop companion on or off. */
   readonly companion: (on: boolean) => void;
+  /** Loads the window's page again in safe mode, which runs no mods, even while one has it frozen. */
+  readonly reloadWithoutMods: () => void;
 }
 
 /** Check for Updates… as the updater stands. */
@@ -150,6 +152,8 @@ export function macMenu(
         { role: "zoomOut", label: label.zoomOut },
         separator(),
         { role: "togglefullscreen", label: label.toggleFullScreen },
+        separator(),
+        { label: label.reloadWithoutMods, click: () => actions.reloadWithoutMods() },
         ...(packaged || background
           ? []
           : [separator(), { role: "toggleDevTools", label: label.toggleDevTools } as const]),
@@ -212,6 +216,7 @@ export function trayMenu(
     { label: label.settings, click: () => actions.settings() },
     ...checkForUpdates(strings, actions, updates),
     separator(),
+    { label: label.reloadWithoutMods, click: () => actions.reloadWithoutMods() },
     { label: label.showLogs, click: () => actions.showLogs() },
     { label: label.openDataFolder, click: () => actions.openDataFolder() },
     { label: label.licenses, click: () => actions.licenses() },

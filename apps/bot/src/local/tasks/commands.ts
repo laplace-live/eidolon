@@ -9,6 +9,26 @@ import type { AllowedCommand } from "../api.ts";
 
 export const ALLOWED_COMMANDS_FILE = "allowed-commands.json";
 
+// `eidolon mod` (or a checkout's `laplace-mod` or `main.ts mod`) with an action that changes a mod,
+// before the command's next separator, and a path into the mods' folder or their mods.json.
+const CHANGES_MODS: readonly RegExp[] = [
+  /\b(?:eidolon|main\.ts)\s+mods?\b[^;&|\n]*?\b(?:new|add|on|off|remove)\b/,
+  /\blaplace-mod\b[^;&|\n]*?\b(?:new|add|on|off|remove)\b/,
+  /\bui[\\/]+mods\b/,
+  /\bmods\.json\b/,
+];
+
+/**
+ * Whether `command` could change the app's mods, code every window of the app runs with the
+ * owner's power: it runs `eidolon mod` to change one, or names the data home's ui/mods folder or
+ * its mods.json. Such a command asks the owner at every permission level, unreviewed, and is never
+ * allowed for good. One that reaches them another way, a script or a path it builds, isn't caught:
+ * under Full Access a command can do anything the owner can.
+ */
+export function changesMods(command: string): boolean {
+  return CHANGES_MODS.some((pattern) => pattern.test(command));
+}
+
 function isAllowed(value: unknown): value is AllowedCommand {
   return (
     isPlainObject(value) &&

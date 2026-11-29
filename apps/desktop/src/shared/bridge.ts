@@ -26,6 +26,13 @@ export function hasGlassSwitch(argv: readonly string[]): boolean {
   return argv.includes(GLASS_SWITCH);
 }
 
+/** The app's page at `url` again in safe mode, which runs no mods: the same page, with ?safe. */
+export function safeModeUrl(url: string): string {
+  const safe = new URL(url);
+  safe.searchParams.set("safe", "");
+  return safe.toString();
+}
+
 /**
  * Which page a frame at `url` shows, by protocol and host: Node's URL gives a custom scheme's
  * origin as "null". A waiting page served in place at the app's address is the app's.
