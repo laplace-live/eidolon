@@ -70,7 +70,8 @@ server at a time ([desktop.md](desktop.md#attaching-to-a-server-already-on-the-d
   ui/mods.json          the mods the app's pages run, in the order they load
   ui/mods/<name>/       a mod, main.js, which the app's pages run while ui/mods.json turns it on;
                         main.error, what a page found wrong with it; origin.json, the GitHub folder
-                        and commit one someone shared came from; eidolon.d.ts beside them
+                        and commit one someone shared came from
+  ui/mods/eidolon.d.ts  the API a mod gets, as TypeScript, which the server writes at each start
 ```
 
 ## A persona's sources
