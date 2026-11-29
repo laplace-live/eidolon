@@ -1,9 +1,10 @@
 // The local app's chats: one JSONL store in the data home, and per chat one reply at a time: a
-// greeting, the answer to a viewer's line, typed or spoken, which may chain persona to persona, or
-// her word on a task she started. A reply runs to its end whether or not anyone still reads it; only
-// stop, delete, a call, shutdown and a newer viewer line stop one. A call takes the chat over while
-// it is on: it opens on her view, and stores its lines and her task starts; her tasks' ends and
-// pauses reach her on it, and in a verbose chat their plans' progress.
+// greeting, the answer to a viewer's line, typed or spoken, which may chain persona to persona, her
+// word on a task she started, or her follow-up when it comes due. A reply runs to its end whether
+// or not anyone still reads it; only stop, delete, a call, shutdown and a newer viewer line stop
+// one. In a group, an answer may first wait for the viewer to stop typing. A call takes the chat
+// over while it is on: it opens on her view, and stores its lines and her task starts; her tasks'
+// ends and pauses reach her on it, and in a verbose chat their plans' progress.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isLive } from "@eidolon/assistant";
@@ -23,6 +24,7 @@ import {
   stampEvents,
   summarize,
   type ViewMessage,
+  waitWhileTypingOf,
 } from "@eidolon/chat";
 import { JsonlChatStore } from "@eidolon/chat/jsonl";
 import {
@@ -33,6 +35,9 @@ import {
   errorText,
   logger,
   newId,
+  personaIds,
+  personaTimeZone,
+  withPersona,
 } from "@eidolon/config";
 import type { DirectorReply } from "@eidolon/context";
 import {
@@ -89,6 +94,8 @@ import {
   taskWaitingNudge,
 } from "../tasks/tool.ts";
 import { callsDisabled, disabledCallPersonas, missingCallKeys } from "./call-keys.ts";
+import { followUpNudge, followUpsProvider, followUpTools } from "./follow-up-tools.ts";
+import { type FollowUp, FollowUps, type FollowUpTimer } from "./follow-ups.ts";
 import { type GroupCallRefusal, groupCallRefusal } from "./group.ts";
 import { HearingFailed, hearingRefusal } from "./hearing.ts";
 import { LiveTurn } from "./live.ts";
@@ -189,14 +196,29 @@ export interface ChatRunnerOptions {
     | "cancel"
     | "snapshotsOf"
   >;
-  /** ms since the epoch, which spaces a call's milestones. Default: Date.now. */
+  /**
+   * ms since the epoch, which spaces a call's milestones and times her follow-ups. Default:
+   * Date.now.
+   */
   readonly now?: () => number;
+  /** How long a group's answer waits for the viewer to be quiet; 0 doesn't wait. Default: HOLD_MS. */
+  readonly holdMs?: number;
+  /** What wakes her follow-ups' scheduler. Default: setTimeout's. */
+  readonly followUpTimer?: FollowUpTimer;
 }
 
 type Tasks = NonNullable<ChatRunnerOptions["tasks"]>;
 
 /** How long shutdown waits for aborted replies to store what they said. */
 const STOP_WAIT_MS = 2000;
+
+/**
+ * How long a group's answer waits for the viewer to be quiet: no new line and no typing signal.
+ * MaiBot's group chats wait 1 s (fast) or 2.5 s (natural) after each line.
+ */
+export const HOLD_MS = 1500;
+/** The longest it waits, from its first line, so a typing signal that never stops can't hold it. */
+export const MAX_HOLD_MS = 8000;
 
 const engineTurn: ChatTurn = (request, files) => runTurn(request, defaultEngineDeps(files));
 
@@ -302,8 +324,11 @@ interface Running {
 /** A running reply, and what it has done of the viewer lines it answers. */
 class Reply {
   readonly live = new LiveTurn();
-  /** Oldest first: the lines it was given as owed, then its own; none for a greeting. */
-  readonly lines: readonly OwedLine[];
+  /**
+   * Oldest first: the lines it was given as owed, then its own, the newest one a held answer took
+   * in; none for a greeting.
+   */
+  lines: readonly OwedLine[];
   /** Who each decision chose, by the line it was about. */
   readonly decided = new Map<number, readonly DirectorReply[]>();
   /** Each persona who completed a turn: it reached its end with the reply not aborted. */
@@ -317,6 +342,14 @@ class Reply {
    * stop, a delete, a call or shutdown aborted it, so it owes nothing.
    */
   stopping: "yield" | "abort" | null = null;
+  /** A call opening in the chat cut it off, before the chat holds that call. */
+  byCall = false;
+  /**
+   * While a group's answer waits for the viewer to be quiet: when its first line was stored, and
+   * when they were last heard from, a line or a typing signal, by performance.now(). Null once it
+   * starts or is aborted, and on every other reply.
+   */
+  hold: { readonly since: number; heard: number } | null = null;
 
   constructor(lines: readonly OwedLine[]) {
     this.lines = lines;
@@ -345,12 +378,17 @@ class Reply {
 
 export class ChatRunner {
   readonly store: JsonlChatStore;
+  /** What the personas planned to come back to in these chats, beside them in follow-ups.json. */
+  readonly followUps: FollowUps;
   readonly #reads: ChatReadStore;
   readonly #turn: ChatTurn;
   readonly #answer: ChatAnswer;
   readonly #hear: ChatHear;
   readonly #tasks: ChatRunnerOptions["tasks"];
   readonly #now: () => number;
+  readonly #holdMs: number;
+  /** Her follow-ups being taken as fired, which shutdown waits for. */
+  readonly #claiming = new Set<Promise<void>>();
   readonly #chats = new Map<string, Chat>();
   /**
    * Each chat's own permission level for her tasks, as its log last read or this runner last
@@ -372,6 +410,20 @@ export class ChatRunner {
     this.#hear = options.hear ?? engineHear;
     this.#tasks = options.tasks;
     this.#now = options.now ?? Date.now;
+    this.#holdMs = options.holdMs ?? HOLD_MS;
+    this.followUps = new FollowUps({
+      root: this.store.root,
+      now: this.#now,
+      ...(options.followUpTimer === undefined ? {} : { timer: options.followUpTimer }),
+    });
+  }
+
+  /**
+   * Starts firing her follow-ups as they come due, those due while the app was closed first: each
+   * one's turn starts once its chat is free.
+   */
+  startFollowUps(): Promise<void> {
+    return this.followUps.start((due) => this.#followUp(due));
   }
 
   async list(): Promise<LocalChatSummary[]> {
@@ -664,6 +716,7 @@ export class ChatRunner {
       ]);
       // The chat is no longer hers alone: her call there takes no more tasks until it ends.
       if (add.length > 0 && chat.call !== null) chat.call.tasks = false;
+      if (remove.length > 0) await this.followUps.dropPersonas(id, remove);
       return true;
     }).finally(() => {
       chat.changing -= 1;
@@ -815,10 +868,14 @@ export class ChatRunner {
     // who is in the chat only when it runs, so behind one the call waits its turn for both.
     if (chat.changing === 0) {
       await refuse();
-      if (chat.changing === 0) chat.reply?.abort();
+      if (chat.changing === 0 && chat.reply !== null) {
+        chat.reply.byCall = true;
+        chat.reply.abort();
+      }
     }
     return this.#serial(chat, async () => {
       await refuse();
+      if (chat.reply !== null) chat.reply.byCall = true;
       await this.#interrupt(chat);
       // After the awaits: a delete that came during them has aborted the chat's tools and hearing,
       // and removes the chat next.
@@ -869,6 +926,17 @@ export class ChatRunner {
     });
   }
 
+  /**
+   * The viewer is typing in chat `id`: an answer waiting there for them to be quiet waits on.
+   * Nothing else changes, an answer already under way included.
+   */
+  async typing(id: string): Promise<void> {
+    const hold = this.#chats.get(id)?.reply?.hold ?? null;
+    if (hold !== null) hold.heard = performance.now();
+    // Only to answer 404 for a chat that isn't there.
+    else await this.store.summary(id);
+  }
+
   /** Aborts chat `id`'s running reply, owing nothing, resolving once what it said is stored. */
   async stop(id: string): Promise<void> {
     const chat = this.#chats.get(id);
@@ -885,8 +953,9 @@ export class ChatRunner {
   }
 
   /**
-   * The chat's chain limit, reply mode, display or permission level, as a `settings` event. A level
-   * reaches her tasks there at their next question, and her next turn's texts.
+   * The chat's chain limit, reply mode, display, permission level or whether a group's answer waits
+   * while the viewer types, as a `settings` event. A level reaches her tasks there at their next
+   * question, and her next turn's texts.
    */
   async changeSettings(
     id: string,
@@ -898,7 +967,7 @@ export class ChatRunner {
 
   /**
    * Stops any reply and the voice message being heard, and the chat's tasks, then removes the
-   * chat's folder; ChatInCall during a call.
+   * chat's folder and its follow-ups; ChatInCall during a call.
    */
   remove(id: string): Promise<void> {
     const chat = this.#chat(id);
@@ -919,6 +988,7 @@ export class ChatRunner {
       try {
         await this.store.remove(id);
         await this.#reads.remove(id);
+        await this.followUps.dropChat(id);
       } finally {
         if (this.#chats.get(id) === chat) this.#chats.delete(id);
         this.#levels.delete(id);
@@ -933,6 +1003,8 @@ export class ChatRunner {
    */
   async shutdown(): Promise<void> {
     this.#closed = true;
+    // One due but still waiting for its chat stays planned, for the next start.
+    this.followUps.stop();
     const running = [...this.#chats.values()].flatMap((chat) => (chat.reply ? [chat.reply] : []));
     for (const reply of running) reply.abort();
     for (const chat of this.#chats.values()) chat.cancel.abort();
@@ -953,6 +1025,8 @@ export class ChatRunner {
       for (const reply of running) reply.live.end();
     }
     await this.#reads.flush();
+    await Promise.allSettled([...this.#claiming]);
+    await this.followUps.flush();
   }
 
   #chat(id: string): Chat {
@@ -1176,19 +1250,37 @@ export class ChatRunner {
 
   /**
    * Stores the viewer's `message` and starts the answer to it and to the lines the chat owes: the
-   * director's decisions and the turns they choose. Its stream starts with the message.
+   * director's decisions and the turns they choose. Its stream starts with the message. In a group
+   * that waits while the viewer types, the answer waits for them to be quiet, and a line stored
+   * meanwhile joins it as the line it answers; that line's stream is the answer's, from its start.
    */
   async #answerLine(id: string, chat: Chat, message: MessageDraft): Promise<LiveTurn> {
     const stored = await this.#append(id, chat, [message]);
     const after = (stored[0] as ChatEvent).seq;
+    const held = chat.reply;
+    if (held?.hold) {
+      held.lines = [...held.lines.slice(0, -1), { line: after }];
+      held.hold.heard = performance.now();
+      held.live.push({ type: "events", events: stored });
+      return held.live;
+    }
     const owed = chat.owed;
     chat.owed = [];
     const reply = new Reply([...owed, { line: after }]);
+    if (await this.#holds(id)) {
+      const now = performance.now();
+      reply.hold = { since: now, heard: now };
+    }
     chat.reply = reply;
     const { live } = reply;
     live.push({ type: "events", events: stored });
     const { signal } = live.controller;
     void this.#run(id, chat, reply, null, async (late, files) => {
+      if (reply.hold !== null) {
+        await this.#quiet(chat, reply);
+        // Stopped before anyone was asked.
+        if (signal.aborted) return (async function* () {})();
+      }
       const log = await this.store.read(id);
       this.#noteLevel(id, log.events);
       const { participants } = summarize(log.header, log.events);
@@ -1199,11 +1291,12 @@ export class ChatRunner {
         chat: log,
         read: () => this.store.read(id),
         viewer: localViewer(),
-        after,
+        // A held answer is to the newest line it took in.
+        after: (reply.lines.at(-1) as OwedLine).line,
         ...(owed.length > 0 ? { owed } : {}),
         signal,
         late,
-        ...this.#handed(id, chat, answering),
+        ...this.#textExtras(id, chat, answering, true),
       };
       return this.#answer(request, files);
     });
@@ -1211,15 +1304,66 @@ export class ChatRunner {
   }
 
   /**
-   * Her turn with no viewer line, in a chat of hers alone: a greeting, or her word on a task's end,
-   * which a nudge asks for. GET live streams it.
+   * Whether the answer to a line just stored in chat `id` waits for the viewer to be quiet: in a
+   * group, unless its settings say not to.
+   */
+  async #holds(id: string): Promise<boolean> {
+    if (this.#holdMs <= 0) return false;
+    try {
+      if ((await this.store.summary(id)).participants.length < 2) return false;
+      return waitWhileTypingOf((await this.store.read(id)).events);
+    } catch {
+      // The answer reads the log too, and reports what fails there.
+      return false;
+    }
+  }
+
+  /**
+   * Resolves once `reply`'s held answer may start, as the chat's queue finds it, so a line already
+   * on its way joins first: the viewer has been quiet `holdMs`, or MAX_HOLD_MS has passed since its
+   * first line. At once when it is aborted.
+   */
+  #quiet(chat: Chat, reply: Reply): Promise<void> {
+    const { signal } = reply.live.controller;
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        reply.hold = null;
+        resolve();
+      };
+      const wait = (ms: number) => {
+        timer = setTimeout(() => {
+          void this.#serial(chat, async () => {
+            const { hold } = reply;
+            if (hold === null) return;
+            const due = Math.min(hold.heard + this.#holdMs, hold.since + MAX_HOLD_MS);
+            const left = due - performance.now();
+            if (left > 0) wait(left);
+            else done();
+          });
+        }, ms);
+      };
+      if (signal.aborted) {
+        done();
+        return;
+      }
+      signal.addEventListener("abort", done, { once: true });
+      wait(this.#holdMs);
+    });
+  }
+
+  /**
+   * Her turn with no viewer line: a greeting or her word on a task's end, in a chat of hers alone,
+   * or her follow-up, in any chat, which a nudge asks for. GET live streams it.
    */
   #speak(
     id: string,
     chat: Chat,
     persona: ParticipantId,
     prompt: { readonly kickoff: true } | { readonly nudge: string },
-  ): void {
+  ): Reply {
     const reply = new Reply([]);
     chat.reply = reply;
     const { signal } = reply.live.controller;
@@ -1228,12 +1372,102 @@ export class ChatRunner {
       const viewer = localViewer();
       // With no line to weigh, an auto reply is text.
       const mode = replyModeFor(log, persona) === "voice" ? "voice" : "text";
-      const handed = this.#handed(id, chat, null);
+      const handed = this.#textExtras(id, chat, null, false);
       return this.#turn(
         { chat: log, persona, viewer, signal, late, mode, ...prompt, ...handed },
         files,
       );
     });
+    return reply;
+  }
+
+  /**
+   * Takes `due` and the others of hers due in its chat as fired and starts her turn on them. They
+   * are put back as planned when no turn of hers would store her line: one taken as shutdown began,
+   * or her turn cut off before she wrote by a newer line, a call or shutdown. Shutdown waits for
+   * this before its last write, so they are planned again at the next start.
+   */
+  async #claimFollowUp(due: FollowUp, chat: Chat): Promise<void> {
+    // A persona deleted since stays in her chats until removed, and has no turn to speak in.
+    const known = personaIds();
+    const present = (await this.participants(due.chat)).filter((p) => known.includes(p));
+    if (this.#closed) return;
+    const before = chat.lastSeq ?? (await this.store.summary(due.chat)).lastSeq;
+    const fired = await this.followUps.claim(due, present);
+    if (fired.length === 0) return;
+    if (this.#closed) {
+      await this.followUps.release(fired);
+      return;
+    }
+    const timeZone = withPersona(due.persona, personaTimeZone);
+    const nudge = followUpNudge(fired, this.followUps.now(), timeZone);
+    const reply = this.#speak(due.chat, chat, due.persona, { nudge });
+    const ended = reply.live.ended.then(async () => {
+      // A stop is the owner's: those stay told.
+      if (!(reply.stopping === "yield" || reply.byCall || this.#closed)) return;
+      try {
+        const { events } = await this.store.read(due.chat, { afterSeq: before });
+        const told = events.some(
+          (event) =>
+            event.type === "message" &&
+            event.speaker.kind === "persona" &&
+            event.speaker.id === due.persona,
+        );
+        if (!told) await this.followUps.release(fired);
+      } catch (error) {
+        // Put back unread: one in a chat deleted meanwhile is dropped as it comes due again.
+        logger.warning(`[chat] Couldn't read whether she told her follow-ups: ${errorText(error)}`);
+        await this.followUps.release(fired);
+      }
+    });
+    this.#claiming.add(ended);
+    void ended.finally(() => this.#claiming.delete(ended));
+  }
+
+  /**
+   * What a text turn of hers in chat `id` is handed: her tasks' (`#handed`), and the block of her
+   * follow-ups there, with schedule_follow_up and cancel_follow_up when the turn `answers` a line
+   * of the viewer's and they are on. A turn no line asked for plans none: a report quoting a page,
+   * or a follow-up planning the next, must not set her messaging the owner.
+   */
+  #textExtras(id: string, chat: Chat, answering: Answering | null, answers: boolean): TurnExtras {
+    const tasks = this.#handed(id, chat, answering);
+    const tools = answers && this.followUps.enabled();
+    const handed = [...(tasks.tools ?? []), ...(tools ? followUpTools(this.followUps, id) : [])];
+    return {
+      ...(tasks.background === undefined ? {} : { background: tasks.background }),
+      ...(handed.length > 0 ? { tools: handed } : {}),
+      // Each puts its block just before the owner's line: the status block, put last, stays nearest.
+      providers: [followUpsProvider(this.followUps, id, { tools }), ...(tasks.providers ?? [])],
+    };
+  }
+
+  /**
+   * Her follow-ups in a chat as they come due: once no reply or call runs there, in one turn of its
+   * queue, the ones of hers due by then are taken as fired, and her turn starts as a report turn
+   * does, answering followUpNudge. In a group, she alone speaks, with no director. None after
+   * shutdown begins, which leaves them for the next start.
+   */
+  async #followUp(due: FollowUp): Promise<void> {
+    const chat = await this.#existing(due.chat);
+    if (chat === null) {
+      await this.followUps.dropChat(due.chat);
+      return;
+    }
+    await this.#whenIdle(
+      due.chat,
+      chat,
+      async () => {
+        const claiming = this.#claimFollowUp(due, chat);
+        this.#claiming.add(claiming);
+        try {
+          await claiming;
+        } finally {
+          this.#claiming.delete(claiming);
+        }
+      },
+      { noCall: true },
+    );
   }
 
   /**
@@ -1376,16 +1610,26 @@ export class ChatRunner {
   }
 
   /**
-   * Runs `work` in the chat's queue once no reply runs there; not once shutdown has begun, nor for
-   * a chat that's gone.
+   * Runs `work` in the chat's queue once no reply runs there, and with `noCall`, no call either;
+   * not once shutdown has begun, nor for a chat that's gone.
    */
-  async #whenIdle(id: string, chat: Chat, work: () => Promise<void>): Promise<void> {
+  async #whenIdle(
+    id: string,
+    chat: Chat,
+    work: () => Promise<void>,
+    { noCall = false } = {},
+  ): Promise<void> {
     for (;;) {
       // The reply that called start_task may not have stored her started result yet.
       await this.#idle(chat);
+      const call = noCall && !this.#closed ? chat.call : null;
+      if (call !== null) {
+        await call.live.ended;
+        continue;
+      }
       const done = await this.#serial(chat, async () => {
         if (this.#closed || this.#chats.get(id) !== chat) return true;
-        if (chat.reply !== null) return false;
+        if (chat.reply !== null || (noCall && chat.call !== null)) return false;
         await work();
         return true;
       });
@@ -1461,11 +1705,12 @@ export class ChatRunner {
 
   /**
    * Stops the running reply for a newer viewer line: once its running turn ends if she has written,
-   * else at once. Resolves once what it said is stored, the chat owing what it left unanswered.
+   * else at once. Resolves once what it said is stored, the chat owing what it left unanswered. An
+   * answer still waiting for the viewer to be quiet takes the line in instead.
    */
   async #yield(chat: Chat): Promise<void> {
     const reply = chat.reply;
-    if (reply === null) return;
+    if (reply === null || reply.hold !== null) return;
     reply.stopping ??= "yield";
     if (!reply.writing) reply.live.controller.abort();
     await reply.live.ended;

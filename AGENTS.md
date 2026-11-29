@@ -37,7 +37,7 @@ Read the entry for what you are about to touch. **Adding a subsystem means addin
 - Desktop app (`apps/desktop`), forwarder, companion window, Electron lane, smokes, signing, updater → [desktop.md](docs/desktop.md)
 - Assistant tasks, `FolderPolicy`, approvals, commands, skills, MCP servers, `laplace-task` → [assistant.md](docs/assistant.md)
 - Voice engine (`packages/voice`, `packages/webrtc`, `packages/runtime`), Floor, RTVI, real calls → [voice-engine.md](docs/voice-engine.md) · [frontend-loading-state.md](docs/frontend-loading-state.md)
-- Chats, JSONL store, `runTurn`, group chat director, voice messages, viewer attachments, `/api/chat/*` → [chat.md](docs/chat.md)
+- Chats, JSONL store, `runTurn`, group chat director, voice messages, viewer attachments, follow-ups, `/api/chat/*` → [chat.md](docs/chat.md)
 - Providers, roles, accounts, model lists, realtime models, usage ledger → [providers.md](docs/providers.md)
 - Personas, `persona.yaml`, `settings.yaml`, credentials, data home, deploying indexes → [personas.md](docs/personas.md) · `personas/milky-green/prompt.md`, `persona.yaml`, `glossary.toml`
 - Hybrid retrieval, embedding/FTS rules, evaluation → [retrieval.md](docs/retrieval.md)

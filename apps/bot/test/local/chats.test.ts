@@ -314,8 +314,12 @@ interface ChatsServer {
   runner(): ChatRunner;
 }
 
+/**
+ * The routes on a runner of `options`, by default the fakes', which answers a group's line as it
+ * lands, as the chain's tests here pin it; its wait while the viewer types is tested on its own.
+ */
 async function serveChats(
-  options: ChatRunnerOptions = { turn: fakeTurn, answer: fakeAnswer, hear: fakeHear },
+  options: ChatRunnerOptions = { turn: fakeTurn, answer: fakeAnswer, hear: fakeHear, holdMs: 0 },
 ): Promise<ChatsServer> {
   const stops: (() => Promise<void>)[] = [];
   const app: LocalApp = {
@@ -456,6 +460,7 @@ async function ownRunner(test: (runner: ChatRunner) => Promise<void>): Promise<v
     turn: fakeTurn,
     answer: fakeAnswer,
     hear: fakeHear,
+    holdMs: 0,
   });
   try {
     await test(runner);
@@ -1741,6 +1746,7 @@ async function engineChat(
   const engine = await serveChats({
     answer: (request, files) =>
       runChat(request, { ...deps, ...files, director: new Director(null) }),
+    holdMs: 0,
   });
   try {
     const { id } = await json<{ id: string }>(

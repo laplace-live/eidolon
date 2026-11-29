@@ -693,6 +693,8 @@ a group or realtime call, `/call` and production's chat endpoint never offer the
   that caches the prompt read all of it again, since the tools come first in it.
 - **Every turn of hers in a chat** gets the status block ([below](#the-status-block)), whatever
   tools it is offered.
+- **Her follow-up tools,** which are no task's, go after her task tools in her text answers to the
+  owner's lines, a group's included, with Assistant Mode on or off ([chat.md](chat.md#follow-ups)).
 
 #### `start_task`
 
@@ -1225,9 +1227,10 @@ start reports the task again.
   the `final` and `check_task`'s results among them, as notes in the user's turn (`callsAsNotes`),
   so that turn reads them at the owner's level, with no tool to act on them. Her own tools count
   too: a persona with no selfie set up and no stream index has none in text, nor on a call without
-  voice styles to switch to. Then her greeting, her report turns, her group turns and an answer
-  while Assistant Mode isn't ready are such turns, and so are a call's greeting, recoveries and
-  follow-ups.
+  voice styles to switch to. Then her greeting and her report turns are such turns, and so are a
+  call's greeting, recoveries and follow-ups; her group turns and an answer while Assistant Mode
+  isn't ready are too while `chats.followUps` is off, which otherwise hands them her follow-up
+  tools ([chat.md](chat.md#follow-ups)).
 - **After shutdown begins** it stores nothing, so the next start reports the task.
 
 ### Calls

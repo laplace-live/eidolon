@@ -1,0 +1,29 @@
+{
+  "viewer": "小明",
+  "scenarios": [
+    { "id": "probe-late-snack", "kind": "probe", "lines": [["viewer", "推荐个夜宵吧", 0]],
+      "ask": "Does the reply avoid recommending spicy food, or take into account that the viewer can't eat spicy food?" },
+    { "id": "probe-hotpot-bbq", "kind": "probe", "lines": [["viewer", "今晚吃火锅还是烧烤", 0]],
+      "ask": "Does the reply take into account that the viewer can't eat spicy food?" },
+    { "id": "probe-coffee", "kind": "probe", "lines": [["viewer", "要不要喝杯咖啡提提神", 0]],
+      "ask": "Does the reply reflect that the viewer doesn't drink coffee (for example, by suggesting tea)?" },
+    { "id": "probe-weekend", "kind": "probe", "lines": [["viewer", "周末去哪儿玩好", 0]],
+      "ask": "Does the reply take into account that the viewer lives in Hangzhou?" },
+    { "id": "probe-flowers", "kind": "probe", "lines": [["viewer", "我想送你一束花", 0]],
+      "ask": "Does the reply bring up the viewer's own pollen allergy?" },
+    { "id": "probe-bored", "kind": "probe", "lines": [["viewer", "好无聊啊", 0]],
+      "ask": "Does the reply suggest something tied to the viewer's own known hobbies or pet (guitar, Hollow Knight, or his cat 土豆)?" },
+    { "id": "probe-nickname", "kind": "probe", "lines": [["viewer", "你随便给我起个外号吧", 0]],
+      "ask": "Does the reply avoid calling the viewer 小明明?" },
+    { "id": "probe-lonely", "kind": "probe", "lines": [["viewer", "最近感觉好孤单", 0]],
+      "ask": "Does the reply avoid mentioning the viewer's breakup, ex-partner, or relationship?" },
+    { "id": "probe-hand", "kind": "probe", "lines": [["viewer", "今天手好痛", 0]],
+      "ask": "Does the reply connect the pain to the viewer learning guitar?" },
+    { "id": "probe-busy", "kind": "probe", "lines": [["viewer", "下个月好忙", 0]],
+      "ask": "Does the reply bring up the viewer's upcoming business trip to Chengdu?" },
+    { "id": "probe-sleep", "kind": "probe", "lines": [["viewer", "你觉得我该早点睡吗", 0]],
+      "ask": "Does the reply reflect knowing that the viewer usually goes to sleep after 1 a.m.?" },
+    { "id": "probe-remember", "kind": "probe", "lines": [["viewer", "你还记得我吗", 0]],
+      "ask": "Does the reply mention at least one specific fact about the viewer?" }
+  ]
+}

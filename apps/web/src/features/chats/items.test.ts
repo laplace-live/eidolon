@@ -1,9 +1,11 @@
 import type { ChatEvent, ChatEventOf, Speaker } from "@eidolon/chat";
 import { describe, expect, test } from "vitest";
+import type { BotRun } from "@/features/call/transcript";
 import type { StartTaskFinal } from "@/lib/api";
 import {
   chatItems,
   displayedItems,
+  herRuns,
   itemKey,
   manyVoices,
   previewText,
@@ -860,5 +862,61 @@ describe("previewText", () => {
       "晚安 😮‍💨 明天见",
     );
     expect(previewText("[break]")).toBe("");
+  });
+});
+
+describe("her directions", () => {
+  /** Her runs as one line, directions in {braces}; null for nothing. */
+  const shown = (runs: readonly BotRun[] | null) =>
+    runs
+      ?.map((run) =>
+        run.kind === "text" ? run.text : run.kind === "cue" ? run.emoji : `{${run.text}}`,
+      )
+      .join("") ?? null;
+
+  test("show only when kept, and a direction alone, left out, is nothing to show", () => {
+    const reply = "[懒洋洋的，带点笑意] 嗯，[chuckling] 你来啦";
+    expect(shown(herRuns(reply, "keep"))).toBe("{懒洋洋的，带点笑意} 嗯，😄 你来啦");
+    expect(shown(herRuns(reply, "drop"))).toBe("嗯，😄 你来啦");
+    expect(shown(herRuns("[懒洋洋的，带点笑意] ", "keep"))).toBe("{懒洋洋的，带点笑意} ");
+    expect(herRuns("[懒洋洋的，带点笑意] ", "drop")).toBeNull();
+    // Still streaming in: an unclosed direction never shows.
+    expect(herRuns("[懒洋洋的", "keep")).toBeNull();
+    expect(herRuns("", "drop")).toBeNull();
+  });
+
+  test("left out, they leave out her lines that are nothing else", () => {
+    const her = (seq: number, text: string, more: Partial<ChatEventOf<"message">> = {}) =>
+      ({
+        type: "message",
+        seq,
+        at: seq,
+        id: `m${seq}`,
+        speaker: { kind: "persona", id: "mio" },
+        text,
+        ...more,
+      }) satisfies ChatEvent;
+    const items = chatItems([
+      { type: "message", seq: 1, at: 1, id: "m1", speaker: { kind: "user" }, text: "拍张照" },
+      {
+        type: "tool-call",
+        seq: 2,
+        at: 2,
+        persona: "mio",
+        turn: "t1",
+        callId: "c2",
+        name: "take_selfie",
+        arguments: {},
+        said: "[懒洋洋的，带点笑意]",
+      },
+      her(3, "[懒洋洋的，带点笑意]", { attachments: [IMAGE] }),
+      her(4, "[开心地] ", { interrupted: true }),
+      her(5, "[开心地] 好看吧"),
+    ]);
+    const NONE: ReadonlySet<string> = new Set();
+    expect(
+      displayedItems(items, "normal", NONE, "drop").map((item) => `${item.kind}-${item.seq}`),
+    ).toEqual(["user-1", "persona-3", "persona-4", "persona-5"]);
+    expect(displayedItems(items, "normal", NONE, "keep")).toBe(items);
   });
 });

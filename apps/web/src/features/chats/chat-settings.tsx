@@ -13,7 +13,7 @@ import {
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useId } from "react";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
 import {
   Sheet,
   SheetContent,
@@ -21,6 +21,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   DISPLAY_HELP,
@@ -30,7 +31,13 @@ import {
   REPLY_MODE_HELP,
   REPLY_MODE_LABELS,
 } from "./labels";
-import { useSetChainLimit, useSetDisplay, useSetPermissions, useSetReplyMode } from "./queries";
+import {
+  useSetChainLimit,
+  useSetDisplay,
+  useSetPermissions,
+  useSetReplyMode,
+  useSetWaitWhileTyping,
+} from "./queries";
 
 /** Preset hop limits, keeping an older custom value visible until changed. */
 export function chainLimitChoices(current: number): string[] {
@@ -178,14 +185,47 @@ function PermissionsField({
   );
 }
 
+/** Whether a group's answer waits until you stop typing, so a few lines in a row get one answer. */
+export function WaitWhileTypingField({
+  id,
+  waitWhileTyping,
+}: {
+  readonly id: string;
+  readonly waitWhileTyping: boolean;
+}) {
+  const { t } = useLingui();
+  const switchId = useId();
+  const save = useSetWaitWhileTyping();
+  const shown = save.isPending ? save.variables.waitWhileTyping : waitWhileTyping;
+
+  return (
+    <Field orientation="horizontal">
+      <FieldContent>
+        <FieldLabel htmlFor={switchId}>{t`Wait While I Type`}</FieldLabel>
+        <FieldDescription>
+          {t`After you send a line, everyone waits until you stop typing for a moment, so lines sent in a row get one answer.`}
+        </FieldDescription>
+      </FieldContent>
+      <Switch
+        id={switchId}
+        checked={shown}
+        disabled={save.isPending}
+        onCheckedChange={(next) => save.mutate({ id, waitWhileTyping: next })}
+      />
+    </Field>
+  );
+}
+
 /**
- * This chat's own settings: how the personas answer, how far they answer each other, how much of
- * her tasks it shows, and what they may do unasked.
+ * This chat's own settings: how the personas answer, how far they answer each other, whether a
+ * group waits while you type, how much of her tasks it shows, and what they may do unasked.
  */
 export function ChatSettingsSheet({
   id,
+  group,
   chainLimit,
   replyMode,
+  waitWhileTyping,
   display,
   defaultDisplay,
   permissions,
@@ -194,9 +234,12 @@ export function ChatSettingsSheet({
   onOpenChange,
 }: {
   readonly id: string;
+  /** Two or more personas are in the chat. */
+  readonly group: boolean;
   readonly chainLimit: number;
   /** The chat's own; null leaves each persona's. */
   readonly replyMode: ReplyMode | null;
+  readonly waitWhileTyping: boolean;
   /** The chat's own; null follows `defaultDisplay`, the app's. */
   readonly display: ChatDisplay | null;
   readonly defaultDisplay: ChatDisplay;
@@ -223,6 +266,7 @@ export function ChatSettingsSheet({
           <ReplyModeField id={id} replyMode={replyMode} />
           <DisplayField id={id} display={display} fallback={defaultDisplay} />
           <PermissionsField id={id} permissions={permissions} fallback={defaultPermissions} />
+          {group && <WaitWhileTypingField id={id} waitWhileTyping={waitWhileTyping} />}
           <Field>
             <FieldLabel id={labelId}>{t`Replies between Personas`}</FieldLabel>
             <ToggleGroup

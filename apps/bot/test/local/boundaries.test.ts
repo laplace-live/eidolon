@@ -231,6 +231,7 @@ describe("the SPA's leaves", () => {
       "packages/chat/src/mentions.ts",
       "packages/chat/src/sig.ts",
       "packages/chat/src/summary.ts",
+      "packages/chat/src/time_note.ts",
       "packages/chat/src/view.ts",
     ]);
   });

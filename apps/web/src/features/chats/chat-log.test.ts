@@ -1,16 +1,18 @@
 // Group chat replies place the Why Answered button beside the active bubble or photo group
 // rather than on a new line below VoiceBubble or HerPhotos, while keeping <audio>'s DOM nesting
-// intact for apps/bot/scripts/local-smoke.ts. Rendered to markup with the macros and avatars stubbed.
+// intact for apps/bot/scripts/local-smoke.ts; and her directions show only in Developer Mode.
+// Rendered to markup with the macros and avatars stubbed.
 import type { Attachment, ParticipantId } from "@eidolon/chat";
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { setDeveloperMode } from "@/lib/developer-mode";
 import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 import type { ChatItem } from "./items";
 import type { ChatPersona } from "./persona";
-import { IDLE } from "./stream";
+import { IDLE, type LiveState } from "./stream";
 
 vi.doMock("@lingui/core/macro", linguiMacro);
 vi.doMock("@lingui/react/macro", linguiReactMacro);
@@ -64,7 +66,11 @@ const SOLO_REASON = {
   to: { kind: "user" as const },
 };
 
-function renderLog(items: readonly ChatItem[], personas: readonly ChatPersona[] = [MILKY, KURO]) {
+function renderLog(
+  items: readonly ChatItem[],
+  personas: readonly ChatPersona[] = [MILKY, KURO],
+  live: LiveState = IDLE,
+) {
   const i18n = setupI18n({ locale: "en", messages: { en: {} } });
   const byId = new Map<ParticipantId, ChatPersona>(personas.map((p) => [p.id, p]));
   return renderToStaticMarkup(
@@ -77,7 +83,7 @@ function renderLog(items: readonly ChatItem[], personas: readonly ChatPersona[] 
         personas,
         personaOf: (id) => byId.get(id) ?? MILKY,
         items,
-        live: IDLE,
+        live,
         next: null,
         lateTools: [],
         retry: null,
@@ -252,5 +258,46 @@ describe("ChatLog group decision info alignment", () => {
     expect(countOccurrences(markup, whyLabel)).toBe(1);
     const badgeRow = divAround(markup, "Cut off", 0);
     expect(badgeRow).toContain(whyLabel);
+  });
+});
+
+describe("her directions", () => {
+  afterEach(() => setDeveloperMode(false));
+
+  const REPLY = "[懒洋洋的，带点笑意] 嗯，<emphasis>你来啦</emphasis> [chuckling] 嘿嘿";
+
+  test("stay out of her lines while Developer Mode is off, her cues and tags as they were", () => {
+    const markup = renderLog([personaReply({ text: REPLY, reason: SOLO_REASON })], [MILKY]);
+    expect(markup).not.toContain("懒洋洋的");
+    expect(markup).toContain('奶绿: </span><span class="">嗯，</span>');
+    expect(markup).toContain('<span class="font-semibold">你来啦</span>');
+    expect(markup).toContain('aria-label="chuckling"');
+
+    setDeveloperMode(true);
+    const shown = renderLog([personaReply({ text: REPLY, reason: SOLO_REASON })], [MILKY]);
+    expect(shown).toContain('title="懒洋洋的，带点笑意"');
+    expect(shown).toContain('<span class=""> 嗯，</span>');
+  });
+
+  test("a voice message whose transcript is her direction alone has none to show while it is off", () => {
+    const voice = [personaReply({ text: "[温柔地]", voice: AUDIO, reason: SOLO_REASON })];
+    expect(renderLog(voice, [MILKY])).not.toContain("Show Transcript");
+    setDeveloperMode(true);
+    expect(renderLog(voice, [MILKY])).toContain("Show Transcript");
+  });
+
+  test("a reply streaming in that is so far her direction keeps the thinking dots", () => {
+    const streaming = (text: string): LiveState => ({
+      ...IDLE,
+      turn: { id: "t1", persona: MILKY.id, after: 0, text, tool: null },
+    });
+    const opening = renderLog([], [MILKY], streaming("[懒洋洋的，带点笑意] "));
+    expect(opening).toContain("奶绿 is thinking…");
+    expect(opening).not.toContain("懒洋洋的");
+
+    const words = renderLog([], [MILKY], streaming("[懒洋洋的，带点笑意] 嗯"));
+    expect(words).not.toContain("is thinking…");
+    expect(words).toContain('奶绿: </span><span class="">嗯</span>');
+    expect(words).not.toContain("懒洋洋的");
   });
 });

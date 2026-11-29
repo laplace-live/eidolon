@@ -20,6 +20,7 @@ import {
   setDisplay,
   setPermissions,
   setReplyMode,
+  setWaitWhileTyping,
 } from "@/lib/chats";
 import { toastError } from "@/lib/feedback";
 import { latePoll } from "./stream";
@@ -218,6 +219,21 @@ export function useSetPermissions() {
       readonly id: string;
       readonly permissions: PermissionLevel;
     }) => setPermissions(id, permissions),
+    onSuccess: (_, { id }) => changed(id),
+    onError: toastError,
+  });
+}
+
+export function useSetWaitWhileTyping() {
+  const changed = useChanged();
+  return useMutation({
+    mutationFn: ({
+      id,
+      waitWhileTyping,
+    }: {
+      readonly id: string;
+      readonly waitWhileTyping: boolean;
+    }) => setWaitWhileTyping(id, waitWhileTyping),
     onSuccess: (_, { id }) => changed(id),
     onError: toastError,
   });

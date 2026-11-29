@@ -6,6 +6,7 @@ import {
 } from "./async_tool.ts";
 import type { Attachment, ChatEvent, ChatEventOf, ChatHeader, ParticipantId } from "./format.ts";
 import { summarize } from "./summary.ts";
+import { timeNote } from "./time_note.ts";
 
 /** The lines a persona's view keeps; older ones are Mem0's to recall. */
 export const CHAT_WINDOW_MESSAGES = 60;
@@ -46,9 +47,22 @@ export interface ViewOptions {
   nameOf(id: ParticipantId): string;
   /** The viewer's lines are prefixed with it while the chat has two or more personas; 观众 unset. */
   readonly viewerName?: string;
+  /**
+   * Her time zone. Given, a line that comes an hour or more after the line before it, or on
+   * another day there, follows a developer note of when it was said (`timeNote`).
+   */
+  readonly timeZone?: string;
 }
 
 type Line = ChatEventOf<"message"> | ChatEventOf<"kickoff">;
+
+/** Whether `event` is a line of persona `id`'s view: a message that is a line, or her kickoff. */
+function isViewLine(event: ChatEvent, id: ParticipantId): event is Line {
+  return (
+    (event.type === "message" && isLine(event)) ||
+    (event.type === "kickoff" && event.persona === id)
+  );
+}
 
 /** The name the viewer's lines carry in a chat of two or more personas. */
 export function viewerLabel(viewerName: string | undefined): string {
@@ -71,11 +85,7 @@ function isLine(message: ChatEventOf<"message">): boolean {
  * hers, so the view opens on a user message the way a call's does.
  */
 function windowStart(events: readonly ChatEvent[], id: ParticipantId, size: number): number {
-  const lines = events.filter(
-    (event): event is Line =>
-      (event.type === "message" && isLine(event)) ||
-      (event.type === "kickoff" && event.persona === id),
-  );
+  const lines = events.filter((event) => isViewLine(event, id));
   if (lines.length <= size) return 0;
   if (size <= 0) return Number.POSITIVE_INFINITY;
   const first = lines.length - size;
@@ -179,7 +189,9 @@ export function toolCallMessages(
  * its call's result, comes with its call, without its said, when that call left the window, and is
  * left out when the log holds no call for it, so what a background tool brings back stays a tool's
  * output. A `cancelled` always comes as a developer message. What belongs to another persona is
- * left out.
+ * left out. Given her time zone, a line after a gap of an hour or more, or on a new day there,
+ * follows a developer note of when it was said, from the events' `at` alone, so every turn's view
+ * of the same log holds the same notes.
  */
 export function viewOf(
   header: ChatHeader,
@@ -196,7 +208,12 @@ export function viewWithBlocks(
   events: readonly ChatEvent[],
   id: ParticipantId,
   options: ViewOptions,
-): { messages: ViewMessage[]; blocks: Map<ViewMessage, number> } {
+): {
+  messages: ViewMessage[];
+  blocks: Map<ViewMessage, number>;
+  /** Her time notes in `messages`, which a block's recorded position never counts. */
+  notes: ReadonlySet<ViewMessage>;
+} {
   const start = windowStart(events, id, options.windowMessages);
   const viewer =
     summarize(header, events).participants.length > 1 ? `${viewerLabel(options.viewerName)}：` : "";
@@ -234,9 +251,30 @@ export function viewWithBlocks(
     }
     saying = said ? persona : null;
   };
+  /** When the line before the one at hand was said, those before the window included. */
+  let lastLineAt: number | null = null;
+  const notes = new Set<ViewMessage>();
   for (const event of events) {
     if (event.type === "tool-call" && event.persona === id) calls.set(event.callId, event);
+    let note: string | null = null;
+    if (options.timeZone !== undefined && isViewLine(event, id)) {
+      if (lastLineAt !== null) note = timeNote(options.timeZone, event.at, lastLineAt);
+      lastLineAt = event.at;
+    }
     if (event.seq < start) continue;
+    // Not inside another persona's run of lines: split, the run would count as two messages, and
+    // the blocks a log recorded before the notes would land a message early.
+    const joinsRun =
+      event.type === "message" &&
+      event.speaker.kind === "persona" &&
+      event.speaker.id !== id &&
+      others !== null &&
+      view.at(-1) === others;
+    if (note !== null && !joinsRun) {
+      const message: ViewMessage = { role: "developer", content: note };
+      notes.add(message);
+      view.push(message);
+    }
     switch (event.type) {
       case "message": {
         if (!isLine(event)) break;
@@ -261,7 +299,7 @@ export function viewWithBlocks(
         break;
       case "context":
         if (event.persona === id) {
-          const at = Math.max(0, Math.min(event.position, view.length));
+          const at = blockIndex(view, notes, event.position);
           const block: ViewMessage = { role: event.role, content: event.content };
           view.splice(at, 0, block);
           blocks.set(block, event.seq);
@@ -300,7 +338,7 @@ export function viewWithBlocks(
           const tool = toolMessages.get(event.callId);
           // pipedog's async call: its started result was `{}`.
           if (results.get(event.callId) === "started") {
-            if (tool !== undefined && !movedOn(view, tool)) tool.content = content;
+            if (tool !== undefined && !movedOn(view, tool, notes)) tool.content = content;
             else view.push({ role: "developer", content: finalEnvelope(event.callId, content) });
           } else if (tool !== undefined) {
             // What a background tool brings, such as a page a task quotes, stays a tool's output.
@@ -313,17 +351,40 @@ export function viewWithBlocks(
         break;
     }
   }
-  return { messages: view, blocks };
+  return { messages: view, blocks, notes };
+}
+
+/**
+ * Where a block recorded at `position` goes in `view`: before the message that many places in,
+ * time notes left uncounted, since they come from the events' times and a later rule could place
+ * them anew. A log from before them splices its blocks where it always did.
+ */
+function blockIndex(
+  view: readonly ViewMessage[],
+  notes: ReadonlySet<ViewMessage>,
+  position: number,
+): number {
+  let counted = 0;
+  for (const [i, message] of view.entries()) {
+    if (notes.has(message)) continue;
+    if (counted >= position) return i;
+    counted++;
+  }
+  return view.length;
 }
 
 /**
  * Whether the conversation went on past an async call's placeholder, so its result has to reach
  * her as a developer message: pipedog's `_isDeferred`, which overlooks tool and assistant messages
- * and other calls' async-tool messages.
+ * and other calls' async-tool messages. It overlooks time notes too: the line after one decides.
  */
-function movedOn(view: readonly ViewMessage[], placeholder: ViewToolMessage): boolean {
+function movedOn(
+  view: readonly ViewMessage[],
+  placeholder: ViewToolMessage,
+  notes: ReadonlySet<ViewMessage>,
+): boolean {
   return view.slice(view.indexOf(placeholder) + 1).some((message) => {
-    if (message.role === "tool" || message.role === "assistant") return false;
+    if (message.role === "tool" || message.role === "assistant" || notes.has(message)) return false;
     const callId = message.role === "developer" ? asyncToolCallId(message.content) : null;
     return callId === null || callId === placeholder.tool_call_id;
   });

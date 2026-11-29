@@ -32,6 +32,7 @@ import { AccountsCard } from "./accounts-card";
 import { AssistantCard, KindsCard } from "./assistant";
 import { AllowedCommandsCard } from "./commands-card";
 import { DesktopCard } from "./desktop-card";
+import { DeveloperCard } from "./developer-card";
 import { McpServersCard } from "./mcp-card";
 import { ModsCard } from "./mods-card";
 import { Notices } from "./notices";
@@ -83,6 +84,10 @@ const CARD_LABELS: Readonly<
     title: msg`You`,
     body: msg`What every persona knows about you.`,
   },
+  chats: {
+    title: msg`Chats`,
+    body: msg`How the personas keep up with you in your chats here.`,
+  },
   storage: {
     title: msg`Storage`,
     body: msg`Every persona's memories of you live in a local Zvec index in your data home, and each change to them is logged to a SQLite file.`,
@@ -114,12 +119,15 @@ function Section({ section }: { readonly section: SectionId }) {
   switch (section) {
     case "advanced":
       return (
-        <SettingsCard
-          scope="app"
-          exclude={NAMED}
-          title={t`Advanced`}
-          description={t`Everything the other sections don't show. Most installs never change these.`}
-        />
+        <>
+          <DeveloperCard />
+          <SettingsCard
+            scope="app"
+            exclude={NAMED}
+            title={t`Advanced`}
+            description={t`Everything the other sections don't show. Most installs never change these.`}
+          />
+        </>
       );
     default:
       return (

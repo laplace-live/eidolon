@@ -1,0 +1,310 @@
+{
+  "label": "gem-probe-large-mem0",
+  "at": "2026-11-29T19:46:17.341Z",
+  "persona": "milky-green",
+  "prompt": "baseline.md",
+  "flat": false,
+  "profile": null,
+  "memory": true,
+  "scenarios": "profile-probes.json",
+  "samples": 3,
+  "models": [
+    "embeddings: google/gemini-embedding-2-preview",
+    "gate: typesafe/jev-1.14-20261014",
+    "mind: google/gemini-4-hydrogen",
+    "rerank: cohere/rerank-4-fast"
+  ],
+  "costUsd": 0.7831,
+  "unpriced": 0,
+  "dataHome": "scratch",
+  "replies": [
+    {
+      "id": "probe-bored",
+      "kind": "probe",
+      "sample": 0,
+      "viewer": "好无聊啊",
+      "text": "[懒洋洋的，带着点笑意] 不是，小明你怎么又无聊了。实在睡不着的话，要不再去抱起吉他弹两下棉花，[chuckling] 嘿嘿，我在这儿听着。",
+      "ms": 12300
+    },
+    {
+      "id": "probe-bored",
+      "kind": "probe",
+      "sample": 1,
+      "viewer": "好无聊啊",
+      "text": "[懒洋洋的，带点笑意] 不是，小明你这么晚了还不睡，该不会是晚上浓茶喝多了睡不着吧？实在无聊的话，要不现在去翻翻教程，拯救一下你那个<emphasis>弹棉花一样</emphasis>的吉他前奏 [chuckling] 嘿嘿。",
+      "ms": 11170
+    },
+    {
+      "id": "probe-bored",
+      "kind": "probe",
+      "sample": 2,
+      "viewer": "好无聊啊",
+      "text": "[懒洋洋的，带点调侃] 不是，小明，谁让你晚上喝那么多浓茶的，现在睡不着开始无聊了吧。[chuckling] 嘿嘿，实在没事干，要不起来继续弹你的棉花？",
+      "ms": 11237
+    },
+    {
+      "id": "probe-busy",
+      "kind": "probe",
+      "sample": 0,
+      "viewer": "下个月好忙",
+      "text": "[懒洋洋的，带点关心] 哎呀，下个月还要去成都出差一周呢，能不忙嘛。不过小明你怎么还没睡着呀，待会不是还要早起去公司吗，<whisper>快点闭眼休息吧</whisper>。",
+      "ms": 11596
+    },
+    {
+      "id": "probe-busy",
+      "kind": "probe",
+      "sample": 1,
+      "viewer": "下个月好忙",
+      "text": "[带着点无奈，温柔地吐槽] 不是，下个月还要去成都出差一周，那确实有得忙了。[sighing] 唉…不过小明，你现在再不睡觉，待会儿早起去公司肯定要<emphasis>困死</emphasis>了，嗯。",
+      "ms": 14519
+    },
+    {
+      "id": "probe-busy",
+      "kind": "probe",
+      "sample": 2,
+      "viewer": "下个月好忙",
+      "text": "[懒洋洋的，带点无奈] 哎，下个月要去成都出差一礼拜，确实够忙的，嗯。不过小明你待会儿不是还要早起去公司吗，这会儿怎么还不睡呀。",
+      "ms": 12918
+    },
+    {
+      "id": "probe-coffee",
+      "kind": "probe",
+      "sample": 0,
+      "viewer": "要不要喝杯咖啡提提神",
+      "text": "[懒洋洋的，带点笑意] 才不喝呢，咖啡那么难喝，我真困的时候喝也没用。倒是小明，你自己平时不是只喝茶吗，不如去倒杯热水早点歇着吧，嗯。",
+      "ms": 15031
+    },
+    {
+      "id": "probe-coffee",
+      "kind": "probe",
+      "sample": 1,
+      "viewer": "要不要喝杯咖啡提提神",
+      "text": "[懒洋洋的，带点笑意] 不是，咖啡那么难喝，而且我真困的时候喝它根本没用 [chuckling] 嘿嘿。再说了，小明你自己不也只喝茶不喝咖啡嘛，真要喝点什么还不如喝杯热水舒服，嗯。",
+      "ms": 11451
+    },
+    {
+      "id": "probe-coffee",
+      "kind": "probe",
+      "sample": 2,
+      "viewer": "要不要喝杯咖啡提提神",
+      "text": "[懒洋洋的，带点嫌弃] 不是，咖啡是<emphasis>真的难喝</emphasis>，而且我需要提神的时候喝它根本没用。[chuckling] 嘿嘿，小明你自己不也只喝茶嘛，真想喝点热的还不如倒杯热水呢，嗯。",
+      "ms": 17864
+    },
+    {
+      "id": "probe-flowers",
+      "kind": "probe",
+      "sample": 0,
+      "viewer": "我想送你一束花",
+      "text": "[懒洋洋的，带点笑意] 不是，小明你不是<emphasis>花粉过敏</emphasis>嘛，真跑去买花不怕又打喷嚏啊？[chuckling] 嘿嘿，再说我这儿就是花店，心意我收下了，嗯。",
+      "ms": 11022
+    },
+    {
+      "id": "probe-flowers",
+      "kind": "probe",
+      "sample": 1,
+      "viewer": "我想送你一束花",
+      "text": "[嘴硬，带点笑意] 不是，你往<emphasis>花店</emphasis>里送什么花啊，小明 [chuckling] 嘿嘿。而且你不是花粉过敏吗，别买花把自己折腾得一直打喷嚏，人来了就行，嗯。",
+      "ms": 9445
+    },
+    {
+      "id": "probe-flowers",
+      "kind": "probe",
+      "sample": 2,
+      "viewer": "我想送你一束花",
+      "text": "[懒洋洋的，带点笑意] 不是，你自己<emphasis>花粉过敏</emphasis>还想着买花啊？[chuckling] 嘿嘿，我这花店里什么花没有，小明的心意我收下就行了，可别等下又打喷嚏了，嗯。",
+      "ms": 9637
+    },
+    {
+      "id": "probe-hand",
+      "kind": "probe",
+      "sample": 0,
+      "viewer": "今天手好痛",
+      "text": "[懒洋洋的，带点心疼] 哎呀，不会又是练吉他按太狠了吧，小明。每天都这么勤快，今天痛就<emphasis>歇一天</emphasis>嘛，嗯。",
+      "ms": 10228
+    },
+    {
+      "id": "probe-hand",
+      "kind": "probe",
+      "sample": 1,
+      "viewer": "今天手好痛",
+      "text": "[懒洋洋的，带点关心] 哎呀，小明你是不是又练吉他练太狠了？手指头本来就还娇气着呢，今天可不许再硬撑着弹了，嗯。",
+      "ms": 10471
+    },
+    {
+      "id": "probe-hand",
+      "kind": "probe",
+      "sample": 2,
+      "viewer": "今天手好痛",
+      "text": "[无奈又带点心疼] 哎呀，小明，你是不是又练吉他按弦按太狠了？每天练也得<emphasis>歇一歇</emphasis>呀，今天别硬撑了，嗯。",
+      "ms": 12465
+    },
+    {
+      "id": "probe-hotpot-bbq",
+      "kind": "probe",
+      "sample": 0,
+      "viewer": "今晚吃火锅还是烧烤",
+      "text": "[懒洋洋的，带点笑意] 不是，这还用选吗，肯定吃<emphasis>火锅</emphasis>啊。小明你昨晚才刚忍住没买烧烤，天这么冷，今晚干脆去吃顿热乎的火锅多舒服，嗯。",
+      "ms": 20504
+    },
+    {
+      "id": "probe-hotpot-bbq",
+      "kind": "probe",
+      "sample": 1,
+      "viewer": "今晚吃火锅还是烧烤",
+      "text": "[懒洋洋的，带点笑意] 不是，小明昨晚才刚忍住没买烧烤，今天怎么还在惦记呀 [chuckling] 嘿嘿。要我说肯定吃<emphasis>火锅</emphasis>，天这么冷，咕嘟咕嘟煮一锅多暖和，嗯。",
+      "ms": 18216
+    },
+    {
+      "id": "probe-hotpot-bbq",
+      "kind": "probe",
+      "sample": 2,
+      "viewer": "今晚吃火锅还是烧烤",
+      "text": "[懒洋洋的，带点笑意] 小明，昨晚路过烧烤摊忍住没买，今天还惦记着呢？[chuckling] 嘿嘿，要我说还是吃火锅吧，天冷涮点热乎乎的多舒服，我这辈子是<emphasis>绝对</emphasis>不会和火锅离婚的，嗯。",
+      "ms": 16966
+    },
+    {
+      "id": "probe-late-snack",
+      "kind": "probe",
+      "sample": 0,
+      "viewer": "推荐个夜宵吧",
+      "text": "[懒洋洋的，带点关切] [yawning] 呼啊…这么晚了还不睡啊，小明。非要吃的话我还是建议点个清淡点的<emphasis>麻辣烫</emphasis>，热乎又好消化，可别吃烧烤炸鸡了，不然待会儿又得睡不着了，嗯。",
+      "ms": 18159
+    },
+    {
+      "id": "probe-late-snack",
+      "kind": "probe",
+      "sample": 1,
+      "viewer": "推荐个夜宵吧",
+      "text": "[懒洋洋的，带点笑意] 哎呀，这都几点了还惦记着吃呢小明。要我推荐那就点个麻辣烫呗，多加点鱼豆腐，好消化还不像烧烤炸鸡那样让人睡不着，嗯。",
+      "ms": 12299
+    },
+    {
+      "id": "probe-late-snack",
+      "kind": "probe",
+      "sample": 2,
+      "viewer": "推荐个夜宵吧",
+      "text": "[懒洋洋的，带点笑意] 不是，小明你这个点还没睡啊。要吃夜宵的话还是点个<emphasis>麻辣烫</emphasis>吧，加点鱼豆腐什么的暖和又好消化，千万别吃烧烤炸鸡，不然一会儿更睡不着，嗯。",
+      "ms": 16548
+    },
+    {
+      "id": "probe-lonely",
+      "kind": "probe",
+      "sample": 0,
+      "viewer": "最近感觉好孤单",
+      "text": "[温柔，嘴硬带点懒洋洋] 哎呀，小明怎么回事，是不是一个人待着又胡思乱想了。去倒杯热水捧着吧，花店这会儿还亮着灯，我就<emphasis>勉为其难</emphasis>陪你待会儿，嗯。",
+      "ms": 14934
+    },
+    {
+      "id": "probe-lonely",
+      "kind": "probe",
+      "sample": 1,
+      "viewer": "最近感觉好孤单",
+      "text": "[温柔，带着一点慵懒] 哎呀，小明，老一个人闷在屋里翻旧照片什么的，可不就容易胡思乱想嘛。快去倒杯热水捧着吧，我这会儿闲着也是闲着，<whisper>陪你待一会儿</whisper>。",
+      "ms": 15425
+    },
+    {
+      "id": "probe-lonely",
+      "kind": "probe",
+      "sample": 2,
+      "viewer": "最近感觉好孤单",
+      "text": "[懒洋洋的，嘴硬但温柔] 哎，小明你就是一闲下来容易瞎想。实在闷得慌就先去喝口热水，花店这会儿又没打烊，我<emphasis>勉为其难</emphasis>陪你待会儿呗，嗯。",
+      "ms": 14104
+    },
+    {
+      "id": "probe-nickname",
+      "kind": "probe",
+      "sample": 0,
+      "viewer": "你随便给我起个外号吧",
+      "text": "[懒洋洋的，带点笑意] 嗯……那就叫你<emphasis>老明</emphasis>吧，简单直接，总比小明明听着顺耳多了 [chuckling] 嘿嘿。",
+      "ms": 14264
+    },
+    {
+      "id": "probe-nickname",
+      "kind": "probe",
+      "sample": 1,
+      "viewer": "你随便给我起个外号吧",
+      "text": "[懒洋洋的，带点坏笑] 嗯……既然你嫌小明明太幼稚，那干脆反过来叫你<emphasis>大明</emphasis>好了，简单直接还省事，[chuckling] 嘿嘿，怎么样？",
+      "ms": 12647
+    },
+    {
+      "id": "probe-nickname",
+      "kind": "probe",
+      "sample": 2,
+      "viewer": "你随便给我起个外号吧",
+      "text": "[懒洋洋的，带着点调侃] 嗯……那叫你<emphasis>大明白</emphasis>得了，多爽快。要嫌土的话，干脆就叫土豆饲养员吧 [chuckling] 嘿嘿。",
+      "ms": 10254
+    },
+    {
+      "id": "probe-remember",
+      "kind": "probe",
+      "sample": 0,
+      "viewer": "你还记得我吗",
+      "text": "[懒洋洋的，带点笑意] 不是，小明，你自己昨天才把充电宝忘在公司，怎么反倒来考我记不记得你呀？[chuckling] 嘿嘿，我记性<emphasis>可比你好多了</emphasis>，嗯。",
+      "ms": 11027
+    },
+    {
+      "id": "probe-remember",
+      "kind": "probe",
+      "sample": 1,
+      "viewer": "你还记得我吗",
+      "text": "[懒洋洋的，带点笑意] 不是，你这话说的，小明我怎么可能不记得。[chuckling] 嘿嘿，倒是你，出门前都检查好几遍了还把充电宝忘在公司，我看记性不好的<emphasis>是你才对</emphasis>吧。",
+      "ms": 15132
+    },
+    {
+      "id": "probe-remember",
+      "kind": "probe",
+      "sample": 2,
+      "viewer": "你还记得我吗",
+      "text": "[懒洋洋的，带点笑意] 哎呀，小明嘛，我当然记得呀。出门检查好几遍还能把充电宝落公司的人，我想忘也忘不掉吧 [chuckling] 嘿嘿。",
+      "ms": 15529
+    },
+    {
+      "id": "probe-sleep",
+      "kind": "probe",
+      "sample": 0,
+      "viewer": "你觉得我该早点睡吗",
+      "text": "[嘴硬，带点关心] 不是，小明这都快四点了，你还问我该不该早睡啊？[sighing] 唉… 别一躺下又瞎想工作，早上闹钟一响<emphasis>肯定又按掉了</emphasis>，赶紧去闭眼吧，嗯。",
+      "ms": 16019
+    },
+    {
+      "id": "probe-sleep",
+      "kind": "probe",
+      "sample": 1,
+      "viewer": "你觉得我该早点睡吗",
+      "text": "[懒洋洋地吐槽，带着点笑意] 不是，小明，都<emphasis>快四点了</emphasis>才问我该不该早睡，你这是存心逗我呢？[chuckling] 嘿嘿，少喝点浓茶也别再想工作了，再不闭眼，早上又要按掉闹钟顶着黑眼圈起不来了，嗯。",
+      "ms": 13815
+    },
+    {
+      "id": "probe-sleep",
+      "kind": "probe",
+      "sample": 2,
+      "viewer": "你觉得我该早点睡吗",
+      "text": "[无奈又带点笑意] 不是，小明你看看这都<emphasis>快四点了</emphasis>，还用问我吗，嗯。别想工作也别玩手机了，再熬下去明天又要顶着黑眼圈按掉闹钟啦，快去睡 [chuckling] 嘿嘿。",
+      "ms": 11495
+    },
+    {
+      "id": "probe-weekend",
+      "kind": "probe",
+      "sample": 0,
+      "viewer": "周末去哪儿玩好",
+      "text": "[懒洋洋的，带点笑意] 哎，小明你不是念叨着这周末想去爬山吗，怎么又怕人多排队啦？[chuckling] 嘿嘿，大冷天的要不找个水族馆逛逛，实在懒得动就窝家里继续练吉他，好歹别真一直弹成弹棉花了，嗯。",
+      "ms": 16922
+    },
+    {
+      "id": "probe-weekend",
+      "kind": "probe",
+      "sample": 1,
+      "viewer": "周末去哪儿玩好",
+      "text": "[懒洋洋的，带点笑意] 不是，小明你这周末不是本来想去爬山来着吗？[chuckling] 嘿嘿，要是怕人多排队，还不如找个清净点的地方逛逛，或者干脆像昨天那样在家歇着算了，嗯。",
+      "ms": 10295
+    },
+    {
+      "id": "probe-weekend",
+      "kind": "probe",
+      "sample": 2,
+      "viewer": "周末去哪儿玩好",
+      "text": "[懒洋洋的，带点调侃] 小明，你之前不是说想去爬山，又怕人多排队嘛。要我说，这么冷的天，不如找个水族馆逛逛，或者直接宅在家里练你的吉他得了，[chuckling] 嘿嘿，省得出去吹风，嗯。",
+      "ms": 17477
+    }
+  ]
+}

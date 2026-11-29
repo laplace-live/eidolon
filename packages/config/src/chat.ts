@@ -1,7 +1,7 @@
 // How the active persona joins a chat: what the director weighs her by, whether she answers in text
 // or voice, and how many rounds her reply may take. withPersona picks whose settings these read,
-// but for chats.display, the install's.
-import { envChoice, envFloat, envInt, envOptional } from "./env.ts";
+// but for chats.display and chats.followUps, the install's.
+import { envChoice, envFlag, envFloat, envInt, envOptional } from "./env.ts";
 import { logger } from "./logger.ts";
 import { pyRepr } from "./py.ts";
 
@@ -40,6 +40,11 @@ export function chatReplyMode(): (typeof REPLY_MODES)[number] {
  */
 export function chatDisplay(): (typeof CHAT_DISPLAYS)[number] {
   return envChoice("CHAT_DISPLAY", CHAT_DISPLAYS, DEFAULT_CHAT_DISPLAY);
+}
+
+/** The app's chats.followUps: she may plan to come back to something, and message first then. */
+export function chatFollowUps(): boolean {
+  return envFlag("CHAT_FOLLOW_UPS", true);
 }
 
 /**
