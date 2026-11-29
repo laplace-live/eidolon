@@ -120,6 +120,14 @@ call would hold for her, without the system message:
 - **Her `context` blocks** are spliced in at their `position` in seq order, so they accumulate as a
   call's do. A `context-removed` takes the named blocks out again.
 - **Her `kickoff`** is a `user` message.
+- **Time notes:** a line that comes an hour or more after the line before it (anyone's, the line
+  before the window included) follows a `developer` note of when it was said, in her time zone,
+  and the gap: `（时间：11月29日 周日 22:01，距上一句1天10小时）`, with the year when it changed
+  (`timeNote`, `time_note.ts`). Without them a chat taken up days later read to her as one sitting.
+  - **They come from the events' `at` alone,** so every turn's view of a log holds the same notes,
+    and a block recorded among them keeps its place.
+  - **Nothing stores or reads them as lines:** Mem0 and the gate take user and assistant messages
+    alone, and pipedog's moved-on check passes over them, as over her lines.
 - **Another persona's context, tools and kickoff** are left out.
 - **The window** is the last `CHAT_WINDOW_MESSAGES` (60) lines: messages, and her kickoffs. It
   opens on a line that isn't hers, as a call's context does, and keeps the context and tool events

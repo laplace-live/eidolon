@@ -14,6 +14,7 @@ import {
   viewOf,
   viewWithBlocks,
 } from "../src/index.ts";
+import { gapText } from "../src/time_note.ts";
 
 const SOLO: ChatHeader = {
   format: CHAT_FORMAT,
@@ -956,5 +957,137 @@ describe("viewOf, the viewer's files", () => {
       { role: "user", content: "", attachments: [PHOTO] },
       { role: "assistant", content: "三" },
     ]);
+  });
+});
+
+describe("viewOf, time notes", () => {
+  const ZONE = "Asia/Shanghai";
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+  /** 2026-11-28 12:00 in Shanghai, a Saturday. */
+  const NOON = Date.UTC(2026, 10, 28, 4, 0);
+
+  /** The events of `drafts`, each said at the time beside it. */
+  function at(...said: [ChatEventDraft, number][]): ChatEvent[] {
+    return log(...said.map(([draft]) => draft)).map((event, i) => ({
+      ...event,
+      at: (said[i] as [ChatEventDraft, number])[1],
+    }));
+  }
+
+  function noted(
+    events: readonly ChatEvent[],
+    windowMessages = CHAT_WINDOW_MESSAGES,
+    header = SOLO,
+  ) {
+    return viewOf(header, events, "milky", {
+      windowMessages,
+      nameOf: (persona) => NAMES[persona] ?? persona,
+      timeZone: ZONE,
+    });
+  }
+
+  test("a line an hour or more after the one before it follows a note of when, with the gap", () => {
+    const events = at(
+      [user("明天考试"), NOON],
+      [from("milky", "加油"), NOON + MINUTE],
+      [user("考完了"), NOON + MINUTE + 34 * HOUR],
+    );
+    expect(noted(events)).toEqual([
+      { role: "user", content: "明天考试" },
+      { role: "assistant", content: "加油" },
+      { role: "developer", content: "（时间：11月29日 周日 22:01，距上一句1天10小时）" },
+      { role: "user", content: "考完了" },
+    ]);
+  });
+
+  test("without a time zone, or within the hour, there is none", () => {
+    const later = at([user("在吗"), NOON], [from("milky", "在"), NOON + 3 * HOUR]);
+    expect(view(later)).toEqual([
+      { role: "user", content: "在吗" },
+      { role: "assistant", content: "在" },
+    ]);
+    const soon = at([user("在吗"), NOON], [from("milky", "在"), NOON + 59 * MINUTE]);
+    expect(noted(soon)).toEqual(view(soon));
+  });
+
+  test("a new year names the year", () => {
+    const newYear = at(
+      [user("跨年啦"), Date.UTC(2026, 11, 31, 15, 0)],
+      [from("milky", "新年快乐"), Date.UTC(2027, 0, 1, 2, 0)],
+    );
+    expect(noted(newYear)[1]).toEqual({
+      role: "developer",
+      content: "（时间：2027年1月1日 周五 10:00，距上一句11小时）",
+    });
+    const midnight = at(
+      [user("还不睡"), NOON + 11 * HOUR + 50 * MINUTE],
+      [from("milky", "马上睡"), NOON + 12 * HOUR + 10 * MINUTE],
+    );
+    expect(noted(midnight)).toEqual(view(midnight));
+  });
+
+  test("her own line after a gap is noted too, as a report turn's would be", () => {
+    const events = at([user("帮我查一下"), NOON], [from("milky", "查好了"), NOON + 3 * HOUR]);
+    expect(noted(events)).toEqual([
+      { role: "user", content: "帮我查一下" },
+      { role: "developer", content: "（时间：11月28日 周六 15:00，距上一句3小时）" },
+      { role: "assistant", content: "查好了" },
+    ]);
+  });
+
+  test("the first line of the window is noted for a gap before it, from a line outside the window", () => {
+    const events = at(
+      [user("晚安"), NOON],
+      [from("milky", "晚安"), NOON + MINUTE],
+      [user("早"), NOON + 20 * HOUR],
+    );
+    expect(noted(events, 1)).toEqual([
+      { role: "developer", content: "（时间：11月29日 周日 08:00，距上一句20小时）" },
+      { role: "user", content: "早" },
+    ]);
+  });
+
+  test("a note starts another persona's run afresh", () => {
+    const events = at([from("ruby", "我先走了"), NOON], [from("ken", "回来了"), NOON + 2 * HOUR]);
+    expect(noted(events, CHAT_WINDOW_MESSAGES, GROUP)).toEqual([
+      { role: "user", content: "露比：我先走了" },
+      { role: "developer", content: "（时间：11月28日 周六 14:00，距上一句2小时）" },
+      { role: "user", content: "Ken：回来了" },
+    ]);
+  });
+
+  test("a block recorded after a note splices in where it was put", () => {
+    const events = at(
+      [user("在吗"), NOON],
+      [from("milky", "在"), NOON + MINUTE],
+      [user("还记得我吗"), NOON + 5 * HOUR],
+      [context("milky", 3, "回忆"), NOON + 5 * HOUR],
+    );
+    expect(noted(events).map((message) => message.content)).toEqual([
+      "在吗",
+      "在",
+      "（时间：11月28日 周六 17:00，距上一句5小时）",
+      "回忆",
+      "还记得我吗",
+    ]);
+  });
+
+  test("a line stamped before the one ahead of it gets none", () => {
+    const events = at([user("一"), NOON + 5 * HOUR], [from("milky", "二"), NOON]);
+    expect(noted(events)).toEqual(view(events));
+  });
+
+  test("the gap reads as a person would round it", () => {
+    expect(gapText(HOUR + 20 * MINUTE)).toBe("1小时20分钟");
+    expect(gapText(2 * HOUR)).toBe("2小时");
+    expect(gapText(5 * HOUR + 20 * MINUTE)).toBe("5小时");
+    expect(gapText(4 * HOUR + 59 * MINUTE)).toBe("5小时");
+    expect(gapText(23 * HOUR + 40 * MINUTE)).toBe("1天");
+    expect(gapText(24 * HOUR)).toBe("1天");
+    expect(gapText(34 * HOUR)).toBe("1天10小时");
+    expect(gapText(77 * HOUR)).toBe("3天");
+    expect(gapText(45 * 24 * HOUR)).toBe("1个月");
+    expect(gapText(400 * 24 * HOUR)).toBe("1年");
   });
 });
