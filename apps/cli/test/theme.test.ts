@@ -1,7 +1,8 @@
 import "../../../packages/config/test/isolated-guard.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { UI_TOKENS, uiDir } from "@eidolon/config/ui-theme";
+import { uiDir } from "@eidolon/config/ui";
+import { UI_TOKENS } from "@eidolon/config/ui-theme";
 import { afterEach, describe, expect, test } from "vitest";
 import { themeMain } from "../src/theme.ts";
 import { captureIo } from "./helpers.ts";

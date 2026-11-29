@@ -2,13 +2,10 @@
 // element after index.css whose rules, :root:not(.dark) and :root.dark, follow the theme lib/theme.ts
 // applies. Declarations go in through the CSSOM, where no value can close its rule. The last theme
 // applied is kept in localStorage, so a reload paints it before the stream answers.
-import { ApiError, stream, type UiState, type UiTheme } from "@/lib/api";
-import { readNdjson } from "@/lib/ndjson";
+import type { UiTheme } from "@/lib/api";
 
 const STORAGE_KEY = "eidolon.uiTheme";
 const STYLE_ID = "eidolon-ui-theme";
-const RETRY_MIN_MS = 500;
-const RETRY_MAX_MS = 5000;
 
 export interface ThemeRule {
   readonly selector: string;
@@ -86,45 +83,5 @@ export function initUiTheme(): void {
     applyUiTheme(storedUiTheme(localStorage));
   } catch {
     // Storage can be off; index.css's colors show until the stream answers.
-  }
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal.addEventListener("abort", done, { once: true });
-  });
-}
-
-/**
- * Hands `onState` each state GET ui/live streams, reconnecting when the stream ends, as a restart
- * ends it, until `signal` aborts or the server refuses the request.
- */
-export async function followUi(
-  signal: AbortSignal,
-  onState: (state: UiState) => void,
-): Promise<void> {
-  let wait = RETRY_MIN_MS;
-  while (!signal.aborted) {
-    try {
-      const body = await stream("GET /api/local/ui/live", { signal });
-      for await (const line of readNdjson<UiState>(body, 0, signal)) {
-        wait = RETRY_MIN_MS;
-        onState(line.value);
-      }
-    } catch (error) {
-      if (signal.aborted) return;
-      // No session: the sign-in screen takes over, and a page signed in again follows anew.
-      if (error instanceof ApiError && error.status >= 400 && error.status < 500) return;
-      // A line that isn't JSON would fail the same way on every retry.
-      if (error instanceof SyntaxError) return;
-    }
-    await sleep(wait, signal);
-    wait = Math.min(wait * 2, RETRY_MAX_MS);
   }
 }

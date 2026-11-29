@@ -11,6 +11,7 @@ import { generateImageMain } from "./generate_image.ts";
 import { ingestFactsMain } from "./ingest_facts.ts";
 import { ingestStreamsMain } from "./ingest_streams.ts";
 import { type CommandDeps, resolveIo } from "./io.ts";
+import { layoutMain } from "./layout.ts";
 import { pairMain } from "./pair.ts";
 import { pipelineMain } from "./pipeline.ts";
 import { prepareBatchMain } from "./prepare_batch.ts";
@@ -42,6 +43,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   pair: pairMain,
   subspace: subspaceMain,
   theme: themeMain,
+  layout: layoutMain,
 };
 
 // These never read deps.signal, so the first Ctrl-C quits them at once instead of leaving them
@@ -53,6 +55,7 @@ const IGNORE_SIGNAL: ReadonlySet<string> = new Set([
   "gate-decisions",
   "prepare-batch",
   "theme",
+  "layout",
 ]);
 
 /** How long the command `argv` names may take to stop after the first SIGINT or SIGTERM. */
@@ -87,6 +90,7 @@ positional arguments:
     pair                laplace-pair
     subspace            laplace-subspace
     theme               laplace-theme
+    layout              laplace-layout
 
 options:
   -h, --help            show this help message and exit

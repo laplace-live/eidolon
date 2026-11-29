@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatSummary } from "@eidolon/chat";
 import { killTree, newId, spawnProcess } from "@eidolon/config";
-import { uiDir, writeTheme } from "@eidolon/config/ui-theme";
+import { uiDir } from "@eidolon/config/ui";
+import { writeTheme } from "@eidolon/config/ui-theme";
 import {
   parsePairingInput,
   performPairingHandshake,

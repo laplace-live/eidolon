@@ -77,6 +77,7 @@ export { ingestFactsMain } from "./ingest_facts.ts";
 export { ingestStreamsMain } from "./ingest_streams.ts";
 export { type CliIo, type CommandDeps, printer, resolveIo } from "./io.ts";
 export { jobArgv } from "./job.ts";
+export { LAYOUT_PARSER, layoutMain } from "./layout.ts";
 export { PAIR_PARSER, pairMain } from "./pair.ts";
 export { personaArg } from "./persona-arg.ts";
 export { pipelineMain } from "./pipeline.ts";
