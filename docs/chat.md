@@ -125,7 +125,8 @@ call would hold for her, without the system message:
 - **Time notes:** a line that comes an hour or more after the line before it (anyone's, the line
   before the window included) follows a `developer` note of when it was said, in her time zone,
   and the gap: `（时间：11月29日 周日 22:01，距上一句1天10小时）`, with the year when it changed
-  (`timeNote`, `time_note.ts`). Without them a chat taken up days later read to her as one sitting.
+  (`timeNote`, `time_note.ts`). Without them a chat taken up days later read to her as one sitting
+  ([measured](benchmarks/2026-11-29-natural-chat/README.md#results-time-notes)).
   - **They come from the events' `at` alone,** so every turn's view of a log holds the same notes,
     and a block recorded among them keeps its place.
   - **Nothing stores or reads them as lines:** Mem0 and the gate take user and assistant messages
