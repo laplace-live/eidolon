@@ -887,6 +887,30 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
     );
 
     const canvas = new FakeDomCanvas(0, 0);
+    // If an in-flight worker load (activeModel still null) is superseded by a load whose main-thread
+    // runtime fetch fails, disposeModel must still cancel the in-flight worker load so it frees GPU/WASM.
+    vi.stubGlobal("fetch", async () => new Response("not found", { status: 404 }));
+    const pendingInFlight = loadAvatarModel(
+      canvas as unknown as HTMLCanvasElement,
+      PSD2LIVE_FIXTURE,
+      { runtime: wasmModule, seed: 99 },
+    );
+    await settle(3);
+    expect(bitmapGates.length).toBeGreaterThan(0);
+    const failedSuperseder = loadAvatarModel(
+      canvas as unknown as HTMLCanvasElement,
+      PSD2LIVE_FIXTURE,
+      { runtime: "https://app.example.test/broken.wasm" },
+    );
+    await expect(pendingInFlight).rejects.toMatchObject({ code: "trap" });
+    await expect(failedSuperseder).rejects.toMatchObject({ code: "runtime" });
+    while (bitmapGates.length > 0) {
+      bitmapGates.shift()!();
+      await settle(2);
+    }
+    expect(canvas.offscreen.gl.deletedTextures).toBeGreaterThanOrEqual(6);
+    canvas.offscreen.gl.uploadedPremultiplied.length = 0;
+
     const load1 = loadAvatarModel(canvas as unknown as HTMLCanvasElement, PSD2LIVE_FIXTURE, {
       runtime: wasmModule,
       seed: 1,

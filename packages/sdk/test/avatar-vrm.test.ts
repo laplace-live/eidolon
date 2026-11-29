@@ -2122,6 +2122,221 @@ describe("VrmModel", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  test("hits mirrored negative-scale SkinnedMesh front faces and EXT_mesh_gpu_instancing copies", async () => {
+    // 1. MirroredSleeve: FrontSide SkinnedMesh on a node with scale [-1, 1, 1] and local CCW triangle
+    //    at x=0.22..0.42, y=1.0..1.2 -> mirrors in world space to x=-0.42..-0.22 with CW world winding.
+    // 2. InstancedPins: EXT_mesh_gpu_instancing mesh with base triangle around origin and 2 instances:
+    //    instance 0 at (+0.35, 1.48, 0.06) in HitAreaHead, instance 1 at (+0.35, 1.05, 0.06) in HitAreaBody.
+    const bodyPos = new Float32Array([-0.08, 0, 0, 0.08, 0, 0, 0, 1.6, 0]);
+    const sleeveLocalPos = new Float32Array([0.22, 1.0, 0.06, 0.42, 1.0, 0.06, 0.32, 1.2, 0.06]);
+    const sleeveJoints = new Uint16Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const sleeveWeights = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+    const invBind = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.9, 0, 1]);
+    const pinLocalPos = new Float32Array([-0.08, -0.08, 0, 0.08, -0.08, 0, 0, 0.08, 0]);
+    const instanceTrans = new Float32Array([0.35, 1.48, 0.06, 0.35, 1.05, 0.06]);
+
+    const chunks = [
+      new Uint8Array(bodyPos.buffer),
+      new Uint8Array(sleeveLocalPos.buffer),
+      new Uint8Array(sleeveJoints.buffer),
+      new Uint8Array(sleeveWeights.buffer),
+      new Uint8Array(invBind.buffer),
+      new Uint8Array(pinLocalPos.buffer),
+      new Uint8Array(instanceTrans.buffer),
+    ];
+    const views: { buffer: number; byteOffset: number; byteLength: number }[] = [];
+    let totalBytes = 0;
+    for (const c of chunks) {
+      totalBytes = Math.ceil(totalBytes / 4) * 4;
+      views.push({ buffer: 0, byteOffset: totalBytes, byteLength: c.byteLength });
+      totalBytes += c.byteLength;
+    }
+    const bin = new Uint8Array(Math.ceil(totalBytes / 4) * 4);
+    for (let idx = 0; idx < chunks.length; idx++) {
+      bin.set(chunks[idx]!, views[idx]!.byteOffset);
+    }
+
+    const boneNodes: {
+      name: string;
+      translation?: number[];
+      scale?: number[];
+      children?: number[];
+    }[] = REQUIRED_BONES.map(([name, translation, children]) => ({
+      name,
+      translation: [...translation],
+      ...(children.length > 0 ? { children: [...children] } : {}),
+    }));
+    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const mirroredJointNode = boneNodes.length;
+    boneNodes[0] = {
+      ...boneNodes[0]!,
+      children: [...(boneNodes[0]!.children ?? []), mirroredJointNode],
+    };
+    boneNodes.push({ name: "mirroredJoint", scale: [-1, 1, 1] });
+    const bodyNode = boneNodes.length;
+    const sleeveNode = boneNodes.length + 1;
+    const pinsNode = boneNodes.length + 2;
+
+    const glb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: bin.byteLength }],
+        bufferViews: views,
+        accessors: [
+          {
+            bufferView: 0,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [-0.08, 0, 0],
+            max: [0.08, 1.6, 0],
+          },
+          {
+            bufferView: 1,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [0.22, 1.0, 0.06],
+            max: [0.42, 1.2, 0.06],
+          },
+          { bufferView: 2, componentType: 5123, count: 3, type: "VEC4" },
+          { bufferView: 3, componentType: 5126, count: 3, type: "VEC4" },
+          { bufferView: 4, componentType: 5126, count: 1, type: "MAT4" },
+          {
+            bufferView: 5,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [-0.08, -0.08, 0],
+            max: [0.08, 0.08, 0],
+          },
+          { bufferView: 6, componentType: 5126, count: 2, type: "VEC3" },
+        ],
+        materials: [{ name: "SingleSidedMat", doubleSided: false }],
+        meshes: [
+          { name: "Body", primitives: [{ attributes: { POSITION: 0 }, material: 0 }] },
+          {
+            name: "MirroredSleeve",
+            primitives: [{ attributes: { POSITION: 1, JOINTS_0: 2, WEIGHTS_0: 3 }, material: 0 }],
+          },
+          { name: "Pin", primitives: [{ attributes: { POSITION: 5 }, material: 0 }] },
+        ],
+        skins: [{ inverseBindMatrices: 4, joints: [mirroredJointNode] }],
+        nodes: [
+          ...boneNodes,
+          { name: "BodyNode", mesh: 0 },
+          { name: "MirroredSleeveNode", mesh: 1, skin: 0, scale: [-1, 1, 1] },
+          {
+            name: "InstancedPinsNode",
+            mesh: 2,
+            extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 6 } } },
+          },
+        ],
+        scenes: [{ nodes: [0, bodyNode, sleeveNode, pinsNode] }],
+        scene: 0,
+        extensionsUsed: ["VRMC_vrm", "EXT_mesh_gpu_instancing"],
+        extensions: {
+          VRMC_vrm: {
+            specVersion: "1.0",
+            meta: {
+              name: "MirroredAndInstanced",
+              authors: ["Test"],
+              licenseUrl: "https://vrm.dev/licenses/1.0/",
+            },
+            humanoid: { humanBones },
+          },
+        },
+      },
+      bin,
+    );
+
+    vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
+    let capturedCamera: import("three").Camera | null = null;
+    const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
+      this: WebGPURenderer,
+    ) {
+      Object.assign(this as unknown as Record<string, unknown>, {
+        _initialized: true,
+        backend: {},
+      });
+      return this;
+    });
+    const clearSpy = vi
+      .spyOn(WebGPURenderer.prototype, "setClearColor")
+      .mockImplementation(() => {});
+    const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
+    const getTargetSpy = vi
+      .spyOn(WebGPURenderer.prototype, "getRenderTarget")
+      .mockReturnValue(null);
+    const setTargetSpy = vi
+      .spyOn(WebGPURenderer.prototype, "setRenderTarget")
+      .mockImplementation(() => {});
+    const clearBufSpy = vi.spyOn(WebGPURenderer.prototype, "clear").mockImplementation(() => {});
+    const renderSpy = vi
+      .spyOn(WebGPURenderer.prototype, "render")
+      .mockImplementation((_scene, camera) => {
+        if (capturedCamera === null) capturedCamera = camera;
+      });
+    const compileSpy = vi
+      .spyOn(WebGPURenderer.prototype, "compileAsync")
+      .mockResolvedValue({} as never);
+    const readPixelsSpy = vi
+      .spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync")
+      .mockResolvedValue(new Uint8Array([0, 0, 0, 255]));
+    const disposeSpy = vi
+      .spyOn(WebGPURenderer.prototype, "dispose")
+      .mockImplementation(async () => {});
+
+    try {
+      const width = 480;
+      const height = 640;
+      const canvas = Object.assign(fakeCanvas(width, height), {
+        width,
+        height,
+        style: {},
+      }) as unknown as HTMLCanvasElement;
+      const model = await loadVrmModel(canvas, glb, { forceWebGL: true, seed: 3 });
+      model.update(0);
+      model.draw(1, { zoom: 1, x: 0, y: 0 });
+      expect(capturedCamera).not.toBeNull();
+
+      const clientOf = (wx: number, wy: number, wz: number): [number, number] => {
+        const p = new Vector3(wx, wy, wz).project(capturedCamera!);
+        return [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
+      };
+
+      // Mirrored negative-scale SkinnedMesh at (-0.32, 1.06, 0.06) hits its visible front face.
+      const [sleeveX, sleeveY] = clientOf(-0.32, 1.06, 0.06);
+      expect(model.hitTest(sleeveX, sleeveY)).toBe("HitAreaBody");
+
+      // Both EXT_mesh_gpu_instancing copies hit their respective head/body regions and pass alphaAt culling.
+      const [headPinX, headPinY] = clientOf(0.35, 1.48, 0.06);
+      const [bodyPinX, bodyPinY] = clientOf(0.35, 1.05, 0.06);
+      expect(model.hitTest(headPinX, headPinY)).toBe("HitAreaHead");
+      expect(model.hitTest(bodyPinX, bodyPinY)).toBe("HitAreaBody");
+
+      readPixelsSpy.mockClear();
+      expect(await model.alphaAt(headPinX, headPinY)).toBe(1);
+      expect(await model.alphaAt(bodyPinX, bodyPinY)).toBe(1);
+      expect(readPixelsSpy).toHaveBeenCalledTimes(2);
+      expect(model.alphaAt(0, 0)).toBe(0);
+
+      model.dispose();
+    } finally {
+      initSpy.mockRestore();
+      clearSpy.mockRestore();
+      setSizeSpy.mockRestore();
+      getTargetSpy.mockRestore();
+      setTargetSpy.mockRestore();
+      clearBufSpy.mockRestore();
+      renderSpy.mockRestore();
+      compileSpy.mockRestore();
+      readPixelsSpy.mockRestore();
+      disposeSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 interface FakeBitmap extends ImageBitmap {
