@@ -283,6 +283,26 @@ describe("syncMods", () => {
     expect(styles()).toEqual(["over: .x { color: blue }", "base: .x { color: red }"]);
   });
 
+  test("says again what goes wrong with a main.js saved back to a version that failed before", async () => {
+    const broken = `export default (app) => app.page({ id: "Bad Id", title: "x", render: () => null });`;
+    sources.flip = broken;
+    syncMods([mod("flip", "a".repeat(64))], null, true);
+    await settle();
+    sources.flip = `export default (app) => app.page({ id: "ok", title: "Ok", render: () => null });`;
+    syncMods([mod("flip", "b".repeat(64))], null, true);
+    await settle();
+    expect(reports).toHaveLength(1);
+    // Saved back: the server cleared main.error while the other version ran.
+    sources.flip = broken;
+    syncMods([mod("flip", "a".repeat(64))], null, true);
+    await settle();
+    expect(reports.map(([name, body]) => [name, (body as { hash: string }).hash])).toEqual([
+      ["flip", "a".repeat(64)],
+      ["flip", "a".repeat(64)],
+    ]);
+    expect(failures.map(([name]) => name)).toEqual(["flip", "flip"]);
+  });
+
   test("leaves out a mod with no main.js to load", async () => {
     syncMods(
       [mod("gone", "a".repeat(64), { hash: null, problem: "there is no mods/gone/main.js" })],
