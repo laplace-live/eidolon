@@ -313,8 +313,6 @@ class FakeWorker extends EventTarget {
           const moved = structuredClone(item, { transfer: [item] });
           if (msg.type === "load" && msg.bytes.buffer === item) {
             delivered = { ...delivered, bytes: new Uint8Array(moved) } as MainToStageWorker;
-          } else if (msg.type === "load" && msg.psd2liveRuntime === item) {
-            delivered = { ...delivered, psd2liveRuntime: moved } as MainToStageWorker;
           }
         }
       }
@@ -772,7 +770,8 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
       disposeSpy.mockRestore();
     }
 
-    // Relative string runtime URLs resolve against document.baseURI on the main thread before posting.
+    // Relative string runtime URLs resolve against document.baseURI, compile on the main thread,
+    // and post a WebAssembly.Module; workers reject non-Module psd2liveRuntime payloads.
     vi.stubGlobal(
       "document",
       Object.assign(new EventTarget(), {
@@ -780,20 +779,78 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
         hidden: false,
       }),
     );
+    const fetchedUrls: string[] = [];
+    let releaseSecondFetch: () => void = () => {};
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const href = String(input);
+      fetchedUrls.push(href);
+      if (href.endsWith("/slow.wasm")) {
+        await new Promise<void>((r) => {
+          releaseSecondFetch = r;
+        });
+      }
+      return new Response(WASM_BYTES, { status: 200 });
+    });
     const relCanvas = new FakeDomCanvas();
-    const relPromise = loadAvatarModel(
+    const relModel = await loadAvatarModel(
       relCanvas as unknown as HTMLCanvasElement,
       PSD2LIVE_FIXTURE,
       { runtime: "./wasm/p2l_runtime.wasm" },
     );
+    expect(relModel.kind).toBe("psd2live");
+    expect(fetchedUrls).toEqual(["https://app.example.test/viewer/wasm/p2l_runtime.wasm"]);
     const relWorker = FakeWorker.instances.at(-1)!;
-    relWorker.holdLoads = true;
     const relLoad = relWorker.sent.find(
       (m): m is Extract<MainToStageWorker, { type: "load" }> => m.type === "load",
     );
-    expect(relLoad?.psd2liveRuntime).toBe("https://app.example.test/viewer/wasm/p2l_runtime.wasm");
+    expect(relLoad?.psd2liveRuntime).toBeInstanceOf(WebAssembly.Module);
+
+    // Terminating while main-thread runtime compilation is still awaiting rejects cleanly without posting.
+    const sentCountBeforeSlow = relWorker.sent.length;
+    const slowPromise = loadAvatarModel(
+      relCanvas as unknown as HTMLCanvasElement,
+      PSD2LIVE_FIXTURE,
+      { runtime: "./slow.wasm" },
+    );
     terminateCanvasWorker(relCanvas as unknown as HTMLCanvasElement);
-    await expect(relPromise).rejects.toMatchObject({ code: "trap" });
+    await expect(slowPromise).rejects.toMatchObject({ code: "trap" });
+    releaseSecondFetch();
+    await settle(4);
+    expect(relWorker.sent.filter((m) => m.type === "load")).toHaveLength(1);
+    expect(relWorker.sent.length).toBe(sentCountBeforeSlow + 1); // only { type: "dispose" }
+
+    // Forged non-Module psd2liveRuntime messages sent directly to worker-entry fail closed with AvatarError("runtime").
+    const badCanvas = new FakeDomCanvas();
+    await loadAvatarModel(badCanvas as unknown as HTMLCanvasElement, PSD2LIVE_FIXTURE, {
+      runtime: wasmModule,
+    });
+    const badWorker = FakeWorker.instances.at(-1)!;
+    const badReply = new Promise<StageWorkerToMain>((resolve) => {
+      badWorker.addEventListener(
+        "message",
+        (ev) => resolve((ev as MessageEvent<StageWorkerToMain>).data),
+        { once: true },
+      );
+    });
+    activeWorker = badWorker;
+    entryListener?.(
+      new MessageEvent("message", {
+        data: {
+          type: "load",
+          id: 999,
+          bytes: PSD2LIVE_FIXTURE,
+          psd2liveRuntime: "https://evil.example/p2l.wasm" as unknown as WebAssembly.Module,
+          viewport: { width: 100, height: 100 },
+        },
+      }),
+    );
+    expect(await badReply).toEqual({
+      type: "loadFailed",
+      id: 999,
+      code: "runtime",
+      message: "Expected compiled PSD2Live WebAssembly.Module",
+    });
+    terminateCanvasWorker(badCanvas as unknown as HTMLCanvasElement);
 
     const clock = new FakeClock();
     const stage = new AvatarStage(canvas as unknown as HTMLCanvasElement, { clock });

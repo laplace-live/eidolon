@@ -1651,21 +1651,41 @@ describe("VrmModel", () => {
 
       loseDuringCompile = false;
       useWebGPU = false;
+      let activeTarget: unknown = null;
+      let holdProbeCompile = false;
+      let resolveProbeCompile: (() => void) | null = null;
       const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
       const getTargetSpy = vi
         .spyOn(WebGPURenderer.prototype, "getRenderTarget")
-        .mockReturnValue(null);
+        .mockImplementation(() => activeTarget as never);
       const setTargetSpy = vi
         .spyOn(WebGPURenderer.prototype, "setRenderTarget")
-        .mockImplementation(() => {});
+        .mockImplementation((target) => {
+          activeTarget = target;
+        });
       const clearBufferSpy = vi
         .spyOn(WebGPURenderer.prototype, "clear")
         .mockImplementation(() => {});
       const seenDitherOffsets: [number, number][] = [];
+      const seenRenderTargets: unknown[] = [];
       const renderSpy = vi.spyOn(WebGPURenderer.prototype, "render").mockImplementation(() => {});
       const readPixelsSpy = vi
         .spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync")
         .mockResolvedValue(new Uint8Array([0, 0, 0, 200]));
+      compileSpy.mockImplementation(async function (this: WebGPURenderer) {
+        if (loseDuringCompile) {
+          (this as unknown as { __triggerLost(): void }).__triggerLost();
+          await Promise.resolve();
+        }
+        if (holdProbeCompile) {
+          // Verify target is set when compileAsync starts, then wait while main-thread draw() runs.
+          expect(activeTarget).not.toBeNull();
+          await new Promise<void>((r) => {
+            resolveProbeCompile = r;
+          });
+        }
+        return {} as never;
+      });
       try {
         const canvasB = Object.assign(fakeCanvas(320, 400), {
           width: 320,
@@ -1689,6 +1709,7 @@ describe("VrmModel", () => {
           return null;
         };
         renderSpy.mockImplementation((scene) => {
+          seenRenderTargets.push(activeTarget);
           scene.traverse((obj) => {
             if (!(obj instanceof Mesh)) return;
             const vec = findVec2InNode((obj.material as MToonNodeMaterial).maskNode);
@@ -1706,9 +1727,9 @@ describe("VrmModel", () => {
         expect(model.alphaAt(0, 0)).toBe(0);
         expect(readPixelsSpy).not.toHaveBeenCalled();
 
-        expect(await model.alphaAt(123, 45)).toBeCloseTo(200 / 255, 5);
-        // At DPR=2 (640x800 physical), CSS (123, 45) maps to physical pixel (246, 90) during the 1x1 probe.
-        expect(seenDitherOffsets[0]).toEqual([246, 90]);
+        expect(await model.alphaAt(140, 120)).toBeCloseTo(200 / 255, 5);
+        // At DPR=2 (640x800 physical), CSS (140, 120) maps to physical pixel (280, 240) during the 1x1 probe.
+        expect(seenDitherOffsets[0]).toEqual([280, 240]);
         seenDitherOffsets.length = 0;
         model.draw(2, { zoom: 1, x: 0, y: 0 });
         expect(seenDitherOffsets[0]).toEqual([0, 0]);
@@ -1719,8 +1740,8 @@ describe("VrmModel", () => {
         );
         model.dispose();
 
-        // WebGPU surfaces compile only the main pass at load, then lazily warm the 1×1 probe once and
-        // serialize concurrent alphaAt reads so shared probe state is never clobbered.
+        // WebGPU surfaces compile only the main pass at load, restore the canvas render target
+        // synchronously before awaiting lazy 1×1 probe compileAsync, and serialize concurrent probes.
         useWebGPU = true;
         compileSpy.mockClear();
         readPixelsSpy.mockClear();
@@ -1735,13 +1756,32 @@ describe("VrmModel", () => {
         expect(gpuModel.alphaAt(0, 0)).toBe(0);
         expect(compileSpy).toHaveBeenCalledTimes(1);
 
+        holdProbeCompile = true;
         seenDitherOffsets.length = 0;
-        const [a1, a2] = await Promise.all([gpuModel.alphaAt(123, 45), gpuModel.alphaAt(150, 200)]);
+        seenRenderTargets.length = 0;
+        const p1 = gpuModel.alphaAt(140, 120);
+        const p2 = gpuModel.alphaAt(150, 200);
+        await Promise.resolve();
+        expect(compileSpy).toHaveBeenCalledTimes(2);
+        // While probe compileAsync is still pending, renderer target is already restored to null so
+        // main-thread draw() renders to the canvas rather than the 1×1 probe RenderTarget.
+        expect(activeTarget).toBeNull();
+        gpuModel.draw(2, { zoom: 1, x: 0, y: 0 });
+        expect(seenRenderTargets).toEqual([null]);
+        seenDitherOffsets.length = 0;
+        seenRenderTargets.length = 0;
+
+        holdProbeCompile = false;
+        resolveProbeCompile!();
+        const [a1, a2] = await Promise.all([p1, p2]);
         expect(a1).toBeCloseTo(200 / 255, 5);
         expect(a2).toBeCloseTo(200 / 255, 5);
         expect(compileSpy).toHaveBeenCalledTimes(2);
+        expect(seenRenderTargets).toHaveLength(2);
+        expect(seenRenderTargets.every((t) => t !== null)).toBe(true);
+        expect(activeTarget).toBeNull();
         expect(seenDitherOffsets).toEqual([
-          [246, 90],
+          [280, 240],
           [300, 400],
         ]);
         gpuModel.dispose();
@@ -1757,6 +1797,291 @@ describe("VrmModel", () => {
       initSpy.mockRestore();
       clearSpy.mockRestore();
       compileSpy.mockRestore();
+      disposeSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("applies active morph targets to VRM bounds/hitTest/alphaAt and never pre-rejects non-strided spike vertices", async () => {
+    // Build a 2,400-vertex skinned mesh (>1,536 sample budget -> step=2, sampling even indices + 2399):
+    // - Indices 0, 2, 4, ... sit near x=-0.06..0.06, y=0.0..1.6.
+    // - Triangle (1, 3, 5) uses ONLY odd un-sampled indices out at x=0.52..0.64, y=1.05..1.18.
+    // - A second skinned mesh has a morph target ("SlideLeft", shifting x by -0.55 to x=-0.65..-0.45).
+    const vertCount = 2400;
+    const spikePos = new Float32Array(vertCount * 3);
+    const spikeJoints = new Uint16Array(vertCount * 4);
+    const spikeWeights = new Float32Array(vertCount * 4);
+    for (let i = 0; i < vertCount; i++) {
+      const t = i / (vertCount - 1);
+      spikePos[i * 3] = (i % 6 === 0 ? -0.05 : 0.05) * (i % 2 === 0 ? 1 : 0.5);
+      spikePos[i * 3 + 1] = t * 1.6;
+      spikePos[i * 3 + 2] = 0.02;
+      spikeJoints[i * 4] = 0;
+      spikeWeights[i * 4] = 1;
+    }
+    // Odd indices 1, 3, 5 form a front-facing CCW triangle far right at x=0.52..0.64, y=1.05..1.18.
+    spikePos.set([0.52, 1.05, 0.05], 1 * 3);
+    spikePos.set([0.64, 1.05, 0.05], 3 * 3);
+    spikePos.set([0.58, 1.18, 0.05], 5 * 3);
+    const spikeIndices = new Uint16Array([0, 2, 4, 1, 3, 5]);
+
+    const morphBasePos = new Float32Array([-0.1, 1.0, 0.06, 0.1, 1.0, 0.06, 0.0, 1.2, 0.06]);
+    const morphDelta = new Float32Array([-0.55, 0, 0, -0.55, 0, 0, -0.55, 0, 0]);
+    const morphJoints = new Uint16Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const morphWeights = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+    const invBind = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.9, 0, 1]);
+
+    const chunks = [
+      new Uint8Array(spikePos.buffer),
+      new Uint8Array(spikeJoints.buffer),
+      new Uint8Array(spikeWeights.buffer),
+      new Uint8Array(spikeIndices.buffer),
+      new Uint8Array(morphBasePos.buffer),
+      new Uint8Array(morphDelta.buffer),
+      new Uint8Array(morphJoints.buffer),
+      new Uint8Array(morphWeights.buffer),
+      new Uint8Array(invBind.buffer),
+    ];
+    const views: { buffer: number; byteOffset: number; byteLength: number }[] = [];
+    let totalBytes = 0;
+    for (const c of chunks) {
+      totalBytes = Math.ceil(totalBytes / 4) * 4;
+      views.push({ buffer: 0, byteOffset: totalBytes, byteLength: c.byteLength });
+      totalBytes += c.byteLength;
+    }
+    const bin = new Uint8Array(Math.ceil(totalBytes / 4) * 4);
+    for (let idx = 0; idx < chunks.length; idx++) {
+      bin.set(chunks[idx]!, views[idx]!.byteOffset);
+    }
+
+    const boneNodes = REQUIRED_BONES.map(([name, translation, children]) => ({
+      name,
+      translation: [...translation],
+      ...(children.length > 0 ? { children: [...children] } : {}),
+    }));
+    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const spikeMeshNode = boneNodes.length;
+    const morphMeshNode = boneNodes.length + 1;
+
+    const glb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: bin.byteLength }],
+        bufferViews: views,
+        accessors: [
+          {
+            bufferView: 0,
+            componentType: 5126,
+            count: vertCount,
+            type: "VEC3",
+            min: [-0.05, 0, 0.02],
+            max: [0.64, 1.6, 0.05],
+          },
+          { bufferView: 1, componentType: 5123, count: vertCount, type: "VEC4" },
+          { bufferView: 2, componentType: 5126, count: vertCount, type: "VEC4" },
+          { bufferView: 3, componentType: 5123, count: spikeIndices.length, type: "SCALAR" },
+          {
+            bufferView: 4,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [-0.1, 1.0, 0.06],
+            max: [0.1, 1.2, 0.06],
+          },
+          { bufferView: 5, componentType: 5126, count: 3, type: "VEC3" },
+          { bufferView: 6, componentType: 5123, count: 3, type: "VEC4" },
+          { bufferView: 7, componentType: 5126, count: 3, type: "VEC4" },
+          { bufferView: 8, componentType: 5126, count: 1, type: "MAT4" },
+        ],
+        materials: [{ name: "Mat" }],
+        meshes: [
+          {
+            name: "SpikeBody",
+            primitives: [
+              {
+                attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 },
+                indices: 3,
+                material: 0,
+              },
+            ],
+          },
+          {
+            name: "MorphRibbon",
+            primitives: [
+              {
+                attributes: { POSITION: 4, JOINTS_0: 6, WEIGHTS_0: 7 },
+                targets: [{ POSITION: 5 }],
+                extras: { targetNames: ["SlideLeft"] },
+                material: 0,
+              },
+            ],
+          },
+        ],
+        skins: [{ inverseBindMatrices: 8, joints: [0] }],
+        nodes: [
+          ...boneNodes,
+          { name: "SpikeBodyNode", mesh: 0, skin: 0 },
+          { name: "MorphRibbonNode", mesh: 1, skin: 0 },
+        ],
+        scenes: [{ nodes: [0, spikeMeshNode, morphMeshNode] }],
+        scene: 0,
+        extensionsUsed: ["VRMC_vrm", "LAPLACE_outfit"],
+        extensions: {
+          VRMC_vrm: {
+            specVersion: "1.0",
+            meta: {
+              name: "MorphAndSpike",
+              authors: ["Test"],
+              licenseUrl: "https://vrm.dev/licenses/1.0/",
+            },
+            humanoid: { humanBones },
+            expressions: {
+              preset: {
+                happy: {
+                  morphTargetBinds: [{ node: morphMeshNode, index: 0, weight: 1 }],
+                },
+              },
+            },
+          },
+          LAPLACE_outfit: {
+            expressions: [
+              {
+                name: "Shift Ribbon",
+                hide: [],
+                morphs: [{ node: "MorphRibbonNode", target: "SlideLeft", value: 1 }],
+              },
+            ],
+          },
+        },
+      },
+      bin,
+    );
+
+    vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
+    let capturedScene: import("three").Scene | null = null;
+    let capturedCamera: import("three").Camera | null = null;
+    const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
+      this: WebGPURenderer,
+    ) {
+      Object.assign(this as unknown as Record<string, unknown>, {
+        _initialized: true,
+        backend: {},
+      });
+      return this;
+    });
+    const clearSpy = vi
+      .spyOn(WebGPURenderer.prototype, "setClearColor")
+      .mockImplementation(() => {});
+    const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
+    const getTargetSpy = vi
+      .spyOn(WebGPURenderer.prototype, "getRenderTarget")
+      .mockReturnValue(null);
+    const setTargetSpy = vi
+      .spyOn(WebGPURenderer.prototype, "setRenderTarget")
+      .mockImplementation(() => {});
+    const clearBufSpy = vi.spyOn(WebGPURenderer.prototype, "clear").mockImplementation(() => {});
+    const renderSpy = vi
+      .spyOn(WebGPURenderer.prototype, "render")
+      .mockImplementation((scene, camera) => {
+        if (capturedCamera === null) {
+          capturedScene = scene as import("three").Scene;
+          capturedCamera = camera;
+        }
+      });
+    const compileSpy = vi
+      .spyOn(WebGPURenderer.prototype, "compileAsync")
+      .mockResolvedValue({} as never);
+    const readPixelsSpy = vi
+      .spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync")
+      .mockResolvedValue(new Uint8Array([0, 0, 0, 255]));
+    const disposeSpy = vi
+      .spyOn(WebGPURenderer.prototype, "dispose")
+      .mockImplementation(async () => {});
+
+    try {
+      const width = 480;
+      const height = 640;
+      const canvas = Object.assign(fakeCanvas(width, height), {
+        width,
+        height,
+        style: {},
+      }) as unknown as HTMLCanvasElement;
+      const model = await loadVrmModel(canvas, glb, { forceWebGL: true, seed: 5 });
+      model.update(0);
+      const restBounds = model.bounds()!;
+      const view = { zoom: 1, x: 0, y: 0 };
+      model.draw(1, view);
+      expect(capturedCamera).not.toBeNull();
+
+      const clientOf = (wx: number, wy: number, wz: number): [number, number] => {
+        const p = new Vector3(wx, wy, wz).project(capturedCamera!);
+        return [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
+      };
+
+      // 1. Odd-index spike at (0.58, 1.09, 0.05) is skipped by step=2 bounds sampling, yet exact
+      // conservative per-bone cullBox keeps both hitTest and alphaAt working with zero false negatives.
+      const [spikeX, spikeY] = clientOf(0.58, 1.09, 0.05);
+      expect(model.hitTest(spikeX, spikeY)).toBe("HitAreaBody");
+      readPixelsSpy.mockClear();
+      expect(await model.alphaAt(spikeX, spikeY)).toBe(1);
+      expect(readPixelsSpy).toHaveBeenCalledTimes(1);
+
+      // 2. Morph target at (-0.55, 1.08, 0.06) is empty at rest (hitTest=null, alphaAt=0 without GPU readback),
+      // then becomes hittable, updates bounds().x0, and passes alphaAt pre-check once activated.
+      const [morphedX, morphedY] = clientOf(-0.55, 1.08, 0.06);
+      expect(model.hitTest(morphedX, morphedY)).toBeNull();
+      readPixelsSpy.mockClear();
+      expect(model.alphaAt(morphedX, morphedY)).toBe(0);
+      expect(readPixelsSpy).not.toHaveBeenCalled();
+
+      model.setExpressions(["happy"]);
+      model.advance(0.5);
+      const morphedBounds = model.bounds()!;
+      expect(morphedBounds.x0).toBeLessThan(restBounds.x0 - 150);
+      expect(model.hitTest(morphedX, morphedY)).toBe("HitAreaBody");
+      readPixelsSpy.mockClear();
+      expect(await model.alphaAt(morphedX, morphedY)).toBe(1);
+      expect(readPixelsSpy).toHaveBeenCalledTimes(1);
+
+      // 3. LAPLACE_outfit MorphOffsetBind + absolute morphTargetsRelative=false geometry also update
+      // bounds, hitTest, and alphaAt accurately.
+      model.setExpressions([]);
+      model.wear({ poses: [], parameters: [{ id: "Shift Ribbon", value: 1 }], hiddenParts: [] });
+      model.advance(0.5);
+      let ribbonMesh: Mesh | null = null;
+      capturedScene!.traverse((obj) => {
+        if (obj instanceof Mesh && obj.morphTargetDictionary?.SlideLeft !== undefined) {
+          ribbonMesh = obj;
+        }
+      });
+      expect(ribbonMesh).not.toBeNull();
+      const absGeom = ribbonMesh!.geometry;
+      absGeom.morphTargetsRelative = false;
+      const absTarget = absGeom.morphAttributes.position![0]!;
+      for (let i = 0; i < 3; i++) {
+        absTarget.setXYZ(
+          i,
+          morphBasePos[i * 3]! - 0.55,
+          morphBasePos[i * 3 + 1]!,
+          morphBasePos[i * 3 + 2]!,
+        );
+      }
+      // Reset cached morph max-abs via update(0) and verify absolute morph target bounds + hitTest.
+      model.update(0);
+      expect(model.bounds()!.x0).toBeLessThan(restBounds.x0 - 150);
+      expect(model.hitTest(morphedX, morphedY)).toBe("HitAreaBody");
+
+      model.dispose();
+    } finally {
+      initSpy.mockRestore();
+      clearSpy.mockRestore();
+      setSizeSpy.mockRestore();
+      getTargetSpy.mockRestore();
+      setTargetSpy.mockRestore();
+      clearBufSpy.mockRestore();
+      renderSpy.mockRestore();
+      compileSpy.mockRestore();
+      readPixelsSpy.mockRestore();
       disposeSpy.mockRestore();
       vi.unstubAllGlobals();
     }

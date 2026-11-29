@@ -34,7 +34,7 @@ export type MainToStageWorker =
       readonly id: number;
       readonly bytes: Uint8Array;
       readonly seed?: number;
-      readonly psd2liveRuntime?: WebAssembly.Module | ArrayBuffer | string;
+      readonly psd2liveRuntime?: WebAssembly.Module;
       readonly forceWebGL?: boolean;
       readonly viewport: ViewportSize;
     }

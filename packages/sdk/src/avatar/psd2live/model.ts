@@ -30,10 +30,20 @@ export async function loadPsd2liveModel(
     readonly seed?: number;
   } = {},
 ): Promise<Psd2liveModel> {
-  const rig = Psd2liveRig.load(instantiatePsd2live(await compilePsd2liveRuntime(o.runtime)), bytes);
+  return instantiatePsd2liveModel(canvas, bytes, await compilePsd2liveRuntime(o.runtime), o.seed);
+}
+
+/** Instantiates a .p2lrt model from an already-compiled PSD2Live WebAssembly module. */
+export async function instantiatePsd2liveModel(
+  canvas: CanvasSurface,
+  bytes: Uint8Array,
+  module: WebAssembly.Module,
+  seed?: number,
+): Promise<Psd2liveModel> {
+  const rig = Psd2liveRig.load(instantiatePsd2live(module), bytes);
   let renderer: Psd2liveRenderer | null = null;
   try {
-    rig.behaviorSeed(o.seed === undefined ? nextBlinkSeed() : o.seed >>> 0);
+    rig.behaviorSeed(seed === undefined ? nextBlinkSeed() : seed >>> 0);
     renderer = new Psd2liveRenderer(rig, canvas);
     await renderer.loadTextures();
     return new Psd2liveModel(rig, renderer);
