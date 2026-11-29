@@ -1,6 +1,6 @@
 // The app's sidebar, as a desktop chat app keeps one: who calls reach, New Chat and the pages, the
-// chats, then Settings, as the data home's ui/layout.json arranges them. It collapses to icons, and
-// is a sheet on a phone.
+// chats, then Settings, as the data home's ui/layout.json arranges them, the pages mods add after
+// the app's own. It collapses to icons, and is a sheet on a phone.
 
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -19,6 +19,7 @@ import {
 import { type ReactNode, useEffect, useRef } from "react";
 import { Link, matchRoute, useLocation, useRouter } from "wouter";
 import { AppMark } from "@/components/app-mark";
+import { ModIcon, useMods } from "@/components/mods";
 import { PersonaSwitcher } from "@/components/persona-switcher";
 import { LanguageSwitch, ThemeMenu } from "@/components/preferences";
 import { SubspaceSwitcher } from "@/components/subspace-switcher";
@@ -100,7 +101,13 @@ function Brand() {
   );
 }
 
-function PageItem({ page, current }: { readonly page: Page; readonly current: boolean }) {
+function PageItem({
+  page,
+  current,
+}: {
+  readonly page: Omit<Page, "id">;
+  readonly current: boolean;
+}) {
   const { t } = useLingui();
   const waiting = page.waiting ?? 0;
   return (
@@ -139,6 +146,7 @@ export function AppSidebar() {
   const { isMobile, state } = useSidebar();
   const { data: status } = useQuery(statusQuery);
   const layout = useUiLayout();
+  const mods = useMods();
   const assistant = status?.assistant.enabled === true;
   const tasks = useQuery({
     ...tasksQuery,
@@ -224,6 +232,16 @@ export function AppSidebar() {
               {pages.map((page) => (
                 <PageItem key={page.id} page={page} current={lit(page, pathname, parser)} />
               ))}
+              {mods.pages.map((page) => {
+                const to = `/mods/${page.mod}/${page.id}`;
+                return (
+                  <PageItem
+                    key={to}
+                    page={{ to, label: page.title, icon: <ModIcon icon={page.icon} /> }}
+                    current={pathname === to}
+                  />
+                );
+              })}
             </SidebarMenu>
           </SidebarGroup>
           {sidebarShows(layout, "chats") && <SidebarChats />}

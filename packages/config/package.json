@@ -7,6 +7,7 @@
     "./lock": "./src/lock.ts",
     "./ui": "./src/ui.ts",
     "./ui-layout": "./src/ui-layout.ts",
+    "./ui-mods": "./src/ui-mods.ts",
     "./ui-theme": "./src/ui-theme.ts"
   },
   "dependencies": {

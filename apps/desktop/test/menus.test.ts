@@ -39,6 +39,7 @@ function recordingActions(): { actions: TrayActions; calls: string[] } {
       companion: (on) => {
         calls.push(`companion ${on}`);
       },
+      reloadWithoutMods: act("reloadWithoutMods"),
       quit: act("quit"),
     },
   };
@@ -144,20 +145,18 @@ describe("macOS's menu bar", () => {
     expect(edit.every((item) => item.type === "separator" || item.label)).toBe(true);
   });
 
-  test("View zooms and goes fullscreen; Toggle Developer Tools only unpackaged", () => {
-    const { actions } = recordingActions();
+  test("View zooms, goes fullscreen and reloads without mods; Toggle Developer Tools only unpackaged", () => {
+    const { actions, calls } = recordingActions();
     const view = (packaged: boolean) =>
       outline(itemsOf(macMenu(en, actions, { ...MAC, packaged, updates: "hidden" })[2]));
-    expect(view(true)).toEqual(["resetZoom", "zoomIn", "zoomOut", "-", "togglefullscreen"]);
-    expect(view(false)).toEqual([
-      "resetZoom",
-      "zoomIn",
-      "zoomOut",
-      "-",
-      "togglefullscreen",
-      "-",
-      "toggleDevTools",
-    ]);
+    const shared = ["resetZoom", "zoomIn", "zoomOut", "-", "togglefullscreen", "-"];
+    expect(view(true)).toEqual([...shared, "Reload without Mods"]);
+    expect(view(false)).toEqual([...shared, "Reload without Mods", "-", "toggleDevTools"]);
+    click(
+      itemsOf(macMenu(en, actions, MAC)[2]).find((item) => item.label === "Reload without Mods"),
+    );
+    expect(calls).toEqual(["reloadWithoutMods"]);
+    expect(outline(itemsOf(macMenu(zh, actions, MAC)[2]))).toContain("重新载入，不运行模组");
   });
 
   test("in background mode, About is the app's own item, which logs the panel, and there are no developer tools", () => {
@@ -179,6 +178,8 @@ describe("macOS's menu bar", () => {
       "zoomOut",
       "-",
       "togglefullscreen",
+      "-",
+      "Reload without Mods",
     ]);
   });
 
@@ -228,7 +229,7 @@ test("Windows' menu holds View's zoom roles alone, whose accelerators work with 
   ]);
 });
 
-test("the tray's menu: Open, Desktop Companion, Settings…, Check for Updates…, Show Logs, Open Data Folder, Licenses, About and Quit", () => {
+test("the tray's menu: Open, Desktop Companion, Settings…, Check for Updates…, Reload without Mods, Show Logs, Open Data Folder, Licenses, About and Quit", () => {
   const { actions, calls } = recordingActions();
   const items = trayMenu(en, actions, "enabled", false);
   expect(outline(items)).toEqual([
@@ -237,6 +238,7 @@ test("the tray's menu: Open, Desktop Companion, Settings…, Check for Updates�
     "Settings…",
     "Check for Updates…",
     "-",
+    "Reload without Mods",
     "Show Logs",
     "Open Data Folder",
     "Licenses",
@@ -250,6 +252,7 @@ test("the tray's menu: Open, Desktop Companion, Settings…, Check for Updates�
     "companion true",
     "settings",
     "checkForUpdates",
+    "reloadWithoutMods",
     "showLogs",
     "openDataFolder",
     "licenses",

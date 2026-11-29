@@ -117,6 +117,9 @@ const ERRORS: Readonly<Record<ErrorCode | ClientErrorCode | "unknown", MessageDe
   // From Settings' switches and chips, and from Always on an MCP call's card.
   "invalid-mcp-config": msg`mcp.json doesn't parse, so nothing can be saved in it until it's fixed.`,
   "linked-mcp-config": msg`mcp.json links to another file, which Eidolon doesn't change. Change that file instead.`,
+  // From Settings' Mods switches.
+  "unknown-mod": msg`There is no such mod anymore.`,
+  "invalid-mods-config": msg`mods.json doesn't check out, so no mod can be turned on or off until it's fixed.`,
   "unknown-skill": msg`No skill of yours has that name anymore.`,
   "skill-exists": msg`Eidolon's skills folder already has a skill by that name.`,
   "invalid-model": msg`Eidolon can't use that model file.`,

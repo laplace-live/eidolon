@@ -1,0 +1,134 @@
+// Settings' Mods: every mod in the data home's ui/mods folder, each with its switch, which writes
+// mods.json, and what the last page to run it found wrong; safe mode, and the way back from it.
+// The folder is this computer's, whichever server the app talks to.
+import { useLingui } from "@lingui/react/macro";
+import { PuzzleIcon, ShieldCheckIcon } from "lucide-react";
+import { useState } from "react";
+import { EmptyState } from "@/components/empty-state";
+import { useMods } from "@/components/mods";
+import { SectionCard } from "@/components/section-card";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { call, type UiMod } from "@/lib/api";
+import { toastError } from "@/lib/feedback";
+import { syncMods } from "@/lib/mods";
+import { leaveSafeMode, reloadInSafeMode, safeMode } from "@/lib/safe-mode";
+
+function ModRow({
+  mod,
+  loading,
+  busy,
+  onSwitch,
+}: {
+  readonly mod: UiMod;
+  readonly loading: boolean;
+  readonly busy: boolean;
+  readonly onSwitch: (on: boolean) => void;
+}) {
+  const { t } = useLingui();
+  const name = mod.name;
+  const state =
+    mod.problem ??
+    (!mod.on
+      ? t`Off.`
+      : safeMode()
+        ? t`On, but not in this window, which is in safe mode.`
+        : loading
+          ? t`Starting…`
+          : mod.error === null
+            ? t`Running in every open window.`
+            : t`On, and failed in a window:`);
+  return (
+    <li className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0" data-mod={name}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="break-all font-medium font-mono text-sm">{name}</span>
+          <span className="text-muted-foreground text-sm">{state}</span>
+        </div>
+        <Switch
+          checked={mod.on}
+          disabled={busy || (mod.hash === null && !mod.on)}
+          onCheckedChange={onSwitch}
+          aria-label={t`Run ${name}`}
+        />
+      </div>
+      {mod.error !== null && (
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/50 p-3 font-mono text-muted-foreground text-xs">
+          {mod.error}
+        </pre>
+      )}
+    </li>
+  );
+}
+
+export function ModsCard() {
+  const { t } = useLingui();
+  const view = useMods();
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const turn = async (name: string, on: boolean) => {
+    setBusy(name);
+    try {
+      const state = await call("PUT /api/local/ui/mods/:name", { params: { name }, body: { on } });
+      syncMods(state.mods, state.modsProblem, !safeMode());
+    } catch (error) {
+      toastError(error);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <SectionCard
+      title={t`Mods`}
+      description={t`Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder.`}
+      note={t`If a mod breaks a window, Reload without Mods opens it in safe mode, which runs none.`}
+      actions={
+        <Button variant="outline" onClick={reloadInSafeMode} disabled={safeMode()}>
+          {t`Reload without Mods`}
+        </Button>
+      }
+    >
+      {safeMode() && (
+        <Alert>
+          <ShieldCheckIcon />
+          <AlertTitle>{t`This window is in safe mode`}</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-3">
+            <span>{t`It runs no mods, whatever is turned on below.`}</span>
+            <Button size="sm" onClick={leaveSafeMode}>
+              {t`Turn Mods Back On`}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {view.problem !== null && (
+        <Alert variant="destructive">
+          <AlertTitle>{t`mods.json doesn't check out`}</AlertTitle>
+          <AlertDescription>
+            <pre className="whitespace-pre-wrap break-words font-mono text-xs">{view.problem}</pre>
+          </AlertDescription>
+        </Alert>
+      )}
+      {view.mods.length === 0 ? (
+        <EmptyState
+          icon={<PuzzleIcon />}
+          title={t`No mods yet`}
+          description={t`A mod adds a page, a section on Home or styles to the app.`}
+        />
+      ) : (
+        <ul className="flex flex-col divide-y">
+          {view.mods.map((mod) => (
+            <ModRow
+              key={mod.name}
+              mod={mod}
+              loading={view.loading.includes(mod.name)}
+              busy={busy === mod.name || view.problem !== null}
+              onSwitch={(on) => void turn(mod.name, on)}
+            />
+          ))}
+        </ul>
+      )}
+    </SectionCard>
+  );
+}

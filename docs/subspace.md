@@ -35,7 +35,7 @@ share it verbatim:
 ## Local proxy & desktop isolation
 
 - **Proxy bypass:** Requests to `/api/local/session`, `/api/local/subspace*`, `/api/local/ui*` (the
-  app's look and layout, [web-app.md](web-app.md#the-look)), or carrying `X-Eidolon-Target: local` always
+  app's look, layout and mods, [web-app.md](web-app.md#the-look)), or carrying `X-Eidolon-Target: local` always
   execute against the local computer, and the first three refuse a remote peer
   (`apps/bot/src/local/extension.ts`).
 - **Desktop shell safety:** The Electron forwarder passes `X-Eidolon-Target: local` for quit checks

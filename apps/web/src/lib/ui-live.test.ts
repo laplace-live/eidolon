@@ -7,7 +7,14 @@ afterEach(() => {
 });
 
 const THEME: UiTheme = { light: { primary: "#c2410c" }, dark: {}, radius: null };
-const NOTHING: UiState = { theme: null, themeProblem: null, layout: null, layoutProblem: null };
+const NOTHING: UiState = {
+  theme: null,
+  themeProblem: null,
+  layout: null,
+  layoutProblem: null,
+  mods: [],
+  modsProblem: null,
+};
 
 describe("followUi", () => {
   const lines = (states: readonly UiState[]) =>

@@ -87,6 +87,7 @@ test("the nav lists Desktop, before Advanced, only in a desktop app that offers 
     "downloads",
     "assistant",
     "skills",
+    "mods",
     "subspace",
     "advanced",
   ];

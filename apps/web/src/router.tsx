@@ -16,6 +16,7 @@ import {
 import { Redirect, Route, Router, Switch, useLocation } from "wouter";
 import { AppShell, FrameLayout, PageLayout } from "@/components/app-shell";
 import { LockedScreen } from "@/components/locked-screen";
+import { ModPageRoute } from "@/components/mods";
 import { RouteBoundary, RouteError } from "@/components/route-error";
 import { Spinner } from "@/components/ui/spinner";
 import { UpdateDialogHost } from "@/components/update-dialog";
@@ -286,6 +287,13 @@ export function AppRoutes() {
                     <FrameLayout>
                       <CallRoute />
                     </FrameLayout>
+                  )}
+                </Route>
+                <Route path="/mods/:mod/:page">
+                  {() => (
+                    <PageLayout>
+                      <ModPageRoute />
+                    </PageLayout>
                   )}
                 </Route>
                 <Route>{() => <RouteError status={404} />}</Route>

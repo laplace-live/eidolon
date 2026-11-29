@@ -308,7 +308,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
             return localError(
               403,
               "forbidden",
-              "Remote peers cannot access this computer's Subspace, session, theme or layout settings",
+              "Remote peers cannot access this computer's Subspace, session, theme, layout or mods settings",
             );
           }
           const headers = new Headers(request.headers);

@@ -14,6 +14,7 @@ import {
 } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
 import { MobileBar } from "@/components/mobile-bar";
+import { SafeModeBar } from "@/components/mods";
 import { RouteBoundary, RouteError } from "@/components/route-error";
 import { TitleStrip } from "@/components/title-strip";
 import {
@@ -218,6 +219,7 @@ export function AppShell({ children }: { readonly children?: ReactNode }) {
       className="min-h-0 min-w-0 overflow-y-auto outline-none md:mt-2 md:rounded-tl-xl md:border-t md:border-l shell:mt-(--strip) shell:border-t shell:md:mt-0 mac:md:rounded-none mac:md:border-0"
     >
       <BelowTitleStrip>
+        <SafeModeBar />
         <RouteBoundary fallback={(error) => <RouteError error={error} />}>
           <Suspense
             fallback={

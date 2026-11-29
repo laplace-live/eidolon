@@ -1,9 +1,15 @@
 // Follows the data home's ui folder while the page shows: applies theme.json's colors and
-// layout.json's layout as they change, and says once when either stops checking out.
+// layout.json's layout as they change, runs the mods mods.json turns on (none in safe mode), and
+// says once when a file stops checking out or a mod fails in this page.
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { useLocation } from "wouter";
 import type { UiLayout } from "@/lib/api";
+import { setModHost, stopMods, syncMods } from "@/lib/mods";
+import { statusQuery } from "@/lib/query";
+import { safeMode } from "@/lib/safe-mode";
 import {
   confirmUiLayout,
   keepUiLayout,
@@ -27,12 +33,28 @@ export function useUiLayout(): UiLayout | null {
 
 export function useUiFolder(): void {
   const { t } = useLingui();
+  const [, navigate] = useLocation();
+  const version = useQuery(statusQuery).data?.version ?? "";
   /** The theme last applied, as JSON: a state that changes only the layout leaves the style be. */
   const applied = useRef<string | null>(null);
-  const shown = useRef<{ theme: string | null; layout: string | null }>({
+  const shown = useRef<{ theme: string | null; layout: string | null; mods: string | null }>({
     theme: null,
     layout: null,
+    mods: null,
   });
+
+  useEffect(() => {
+    setModHost({
+      version,
+      navigate: (path) => navigate(path),
+      failed: (name, message) => {
+        toast.error(t`The mod ${name} failed.`, { description: message });
+      },
+    });
+  }, [version, navigate, t]);
+
+  // The mods stop with the app's routes, as the session locks; a new language changes no mod.
+  useEffect(() => stopMods, []);
 
   useEffect(() => {
     let controller: AbortController | null = null;
@@ -70,7 +92,17 @@ export function useUiFolder(): void {
             description: state.layoutProblem,
           });
         }
-        shown.current = { theme: state.themeProblem, layout: state.layoutProblem };
+        syncMods(state.mods, state.modsProblem, !safeMode());
+        if (state.modsProblem !== null && state.modsProblem !== shown.current.mods) {
+          toast.warning(t`mods.json has a problem, so the app keeps the mods it had on.`, {
+            description: state.modsProblem,
+          });
+        }
+        shown.current = {
+          theme: state.themeProblem,
+          layout: state.layoutProblem,
+          mods: state.modsProblem,
+        };
       });
     };
     follow();
