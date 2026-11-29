@@ -44,7 +44,9 @@ import {
   type ModelOutfitLike,
   type ParameterHold,
   type ViewportSize,
+  viewportOf,
 } from "../model.ts";
+import { serialQueue } from "../serial.ts";
 import { adoptSceneTextures, createGpuTextures, gpuDeviceOf } from "./gpu-textures.ts";
 import { EXPRESSION_FADE_MS, nextBlinkSeed, rampToward, specAxisSign, VrmIdle } from "./idle.ts";
 import { VRM_CANVAS } from "./inspect.ts";
@@ -93,8 +95,7 @@ interface NavigatorGpuLike {
   } | null>;
 }
 
-let cachedGpu: unknown;
-let bindingLimitsPromise: Promise<Record<string, number> | undefined> | null = null;
+let bindingLimits: Promise<Record<string, number> | undefined> | null = null;
 
 function getBindingLimits(): Promise<Record<string, number> | undefined> {
   const gpu =
@@ -102,9 +103,7 @@ function getBindingLimits(): Promise<Record<string, number> | undefined> {
       ? (navigator as Navigator & { readonly gpu?: NavigatorGpuLike }).gpu
       : undefined;
   if (gpu === undefined) return Promise.resolve(undefined);
-  if (bindingLimitsPromise !== null && cachedGpu === gpu) return bindingLimitsPromise;
-  cachedGpu = gpu;
-  bindingLimitsPromise = (async () => {
+  bindingLimits ??= (async () => {
     try {
       const adapter = await gpu.requestAdapter?.();
       if (!adapter?.limits) return undefined;
@@ -121,7 +120,7 @@ function getBindingLimits(): Promise<Record<string, number> | undefined> {
       return undefined;
     }
   })();
-  return bindingLimitsPromise;
+  return bindingLimits;
 }
 
 class WebgpuVrmSurface implements VrmSurface {
@@ -132,7 +131,7 @@ class WebgpuVrmSurface implements VrmSurface {
   #probeTarget: RenderTarget | null = null;
   #probeCamera: PerspectiveCamera | null = null;
   #probeWarmed = false;
-  #probeQueue: Promise<void> = Promise.resolve();
+  readonly #probes = serialQueue();
   readonly #isWebGPU: boolean;
   #lostHandler: (() => void) | null = null;
   #cleanupLost: (() => void) | null = null;
@@ -274,35 +273,18 @@ class WebgpuVrmSurface implements VrmSurface {
     const viewH = height / this.#height;
     const target = this.#probeTarget;
     const probeCam = this.#probeCamera;
-    const runProbe = async (): Promise<number> => {
-      if (this.#disposed || this.#lost) return 0;
+    const aim = (): void => {
       probeCam.copy(this.#camera);
       probeCam.setViewOffset(fullWidth, fullHeight, viewX, viewY, viewW, viewH);
       probeCam.updateMatrixWorld();
+    };
+    return this.#probes(async (): Promise<number> => {
+      if (this.#disposed || this.#lost) return 0;
+      aim();
       if (this.#isWebGPU && !this.#probeWarmed) {
-        this.#probeWarmed = true;
-        const prevWarm = this.#renderer.getRenderTarget();
-        this.#renderer.setRenderTarget(target);
-        let warmPromise: Promise<unknown>;
-        try {
-          // compileAsync captures the active render target synchronously before its first await.
-          warmPromise = this.#renderer.compileAsync(this.#scene, probeCam, this.#scene);
-        } catch (error) {
-          this.#probeWarmed = false;
-          throw error;
-        } finally {
-          this.#renderer.setRenderTarget(prevWarm);
-        }
-        try {
-          await warmPromise;
-        } catch (error) {
-          this.#probeWarmed = false;
-          throw error;
-        }
+        await this.#warmProbe(target, probeCam);
         if (this.#disposed || this.#lost) return 0;
-        probeCam.copy(this.#camera);
-        probeCam.setViewOffset(fullWidth, fullHeight, viewX, viewY, viewW, viewH);
-        probeCam.updateMatrixWorld();
+        aim();
       }
       const prev = this.#renderer.getRenderTarget();
       this.#renderer.setRenderTarget(target);
@@ -319,13 +301,22 @@ class WebgpuVrmSurface implements VrmSurface {
       return data instanceof Uint8Array || data instanceof Uint8ClampedArray
         ? (data[3] ?? 0) / 255
         : MathUtils.clamp(Number(data[3] ?? 0), 0, 1);
-    };
-    const result = this.#probeQueue.then(runProbe);
-    this.#probeQueue = result.then(
-      () => {},
-      () => {},
-    );
-    return result;
+    });
+  }
+
+  // The 1×1 target's pipelines aren't the canvas's, so they compile once before its first probe.
+  async #warmProbe(target: RenderTarget, camera: PerspectiveCamera): Promise<void> {
+    const prev = this.#renderer.getRenderTarget();
+    this.#renderer.setRenderTarget(target);
+    let warm: Promise<unknown>;
+    try {
+      // compileAsync captures the active render target synchronously before its first await.
+      warm = this.#renderer.compileAsync(this.#scene, camera, this.#scene);
+    } finally {
+      this.#renderer.setRenderTarget(prev);
+    }
+    await warm;
+    this.#probeWarmed = true;
   }
 
   onLost(handler: () => void): void {
@@ -416,6 +407,12 @@ function spectralNormBound4x4Linear(e: ArrayLike<number>, off = 0): number {
     e[off + 9]!,
     e[off + 10]!,
   );
+}
+
+/** A mesh's widest drawn MToon outline in each width mode; 0 for none. */
+interface OutlineFactors {
+  readonly world: number;
+  readonly screen: number;
 }
 
 interface ActivePositionMorph {
@@ -518,8 +515,6 @@ export class VrmModel implements AvatarModel {
   readonly #partRestVisible = new Map<string, boolean>();
   readonly #mouthOverrides: ReadonlySet<string>;
   readonly #bitmaps: readonly ImageBitmap[];
-  readonly #springBoneSet: ReadonlySet<Object3D>;
-  readonly #headBoneSet: ReadonlySet<Object3D>;
   readonly #normHead: Object3D | null;
   readonly #normChest: Object3D | null;
   readonly #normSpine: Object3D | null;
@@ -539,6 +534,7 @@ export class VrmModel implements AvatarModel {
   readonly #raycaster = new Raycaster();
   readonly #ndc = new Vector2();
   readonly #scratchVec = new Vector3();
+  readonly #scratchPad = new Vector3();
   readonly #scratchTriA = new Vector3();
   readonly #scratchTriB = new Vector3();
   readonly #scratchTriC = new Vector3();
@@ -637,7 +633,6 @@ export class VrmModel implements AvatarModel {
     for (const joint of this.#vrm.springBoneManager?.joints ?? []) {
       springBones.add(joint.bone);
     }
-    this.#springBoneSet = springBones;
 
     const humanoid = this.#vrm.humanoid;
     const headBones = new Set<Object3D>();
@@ -650,7 +645,6 @@ export class VrmModel implements AvatarModel {
       const raw = humanoid.getRawBoneNode(name);
       if (raw) headBones.add(raw);
     }
-    this.#headBoneSet = headBones;
 
     this.#normHead = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
     this.#normChest = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Chest);
@@ -696,7 +690,7 @@ export class VrmModel implements AvatarModel {
     for (const [index, anim] of loaded.animations.entries()) {
       this.#clips.set(`anim:${index}`, anim);
     }
-    const { skeletonCaches, boundMeshes } = this.#indexBoundMeshes();
+    const { skeletonCaches, boundMeshes } = this.#indexBoundMeshes(springBones, headBones);
     this.#skeletonCaches = skeletonCaches;
     this.#boundMeshes = boundMeshes;
     this.#baseCamera = this.#frameRestCamera();
@@ -894,23 +888,14 @@ export class VrmModel implements AvatarModel {
   bounds(area?: string | null): Bounds | null {
     if (this.#disposed) return null;
     return this.#run(() => {
-      if (area !== undefined && area !== null) {
-        if (!this.inventory.hitAreas.some(({ id }) => id === area)) return null;
-        this.#ensureBounds();
-        if (area === "HitAreaHead") return this.#cachedHeadBounds;
-        return this.#cachedCharBounds;
-      }
+      if (area != null && !this.inventory.hitAreas.some(({ id }) => id === area)) return null;
       this.#ensureBounds();
-      return this.#cachedCharBounds;
+      return area === "HitAreaHead" ? this.#cachedHeadBounds : this.#cachedCharBounds;
     });
   }
 
   setViewport(width: number, height: number): void {
-    if (Number.isFinite(width) && width >= 0 && Number.isFinite(height) && height >= 0) {
-      this.#viewport = { width, height };
-    } else {
-      this.#viewport = null;
-    }
+    this.#viewport = viewportOf(width, height);
   }
 
   onTrap(handler: (error: AvatarError) => void): void {
@@ -1216,14 +1201,16 @@ export class VrmModel implements AvatarModel {
     this.#cullBoundsDirty = true;
   }
 
-  #indexBoundMeshes(): {
+  #indexBoundMeshes(
+    springBones: ReadonlySet<Object3D>,
+    headBones: ReadonlySet<Object3D>,
+  ): {
     readonly skeletonCaches: SkeletonBoundsCache[];
     readonly boundMeshes: BoundMeshEntry[];
   } {
     this.#vrm.scene.updateMatrixWorld(true);
     const skeletonMap = new Map<Skeleton, SkeletonBoundsCache>();
     const boundMeshes: BoundMeshEntry[] = [];
-    const point = this.#scratchVec;
     const ensureSkeleton = (skeleton: Skeleton): SkeletonBoundsCache => {
       let cached = skeletonMap.get(skeleton);
       if (!cached) {
@@ -1233,8 +1220,8 @@ export class VrmModel implements AvatarModel {
         for (let b = 0; b < len; b++) {
           const bone = skeleton.bones[b];
           if (!bone) continue;
-          if (this.#springBoneSet.has(bone)) springMask[b] = 1;
-          else if (this.#headBoneSet.has(bone)) headMask[b] = 1;
+          if (springBones.has(bone)) springMask[b] = 1;
+          else if (headBones.has(bone)) headMask[b] = 1;
         }
         cached = {
           skeleton,
@@ -1278,7 +1265,6 @@ export class VrmModel implements AvatarModel {
         const bm = skinned.bindMatrix.elements;
         let minWSum = Infinity;
         let maxWSum = 0;
-        let hasZeroWeight = false;
         let lx0 = Infinity;
         let ly0 = Infinity;
         let lz0 = Infinity;
@@ -1347,12 +1333,8 @@ export class VrmModel implements AvatarModel {
             if (springMask[bi]) sw += w;
             else if (headMask[bi]) hw += w;
           }
-          if (wSum === 0) {
-            hasZeroWeight = true;
-          } else {
-            if (wSum < minWSum) minWSum = wSum;
-            if (wSum > maxWSum) maxWSum = wSum;
-          }
+          if (wSum < minWSum) minWSum = wSum;
+          if (wSum > maxWSum) maxWSum = wSum;
           if (hw >= 0.4 && sw < 0.3) headMatches.push(i);
         }
         localRestBox.min.set(lx0, ly0, lz0);
@@ -1378,27 +1360,16 @@ export class VrmModel implements AvatarModel {
           boneBoxes[o6 + 5] = maxs[b3 + 2]!;
           outIdx++;
         }
-        minWeightSum = hasZeroWeight ? 0 : minWSum === Infinity ? 0 : minWSum;
+        minWeightSum = minWSum;
         maxWeightSum = maxWSum;
       } else {
-        if (posArray !== null) {
-          for (let i = 0; i < pos.count; i++) {
-            const p3 = i * 3;
-            point.set(posArray[p3]!, posArray[p3 + 1]!, posArray[p3 + 2]!);
-            localRestBox.expandByPoint(point);
-          }
-        } else {
-          for (let i = 0; i < pos.count; i++) {
-            point.fromBufferAttribute(pos, i);
-            localRestBox.expandByPoint(point);
-          }
+        for (let i = 0; i < pos.count; i++) {
+          localRestBox.expandByPoint(this.#scratchVec.fromBufferAttribute(pos, i));
         }
       }
 
       let headSampleIndices: Uint32Array;
-      if (headMatches.length === 0) {
-        headSampleIndices = new Uint32Array(0);
-      } else if (headMatches.length <= 256) {
+      if (headMatches.length <= 256) {
         headSampleIndices = Uint32Array.from(headMatches);
       } else {
         const stride = headMatches.length / 256;
@@ -1533,7 +1504,7 @@ export class VrmModel implements AvatarModel {
     ready[morph.index] = 1;
   }
 
-  #activeOutlineFactors(mesh: Mesh): { readonly world: number; readonly screen: number } {
+  #activeOutlineFactors(mesh: Mesh): OutlineFactors {
     let world = 0;
     let screen = 0;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -1579,13 +1550,7 @@ export class VrmModel implements AvatarModel {
     entry.instancedMaxNormalScale = maxNormalScale;
   }
 
-  #instancedMorphedNodeBox(
-    entry: BoundMeshEntry,
-    padX: number,
-    padY: number,
-    padZ: number,
-    out: Box3,
-  ): boolean {
+  #instancedMorphedNodeBox(entry: BoundMeshEntry, pad: Vector3, out: Box3): boolean {
     this.#ensureInstancedRestBounds(entry);
     const rest = entry.instancedRestBox;
     if (!rest || rest.isEmpty()) {
@@ -1593,9 +1558,37 @@ export class VrmModel implements AvatarModel {
       return false;
     }
     out.copy(rest);
-    const morphRadius = Math.hypot(padX, padY, padZ) * entry.instancedMaxScale;
+    const morphRadius = Math.hypot(pad.x, pad.y, pad.z) * entry.instancedMaxScale;
     if (morphRadius > 0) out.expandByScalar(morphRadius);
     return true;
+  }
+
+  /** How far the active position morphs can move any vertex along each local axis. */
+  #morphPad(entry: BoundMeshEntry, morphs: readonly ActivePositionMorph[], out: Vector3): Vector3 {
+    out.set(0, 0, 0);
+    const maxLocal = entry.morphMaxLocal;
+    if (maxLocal === null) return out;
+    for (const m of morphs) {
+      this.#ensureMorphMaxLocal(entry, m);
+      const aw = Math.abs(m.weight);
+      const off = m.index * 3;
+      out.x += aw * maxLocal[off]!;
+      out.y += aw * maxLocal[off + 1]!;
+      out.z += aw * maxLocal[off + 2]!;
+    }
+    return out;
+  }
+
+  /** Adds a mesh's cull box to the alpha-probe box, widened by its outline at `scale`. */
+  #unionAlphaBox(entry: BoundMeshEntry, outline: OutlineFactors, scale: number): void {
+    if (outline.world === 0 && outline.screen === 0) {
+      this.#alphaCharWorldBox.union(entry.cullBox);
+      return;
+    }
+    entry.screenOutlineScaledFactor = outline.screen * scale;
+    if (entry.screenOutlineScaledFactor > 0) this.#hasScreenOutlineCullMesh = true;
+    this.#scratchBox.copy(entry.cullBox).expandByScalar(outline.world * scale);
+    this.#alphaCharWorldBox.union(this.#scratchBox);
   }
 
   // Exact outer enclosure of every vertex across all visible meshes (including non-strided spikes and
@@ -1608,14 +1601,6 @@ export class VrmModel implements AvatarModel {
     this.#alphaCharWorldBox.makeEmpty();
     this.#hasUnboundedCullMesh = false;
     this.#hasScreenOutlineCullMesh = false;
-    if (!this.#vrm.scene.visible) {
-      for (const entry of this.#boundMeshes) {
-        entry.cullBox.makeEmpty();
-        entry.screenOutlineScaledFactor = 0;
-        entry.cullUnbounded = false;
-      }
-      return;
-    }
 
     for (const entry of this.#boundMeshes) {
       entry.cullBox.makeEmpty();
@@ -1623,71 +1608,32 @@ export class VrmModel implements AvatarModel {
       entry.cullUnbounded = false;
       if (!this.#isMeshVisible(entry.mesh)) continue;
 
-      let padX = 0;
-      let padY = 0;
-      let padZ = 0;
-      const activeMorphs = this.#activePositionMorphs(entry);
-      if (activeMorphs.length > 0 && entry.morphMaxLocal !== null) {
-        const maxLocal = entry.morphMaxLocal;
-        for (const m of activeMorphs) {
-          this.#ensureMorphMaxLocal(entry, m);
-          const aw = Math.abs(m.weight);
-          const off = m.index * 3;
-          padX += aw * maxLocal[off]!;
-          padY += aw * maxLocal[off + 1]!;
-          padZ += aw * maxLocal[off + 2]!;
-        }
-      }
-
-      entry.morphedLocalBox.copy(entry.localRestBox);
-      entry.morphedLocalBox.min.x -= padX;
-      entry.morphedLocalBox.min.y -= padY;
-      entry.morphedLocalBox.min.z -= padZ;
-      entry.morphedLocalBox.max.x += padX;
-      entry.morphedLocalBox.max.y += padY;
-      entry.morphedLocalBox.max.z += padZ;
-
+      const pad = this.#morphPad(entry, this.#activePositionMorphs(entry), this.#scratchPad);
+      entry.morphedLocalBox.copy(entry.localRestBox).expandByVector(pad);
       const outline = this.#activeOutlineFactors(entry.mesh);
+      const outlined = outline.world > 0 || outline.screen > 0;
 
       if (entry.isStaticMesh) {
-        if (entry.instanced !== null && entry.instancedNodeBox !== null) {
-          if (!this.#instancedMorphedNodeBox(entry, padX, padY, padZ, entry.instancedNodeBox)) {
-            continue;
-          }
-          entry.cullBox.copy(entry.instancedNodeBox).applyMatrix4(entry.mesh.matrixWorld);
-          entry.cullBox.expandByScalar(1e-4);
-          this.#cullCharWorldBox.union(entry.cullBox);
-          if (outline.world > 0 || outline.screen > 0) {
-            const meshScale =
-              spectralNormBound3x3(
-                this.#scratchNormalMat.getNormalMatrix(entry.mesh.matrixWorld).elements,
-              ) * spectralNormBound4x4Linear(entry.mesh.matrixWorld.elements);
-            const scale = meshScale * entry.instancedMaxNormalScale * entry.instancedMaxScale;
-            entry.screenOutlineScaledFactor = outline.screen * scale;
-            if (entry.screenOutlineScaledFactor > 0) this.#hasScreenOutlineCullMesh = true;
-            this.#scratchBox.copy(entry.cullBox).expandByScalar(outline.world * scale);
-            this.#alphaCharWorldBox.union(this.#scratchBox);
-          } else {
-            this.#alphaCharWorldBox.union(entry.cullBox);
-          }
+        const instancedBox = entry.instancedNodeBox;
+        if (instancedBox !== null && !this.#instancedMorphedNodeBox(entry, pad, instancedBox)) {
           continue;
         }
-        entry.cullBox.copy(entry.morphedLocalBox);
-        entry.cullBox.applyMatrix4(entry.mesh.matrixWorld);
-        entry.cullBox.expandByScalar(1e-4);
+        const mw = entry.mesh.matrixWorld;
+        entry.cullBox
+          .copy(instancedBox ?? entry.morphedLocalBox)
+          .applyMatrix4(mw)
+          .expandByScalar(1e-4);
         this.#cullCharWorldBox.union(entry.cullBox);
-        if (outline.world > 0 || outline.screen > 0) {
-          const scale =
-            spectralNormBound3x3(
-              this.#scratchNormalMat.getNormalMatrix(entry.mesh.matrixWorld).elements,
-            ) * spectralNormBound4x4Linear(entry.mesh.matrixWorld.elements);
-          entry.screenOutlineScaledFactor = outline.screen * scale;
-          if (entry.screenOutlineScaledFactor > 0) this.#hasScreenOutlineCullMesh = true;
-          this.#scratchBox.copy(entry.cullBox).expandByScalar(outline.world * scale);
-          this.#alphaCharWorldBox.union(this.#scratchBox);
-        } else {
-          this.#alphaCharWorldBox.union(entry.cullBox);
+        let scale = 0;
+        if (outlined) {
+          scale =
+            spectralNormBound3x3(this.#scratchNormalMat.getNormalMatrix(mw).elements) *
+            spectralNormBound4x4Linear(mw.elements);
+          if (instancedBox !== null) {
+            scale = scale * entry.instancedMaxNormalScale * entry.instancedMaxScale;
+          }
         }
+        this.#unionAlphaBox(entry, outline, scale);
         continue;
       }
 
@@ -1704,6 +1650,7 @@ export class VrmModel implements AvatarModel {
       }
 
       const bm = entry.skinned.bindMatrix.elements;
+      const { x: padX, y: padY, z: padZ } = pad;
       const bPadX = Math.abs(bm[0]!) * padX + Math.abs(bm[4]!) * padY + Math.abs(bm[8]!) * padZ;
       const bPadY = Math.abs(bm[1]!) * padX + Math.abs(bm[5]!) * padY + Math.abs(bm[9]!) * padZ;
       const bPadZ = Math.abs(bm[2]!) * padX + Math.abs(bm[6]!) * padY + Math.abs(bm[10]!) * padZ;
@@ -1718,16 +1665,13 @@ export class VrmModel implements AvatarModel {
       let uMaxZ = -Infinity;
 
       if (boneIndices.length === 0) {
-        if (maxWeightSum === 0) {
-          uMinX = 0;
-          uMinY = 0;
-          uMinZ = 0;
-          uMaxX = 0;
-          uMaxY = 0;
-          uMaxZ = 0;
-        } else {
-          continue;
-        }
+        // No vertex weighs on any bone, so skinning puts every one at the origin.
+        uMinX = 0;
+        uMinY = 0;
+        uMinZ = 0;
+        uMaxX = 0;
+        uMaxY = 0;
+        uMaxZ = 0;
       } else {
         for (let j = 0; j < boneIndices.length; j++) {
           const mOff = boneIndices[j]! * 16;
@@ -1842,7 +1786,8 @@ export class VrmModel implements AvatarModel {
       }
       this.#cullCharWorldBox.union(entry.cullBox);
 
-      if (outline.world > 0 || outline.screen > 0) {
+      let scale = 0;
+      if (outlined) {
         let maxBoneNorm = 0;
         for (let j = 0; j < boneIndices.length; j++) {
           const bn = spectralNormBound4x4Linear(mats, boneIndices[j]! * 16);
@@ -1850,17 +1795,12 @@ export class VrmModel implements AvatarModel {
         }
         let worldLinearScale = spectralNormBound4x4Linear(bm) * maxBoneNorm * maxWeightSum;
         if (postMat !== null) worldLinearScale *= spectralNormBound4x4Linear(postMat.elements);
-        const scale =
+        scale =
           spectralNormBound3x3(
             this.#scratchNormalMat.getNormalMatrix(entry.mesh.matrixWorld).elements,
           ) * worldLinearScale;
-        entry.screenOutlineScaledFactor = outline.screen * scale;
-        if (entry.screenOutlineScaledFactor > 0) this.#hasScreenOutlineCullMesh = true;
-        this.#scratchBox.copy(entry.cullBox).expandByScalar(outline.world * scale);
-        this.#alphaCharWorldBox.union(this.#scratchBox);
-      } else {
-        this.#alphaCharWorldBox.union(entry.cullBox);
       }
+      this.#unionAlphaBox(entry, outline, scale);
     }
   }
 
@@ -1978,7 +1918,11 @@ export class VrmModel implements AvatarModel {
   }
 
   #skinMeshVertices(entry: BoundMeshEntry): Float32Array {
-    const needed = entry.count * 3;
+    const { pos, posArray, count, skinned, skeletonCache, skinIndex, skinWeight } = entry;
+    if (!(skinned && skeletonCache && skinIndex && skinWeight)) {
+      return this.#transformStaticVertices(entry, entry.mesh.matrixWorld);
+    }
+    const needed = count * 3;
     if (this.#skinnedScratch.length < needed) {
       this.#skinnedScratch = new Float32Array(needed);
     }
@@ -1987,77 +1931,46 @@ export class VrmModel implements AvatarModel {
     const activeMorphs = this.#activePositionMorphs(entry);
     const hasMorphs = activeMorphs.length > 0;
     const relative = entry.mesh.geometry.morphTargetsRelative;
-    const { pos, posArray, count, skinned, skeletonCache, skinIndex, skinWeight } = entry;
-    if (skinned && skeletonCache && skinIndex && skinWeight) {
-      const baseMats = skeletonCache.matrices;
-      const boneCount = skeletonCache.skeleton.bones.length;
-      if (this.#meshBoneScratch.length < boneCount * 16) {
-        this.#meshBoneScratch = new Float32Array(boneCount * 16);
-      }
-      const mats = this.#meshBoneScratch;
-      const postMat =
-        skinned.bindMode !== "attached"
-          ? this.#scratchBindMat.multiplyMatrices(skinned.matrixWorld, skinned.bindMatrixInverse)
-          : null;
-      for (let b = 0; b < boneCount; b++) {
-        this.#scratchMat.fromArray(baseMats, b * 16).multiply(skinned.bindMatrix);
-        if (postMat !== null) this.#scratchMat.premultiply(postMat);
-        this.#scratchMat.toArray(mats, b * 16);
-      }
+    const baseMats = skeletonCache.matrices;
+    const boneCount = skeletonCache.skeleton.bones.length;
+    if (this.#meshBoneScratch.length < boneCount * 16) {
+      this.#meshBoneScratch = new Float32Array(boneCount * 16);
+    }
+    const mats = this.#meshBoneScratch;
+    const postMat =
+      skinned.bindMode !== "attached"
+        ? this.#scratchBindMat.multiplyMatrices(skinned.matrixWorld, skinned.bindMatrixInverse)
+        : null;
+    for (let b = 0; b < boneCount; b++) {
+      this.#scratchMat.fromArray(baseMats, b * 16).multiply(skinned.bindMatrix);
+      if (postMat !== null) this.#scratchMat.premultiply(postMat);
+      this.#scratchMat.toArray(mats, b * 16);
+    }
 
-      const fastArrays =
-        posArray !== null &&
-        !("isInterleavedBufferAttribute" in skinIndex) &&
-        skinIndex.itemSize === 4 &&
-        !("isInterleavedBufferAttribute" in skinWeight) &&
-        skinWeight.itemSize === 4 &&
-        !skinWeight.normalized;
+    const fastArrays =
+      posArray !== null &&
+      !("isInterleavedBufferAttribute" in skinIndex) &&
+      skinIndex.itemSize === 4 &&
+      !("isInterleavedBufferAttribute" in skinWeight) &&
+      skinWeight.itemSize === 4 &&
+      !skinWeight.normalized;
 
-      if (fastArrays && !hasMorphs) {
-        const idxArr = skinIndex.array as ArrayLike<number>;
-        const wArr = skinWeight.array as ArrayLike<number>;
-        for (let i = 0; i < count; i++) {
-          const p3 = i * 3;
-          const bx = posArray[p3]!;
-          const by = posArray[p3 + 1]!;
-          const bz = posArray[p3 + 2]!;
-          const s4 = i * 4;
-          let wx = 0;
-          let wy = 0;
-          let wz = 0;
-          for (let k = 0; k < 4; k++) {
-            const w = wArr[s4 + k]!;
-            if (!(w > 0)) continue;
-            const off = idxArr[s4 + k]! * 16;
-            wx +=
-              (mats[off]! * bx + mats[off + 4]! * by + mats[off + 8]! * bz + mats[off + 12]!) * w;
-            wy +=
-              (mats[off + 1]! * bx + mats[off + 5]! * by + mats[off + 9]! * bz + mats[off + 13]!) *
-              w;
-            wz +=
-              (mats[off + 2]! * bx + mats[off + 6]! * by + mats[off + 10]! * bz + mats[off + 14]!) *
-              w;
-          }
-          out[p3] = wx;
-          out[p3 + 1] = wy;
-          out[p3 + 2] = wz;
-        }
-        return out;
-      }
-
+    if (fastArrays && !hasMorphs) {
+      const idxArr = skinIndex.array as ArrayLike<number>;
+      const wArr = skinWeight.array as ArrayLike<number>;
       for (let i = 0; i < count; i++) {
-        point.fromBufferAttribute(pos, i);
-        if (hasMorphs) this.#applyActiveMorphsToPoint(point, activeMorphs, relative, i);
-        const bx = point.x;
-        const by = point.y;
-        const bz = point.z;
+        const p3 = i * 3;
+        const bx = posArray[p3]!;
+        const by = posArray[p3 + 1]!;
+        const bz = posArray[p3 + 2]!;
+        const s4 = i * 4;
         let wx = 0;
         let wy = 0;
         let wz = 0;
         for (let k = 0; k < 4; k++) {
-          const w = skinWeight.getComponent(i, k);
+          const w = wArr[s4 + k]!;
           if (!(w > 0)) continue;
-          const off = skinIndex.getComponent(i, k) * 16;
+          const off = idxArr[s4 + k]! * 16;
           wx += (mats[off]! * bx + mats[off + 4]! * by + mats[off + 8]! * bz + mats[off + 12]!) * w;
           wy +=
             (mats[off + 1]! * bx + mats[off + 5]! * by + mats[off + 9]! * bz + mats[off + 13]!) * w;
@@ -2065,21 +1978,36 @@ export class VrmModel implements AvatarModel {
             (mats[off + 2]! * bx + mats[off + 6]! * by + mats[off + 10]! * bz + mats[off + 14]!) *
             w;
         }
-        const dst = i * 3;
-        out[dst] = wx;
-        out[dst + 1] = wy;
-        out[dst + 2] = wz;
+        out[p3] = wx;
+        out[p3 + 1] = wy;
+        out[p3 + 2] = wz;
       }
       return out;
     }
+
     for (let i = 0; i < count; i++) {
       point.fromBufferAttribute(pos, i);
       if (hasMorphs) this.#applyActiveMorphsToPoint(point, activeMorphs, relative, i);
-      entry.mesh.localToWorld(point);
+      const bx = point.x;
+      const by = point.y;
+      const bz = point.z;
+      let wx = 0;
+      let wy = 0;
+      let wz = 0;
+      for (let k = 0; k < 4; k++) {
+        const w = skinWeight.getComponent(i, k);
+        if (!(w > 0)) continue;
+        const off = skinIndex.getComponent(i, k) * 16;
+        wx += (mats[off]! * bx + mats[off + 4]! * by + mats[off + 8]! * bz + mats[off + 12]!) * w;
+        wy +=
+          (mats[off + 1]! * bx + mats[off + 5]! * by + mats[off + 9]! * bz + mats[off + 13]!) * w;
+        wz +=
+          (mats[off + 2]! * bx + mats[off + 6]! * by + mats[off + 10]! * bz + mats[off + 14]!) * w;
+      }
       const dst = i * 3;
-      out[dst] = point.x;
-      out[dst + 1] = point.y;
-      out[dst + 2] = point.z;
+      out[dst] = wx;
+      out[dst + 1] = wy;
+      out[dst + 2] = wz;
     }
     return out;
   }
@@ -2219,10 +2147,6 @@ export class VrmModel implements AvatarModel {
     readonly headCenter: Vector3 | null;
   } {
     this.#syncWorldMatrices();
-    if (!this.#vrm.scene.visible) {
-      return { charBox: null, headBox: null, headCenter: null };
-    }
-
     let totalVertices = 0;
     for (const entry of this.#boundMeshes) {
       if (!this.#isMeshVisible(entry.mesh)) continue;
@@ -2294,7 +2218,7 @@ export class VrmModel implements AvatarModel {
           point.applyMatrix4(skinned.bindMatrixInverse).applyMatrix4(skinned.matrixWorld);
         }
       } else {
-        entry.mesh.localToWorld(point);
+        point.applyMatrix4(entry.mesh.matrixWorld);
       }
     };
 
@@ -2304,21 +2228,8 @@ export class VrmModel implements AvatarModel {
       const relative = entry.mesh.geometry.morphTargetsRelative;
       const step = Math.max(1, Math.min(Math.max(1, Math.floor(entry.count / 16)), globalStep));
       if (entry.instanced !== null) {
-        let padX = 0;
-        let padY = 0;
-        let padZ = 0;
-        if (activeMorphs.length > 0 && entry.morphMaxLocal !== null) {
-          const maxLocal = entry.morphMaxLocal;
-          for (const m of activeMorphs) {
-            this.#ensureMorphMaxLocal(entry, m);
-            const aw = Math.abs(m.weight);
-            const off = m.index * 3;
-            padX += aw * maxLocal[off]!;
-            padY += aw * maxLocal[off + 1]!;
-            padZ += aw * maxLocal[off + 2]!;
-          }
-        }
-        if (this.#instancedMorphedNodeBox(entry, padX, padY, padZ, this.#scratchBox)) {
+        const pad = this.#morphPad(entry, activeMorphs, this.#scratchPad);
+        if (this.#instancedMorphedNodeBox(entry, pad, this.#scratchBox)) {
           this.#scratchBox.applyMatrix4(entry.mesh.matrixWorld);
           charMin.min(this.#scratchBox.min);
           charMax.max(this.#scratchBox.max);

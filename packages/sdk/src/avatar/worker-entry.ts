@@ -2,9 +2,14 @@
 import type { Bounds } from "./framing.ts";
 import { AvatarError, type AvatarModel, avatarErrorOf, isPsd2liveHeader } from "./model.ts";
 import { instantiatePsd2liveModel } from "./psd2live/model.ts";
-import { compilePsd2liveRuntime } from "./psd2live/runtime.ts";
+import { serialQueue } from "./serial.ts";
 import { isVrmHeader } from "./vrm/inspect.ts";
-import type { MainToStageWorker, StageAlphaRead, StageWorkerToMain } from "./worker-protocol.ts";
+import type {
+  MainToStageWorker,
+  StageAlpha,
+  StageAlphaRead,
+  StageWorkerToMain,
+} from "./worker-protocol.ts";
 
 const PSD2LIVE_ROLES = [
   "AngleX",
@@ -18,9 +23,7 @@ const PSD2LIVE_ROLES = [
   "LipSync",
 ] as const;
 
-function zeroAlphas(
-  reads: readonly StageAlphaRead[] | undefined,
-): { readonly id: number; readonly alpha: number }[] | undefined {
+function zeroAlphas(reads: readonly StageAlphaRead[] | undefined): StageAlpha[] | undefined {
   return reads?.map((r) => ({ id: r.id, alpha: 0 }));
 }
 
@@ -53,24 +56,31 @@ let canvas: OffscreenCanvas | null = null;
 let model: AvatarModel | null = null;
 let loadSeq = 0;
 // Serializes loads, frame draws, async WebGPU alpha readbacks, hit tests, and model teardown.
-let work: Promise<void> = Promise.resolve();
+const enqueue = serialQueue();
 
-function enqueue<T>(step: () => T | Promise<T>): Promise<T> {
-  const result = work.then(step);
-  work = result.then(
-    () => {},
-    () => {},
-  );
-  return result;
+function disposeQuietly(target: AvatarModel): void {
+  try {
+    target.dispose();
+  } catch {}
 }
 
 function disposeCurrentModel(): void {
   const prev = model;
   model = null;
-  if (prev === null) return;
-  try {
-    prev.dispose();
-  } catch {}
+  if (prev !== null) disposeQuietly(prev);
+}
+
+/** Drops a model that failed while it was still the one shown, and tells the main thread. */
+function trap(failed: AvatarModel, error: unknown): void {
+  if (model !== failed) return;
+  disposeCurrentModel();
+  const err = avatarErrorOf(error, "trap");
+  post({ type: "trap", code: err.code, message: err.message });
+}
+
+// Outside handleLoad, so the handler doesn't hold its load message's bytes for the model's life.
+function forwardTraps(ready: AvatarModel): void {
+  ready.onTrap?.((error) => trap(ready, error));
 }
 
 async function loadModelOnSurface(
@@ -78,11 +88,11 @@ async function loadModelOnSurface(
   msg: Extract<MainToStageWorker, { type: "load" }>,
 ): Promise<AvatarModel> {
   if (isPsd2liveHeader(msg.bytes)) {
-    if (msg.psd2liveRuntime !== undefined && !(msg.psd2liveRuntime instanceof WebAssembly.Module)) {
+    // The main thread compiles the runtime once for every stage worker on the page.
+    if (!(msg.psd2liveRuntime instanceof WebAssembly.Module)) {
       throw new AvatarError("runtime", "Expected compiled PSD2Live WebAssembly.Module");
     }
-    const module = msg.psd2liveRuntime ?? (await compilePsd2liveRuntime());
-    return instantiatePsd2liveModel(surface, msg.bytes, module, msg.seed);
+    return instantiatePsd2liveModel(surface, msg.bytes, msg.psd2liveRuntime, msg.seed);
   }
   if (isVrmHeader(msg.bytes)) {
     let vrmMod: typeof import("./vrm/model.ts");
@@ -117,18 +127,12 @@ function handleLoad(seq: number, msg: Extract<MainToStageWorker, { type: "load" 
     try {
       loaded = await loadModelOnSurface(surface, msg);
       if (seq !== loadSeq) {
-        try {
-          loaded.dispose();
-        } catch {}
+        disposeQuietly(loaded);
         return;
       }
       const ready = loaded;
       model = ready;
-      ready.onTrap?.((err) => {
-        if (model !== ready) return;
-        disposeCurrentModel();
-        post({ type: "trap", code: err.code, message: err.message });
-      });
+      forwardTraps(ready);
       ready.setViewport?.(msg.viewport.width, msg.viewport.height);
       ready.update(0);
       const roles: Record<string, readonly string[]> = {};
@@ -149,9 +153,7 @@ function handleLoad(seq: number, msg: Extract<MainToStageWorker, { type: "load" 
     } catch (error) {
       if (loaded !== null) {
         if (model === loaded) model = null;
-        try {
-          loaded.dispose();
-        } catch {}
+        disposeQuietly(loaded);
       }
       if (seq !== loadSeq) return;
       const err = avatarErrorOf(error, "webgl");
@@ -166,7 +168,7 @@ async function applyFrame(
 ): Promise<{
   readonly fullBounds: Bounds | null;
   readonly bounds: Record<string, Bounds | null>;
-  readonly alphas: { readonly id: number; readonly alpha: number }[] | undefined;
+  readonly alphas: StageAlpha[] | undefined;
 }> {
   current.setViewport?.(msg.viewport.width, msg.viewport.height);
   if (msg.outfit !== undefined) current.wear(msg.outfit.value);
@@ -180,35 +182,30 @@ async function applyFrame(
   if (msg.holds !== undefined) current.hold(msg.holds);
   current.lookAt(msg.lookAt[0], msg.lookAt[1]);
   current.mouth(msg.mouth);
-  if (msg.ops !== undefined && msg.ops.length > 0) {
-    let stepped = false;
-    for (const entry of msg.ops) {
-      if (entry.op === "play") {
-        current.play(entry.clip, entry.layer, { loop: entry.loop, priority: entry.priority });
-      } else if (entry.op === "step") {
-        current.update(entry.dt);
+  let stepped = false;
+  for (const entry of msg.ops ?? []) {
+    if (entry.op === "play") {
+      current.play(entry.clip, entry.layer, { loop: entry.loop, priority: entry.priority });
+    } else if (entry.op === "step") {
+      current.update(entry.dt);
+      stepped = true;
+    } else {
+      if (!stepped) {
+        current.update(0);
         stepped = true;
-      } else {
-        if (!stepped) {
-          current.update(0);
-          stepped = true;
-        }
-        current.advance?.(entry.seconds);
       }
+      current.advance?.(entry.seconds);
     }
-    if (!stepped) current.update(0);
-  } else {
-    current.update(0);
   }
+  if (!stepped) current.update(0);
   current.draw(msg.pixelRatio, msg.view);
   const { fullBounds, bounds } = snapshotBounds(current);
   if (msg.alphaReads === undefined || msg.alphaReads.length === 0) {
     return { fullBounds, bounds, alphas: undefined };
   }
-  const alphas: { readonly id: number; readonly alpha: number }[] = [];
+  const alphas: StageAlpha[] = [];
   for (const r of msg.alphaReads) {
-    const alpha = await Promise.resolve(current.alphaAt(r.x, r.y));
-    alphas.push({ id: r.id, alpha });
+    alphas.push({ id: r.id, alpha: await current.alphaAt(r.x, r.y) });
   }
   return { fullBounds, bounds, alphas };
 }
@@ -237,10 +234,7 @@ scope.addEventListener("message", (event: MessageEvent<MainToStageWorker>) => {
           const { fullBounds, bounds, alphas } = await applyFrame(current, msg);
           post({ type: "frameDone", frameId: msg.frameId, fullBounds, bounds, alphas });
         } catch (error) {
-          const wasCurrent = model === current;
-          if (wasCurrent) disposeCurrentModel();
-          const err = avatarErrorOf(error, "trap");
-          if (wasCurrent) post({ type: "trap", code: err.code, message: err.message });
+          trap(current, error);
           post({ type: "frameDone", frameId: msg.frameId, alphas: zeroAlphas(msg.alphaReads) });
         }
       });
@@ -255,13 +249,10 @@ scope.addEventListener("message", (event: MessageEvent<MainToStageWorker>) => {
         const current = model;
         try {
           current.setViewport?.(msg.viewport.width, msg.viewport.height);
-          const area = await Promise.resolve(current.hitTest(msg.x, msg.y));
+          const area = await current.hitTest(msg.x, msg.y);
           post({ type: "hitResult", id: msg.id, area });
         } catch (error) {
-          const wasCurrent = model === current;
-          if (wasCurrent) disposeCurrentModel();
-          const err = avatarErrorOf(error, "trap");
-          if (wasCurrent) post({ type: "trap", code: err.code, message: err.message });
+          trap(current, error);
           post({ type: "hitResult", id: msg.id, area: null });
         }
       });

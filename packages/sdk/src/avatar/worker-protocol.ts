@@ -27,6 +27,11 @@ export interface StageAlphaRead {
   readonly y: number;
 }
 
+export interface StageAlpha {
+  readonly id: number;
+  readonly alpha: number;
+}
+
 export type MainToStageWorker =
   | { readonly type: "init"; readonly canvas: OffscreenCanvas }
   | {
@@ -84,7 +89,7 @@ export type StageWorkerToMain =
       readonly frameId: number;
       readonly fullBounds?: Bounds | null;
       readonly bounds?: Readonly<Record<string, Bounds | null>>;
-      readonly alphas?: readonly { readonly id: number; readonly alpha: number }[];
+      readonly alphas?: readonly StageAlpha[];
     }
   | {
       readonly type: "hitResult";
