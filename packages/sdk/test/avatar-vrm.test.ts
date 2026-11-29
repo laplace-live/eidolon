@@ -2071,6 +2071,42 @@ describe("VrmModel", () => {
       expect(model.bounds()!.x0).toBeLessThan(restBounds.x0 - 150);
       expect(model.hitTest(morphedX, morphedY)).toBe("HitAreaBody");
 
+      // 4. Wide MToon outlines in both worldCoordinates and screenCoordinates expand alphaAt cull bounds
+      // from material settings rather than pre-rejecting outline pixels outside the base mesh box.
+      model.wear(null);
+      model.advance(0.5);
+      const [outlineX, outlineY] = clientOf(-0.35, 1.08, 0.06);
+      readPixelsSpy.mockClear();
+      expect(model.alphaAt(outlineX, outlineY)).toBe(0);
+      expect(readPixelsSpy).not.toHaveBeenCalled();
+
+      const origMat = ribbonMesh!.material as import("three").Material;
+      const worldOutlineMat = Object.assign(origMat.clone(), {
+        isOutline: true,
+        outlineWidthMode: "worldCoordinates",
+        outlineWidthFactor: 0.3,
+      });
+      ribbonMesh!.material = [origMat, worldOutlineMat];
+      model.update(0);
+      readPixelsSpy.mockClear();
+      expect(await model.alphaAt(outlineX, outlineY)).toBe(1);
+      expect(readPixelsSpy).toHaveBeenCalledTimes(1);
+      expect(model.alphaAt(0, 0)).toBe(0);
+
+      const screenOutlineMat = Object.assign(origMat.clone(), {
+        isOutline: true,
+        outlineWidthMode: "screenCoordinates",
+        outlineWidthFactor: 0.25,
+      });
+      ribbonMesh!.material = [origMat, screenOutlineMat];
+      model.update(0);
+      readPixelsSpy.mockClear();
+      expect(await model.alphaAt(outlineX, outlineY)).toBe(1);
+      expect(readPixelsSpy).toHaveBeenCalledTimes(1);
+      expect(model.alphaAt(0, 0)).toBe(0);
+      worldOutlineMat.dispose();
+      screenOutlineMat.dispose();
+
       model.dispose();
     } finally {
       initSpy.mockRestore();

@@ -596,6 +596,7 @@ class CanvasWorkerHost {
       const prev = this.activeModel;
       this.activeModel = null;
       prev.detachFromWorker();
+      this.post({ type: "disposeModel" });
     }
     for (const waiter of this.pendingLoads.values()) {
       waiter.reject(new AvatarError("trap", reason));
