@@ -417,20 +417,34 @@ function retargetClonedMaterials(vrm: VRM, clonesByOriginal: Map<Material, Mater
 
   for (const expression of vrm.expressionManager?.expressions ?? []) {
     for (const bind of [...expression.binds]) {
-      if (!(bind instanceof VRMExpressionMaterialColorBind)) continue;
-      const clones = clonesByOriginal.get(bind.material);
-      if (!clones) continue;
-      for (const copy of clones) {
-        expression.addBind(
-          new VRMExpressionMaterialColorBind({
-            material: copy,
-            type: bind.type,
-            targetValue: bind.targetValue.clone(),
-            targetAlpha: bind.targetAlpha,
-          }),
-        );
+      if (bind instanceof VRMExpressionMaterialColorBind) {
+        const clones = clonesByOriginal.get(bind.material);
+        if (!clones) continue;
+        for (const copy of clones) {
+          expression.addBind(
+            new VRMExpressionMaterialColorBind({
+              material: copy,
+              type: bind.type,
+              targetValue: bind.targetValue.clone(),
+              targetAlpha: bind.targetAlpha,
+            }),
+          );
+        }
+        if (!liveMaterials.has(bind.material)) expression.deleteBind(bind);
+      } else if (bind instanceof VRMExpressionTextureTransformBind) {
+        const clones = clonesByOriginal.get(bind.material);
+        if (!clones) continue;
+        for (const copy of clones) {
+          expression.addBind(
+            new VRMExpressionTextureTransformBind({
+              material: copy,
+              scale: bind.scale.clone(),
+              offset: bind.offset.clone(),
+            }),
+          );
+        }
+        if (!liveMaterials.has(bind.material)) expression.deleteBind(bind);
       }
-      if (!liveMaterials.has(bind.material)) expression.deleteBind(bind);
     }
   }
 
@@ -580,6 +594,12 @@ export function disposeVrmScene(root: Object3D | null, bitmaps: readonly ImageBi
   }
 }
 
+// @pixiv/three-vrm's MToonNodeMaterial sets isMToonNodeMaterial, whereas VRMExpressionMaterialColorBind
+// and VRMExpressionTextureTransformBind look up MToon property maps by isMToonMaterial.
+class VrmMToonNodeMaterial extends MToonNodeMaterial {
+  readonly isMToonMaterial = true as const;
+}
+
 export interface LoadedVrmScene {
   readonly vrm: VRM;
   readonly inventory: ModelInventory;
@@ -611,7 +631,7 @@ export async function loadVrmScene(
             acceptLicenseUrls: acceptedLicenseUrls(parser.json),
           }),
           mtoonMaterialPlugin: new MToonMaterialLoaderPlugin(parser, {
-            materialType: MToonNodeMaterial,
+            materialType: VrmMToonNodeMaterial,
           }),
         }),
     );

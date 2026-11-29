@@ -26,7 +26,8 @@ export interface LoadAvatarModelOptions {
   readonly forceWebGL?: boolean;
 }
 
-const MAX_STEP_S = 0.1;
+// AvatarStage clamps wall-clock dt to 0.1 s and scales by pace (up to 4); cap only backpressure accumulation.
+const MAX_COALESCED_STEP_S = 0.4;
 const DEFAULT_VIEW: View = { zoom: 1, x: 0, y: 0 };
 
 function measureCanvasViewport(canvas: HTMLCanvasElement): ViewportSize {
@@ -91,7 +92,9 @@ class WorkerAvatarModel implements AvatarModel {
   readonly #host: CanvasWorkerHost;
   readonly #loadId: number;
   readonly #roles: Readonly<Record<string, readonly string[]>>;
+  readonly #fullBounds: Bounds | null;
   readonly #bounds: Readonly<Record<string, Bounds | null>>;
+  readonly #knownExpressions: ReadonlySet<string>;
   #viewport: ViewportSize | null = null;
   #mutations: StagedMutations = emptyMutations();
   #mouth = 0;
@@ -116,6 +119,7 @@ class WorkerAvatarModel implements AvatarModel {
     kind: CharacterModelKind,
     inventory: ModelInventory,
     roles: Readonly<Record<string, readonly string[]>>,
+    fullBounds: Bounds | null,
     bounds: Readonly<Record<string, Bounds | null>>,
   ) {
     this.#host = host;
@@ -123,11 +127,14 @@ class WorkerAvatarModel implements AvatarModel {
     this.kind = kind;
     this.inventory = inventory;
     this.#roles = roles;
+    this.#fullBounds = fullBounds;
     this.#bounds = bounds;
+    this.#knownExpressions = new Set(inventory.expressions.map(({ id }) => id));
   }
 
   setExpressions(ids: readonly string[]): void {
     if (this.#disposed) return;
+    if (ids.length > 0 && !ids.some((id) => this.#knownExpressions.has(id))) return;
     this.#mutations.expressions = [...ids];
   }
 
@@ -172,7 +179,7 @@ class WorkerAvatarModel implements AvatarModel {
   }
 
   roleParameters(role: string): readonly string[] {
-    return this.#roles[role] ?? [];
+    return Object.hasOwn(this.#roles, role) ? (this.#roles[role] ?? []) : [];
   }
 
   wear(outfit: ModelOutfitLike | null): void {
@@ -187,18 +194,22 @@ class WorkerAvatarModel implements AvatarModel {
 
   bounds(area?: string | null): Bounds | null {
     if (this.#disposed) return null;
-    return this.#bounds[area ?? ""] ?? null;
+    if (area === undefined || area === null) return this.#fullBounds;
+    return Object.hasOwn(this.#bounds, area) ? (this.#bounds[area] ?? null) : null;
   }
 
   setViewport(width: number, height: number): void {
-    if (!Number.isFinite(width) || !Number.isFinite(height)) return;
-    this.#viewport = width > 0 && height > 0 ? { width, height } : null;
+    this.#viewport =
+      Number.isFinite(width) && Number.isFinite(height) && width >= 0 && height >= 0
+        ? { width, height }
+        : null;
   }
 
   update(dt: number): void {
     if (this.#disposed) return;
-    const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
-    this.#mutations.step = Math.min(MAX_STEP_S, this.#mutations.step + step);
+    if (Number.isFinite(dt) && dt > 0) {
+      this.#mutations.step += dt;
+    }
   }
 
   draw(pixelRatio: number, view: View): void {
@@ -213,25 +224,26 @@ class WorkerAvatarModel implements AvatarModel {
 
   hitTest(clientX: number, clientY: number): string | null {
     if (this.#disposed) return null;
-    const rect = this.#canvasRect();
-    if (!(rect.width > 0 && rect.height > 0)) return null;
-    const localX = clientX - rect.left;
-    const localY = clientY - rect.top;
-    if (localX < 0 || localY < 0 || localX >= rect.width || localY >= rect.height) return null;
+    const local = this.#localPoint(clientX, clientY);
+    if (local === null) return null;
+    const { x: localX, y: localY, viewport } = local;
+    if (localX < 0 || localY < 0 || localX >= viewport.width || localY >= viewport.height) {
+      return null;
+    }
     const { width: rw, height: rh } = this.inventory.canvas;
     if (!(rw > 0 && rh > 0)) return null;
     const zoom = this.#lastView.zoom > 0 ? this.#lastView.zoom : 1;
-    const scale = Math.min(rect.width / rw, rect.height / rh) * zoom;
+    const scale = Math.min(viewport.width / rw, viewport.height / rh) * zoom;
     if (!(scale > 0)) return null;
-    const left = rect.width / 2 + this.#lastView.x - (rw / 2) * scale;
-    const top = rect.height / 2 + this.#lastView.y - (rh / 2) * scale;
+    const left = viewport.width / 2 + this.#lastView.x - (rw / 2) * scale;
+    const top = viewport.height / 2 + this.#lastView.y - (rh / 2) * scale;
     const rigX = (localX - left) / scale;
     const rigY = (localY - top) / scale;
 
     let matched: string | null = null;
     let bestArea = Number.POSITIVE_INFINITY;
     for (const { id } of this.inventory.hitAreas) {
-      const b = this.#bounds[id];
+      const b = Object.hasOwn(this.#bounds, id) ? this.#bounds[id] : null;
       if (!b) continue;
       if (rigX >= b.x0 && rigX <= b.x1 && rigY >= b.y0 && rigY <= b.y1) {
         const area = Math.max(0, b.x1 - b.x0) * Math.max(0, b.y1 - b.y0);
@@ -246,12 +258,10 @@ class WorkerAvatarModel implements AvatarModel {
 
   hitTestAsync(clientX: number, clientY: number): Promise<string | null> {
     if (this.#disposed || !this.#isActive()) return Promise.resolve(null);
-    const rect = this.#canvasRect();
-    if (!(rect.width > 0 && rect.height > 0)) return Promise.resolve(null);
+    const local = this.#localPoint(clientX, clientY);
+    if (local === null) return Promise.resolve(null);
     const id = this.#nextHitId++;
-    const x = clientX - rect.left;
-    const y = clientY - rect.top;
-    const viewport = this.#currentViewport();
+    const { x, y, viewport } = local;
     return new Promise<string | null>((resolve) => {
       this.#hitWaiters.set(id, resolve);
       this.#host.post({ type: "hitTest", id, x, y, viewport });
@@ -260,11 +270,10 @@ class WorkerAvatarModel implements AvatarModel {
 
   alphaAt(clientX: number, clientY: number): Promise<number> {
     if (this.#disposed || !this.#isActive()) return Promise.resolve(0);
-    const rect = this.#canvasRect();
-    if (!(rect.width > 0 && rect.height > 0)) return Promise.resolve(0);
+    const local = this.#localPoint(clientX, clientY);
+    if (local === null) return Promise.resolve(0);
     const id = this.#nextAlphaId++;
-    const x = clientX - rect.left;
-    const y = clientY - rect.top;
+    const { x, y } = local;
     if (this.#queuedFrame === null) {
       // If called outside a synchronous draw() turn, piggyback on a zero-step frame at the last view.
       const batch = this.#mutations;
@@ -350,15 +359,32 @@ class WorkerAvatarModel implements AvatarModel {
     return this.#viewport ?? measureCanvasViewport(this.#host.canvas);
   }
 
-  #canvasRect(): { left: number; top: number; width: number; height: number } {
-    if (typeof this.#host.canvas.getBoundingClientRect === "function") {
-      const rect = this.#host.canvas.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) return rect;
-      const vp = this.#currentViewport();
-      return { left: rect.left, top: rect.top, width: vp.width, height: vp.height };
+  #localPoint(
+    clientX: number,
+    clientY: number,
+  ): { readonly x: number; readonly y: number; readonly viewport: ViewportSize } | null {
+    const hasRect = typeof this.#host.canvas.getBoundingClientRect === "function";
+    const rect = hasRect ? this.#host.canvas.getBoundingClientRect() : null;
+    const cw = this.#host.canvas.clientWidth;
+    const ch = this.#host.canvas.clientHeight;
+    const viewport =
+      this.#viewport ??
+      (cw > 0 && ch > 0
+        ? { width: cw, height: ch }
+        : rect !== null && rect.width > 0 && rect.height > 0
+          ? { width: rect.width, height: rect.height }
+          : { width: cw || 0, height: ch || 0 });
+    if (!(viewport.width > 0 && viewport.height > 0)) return null;
+    if (rect !== null) {
+      const scaleX = rect.width > 0 ? viewport.width / rect.width : 1;
+      const scaleY = rect.height > 0 ? viewport.height / rect.height : 1;
+      return {
+        x: (clientX - rect.left) * scaleX,
+        y: (clientY - rect.top) * scaleY,
+        viewport,
+      };
     }
-    const vp = this.#currentViewport();
-    return { left: 0, top: 0, width: vp.width, height: vp.height };
+    return { x: clientX, y: clientY, viewport };
   }
 
   #coalesce(batch: StagedMutations, pixelRatio: number, view: View): void {
@@ -367,7 +393,7 @@ class WorkerAvatarModel implements AvatarModel {
     if (existing === null) {
       this.#queuedFrame = {
         expressions: batch.expressions,
-        playsBefore: [...batch.playsBefore],
+        playsBefore: batch.playsBefore,
         outfit: batch.outfit,
         holds: batch.holds,
         lookStrength: batch.lookStrength,
@@ -375,7 +401,7 @@ class WorkerAvatarModel implements AvatarModel {
         lookAt: this.#lookAt,
         step: batch.step,
         advance: batch.advance,
-        playsAfter: [...batch.playsAfter],
+        playsAfter: batch.playsAfter,
         pixelRatio,
         view,
         viewport,
@@ -389,7 +415,10 @@ class WorkerAvatarModel implements AvatarModel {
     if (batch.holds !== undefined) existing.holds = batch.holds;
     existing.mouth = this.#mouth;
     existing.lookAt = this.#lookAt;
-    existing.step = Math.min(MAX_STEP_S, existing.step + batch.step);
+    existing.step = Math.min(
+      Math.max(MAX_COALESCED_STEP_S, batch.step),
+      existing.step + batch.step,
+    );
     if (existing.advance !== undefined && batch.advance === undefined) {
       existing.playsAfter.push(...batch.playsBefore, ...batch.playsAfter);
     } else {
@@ -404,6 +433,11 @@ class WorkerAvatarModel implements AvatarModel {
     existing.viewport = viewport;
   }
 
+  readonly #flushMicrotask = (): void => {
+    this.#flushScheduled = false;
+    this.#flushFrame();
+  };
+
   // Deferring postMessage to the end of the turn lets AvatarStage.#frame attach synchronous
   // alphaAt() reads from right after draw() onto the same single frame message.
   #scheduleFlush(): void {
@@ -411,10 +445,7 @@ class WorkerAvatarModel implements AvatarModel {
       return;
     }
     this.#flushScheduled = true;
-    queueMicrotask(() => {
-      this.#flushScheduled = false;
-      this.#flushFrame();
-    });
+    queueMicrotask(this.#flushMicrotask);
   }
 
   #flushFrame(): void {
@@ -550,12 +581,15 @@ class CanvasWorkerHost {
 
   #failWorker(loadCode: AvatarErrorCode, message: string): void {
     if (this.terminated) return;
-    for (const waiter of this.pendingLoads.values()) {
-      waiter.reject(new AvatarError(loadCode, message));
-    }
+    const pending = [...this.pendingLoads.values()];
     this.pendingLoads.clear();
     const model = this.activeModel;
     this.activeModel = null;
+    hosts.delete(this.canvas);
+    this.terminate();
+    for (const waiter of pending) {
+      waiter.reject(new AvatarError(loadCode, message));
+    }
     model?.handleTrap(new AvatarError("trap", message));
   }
 
@@ -573,6 +607,7 @@ class CanvasWorkerHost {
           msg.kind,
           msg.inventory,
           msg.roles,
+          msg.fullBounds,
           msg.bounds,
         );
         this.activeModel = model;

@@ -3,7 +3,25 @@ import type { Bounds } from "./framing.ts";
 import { AvatarError, type AvatarModel, avatarErrorOf, isPsd2liveHeader } from "./model.ts";
 import { loadPsd2liveModel } from "./psd2live/model.ts";
 import { isVrmHeader } from "./vrm/inspect.ts";
-import type { MainToStageWorker, StageWorkerToMain } from "./worker-protocol.ts";
+import type { MainToStageWorker, StageAlphaRead, StageWorkerToMain } from "./worker-protocol.ts";
+
+const PSD2LIVE_ROLES = [
+  "AngleX",
+  "AngleY",
+  "AngleZ",
+  "BodyAngleX",
+  "Breath",
+  "EyeBlink",
+  "EyeBallX",
+  "EyeBallY",
+  "LipSync",
+] as const;
+
+function zeroAlphas(
+  reads: readonly StageAlphaRead[] | undefined,
+): { readonly id: number; readonly alpha: number }[] | undefined {
+  return reads?.map((r) => ({ id: r.id, alpha: 0 }));
+}
 
 interface WorkerScope {
   addEventListener(
@@ -67,33 +85,30 @@ async function loadModelOnSurface(
   throw new AvatarError("rig", "Unsupported character model format; expected .p2lrt or .vrm");
 }
 
-async function handleLoad(
-  seq: number,
-  msg: Extract<MainToStageWorker, { type: "load" }>,
-): Promise<void> {
-  await enqueue(disposeCurrentModel);
-  if (seq !== loadSeq) return;
-  const surface = canvas;
-  if (surface === null) {
-    post({
-      type: "loadFailed",
-      id: msg.id,
-      code: "webgl",
-      message: "OffscreenCanvas is not initialized",
-    });
-    return;
-  }
-  let loaded: AvatarModel | null = null;
-  try {
-    loaded = await loadModelOnSurface(surface, msg);
-    const ready = loaded;
-    await enqueue(() => {
+function handleLoad(seq: number, msg: Extract<MainToStageWorker, { type: "load" }>): Promise<void> {
+  return enqueue(async () => {
+    disposeCurrentModel();
+    if (seq !== loadSeq) return;
+    const surface = canvas;
+    if (surface === null) {
+      post({
+        type: "loadFailed",
+        id: msg.id,
+        code: "webgl",
+        message: "OffscreenCanvas is not initialized",
+      });
+      return;
+    }
+    let loaded: AvatarModel | null = null;
+    try {
+      loaded = await loadModelOnSurface(surface, msg);
       if (seq !== loadSeq) {
         try {
-          ready.dispose();
+          loaded.dispose();
         } catch {}
         return;
       }
+      const ready = loaded;
       model = ready;
       ready.onTrap?.((err) => {
         if (model !== ready) return;
@@ -102,12 +117,13 @@ async function handleLoad(
       });
       ready.setViewport?.(msg.viewport.width, msg.viewport.height);
       ready.update(0);
-      const roles: Record<string, readonly string[]> = {
-        AngleX: ready.roleParameters("AngleX"),
-        AngleY: ready.roleParameters("AngleY"),
-        AngleZ: ready.roleParameters("AngleZ"),
-      };
-      const bounds: Record<string, Bounds | null> = { "": ready.bounds(null) };
+      const roles: Record<string, readonly string[]> = {};
+      for (const role of PSD2LIVE_ROLES) {
+        const ids = ready.roleParameters(role);
+        if (ids.length > 0) roles[role] = ids;
+      }
+      const fullBounds = ready.bounds(null);
+      const bounds: Record<string, Bounds | null> = {};
       for (const area of ready.inventory.hitAreas) {
         bounds[area.id] = ready.bounds(area.id);
       }
@@ -117,19 +133,21 @@ async function handleLoad(
         kind: ready.kind,
         inventory: ready.inventory,
         roles,
+        fullBounds,
         bounds,
       });
-    });
-  } catch (error) {
-    if (loaded !== null) {
-      if (model === loaded) model = null;
-      try {
-        loaded.dispose();
-      } catch {}
+    } catch (error) {
+      if (loaded !== null) {
+        if (model === loaded) model = null;
+        try {
+          loaded.dispose();
+        } catch {}
+      }
+      if (seq !== loadSeq) return;
+      const err = avatarErrorOf(error, "webgl");
+      post({ type: "loadFailed", id: msg.id, code: err.code, message: err.message });
     }
-    const err = avatarErrorOf(error, "webgl");
-    post({ type: "loadFailed", id: msg.id, code: err.code, message: err.message });
-  }
+  });
 }
 
 async function applyFrame(
@@ -144,8 +162,10 @@ async function applyFrame(
       msg.lookStrength.sway === undefined ? undefined : { sway: msg.lookStrength.sway },
     );
   }
-  for (const p of msg.playsBefore ?? []) {
-    current.play(p.clip, p.layer, { loop: p.loop, priority: p.priority });
+  if (msg.playsBefore !== undefined) {
+    for (const p of msg.playsBefore) {
+      current.play(p.clip, p.layer, { loop: p.loop, priority: p.priority });
+    }
   }
   if (msg.expressions !== undefined) current.setExpressions(msg.expressions);
   if (msg.holds !== undefined) current.hold(msg.holds);
@@ -153,8 +173,10 @@ async function applyFrame(
   current.mouth(msg.mouth);
   current.update(msg.step);
   if (msg.advance !== undefined) current.advance?.(msg.advance);
-  for (const p of msg.playsAfter ?? []) {
-    current.play(p.clip, p.layer, { loop: p.loop, priority: p.priority });
+  if (msg.playsAfter !== undefined) {
+    for (const p of msg.playsAfter) {
+      current.play(p.clip, p.layer, { loop: p.loop, priority: p.priority });
+    }
   }
   current.draw(msg.pixelRatio, msg.view);
   if (msg.alphaReads === undefined || msg.alphaReads.length === 0) return undefined;
@@ -181,9 +203,8 @@ scope.addEventListener("message", (event: MessageEvent<MainToStageWorker>) => {
     }
     case "frame": {
       void enqueue(async () => {
-        const zeroAlphas = () => msg.alphaReads?.map((r) => ({ id: r.id, alpha: 0 }));
         if (model === null) {
-          post({ type: "frameDone", frameId: msg.frameId, alphas: zeroAlphas() });
+          post({ type: "frameDone", frameId: msg.frameId, alphas: zeroAlphas(msg.alphaReads) });
           return;
         }
         const current = model;
@@ -194,8 +215,8 @@ scope.addEventListener("message", (event: MessageEvent<MainToStageWorker>) => {
           const wasCurrent = model === current;
           if (wasCurrent) disposeCurrentModel();
           const err = avatarErrorOf(error, "trap");
-          post({ type: "frameDone", frameId: msg.frameId, alphas: zeroAlphas() });
           if (wasCurrent) post({ type: "trap", code: err.code, message: err.message });
+          post({ type: "frameDone", frameId: msg.frameId, alphas: zeroAlphas(msg.alphaReads) });
         }
       });
       break;
@@ -214,8 +235,8 @@ scope.addEventListener("message", (event: MessageEvent<MainToStageWorker>) => {
           const wasCurrent = model === current;
           if (wasCurrent) disposeCurrentModel();
           const err = avatarErrorOf(error, "trap");
-          post({ type: "hitResult", id: msg.id, area: null });
           if (wasCurrent) post({ type: "trap", code: err.code, message: err.message });
+          post({ type: "hitResult", id: msg.id, area: null });
         }
       });
       break;

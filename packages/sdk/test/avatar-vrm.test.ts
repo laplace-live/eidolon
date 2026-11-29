@@ -14,6 +14,7 @@ import {
   Texture,
   Vector3,
 } from "three";
+import { WebGPURenderer } from "three/webgpu";
 import { describe, expect, test, vi } from "vitest";
 import {
   AvatarError,
@@ -27,6 +28,7 @@ import {
   isVrmHeader,
   loadVrmModel,
   resolveSetup,
+  type ViewportSize,
   VRM_CANVAS,
   VRM_RUNTIME,
   type VrmSurface,
@@ -1297,7 +1299,10 @@ describe("VrmModel", () => {
       // 3..5: cape triangle at x=-0.36..-0.20, y=1.00..1.20, z=0.08
       -0.36, 1.0, 0.08, -0.2, 1.0, 0.08, -0.28, 1.2, 0.08,
     ]);
-    const bin = new Uint8Array(positions.buffer);
+    const posBytes = new Uint8Array(positions.buffer);
+    const bin = new Uint8Array(posBytes.byteLength + TINY_PNG.byteLength);
+    bin.set(posBytes, 0);
+    bin.set(TINY_PNG, posBytes.byteLength);
     const boneNodes = REQUIRED_BONES.map(([name, translation, children]) => ({
       name,
       translation: [...translation],
@@ -1309,7 +1314,10 @@ describe("VrmModel", () => {
       {
         asset: { version: "2.0" },
         buffers: [{ byteLength: bin.byteLength }],
-        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: bin.byteLength }],
+        bufferViews: [
+          { buffer: 0, byteOffset: 0, byteLength: posBytes.byteLength },
+          { buffer: 0, byteOffset: posBytes.byteLength, byteLength: TINY_PNG.byteLength },
+        ],
         accessors: [
           {
             bufferView: 0,
@@ -1330,9 +1338,35 @@ describe("VrmModel", () => {
             max: [-0.2, 1.2, 0.08],
           },
         ],
+        images: [{ bufferView: 1, mimeType: "image/png" }],
+        textures: [{ source: 0 }],
         materials: [
-          { name: "BodyMToon", extensions: { VRMC_materials_mtoon: { specVersion: "1.0" } } },
-          { name: "CapeMToon", extensions: { VRMC_materials_mtoon: { specVersion: "1.0" } } },
+          {
+            name: "BodyMToon",
+            pbrMetallicRoughness: {
+              baseColorFactor: [1, 1, 1, 1],
+              baseColorTexture: { index: 0 },
+            },
+            extensions: {
+              VRMC_materials_mtoon: {
+                specVersion: "1.0",
+                shadeColorFactor: [0.8, 0.8, 0.8],
+              },
+            },
+          },
+          {
+            name: "CapeMToon",
+            pbrMetallicRoughness: {
+              baseColorFactor: [1, 1, 1, 1],
+              baseColorTexture: { index: 0 },
+            },
+            extensions: {
+              VRMC_materials_mtoon: {
+                specVersion: "1.0",
+                shadeColorFactor: [0.5, 0.5, 0.5],
+              },
+            },
+          },
         ],
         meshes: [
           { name: "BodyMesh", primitives: [{ attributes: { POSITION: 0 }, material: 0 }] },
@@ -1347,6 +1381,20 @@ describe("VrmModel", () => {
             specVersion: "1.0",
             meta: { name: "MToonMask", authors: ["Test"], licenseUrl: "https://vrm.dev/" },
             humanoid: { humanBones },
+            expressions: {
+              preset: {
+                happy: {
+                  materialColorBinds: [
+                    { material: 0, type: "shadeColor", targetValue: [1, 0.2, 0.2, 1] },
+                    { material: 1, type: "color", targetValue: [0.2, 0.4, 1, 1] },
+                  ],
+                  textureTransformBinds: [
+                    { material: 0, scale: [0.5, 0.5], offset: [0.25, 0.5] },
+                    { material: 1, scale: [0.5, 1], offset: [0.5, 0.25] },
+                  ],
+                },
+              },
+            },
           },
           LAPLACE_outfit: {
             expressions: [{ name: "Cape Off", hide: ["Cape"], morphs: [] }],
@@ -1356,45 +1404,90 @@ describe("VrmModel", () => {
       bin,
     );
 
-    const loaded = await loadVrmScene(glb, { requireImageBitmap: false });
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
     try {
-      const bodyMesh = loaded.partNodes.get("Body") as Mesh;
-      const capeMesh = loaded.partNodes.get("Cape") as Mesh;
-      expect(bodyMesh.material).toBeInstanceOf(MToonNodeMaterial);
-      expect(capeMesh.material).toBeInstanceOf(MToonNodeMaterial);
-      const bodyMat = bodyMesh.material as MToonNodeMaterial;
-      const capeMat = capeMesh.material as MToonNodeMaterial;
-      expect(capeMat.isNodeMaterial).toBe(true);
-      expect(bodyMat.maskNode).toBeNull();
-      expect(capeMat.maskNode).not.toBeNull();
-      expect(capeMat.transparent).toBe(false);
+      const loaded = await loadVrmScene(glb, { requireImageBitmap: true });
+      try {
+        expect(
+          warnSpy.mock.calls.filter(([msg]) => String(msg).includes("not supported")),
+        ).toHaveLength(0);
+        const bodyMesh = loaded.partNodes.get("Body") as Mesh;
+        const capeMesh = loaded.partNodes.get("Cape") as Mesh;
+        expect(bodyMesh.material).toBeInstanceOf(MToonNodeMaterial);
+        expect(capeMesh.material).toBeInstanceOf(MToonNodeMaterial);
+        const bodyMat = bodyMesh.material as MToonNodeMaterial;
+        const capeMat = capeMesh.material as MToonNodeMaterial;
+        expect(capeMat.isNodeMaterial).toBe(true);
+        expect(bodyMat.maskNode).toBeNull();
+        expect(capeMat.maskNode).not.toBeNull();
+        expect(capeMat.transparent).toBe(false);
 
-      loaded.vrm.expressionManager!.setValue("Cape Off", 1);
-      loaded.vrm.expressionManager!.update();
-      expect(capeMat.opacity).toBe(0);
-      expect(capeMat.transparent).toBe(false);
+        const gpu = fakeGpuDevice();
+        await adoptSceneTextures(createGpuTextures(gpu.device), loaded.vrm.scene);
+        expect(bodyMat.map).toBeInstanceOf(UploadedTexture);
+        expect(capeMat.map).toBeInstanceOf(UploadedTexture);
+        expect(capeMat.map).not.toBe(bodyMat.map);
 
-      loaded.vrm.expressionManager!.setValue("Cape Off", 0);
-      loaded.vrm.expressionManager!.update();
-      expect(capeMat.opacity).toBe(1);
+        const restBodyShadeR = bodyMat.shadeColorFactor.r;
+        const restCapeR = capeMat.color.r;
+        loaded.vrm.expressionManager!.setValue("happy", 1);
+        loaded.vrm.expressionManager!.update();
+        expect(bodyMat.shadeColorFactor.r).toBeCloseTo(1, 5);
+        expect(bodyMat.shadeColorFactor.g).toBeCloseTo(0.2, 5);
+        expect(capeMat.color.r).toBeCloseTo(0.2, 5);
+        expect(capeMat.color.b).toBeCloseTo(1, 5);
+        expect([bodyMat.map!.offset.x, bodyMat.map!.offset.y]).toEqual([0.25, 0.5]);
+        expect([bodyMat.map!.repeat.x, bodyMat.map!.repeat.y]).toEqual([0.5, 0.5]);
+        // LAPLACE_outfit cloned CapeMToon; retargeted TextureTransformBind must move Cape's UploadedTexture.
+        expect([capeMat.map!.offset.x, capeMat.map!.offset.y]).toEqual([0.5, 0.25]);
+        expect([capeMat.map!.repeat.x, capeMat.map!.repeat.y]).toEqual([0.5, 1]);
+
+        loaded.vrm.expressionManager!.setValue("happy", 0);
+        loaded.vrm.expressionManager!.update();
+        expect(bodyMat.shadeColorFactor.r).toBeCloseTo(restBodyShadeR, 5);
+        expect(capeMat.color.r).toBeCloseTo(restCapeR, 5);
+        expect([capeMat.map!.offset.x, capeMat.map!.offset.y]).toEqual([0, 0]);
+        expect([capeMat.map!.repeat.x, capeMat.map!.repeat.y]).toEqual([1, 1]);
+
+        loaded.vrm.expressionManager!.setValue("Cape Off", 1);
+        loaded.vrm.expressionManager!.update();
+        expect(capeMat.opacity).toBe(0);
+        expect(capeMat.transparent).toBe(false);
+
+        loaded.vrm.expressionManager!.setValue("Cape Off", 0);
+        loaded.vrm.expressionManager!.update();
+        expect(capeMat.opacity).toBe(1);
+      } finally {
+        disposeVrmScene(loaded.vrm.scene, loaded.bitmaps);
+      }
     } finally {
-      disposeVrmScene(loaded.vrm.scene, loaded.bitmaps);
+      warnSpy.mockRestore();
+      vi.unstubAllGlobals();
     }
 
     let lastCamera: Parameters<VrmSurface["render"]>[2] | null = null;
+    let lostTrigger: (() => void) | null = null;
+    const renders: ViewportSize[] = [];
     const surface: VrmSurface = {
-      render(_pr, _size, camera) {
+      render(_pr, size, camera) {
+        renders.push(size);
         lastCamera = camera;
       },
       alphaAt: () => 1,
+      onLost(handler) {
+        lostTrigger = handler;
+      },
       dispose: () => {},
     };
     const width = 400;
     const height = 500;
-    const model = await loadVrmModel(fakeCanvas(width, height), glb, { seed: 5, surface });
+    const offscreenLike = { width, height } as unknown as OffscreenCanvas;
+    const model = await loadVrmModel(offscreenLike, glb, { seed: 5, surface });
     model.update(0);
     const view = viewFor(companionBox(model.bounds()!), model.inventory.canvas, { width, height });
     model.draw(1, view);
+    expect(renders[0]).toEqual({ width, height });
     const p = new Vector3(-0.28, 1.08, 0.08).project(
       lastCamera as unknown as import("three").Camera,
     );
@@ -1405,6 +1498,13 @@ describe("VrmModel", () => {
     model.wear({ poses: [], parameters: [{ id: "Cape Off", value: 1 }], hiddenParts: [] });
     model.update(0);
     expect(model.hitTest(capeX, capeY)).toBeNull();
+
+    // Context loss before onTrap is registered replays immediately when onTrap attaches.
+    lostTrigger!();
+    const trapped = vi.fn();
+    model.onTrap(trapped);
+    expect(trapped).toHaveBeenCalledTimes(1);
+    expect(trapped.mock.calls[0]?.[0]).toMatchObject({ code: "lost" });
     model.dispose();
   });
 
@@ -1437,6 +1537,72 @@ describe("VrmModel", () => {
       expect(bitmaps.every((bm) => bm.closed === 1)).toBe(true);
     } finally {
       process.off("unhandledRejection", onUnhandled);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("surfaces WebGPU device loss during compileAsync and sticky WebGL2 context loss on render", async () => {
+    vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
+    let loseDuringCompile = true;
+    const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
+      this: WebGPURenderer,
+    ) {
+      let resolveLost!: (info: { reason?: string }) => void;
+      const lost = new Promise<{ reason?: string }>((r) => {
+        resolveLost = r;
+      });
+      const gpu = fakeGpuDevice();
+      const device: GpuDeviceLike = { ...gpu.device, lost };
+      Object.assign(this as unknown as Record<string, unknown>, {
+        _initialized: true,
+        backend: loseDuringCompile ? { isWebGPUBackend: true, device } : {},
+        __triggerLost: () => resolveLost({ reason: "unknown" }),
+      });
+      return this;
+    });
+    const clearSpy = vi
+      .spyOn(WebGPURenderer.prototype, "setClearColor")
+      .mockImplementation(() => {});
+    const compileSpy = vi
+      .spyOn(WebGPURenderer.prototype, "compileAsync")
+      .mockImplementation(async function (this: WebGPURenderer) {
+        if (loseDuringCompile) {
+          (this as unknown as { __triggerLost(): void }).__triggerLost();
+          await Promise.resolve();
+        }
+        return {} as never;
+      });
+    const disposeSpy = vi
+      .spyOn(WebGPURenderer.prototype, "dispose")
+      .mockImplementation(async () => {});
+    try {
+      const canvasA = Object.assign(fakeCanvas(320, 400), {
+        width: 320,
+        height: 400,
+        style: {},
+      }) as unknown as HTMLCanvasElement;
+      await expect(loadVrmModel(canvasA, TEST_VRM, { forceWebGL: true })).rejects.toMatchObject({
+        name: "AvatarError",
+        code: "lost",
+      });
+
+      loseDuringCompile = false;
+      const canvasB = Object.assign(fakeCanvas(320, 400), {
+        width: 320,
+        height: 400,
+        style: {},
+      }) as unknown as HTMLCanvasElement;
+      const model = await loadVrmModel(canvasB, TEST_VRM, { forceWebGL: true });
+      canvasB.dispatchEvent(new Event("webglcontextlost"));
+      expect(() => model.draw(1, { zoom: 1, x: 0, y: 0 })).toThrowError(
+        expect.objectContaining({ name: "AvatarError", code: "lost" }),
+      );
+      model.dispose();
+    } finally {
+      initSpy.mockRestore();
+      clearSpy.mockRestore();
+      compileSpy.mockRestore();
+      disposeSpy.mockRestore();
       vi.unstubAllGlobals();
     }
   });

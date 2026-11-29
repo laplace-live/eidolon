@@ -125,6 +125,7 @@ class WebgpuVrmSurface implements VrmSurface {
   #cleanupLost: (() => void) | null = null;
   #width = 0;
   #height = 0;
+  #lost = false;
   #disposed = false;
 
   private constructor(renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera) {
@@ -163,13 +164,17 @@ class WebgpuVrmSurface implements VrmSurface {
         await adoptSceneTextures(createGpuTextures(device), loaded.vrm.scene);
         device.lost?.then((info) => {
           if (!created.#disposed && info.reason !== "destroyed") {
+            created.#lost = true;
             created.#lostHandler?.();
           }
         });
       } else {
         const onContextLost = (event: Event): void => {
           event.preventDefault?.();
-          if (!created.#disposed) created.#lostHandler?.();
+          if (!created.#disposed) {
+            created.#lost = true;
+            created.#lostHandler?.();
+          }
         };
         const target = canvas as Partial<EventTarget>;
         target.addEventListener?.("webglcontextlost", onContextLost);
@@ -180,6 +185,9 @@ class WebgpuVrmSurface implements VrmSurface {
 
       scene.updateMatrixWorld(true);
       await renderer.compileAsync(loaded.vrm.scene, camera, scene);
+      if (surface.#lost) {
+        throw new AvatarError("lost", "The GPU context was lost");
+      }
       return surface;
     } catch (error) {
       try {
@@ -195,6 +203,7 @@ class WebgpuVrmSurface implements VrmSurface {
 
   render(pixelRatio: number, size: ViewportSize): void {
     if (this.#disposed) return;
+    if (this.#lost) throw new AvatarError("lost", "The GPU context was lost");
     const pr = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
     const width = Math.max(1, Math.round(size.width * pr));
     const height = Math.max(1, Math.round(size.height * pr));
@@ -209,6 +218,7 @@ class WebgpuVrmSurface implements VrmSurface {
   alphaAt(px: number, py: number, size: ViewportSize): number | Promise<number> {
     if (
       this.#disposed ||
+      this.#lost ||
       this.#width <= 0 ||
       this.#height <= 0 ||
       !(size.width > 0 && size.height > 0) ||
@@ -256,6 +266,7 @@ class WebgpuVrmSurface implements VrmSurface {
 
   onLost(handler: () => void): void {
     this.#lostHandler = handler;
+    if (this.#lost && !this.#disposed) handler();
   }
 
   dispose(): void {
@@ -377,8 +388,10 @@ export class VrmModel implements AvatarModel {
   readonly #raycaster = new Raycaster();
   readonly #ndc = new Vector2();
   readonly #scratchVec = new Vector3();
+  readonly #initialSize: ViewportSize | null;
   #viewport: ViewportSize | null = null;
   #trapHandler: ((error: AvatarError) => void) | null = null;
+  #trapped: AvatarError | null = null;
   #restHeight = 1.6;
   #lastView: { ew: number; eh: number; x: number; y: number; zoom: number } | null = null;
   #worn: ModelOutfitLike | null = null;
@@ -402,12 +415,21 @@ export class VrmModel implements AvatarModel {
     seed: number,
   ) {
     this.#canvas = canvas;
+    this.#initialSize =
+      !("clientWidth" in canvas) &&
+      typeof canvas.width === "number" &&
+      canvas.width > 0 &&
+      typeof canvas.height === "number" &&
+      canvas.height > 0
+        ? { width: canvas.width, height: canvas.height }
+        : null;
     this.#camera = camera;
     this.#surface = surface;
     this.#surface.onLost?.(() => {
-      if (!this.#disposed) {
-        this.#trapHandler?.(new AvatarError("lost", "The GPU context was lost"));
-      }
+      if (this.#disposed) return;
+      const error = new AvatarError("lost", "The GPU context was lost");
+      if (this.#trapHandler !== null) this.#trapHandler(error);
+      else this.#trapped = error;
     });
     this.#vrm = loaded.vrm;
     this.inventory = loaded.inventory;
@@ -702,7 +724,7 @@ export class VrmModel implements AvatarModel {
   }
 
   setViewport(width: number, height: number): void {
-    if (Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0) {
+    if (Number.isFinite(width) && width >= 0 && Number.isFinite(height) && height >= 0) {
       this.#viewport = { width, height };
     } else {
       this.#viewport = null;
@@ -710,7 +732,13 @@ export class VrmModel implements AvatarModel {
   }
 
   onTrap(handler: (error: AvatarError) => void): void {
+    if (this.#disposed) return;
     this.#trapHandler = handler;
+    if (this.#trapped !== null) {
+      const error = this.#trapped;
+      this.#trapped = null;
+      handler(error);
+    }
   }
 
   update(dt: number): void {
@@ -732,8 +760,14 @@ export class VrmModel implements AvatarModel {
     if (this.#disposed) return;
     this.#run(() => {
       const domCanvas = this.#canvas as Partial<HTMLCanvasElement>;
-      const ew = Math.max(1, this.#viewport ? this.#viewport.width : domCanvas.clientWidth || 1);
-      const eh = Math.max(1, this.#viewport ? this.#viewport.height : domCanvas.clientHeight || 1);
+      const rawW = this.#viewport
+        ? this.#viewport.width
+        : (domCanvas.clientWidth ?? this.#initialSize?.width ?? 1);
+      const rawH = this.#viewport
+        ? this.#viewport.height
+        : (domCanvas.clientHeight ?? this.#initialSize?.height ?? 1);
+      const ew = Math.max(1, rawW || 1);
+      const eh = Math.max(1, rawH || 1);
       const zoom = view.zoom > 0 ? view.zoom : 1;
       const last = this.#lastView;
       if (
@@ -761,22 +795,40 @@ export class VrmModel implements AvatarModel {
     });
   }
 
-  #viewportBox(): { left: number; top: number; width: number; height: number } | null {
+  #localPoint(
+    clientX: number,
+    clientY: number,
+  ): { readonly x: number; readonly y: number; readonly size: ViewportSize } | null {
     const getRect = (this.#canvas as Partial<HTMLCanvasElement>).getBoundingClientRect;
     const rect = typeof getRect === "function" ? getRect.call(this.#canvas) : null;
-    const size =
-      this.#viewport ?? (rect !== null && rect.width > 0 && rect.height > 0 ? rect : null);
-    if (size === null) return null;
-    return { left: rect?.left ?? 0, top: rect?.top ?? 0, width: size.width, height: size.height };
+    const vp =
+      this.#viewport !== null
+        ? this.#viewport.width > 0 && this.#viewport.height > 0
+          ? this.#viewport
+          : null
+        : rect !== null && rect.width > 0 && rect.height > 0
+          ? { width: rect.width, height: rect.height }
+          : this.#initialSize;
+    if (vp === null) return null;
+    if (rect !== null) {
+      const scaleX = rect.width > 0 ? vp.width / rect.width : 1;
+      const scaleY = rect.height > 0 ? vp.height / rect.height : 1;
+      return {
+        x: (clientX - rect.left) * scaleX,
+        y: (clientY - rect.top) * scaleY,
+        size: vp,
+      };
+    }
+    return { x: clientX, y: clientY, size: vp };
   }
 
   hitTest(clientX: number, clientY: number): string | null {
     if (this.#disposed) return null;
     return this.#run(() => {
-      const box = this.#viewportBox();
-      if (box === null) return null;
-      const ndcX = ((clientX - box.left) / box.width) * 2 - 1;
-      const ndcY = 1 - ((clientY - box.top) / box.height) * 2;
+      const local = this.#localPoint(clientX, clientY);
+      if (local === null) return null;
+      const ndcX = (local.x / local.size.width) * 2 - 1;
+      const ndcY = 1 - (local.y / local.size.height) * 2;
       if (ndcX < -1 || ndcX > 1 || ndcY < -1 || ndcY > 1) return null;
       this.#vrm.scene.updateMatrixWorld(true);
       const meshes: Mesh[] = [];
@@ -812,12 +864,9 @@ export class VrmModel implements AvatarModel {
   alphaAt(clientX: number, clientY: number): number | Promise<number> {
     if (this.#disposed) return 0;
     return this.#run(() => {
-      const box = this.#viewportBox();
-      if (box === null) return 0;
-      const result = this.#surface.alphaAt(clientX - box.left, clientY - box.top, {
-        width: box.width,
-        height: box.height,
-      });
+      const local = this.#localPoint(clientX, clientY);
+      if (local === null) return 0;
+      const result = this.#surface.alphaAt(local.x, local.y, local.size);
       if (typeof result === "number") return result;
       return result.then(
         (alpha) => (this.#disposed ? 0 : alpha),

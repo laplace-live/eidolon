@@ -68,6 +68,7 @@ export type StageWorkerToMain =
       readonly kind: CharacterModelKind;
       readonly inventory: ModelInventory;
       readonly roles: Readonly<Record<string, readonly string[]>>;
+      readonly fullBounds: Bounds | null;
       readonly bounds: Readonly<Record<string, Bounds | null>>;
     }
   | {

@@ -151,6 +151,7 @@ export class AvatarStage {
   #offscreen = false;
   #disposed = false;
   #viewport: ViewportSize | null = null;
+  #observedClient: ViewportSize | null = null;
   readonly #observer: IntersectionObserver | null = null;
   readonly #resizeObserver: ResizeObserver | null = null;
 
@@ -194,6 +195,10 @@ export class AvatarStage {
         if (entry === undefined) return;
         const { width, height } = entry.contentRect;
         this.#viewport = width > 0 && height > 0 ? { width, height } : null;
+        this.#observedClient = {
+          width: this.#canvas.clientWidth,
+          height: this.#canvas.clientHeight,
+        };
         this.#model?.setViewport?.(width, height);
       });
       this.#resizeObserver.observe(canvas);
@@ -239,6 +244,8 @@ export class AvatarStage {
     if (!same) {
       if (this.#viewport !== null) {
         model.setViewport?.(this.#viewport.width, this.#viewport.height);
+      } else if (this.#observedClient !== null) {
+        model.setViewport?.(0, 0);
       }
       model.onTrap?.((error) => this.#fail(model, error));
     }
@@ -287,6 +294,7 @@ export class AvatarStage {
     if (this.#disposed || this.#model === null) return null;
     const model = this.#model;
     try {
+      this.#syncViewport(model);
       const area = await (model.hitTestAsync
         ? model.hitTestAsync(clientX, clientY)
         : model.hitTest(clientX, clientY));
@@ -387,6 +395,7 @@ export class AvatarStage {
         model.advance?.(this.#offset);
         if (this.#setup !== null) this.#gestures(model, this.#setup);
       }
+      this.#syncViewport(model);
       model.draw(this.#pixelRatio(), this.#view(model));
       // The drawing buffer is cleared once the page composites the frame, so it is read now.
       for (const read of reads) {
@@ -415,6 +424,18 @@ export class AvatarStage {
     const ratio =
       typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? devicePixelRatio : 1;
     return Math.min(ratio, this.#maxPixelRatio);
+  }
+
+  #syncViewport(model: AvatarModel): void {
+    // ResizeObserver runs after window resize and rAF in the same rendering turn, so refresh
+    // #viewport immediately when canvas client dimensions already changed.
+    if (this.#observedClient === null) return;
+    const cw = this.#canvas.clientWidth;
+    const ch = this.#canvas.clientHeight;
+    if (cw === this.#observedClient.width && ch === this.#observedClient.height) return;
+    this.#observedClient = { width: cw, height: ch };
+    this.#viewport = cw > 0 && ch > 0 ? { width: cw, height: ch } : null;
+    model.setViewport?.(cw, ch);
   }
 
   #view(model: AvatarModel) {

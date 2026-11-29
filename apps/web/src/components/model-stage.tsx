@@ -77,15 +77,17 @@ export function ModelStage({
     canvas.setAttribute("aria-hidden", "true");
     host.prepend(canvas);
     let live = true;
+    let stage: AvatarStage | null = null;
     const fail = (error: unknown) => {
       if (!live) return;
+      stage?.dispose();
       // Its last frame would stay under her picture.
       canvas.hidden = true;
       setReady(null);
       setFailed(true);
       latest.current.onFailure?.(error);
     };
-    const stage = new AvatarStage(canvas, { reducedMotion, onError: fail });
+    stage = new AvatarStage(canvas, { reducedMotion, onError: fail });
     setFailed(false);
     loadAvatarModel(canvas, new Uint8Array(bytes)).then((loaded) => {
       if (!live) {
