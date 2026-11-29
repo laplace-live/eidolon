@@ -117,6 +117,14 @@ function permissionsIn(body: unknown): PermissionLevel | null {
   return isPermissionLevel(body.permissions) ? body.permissions : null;
 }
 
+/** PATCH's `waitWhileTyping`: true or false; else null. */
+function waitWhileTypingIn(body: unknown): boolean | null {
+  if (!isPlainObject(body) || Object.keys(body).some((key) => key !== "waitWhileTyping")) {
+    return null;
+  }
+  return typeof body.waitWhileTyping === "boolean" ? body.waitWhileTyping : null;
+}
+
 /** POST read's `seq`: a whole number from 0; else null. */
 function readSeqIn(body: unknown): number | null {
   if (!isPlainObject(body) || Object.keys(body).length !== 1) return null;
@@ -294,17 +302,19 @@ export function chatsRoutes(runner: () => ChatRunner): LocalRouteSpec[] {
         const replyMode = replyModeIn(body.value);
         const display = displayIn(body.value);
         const permissions = permissionsIn(body.value);
+        const waitWhileTyping = waitWhileTypingIn(body.value);
         if (
           title === null &&
           chainLimit === null &&
           replyMode === null &&
           display === null &&
-          permissions === null
+          permissions === null &&
+          waitWhileTyping === null
         ) {
           return localError(
             400,
             "bad-request",
-            "Send a `title` of 1 to 80 characters on one line, a `chainLimit` from 0 to 100, a `replyMode` of auto, text or voice, a `display` of focus, normal or verbose, or `permissions` of ask, auto or full",
+            "Send a `title` of 1 to 80 characters on one line, a `chainLimit` from 0 to 100, `waitWhileTyping` of true or false, a `replyMode` of auto, text or voice, a `display` of focus, normal or verbose, or `permissions` of ask, auto or full",
           );
         }
         return inChat(async () => {
@@ -313,6 +323,9 @@ export function chatsRoutes(runner: () => ChatRunner): LocalRouteSpec[] {
           else if (replyMode !== null) await runner().changeSettings(id, { replyMode });
           else if (display !== null) await runner().changeSettings(id, { display });
           else if (permissions !== null) await runner().changeSettings(id, { permissions });
+          else if (waitWhileTyping !== null) {
+            await runner().changeSettings(id, { waitWhileTyping });
+          }
           return localJson(200, { ok: true });
         });
       },
@@ -458,6 +471,19 @@ export function chatsRoutes(runner: () => ChatRunner): LocalRouteSpec[] {
           chatRefusal(id) ??
           inChat(async () => {
             await runner().stop(id);
+            return new Response(null, { status: 204 });
+          })
+        );
+      },
+    },
+    {
+      route: "POST /api/local/chats/:id/typing",
+      handler(_request, { params }) {
+        const id = params.id as string;
+        return (
+          chatRefusal(id) ??
+          inChat(async () => {
+            await runner().typing(id);
             return new Response(null, { status: 204 });
           })
         );

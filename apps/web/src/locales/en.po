@@ -884,6 +884,10 @@ msgstr "Addressed"
 msgid "Advanced"
 msgstr "Advanced"
 
+#: src/features/chats/chat-settings.tsx
+msgid "After you send a line, everyone waits until you stop typing for a moment, so lines sent in a row get one answer."
+msgstr "After you send a line, everyone waits until you stop typing for a moment, so lines sent in a row get one answer."
+
 #: src/features/settings/permissions-notes.ts
 msgid "Alerts when she replies or an assistant task needs you while the window is in the background."
 msgstr "Alerts when she replies or an assistant task needs you while the window is in the background."
@@ -7904,6 +7908,10 @@ msgstr "Voices you made on Fish Audio, private ones included, newest first."
 #: src/components/voice-picker/mine.tsx
 msgid "Voices you make on Fish Audio show up here, private ones included."
 msgstr "Voices you make on Fish Audio show up here, private ones included."
+
+#: src/features/chats/chat-settings.tsx
+msgid "Wait While I Type"
+msgstr "Wait While I Type"
 
 #: src/features/tasks/labels.ts
 msgid "Waiting"

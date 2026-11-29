@@ -238,6 +238,7 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set([
   "stop",
   "subspace",
   "tasks",
+  "typing",
   "ui",
   "usage",
   "voice",

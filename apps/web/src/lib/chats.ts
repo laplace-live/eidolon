@@ -112,6 +112,11 @@ export async function stopChat(id: string): Promise<void> {
   await send("POST /api/local/chats/:id/stop", { params: { id } });
 }
 
+/** The viewer is typing: a group's answer waiting for them to be quiet waits on. */
+export async function signalTyping(id: string): Promise<void> {
+  await send("POST /api/local/chats/:id/typing", { params: { id } });
+}
+
 export async function renameChat(id: string, title: string): Promise<void> {
   await call("PATCH /api/local/chats/:id", { params: { id }, body: { title } });
 }
@@ -134,6 +139,11 @@ export async function setDisplay(id: string, display: ChatDisplay): Promise<void
 /** What her tasks in the chat may do unasked from their next question on, over the app's level. */
 export async function setPermissions(id: string, permissions: PermissionLevel): Promise<void> {
   await call("PATCH /api/local/chats/:id", { params: { id }, body: { permissions } });
+}
+
+/** Whether a group's answer waits until the viewer stops typing, from their next line on. */
+export async function setWaitWhileTyping(id: string, waitWhileTyping: boolean): Promise<void> {
+  await call("PATCH /api/local/chats/:id", { params: { id }, body: { waitWhileTyping } });
 }
 
 /** Adds personas to the chat and removes others, leaving it 1 to 6. */

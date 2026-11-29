@@ -26,6 +26,7 @@ import {
   sentFilename,
   stampEvents,
   summarize,
+  waitWhileTypingOf,
 } from "../src/index.ts";
 
 const HEADER: ChatHeader = {
@@ -188,6 +189,31 @@ describe("permissionsOf", () => {
   test("isPermissionLevel takes the three levels only", () => {
     expect(PERMISSION_LEVELS.every(isPermissionLevel)).toBe(true);
     expect([" ask", "Full", "yolo", "", null, 1].some(isPermissionLevel)).toBe(false);
+  });
+});
+
+describe("waitWhileTypingOf", () => {
+  test("is the last settings event that sets it, else true", () => {
+    expect(waitWhileTypingOf([])).toBe(true);
+    const events: ChatEvent[] = [
+      { type: "settings", seq: 1, at: 1, waitWhileTyping: false },
+      { type: "settings", seq: 2, at: 2, chainLimit: 1 },
+    ];
+    expect(waitWhileTypingOf(events.slice(1))).toBe(true);
+    expect(waitWhileTypingOf(events)).toBe(false);
+    expect(
+      waitWhileTypingOf([...events, { type: "settings", seq: 3, at: 3, waitWhileTyping: true }]),
+    ).toBe(true);
+    expect([chainLimitOf(events), replyModeOf(events)]).toEqual([1, null]);
+  });
+
+  test("only false turns it off", () => {
+    const events = [
+      { type: "settings", seq: 1, at: 1, waitWhileTyping: false },
+      { type: "settings", seq: 2, at: 2, waitWhileTyping: "no" },
+    ] as unknown as ChatEvent[];
+    expect(waitWhileTypingOf(events)).toBe(true);
+    expect(waitWhileTypingOf(events.slice(0, 1))).toBe(false);
   });
 });
 

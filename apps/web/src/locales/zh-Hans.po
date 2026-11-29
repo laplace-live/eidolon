@@ -884,6 +884,10 @@ msgstr "被点名"
 msgid "Advanced"
 msgstr "高级"
 
+#: src/features/chats/chat-settings.tsx
+msgid "After you send a line, everyone waits until you stop typing for a moment, so lines sent in a row get one answer."
+msgstr "你发出一句后，大家会等你停下打字片刻再回答，连着发的几句会合在一起回答。"
+
 #: src/features/settings/permissions-notes.ts
 msgid "Alerts when she replies or an assistant task needs you while the window is in the background."
 msgstr "窗口在后台时，会在她回复或助手任务需要你处理时发出通知。"
@@ -7904,6 +7908,10 @@ msgstr "你在 Fish Audio 上创建的声音，包括私有声音，最新的排
 #: src/components/voice-picker/mine.tsx
 msgid "Voices you make on Fish Audio show up here, private ones included."
 msgstr "你在 Fish Audio 上创建的声音会显示在这里，包括私有声音。"
+
+#: src/features/chats/chat-settings.tsx
+msgid "Wait While I Type"
+msgstr "等我打完字"
 
 #: src/features/tasks/labels.ts
 msgid "Waiting"
