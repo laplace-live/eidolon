@@ -670,10 +670,16 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
     at once; ids it lacks; the head's bounds and a hit test; refusals with the runtime's reasons;
     holds written over an outfit's parameters as one override; a look that scales how far she
     turns; and on a stage, a nod with no clip that dips her AngleY and leaves it where it was.
-  - `avatar-vrm.test.ts` runs `inspectVrm` and `loadVrmModel` (on a headless `VrmSurface`) across
-    the VRM 1.0 test fixture and synthetic VRM 0.x/1.0 scenes: `LAPLACE_outfit` opacity and morph
-    binds, `overrideMouth` unblocking, glTF clip layers, head gestures, spring-bone exclusion on
-    `HitAreaHead`, and raycast `hitTest` over hidden and faded outfit parts.
+  - `avatar-vrm.test.ts` runs `inspectVrm`, `loadVrmModel` (on a headless `VrmSurface`), and
+    `gpu-textures.ts` across the VRM 1.0 test fixture and synthetic VRM 0.x/1.0 scenes:
+    `LAPLACE_outfit` dithered `maskNode` fades and morph binds, `MToonNodeMaterial` material color
+    and UV transform expression binds, `overrideMouth` unblocking, glTF clip layers, head gestures,
+    spring-bone exclusion on `HitAreaHead`, raycast `hitTest` over hidden and faded outfit parts,
+    and 2 MiB strip-chunked WebGPU texture uploads and WGSL mipmaps.
+  - `avatar-worker.test.ts` drives `loadAvatarModel`, `AvatarStage`, and `worker-entry.ts` end to
+    end on Node: magic-header precheck, non-detaching buffer copies, single-packet frame +
+    `alphaAt` and backpressure coalescing, worker `hitTest`, context loss and trap reporting, and
+    worker reuse and serialized loads across swaps.
   - `avatar-moods.test.ts` also resolves a model's mood parameters, VRM expression fallbacks, and
     look.
   - `parity.test.ts` holds `inspectPsd2liveRig`'s and `inspectVrm`'s inventories, `VRM_RUNTIME`, and

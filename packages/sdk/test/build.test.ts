@@ -152,6 +152,11 @@ describe("@laplace.live/eidolon-sdk package build", () => {
     const avatar = readFileSync(join(stagedDir, "dist/avatar/index.js"), "utf8");
     const avatarWorker = readFileSync(join(stagedDir, "dist/avatar/worker-entry.js"), "utf8");
     const avatarShared = readFileSync(join(stagedDir, "dist/avatar/shared.js"), "utf8");
+    expect(readFileSync(join(stagedDir, "THIRD_PARTY.md"), "utf8")).toContain(
+      "dist/avatar/shared.js",
+    );
+    expect(avatarShared).toContain("OES_element_index_uint");
+    expect(avatar).not.toContain("OES_element_index_uint");
     expect(
       [avatar, avatarShared].some((c) =>
         c.includes('new URL("./wasm/p2l_runtime.wasm", import.meta.url)'),
@@ -295,11 +300,11 @@ describe("@laplace.live/eidolon-sdk package build", () => {
         [
           'import { EidolonClient, isAudioQuality, parseMarkup } from "@laplace.live/eidolon-sdk";',
           'import { EidolonClientProvider, useEidolonConversation } from "@laplace.live/eidolon-sdk/react";',
-          'import { AvatarStage, type Direction, directionOf, directionState, inspectPsd2liveRig, inspectVrm, loadAvatarModel, loadVrmModel, moodTags, stageMotions, type VrmModel } from "@laplace.live/eidolon-sdk/avatar";',
+          'import { AvatarStage, type Direction, directionOf, directionState, inspectPsd2liveRig, inspectVrm, loadAvatarModel, loadVrmModel, moodTags, stageMotions, terminateCanvasWorker, type VrmModel } from "@laplace.live/eidolon-sdk/avatar";',
           "",
           'const mood: readonly string[] = moodTags("[懒洋洋的，带点笑意]");',
           "const direction: Direction = directionOf(directionState());",
-          "export const show = (canvas: HTMLCanvasElement) => new AvatarStage(canvas, { fps: 30, ...stageMotions(2)[0] }).direct(direction);",
+          "export const show = (canvas: HTMLCanvasElement) => { new AvatarStage(canvas, { fps: 30, ...stageMotions(2)[0] }).direct(direction); terminateCanvasWorker(canvas); };",
           "export const load = (canvas: HTMLCanvasElement, bytes: Uint8Array) => loadAvatarModel(canvas, bytes);",
           "export const load3d = (canvas: HTMLCanvasElement, bytes: Uint8Array): Promise<VrmModel> => loadVrmModel(canvas, bytes);",
           "export const read = (bytes: Uint8Array) => inspectPsd2liveRig(bytes).then((inventory) => inventory.clips.length + inspectVrm(bytes).textures + mood.length);",

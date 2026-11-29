@@ -22,6 +22,7 @@ export {
   type LoadAvatarModelOptions,
   loadAvatarModel,
   loadVrmModel,
+  terminateCanvasWorker,
 } from "./load.ts";
 export {
   AvatarError,

@@ -249,7 +249,8 @@ pipeline's dry run against the plan it emits).
   spawns resolve under `EIDOLON_APP_ROOT` or the checkout, and `apps/eidolon`'s build copies them
   in. The two exceptions are desktop main (`process.resourcesPath` when packaged, checkout
   otherwise) and the SDK avatar entry (`psd2liveRuntimeUrl()`'s `new URL("./wasm/p2l_runtime.wasm",
-  import.meta.url)` in browsers vs server `psd2liveDir()`).
+  import.meta.url)` and `worker-client.ts`'s `new URL("./worker-entry.ts", import.meta.url)` in
+  browsers vs server `psd2liveDir()`).
 - **pnpm, Node 24, install policy, and no Bun APIs.** `package.json`'s `packageManager` is pnpm's
   sole version pin (CI and Docker read it), and everything runs on Node 24 (`engines`, CI, Docker,
   Electron). `pnpm-workspace.yaml` enforces `allowBuilds` (disabling install scripts such as

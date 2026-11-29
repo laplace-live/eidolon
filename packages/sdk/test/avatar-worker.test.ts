@@ -10,10 +10,11 @@ import {
   directionState,
   type FrameClock,
   loadAvatarModel,
+  loadPsd2liveModel,
   psd2liveRuntimeUrl,
   resolveSetup,
+  terminateCanvasWorker,
 } from "../src/avatar/index.ts";
-import { terminateCanvasWorker } from "../src/avatar/worker-client.ts";
 import type { MainToStageWorker, StageWorkerToMain } from "../src/avatar/worker-protocol.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
@@ -101,6 +102,8 @@ class FakeWebGLContext {
   contextLost = false;
   throwOnClear: Error | null = null;
   draws = 0;
+  premultiplyAlpha = false;
+  uploadedPremultiplied: boolean[] = [];
   pixelAlpha: (glX: number, glY: number) => number = () => 0;
 
   getExtension(name: string) {
@@ -153,7 +156,10 @@ class FakeWebGLContext {
   }
   bindTexture() {}
   texParameteri() {}
-  texImage2D() {}
+  texImage2D(...args: unknown[]) {
+    // 6-arg texImage2D uploads decoded ImageBitmaps; 9-arg allocates render targets.
+    if (args.length === 6) this.uploadedPremultiplied.push(this.premultiplyAlpha);
+  }
   copyTexSubImage2D() {}
   activeTexture() {}
   deleteTexture() {}
@@ -173,7 +179,11 @@ class FakeWebGLContext {
     return this.FRAMEBUFFER_COMPLETE;
   }
   deleteFramebuffer() {}
-  pixelStorei() {}
+  pixelStorei(pname: number, param: unknown) {
+    if (pname === this.UNPACK_PREMULTIPLY_ALPHA_WEBGL) {
+      this.premultiplyAlpha = Boolean(param);
+    }
+  }
   viewport() {}
   scissor() {}
   enable() {}
@@ -224,6 +234,7 @@ class FakeOffscreenCanvas extends EventTarget {
 class FakeDomCanvas extends EventTarget {
   clientWidth: number;
   clientHeight: number;
+  rectScale = 1;
   left: number;
   top: number;
   transferred = 0;
@@ -238,13 +249,15 @@ class FakeDomCanvas extends EventTarget {
   }
 
   getBoundingClientRect() {
+    const w = this.clientWidth * this.rectScale;
+    const h = this.clientHeight * this.rectScale;
     return {
       left: this.left,
       top: this.top,
-      right: this.left + this.clientWidth,
-      bottom: this.top + this.clientHeight,
-      width: this.clientWidth,
-      height: this.clientHeight,
+      right: this.left + w,
+      bottom: this.top + h,
+      width: w,
+      height: h,
       x: this.left,
       y: this.top,
       toJSON: () => ({}),
@@ -319,7 +332,8 @@ class FakeWorker extends EventTarget {
       this.#heldToMain.push(msg);
       return;
     }
-    queueMicrotask(() => {
+    // Separate macrotasks mirror real Worker postMessage task boundaries.
+    setImmediate(() => {
       if (!this.terminated) {
         this.dispatchEvent(new MessageEvent("message", { data: msg }));
       }
@@ -338,7 +352,7 @@ class FakeWorker extends EventTarget {
   releaseFrames(): void {
     this.holdFrames = false;
     for (const msg of this.#heldToMain.splice(0)) {
-      queueMicrotask(() => {
+      setImmediate(() => {
         if (!this.terminated) {
           this.dispatchEvent(new MessageEvent("message", { data: msg }));
         }
@@ -482,10 +496,16 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
     });
     const worker = FakeWorker.instances[0]!;
     expect(model.roleParameters("AngleX")).toEqual(["ParamAngleX"]);
+    expect(model.roleParameters("EyeBlink")).toEqual(["ParamEyeLOpen", "ParamEyeROpen"]);
+    expect(model.roleParameters("LipSync")).toEqual(["ParamMouthOpenY"]);
+    expect(model.roleParameters("toString")).toEqual([]);
     expect(model.bounds("HitAreaHead")).not.toBeNull();
+    expect(model.bounds("")).toBeNull();
+    expect(model.bounds("constructor")).toBeNull();
 
     const stage = new AvatarStage(canvas as unknown as HTMLCanvasElement, {
       clock,
+      pace: 3,
       offset: 3,
       sway: 0.8,
     });
@@ -532,17 +552,23 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
       ],
     });
 
-    // Hold frameDone for frameId=2 so frames 3 and 4 coalesce under backpressure while 2 is in flight.
+    // Hold frameDone for frameId=2 (50 ms * pace 3 = 0.15 s > 0.1 s) so frames 3 and 4 coalesce under backpressure.
     worker.holdFrames = true;
-    clock.frame(16);
+    clock.frame(50);
     await settle(4);
-    expect(worker.sent.filter((m) => m.type === "frame")).toHaveLength(2);
+    const sentBeforeRelease = worker.sent.filter(
+      (m): m is Extract<MainToStageWorker, { type: "frame" }> => m.type === "frame",
+    );
+    expect(sentBeforeRelease).toHaveLength(2);
+    expect(sentBeforeRelease[1]?.step).toBeCloseTo(0.15, 5);
 
     stage.mouth({ read: () => 0.2 });
     stage.direct({ ...directionOf(directionState()), mood: ["sad"], speaking: false });
-    clock.frame(36);
+    clock.frame(70);
+    // An unknown-only setExpressions call must leave the staged "sad" expression intact.
+    model.setExpressions(["nonexistent-expression"]);
     stage.mouth({ read: () => 0.9 });
-    clock.frame(66);
+    clock.frame(100);
     await settle(4);
     expect(worker.sent.filter((m) => m.type === "frame")).toHaveLength(2);
 
@@ -556,13 +582,23 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
       frameId: 3,
       expressions: ["sad"],
       mouth: 0.9,
-      step: expect.closeTo(0.05, 5),
+      step: expect.closeTo(0.15, 5),
     });
 
     expect(await stage.hitTest(300, 168)).toBe("HitAreaHead");
     expect(await stage.hitTest(105, 55)).toBeNull();
     expect(model.hitTest(300, 168)).toBe("HitAreaHead");
     expect(model.hitTest(50, 50)).toBeNull();
+
+    // Under CSS transform: scale(0.5), getBoundingClientRect() is 200x250 while viewport is 400x500;
+    // client (200, 109) maps to local (200, 118) in viewport space.
+    canvas.rectScale = 0.5;
+    model.setViewport?.(400, 500);
+    expect(model.hitTest(200, 109)).toBe("HitAreaHead");
+    expect(await stage.hitTest(200, 109)).toBe("HitAreaHead");
+    const scaledAlpha = stage.alphaAt(200, 109);
+    clock.frame(116);
+    expect(await scaledAlpha).toBeCloseTo(204 / 255, 5);
 
     stage.dispose();
     expect(worker.terminated).toBe(true);
@@ -612,15 +648,15 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
     const pendingAlpha = trapStage.alphaAt(250, 200);
     trapClock.frame(0);
 
+    // trap must arrive before frameDone so stage.model is already null as soon as alphaAt settles.
     expect(await pendingAlpha).toBe(0);
-    await settle(4);
+    expect(trapStage.model).toBeNull();
     expect(onTrapError).toHaveBeenCalledTimes(1);
     expect(onTrapError.mock.calls[0]?.[0]).toBeInstanceOf(AvatarError);
     expect(onTrapError.mock.calls[0]?.[0]).toMatchObject({
       code: "trap",
       message: "driver fault",
     });
-    expect(trapStage.model).toBeNull();
     trapStage.dispose();
   });
 
@@ -672,5 +708,90 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
     const stage = new AvatarStage(canvas as unknown as HTMLCanvasElement, { clock });
     stage.dispose();
     expect(worker.terminated).toBe(true);
+  });
+
+  test("serializes overlapping worker loads on the shared OffscreenCanvas, prevents 0x0 DPR blow-up, and terminates dead workers", async () => {
+    const bitmapGates: (() => void)[] = [];
+    vi.stubGlobal(
+      "createImageBitmap",
+      () =>
+        new Promise<{ width: number; height: number; close(): void }>((resolve) => {
+          bitmapGates.push(() => resolve({ width: 2048, height: 2048, close() {} }));
+        }),
+    );
+
+    const canvas = new FakeDomCanvas(0, 0);
+    const load1 = loadAvatarModel(canvas as unknown as HTMLCanvasElement, PSD2LIVE_FIXTURE, {
+      runtime: wasmModule,
+      seed: 1,
+    });
+    await settle(3);
+    expect(bitmapGates.length).toBeGreaterThan(0);
+
+    // Start load2 while load1 is suspended mid-loadTextures() on the shared WebGL context.
+    const load2 = loadAvatarModel(canvas as unknown as HTMLCanvasElement, PSD2LIVE_FIXTURE, {
+      runtime: wasmModule,
+      seed: 2,
+    });
+    await expect(load1).rejects.toMatchObject({
+      code: "trap",
+      message: "Model load was superseded",
+    });
+
+    while (bitmapGates.length > 0) {
+      bitmapGates.shift()!();
+      await settle(2);
+    }
+    const model = await load2;
+    // Every texture upload across both loads saw UNPACK_PREMULTIPLY_ALPHA_WEBGL === true (6 + 6 pages).
+    expect(canvas.offscreen.gl.uploadedPremultiplied).toHaveLength(12);
+    expect(canvas.offscreen.gl.uploadedPremultiplied.every(Boolean)).toBe(true);
+
+    // Drawing a 0x0 viewport at DPR=2 must keep OffscreenCanvas 0x0 instead of multiplying 300x150.
+    const view = { zoom: 1, x: 0, y: 0 };
+    model.draw(2, view);
+    await settle(4);
+    expect([canvas.offscreen.width, canvas.offscreen.height]).toEqual([0, 0]);
+    expect(canvas.offscreen.gl.draws).toBe(0);
+    terminateCanvasWorker(canvas as unknown as HTMLCanvasElement);
+
+    // Direct loadPsd2liveModel on an OffscreenCanvas without setViewport sizes once to initialSize * DPR.
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 2048, height: 2048, close() {} }));
+    const directOffscreen = new FakeOffscreenCanvas();
+    const directModel = await loadPsd2liveModel(
+      directOffscreen as unknown as OffscreenCanvas,
+      PSD2LIVE_FIXTURE,
+      { runtime: wasmModule, seed: 3 },
+    );
+    directModel.draw(2, view);
+    directModel.draw(2, view);
+    directModel.draw(2, view);
+    expect([directOffscreen.width, directOffscreen.height]).toEqual([600, 300]);
+    directModel.setViewport(0, 0);
+    directModel.draw(2, view);
+    expect([directOffscreen.width, directOffscreen.height]).toEqual([0, 0]);
+    directModel.dispose();
+
+    // Uncaught worker ErrorEvent terminates the broken host and rejects subsequent loads immediately.
+    const deadCanvas = new FakeDomCanvas();
+    const pendingDead = loadAvatarModel(
+      deadCanvas as unknown as HTMLCanvasElement,
+      PSD2LIVE_FIXTURE,
+      { runtime: wasmModule },
+    );
+    const deadWorker = FakeWorker.instances.at(-1)!;
+    deadWorker.holdLoads = true;
+    const errEvent = Object.assign(new Event("error"), { message: "worker script blocked" });
+    deadWorker.dispatchEvent(errEvent);
+    await expect(pendingDead).rejects.toMatchObject({
+      code: "runtime",
+      message: "worker script blocked",
+    });
+    expect(deadWorker.terminated).toBe(true);
+    await expect(
+      loadAvatarModel(deadCanvas as unknown as HTMLCanvasElement, PSD2LIVE_FIXTURE, {
+        runtime: wasmModule,
+      }),
+    ).rejects.toMatchObject({ code: "runtime" });
   });
 });

@@ -12,7 +12,7 @@ import type { LoadVrmModelOptions, VrmModel } from "./vrm/model.ts";
 import { type LoadAvatarModelOptions, loadWorkerAvatarModel } from "./worker-client.ts";
 
 export { isPsd2liveHeader } from "./model.ts";
-export type { LoadAvatarModelOptions } from "./worker-client.ts";
+export { type LoadAvatarModelOptions, terminateCanvasWorker } from "./worker-client.ts";
 
 /** Loads a `.vrm` model to draw on `canvas`, pulling in the VRM / Three.js adapter on demand. */
 export async function loadVrmModel(

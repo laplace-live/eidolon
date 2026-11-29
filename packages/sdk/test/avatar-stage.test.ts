@@ -273,6 +273,17 @@ describe("the loop", () => {
       viewFor(box, INVENTORY.canvas, { width: 800, height: 600 }),
     );
 
+    // When window resize updates clientWidth/clientHeight before ResizeObserver fires, the next rAF
+    // refreshes setViewport and framing immediately without a 1-frame stale draw.
+    canvas.clientWidth = 240;
+    canvas.clientHeight = 560;
+    clock.frame(32);
+    expect(model.setViewport).toHaveBeenLastCalledWith(240, 560);
+    expect(model.draw).toHaveBeenLastCalledWith(
+      1,
+      viewFor(box, INVENTORY.canvas, { width: 240, height: 560 }),
+    );
+
     stage.dispose();
     expect(resized).toBeNull();
   });

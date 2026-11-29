@@ -5,7 +5,7 @@ under the MIT License in `LICENSE-psd2live`. PSD2Live's editor is GPL-3.0, and n
 
 - `src/avatar/psd2live/rig.ts` and `src/avatar/psd2live/renderer.ts` are ported from its web player,
   `targets/web/src/main/resources/io/github/psd2live/targets/web/p2l.js`, and keep its copyright
-  header. In the npm package, `dist/avatar/index.js` includes them.
+  header. In the npm package, `dist/avatar/shared.js` includes them.
 - `src/avatar/psd2live/wasm/p2l_runtime.wasm` is its runtime's WebAssembly build, unchanged, with
   `LICENSE` and the licenses of the crates compiled into it (`THIRD_PARTY_LICENSES.md`) beside it.
   The npm package ships the folder as `dist/avatar/wasm/`.

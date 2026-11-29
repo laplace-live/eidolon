@@ -17,13 +17,13 @@ Three entries ship in the npm package, licensed under `AGPL-3.0-only`:
   `useEidolonMediaTrack`, `useEidolonNetworkInfo`, `useEidolonWatchdog`, `useEidolonConversation`,
   `useEidolonAudioLevel`, and `useEidolonMicDevices`.
 - **`@laplace.live/eidolon-sdk/avatar`** (`./avatar`): `AvatarStage`, `stageMotions`,
-  `loadAvatarModel`, `loadPsd2liveModel`, `inspectPsd2liveRig`, `loadVrmModel`, `inspectVrm`,
-  `resolveSetup`, the direction reducer (`direct`, `directionOf`, `directionState`), the mood table
-  (`moodTags`, `soundCueEffect`, `DEFAULT_MOOD_EXPRESSIONS`), the mouth (`MouthMeter`, `mouthCurve`),
-  framing (`bustBox`, `companionBox`, `viewFor`, `panBox`, `zoomBox`) and the PSD2Live runtime
-  loader (`compilePsd2liveRuntime`, `psd2liveRuntimeUrl`). It includes PSD2Live's web player,
-  ported, ships its runtime, and renders VRM 0.x/1.0 models through `@pixiv/three-vrm` and `three`
-  ([Avatars](#avatars-eidolon-sdkavatar)).
+  `loadAvatarModel`, `terminateCanvasWorker`, `loadPsd2liveModel`, `inspectPsd2liveRig`,
+  `loadVrmModel`, `inspectVrm`, `resolveSetup`, the direction reducer (`direct`, `directionOf`,
+  `directionState`), the mood table (`moodTags`, `soundCueEffect`, `DEFAULT_MOOD_EXPRESSIONS`), the
+  mouth (`MouthMeter`, `mouthCurve`), framing (`bustBox`, `companionBox`, `viewFor`, `panBox`,
+  `zoomBox`) and the PSD2Live runtime loader (`compilePsd2liveRuntime`, `psd2liveRuntimeUrl`). It
+  includes PSD2Live's web player, ported, ships its runtime, and renders VRM 0.x/1.0 models through
+  `@pixiv/three-vrm` and `three` ([Avatars](#avatars-eidolon-sdkavatar)).
 
 The SDK sits on top of `@pipecat-ai/client-js` and `@pipecat-ai/small-webrtc-transport` (exact
 versions in `packages/sdk/package.json`) and hides their transport quirks so downstream apps import
@@ -48,9 +48,9 @@ zero `@pipecat-ai/*` packages directly.
   generated logs through `buildWindow` and the server's `windowOf`, which must keep the same
   events.
 - **The avatar entry stands alone.** `src/avatar/index.ts` is its only barrel, and nothing under
-  `src/index.ts` or `src/react/` imports it: each entry is bundled whole, so an avatar module
-  reached from another would carry the runtime's `new URL(…, import.meta.url)` into a folder with
-  no runtime beside it. It has no React bindings of its own.
+  `src/index.ts` or `src/react/` imports it: `.` and `./react` are bundled whole, so an avatar
+  module reached from another would carry its `new URL(…, import.meta.url)` calls into a folder with
+  no worker or runtime beside it. It has no React bindings of its own.
 - **The local web app is a consumer.** `apps/web` calls through `EidolonClient` and takes the cue
   markup, the turn `Watchdog` and server-message parsing from the SDK, with no `@pipecat-ai/*`
   package of its own. Its call transcript, call phases and chat items stay in `apps/web`: they
@@ -423,20 +423,21 @@ decides every cue in `CUE_EMOJI`.
   comments, so the pack carries the license files whole. PSD2Live's editor is GPL-3.0 and none of
   it is here.
 - **The pack** holds `dist/avatar/index.js` (for browsers and Node alike),
-  `dist/avatar/worker-entry.js` (the dedicated `OffscreenCanvas` stage worker, with VRM chunks
-  loaded on demand), `dist/avatar/index.d.ts` (keeping Three.js and WebGPU types private so
-  consumers need neither `@types/three` nor `@webgpu/types`), `dist/avatar/wasm/`
-  (`p2l_runtime.wasm`, its `LICENSE` and `THIRD_PARTY_LICENSES.md`), and `LICENSE-psd2live` and
-  `THIRD_PARTY.md` beside the AGPL `LICENSE`. rolldown keeps the worker's and runtime's `new URL`s
-  as written and copies nothing, so the build emits `worker-entry.js` and copies `wasm/` beside the
-  bundle, and `checkAssetUrls` fails a pack whose bundle names a file that isn't there.
+  `dist/avatar/worker-entry.js` (the dedicated `OffscreenCanvas` stage worker), `dist/avatar/shared.js`
+  (the shared PSD2Live and error chunk), `dist/avatar/vrm.js` (the VRM / Three.js chunk loaded on
+  demand), `dist/avatar/index.d.ts` (keeping Three.js and WebGPU types private so consumers need
+  neither `@types/three` nor `@webgpu/types`), `dist/avatar/wasm/` (`p2l_runtime.wasm`, its
+  `LICENSE` and `THIRD_PARTY_LICENSES.md`), and `LICENSE-psd2live` and `THIRD_PARTY.md` beside the
+  AGPL `LICENSE`. rolldown keeps `new URL`s as written and copies nothing, so the build emits
+  `worker-entry.js`, rewrites `./worker-entry.ts` to `./worker-entry.js`, and copies `wasm/` beside
+  the bundles, and `checkAssetUrls` fails a pack whose bundle names a file that isn't there.
 
 ---
 
 ## Building and releasing
 
 ```bash
-pnpm build:sdk        # bundles dist/index.js, dist/react/index.js, dist/avatar/{index,worker-entry}.js and its runtime + .d.ts into packages/sdk/pack/
+pnpm build:sdk        # bundles dist/index.js, dist/react/index.js, dist/avatar/{index,worker-entry,shared,vrm}.js and its runtime + .d.ts into packages/sdk/pack/
 pnpm pack:sdk         # stages packages/sdk/pack/ and packs laplace.live-eidolon-sdk-<version>.tgz
 ```
 
