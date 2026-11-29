@@ -266,7 +266,9 @@ class Control {
       this.#bridge.drag({ phase: "end", x: event.screenX, y: event.screenY });
       this.#mark("dragging", false);
     } else if (this.#live.view === "model") {
-      this.director.tap(this.#tapArea(event), performance.now());
+      const at = performance.now();
+      const point = { x: event.clientX, y: event.clientY };
+      void this.#tapArea(point).then((area) => this.director.tap(area, at));
     } else {
       this.director.touch(performance.now());
     }
@@ -355,17 +357,16 @@ class Control {
     return Promise.resolve(0);
   }
 
-  #tapArea(event: PointerEvent): TapArea {
+  async #tapArea(point: { readonly x: number; readonly y: number }): Promise<TapArea> {
     const { stage, head, box } = this.#live;
     const model = stage?.model ?? null;
-    if (model === null) return "body";
+    if (stage === null || model === null) return "body";
     let hit: string | null = null;
     try {
-      hit = model.hitTest(event.clientX, event.clientY);
+      hit = await stage.hitTest(point.x, point.y);
     } catch {
       // A model that traps is the stage's to report; the tap still lands on her.
     }
-    const point = { x: event.clientX, y: event.clientY };
     const near =
       box !== null && nearHead(point, head, box, { width: innerWidth, height: innerHeight });
     return tapArea(hit, model.inventory, near);

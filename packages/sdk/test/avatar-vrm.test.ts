@@ -1,7 +1,19 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { VRMExpressionManager } from "@pixiv/three-vrm";
-import { Vector3 } from "three";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
+import {
+  BoxGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  NoColorSpace,
+  RepeatWrapping,
+  SRGBColorSpace,
+  Texture,
+  Vector3,
+} from "three";
 import { describe, expect, test, vi } from "vitest";
 import {
   AvatarError,
@@ -13,7 +25,6 @@ import {
   directionState,
   inspectVrm,
   isVrmHeader,
-  loadAvatarModel,
   loadVrmModel,
   resolveSetup,
   VRM_CANVAS,
@@ -21,6 +32,21 @@ import {
   type VrmSurface,
   viewFor,
 } from "../src/avatar/index.ts";
+import {
+  adoptSceneTextures,
+  closeBitmapOnce,
+  createGpuTextures,
+  type GpuDeviceLike,
+  type GpuTextureLike,
+  gpuDeviceOf,
+  isWebGPUBackend,
+  mipLevelsOf,
+  releaseSceneTextures,
+  UPLOAD_STRIP_BYTES,
+  UploadedTexture,
+  uploadStrips,
+} from "../src/avatar/vrm/gpu-textures.ts";
+import { disposeVrmScene, loadVrmScene } from "../src/avatar/vrm/loader.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const TEST_VRM = new Uint8Array(
@@ -491,7 +517,7 @@ describe("VrmModel", () => {
   test("loads VRM 1.0, frames, draws, and disposes", async () => {
     const surface = fakeSurface();
     const canvas = fakeCanvas(400, 500);
-    const model = await loadAvatarModel(canvas, TEST_VRM, { seed: 42, vrmSurface: surface });
+    const model = await loadVrmModel(canvas, TEST_VRM, { seed: 42, surface });
     expect(model.kind).toBe("vrm");
     expect(model.roleParameters("AngleX")).toEqual(["HeadAngleX"]);
     expect(model.roleParameters("AngleY")).toEqual(["HeadAngleY"]);
@@ -774,7 +800,7 @@ describe("VrmModel", () => {
     const width = 480;
     const height = 640;
     const canvas = fakeCanvas(width, height);
-    const model = await loadAvatarModel(canvas, glb, { seed: 99, vrmSurface: surface });
+    const model = await loadVrmModel(canvas, glb, { seed: 99, surface });
     model.update(0);
 
     const whole = model.bounds();
@@ -1262,5 +1288,456 @@ describe("VrmModel", () => {
     expect(Math.abs(stoppedWhole.y0 - restWhole.y0)).toBeLessThan(5);
 
     model.dispose();
+  });
+
+  test("loads MToonNodeMaterial and wires dithered maskNode on LAPLACE_outfit without flipping transparent", async () => {
+    const positions = new Float32Array([
+      // 0..2: body triangle spanning y=0..1.6
+      -0.1, 0, 0, 0.1, 0, 0, 0, 1.6, 0,
+      // 3..5: cape triangle at x=-0.36..-0.20, y=1.00..1.20, z=0.08
+      -0.36, 1.0, 0.08, -0.2, 1.0, 0.08, -0.28, 1.2, 0.08,
+    ]);
+    const bin = new Uint8Array(positions.buffer);
+    const boneNodes = REQUIRED_BONES.map(([name, translation, children]) => ({
+      name,
+      translation: [...translation],
+      ...(children.length > 0 ? { children: [...children] } : {}),
+    }));
+    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+
+    const glb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: bin.byteLength }],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: bin.byteLength }],
+        accessors: [
+          {
+            bufferView: 0,
+            byteOffset: 0,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [-0.1, 0, 0],
+            max: [0.1, 1.6, 0],
+          },
+          {
+            bufferView: 0,
+            byteOffset: 36,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [-0.36, 1.0, 0.08],
+            max: [-0.2, 1.2, 0.08],
+          },
+        ],
+        materials: [
+          { name: "BodyMToon", extensions: { VRMC_materials_mtoon: { specVersion: "1.0" } } },
+          { name: "CapeMToon", extensions: { VRMC_materials_mtoon: { specVersion: "1.0" } } },
+        ],
+        meshes: [
+          { name: "BodyMesh", primitives: [{ attributes: { POSITION: 0 }, material: 0 }] },
+          { name: "CapeMesh", primitives: [{ attributes: { POSITION: 1 }, material: 1 }] },
+        ],
+        nodes: [...boneNodes, { name: "Body", mesh: 0 }, { name: "Cape", mesh: 1 }],
+        scenes: [{ nodes: [0, boneNodes.length, boneNodes.length + 1] }],
+        scene: 0,
+        extensionsUsed: ["VRMC_vrm", "VRMC_materials_mtoon", "LAPLACE_outfit"],
+        extensions: {
+          VRMC_vrm: {
+            specVersion: "1.0",
+            meta: { name: "MToonMask", authors: ["Test"], licenseUrl: "https://vrm.dev/" },
+            humanoid: { humanBones },
+          },
+          LAPLACE_outfit: {
+            expressions: [{ name: "Cape Off", hide: ["Cape"], morphs: [] }],
+          },
+        },
+      },
+      bin,
+    );
+
+    const loaded = await loadVrmScene(glb, { requireImageBitmap: false });
+    try {
+      const bodyMesh = loaded.partNodes.get("Body") as Mesh;
+      const capeMesh = loaded.partNodes.get("Cape") as Mesh;
+      expect(bodyMesh.material).toBeInstanceOf(MToonNodeMaterial);
+      expect(capeMesh.material).toBeInstanceOf(MToonNodeMaterial);
+      const bodyMat = bodyMesh.material as MToonNodeMaterial;
+      const capeMat = capeMesh.material as MToonNodeMaterial;
+      expect(capeMat.isNodeMaterial).toBe(true);
+      expect(bodyMat.maskNode).toBeNull();
+      expect(capeMat.maskNode).not.toBeNull();
+      expect(capeMat.transparent).toBe(false);
+
+      loaded.vrm.expressionManager!.setValue("Cape Off", 1);
+      loaded.vrm.expressionManager!.update();
+      expect(capeMat.opacity).toBe(0);
+      expect(capeMat.transparent).toBe(false);
+
+      loaded.vrm.expressionManager!.setValue("Cape Off", 0);
+      loaded.vrm.expressionManager!.update();
+      expect(capeMat.opacity).toBe(1);
+    } finally {
+      disposeVrmScene(loaded.vrm.scene, loaded.bitmaps);
+    }
+
+    let lastCamera: Parameters<VrmSurface["render"]>[2] | null = null;
+    const surface: VrmSurface = {
+      render(_pr, _size, camera) {
+        lastCamera = camera;
+      },
+      alphaAt: () => 1,
+      dispose: () => {},
+    };
+    const width = 400;
+    const height = 500;
+    const model = await loadVrmModel(fakeCanvas(width, height), glb, { seed: 5, surface });
+    model.update(0);
+    const view = viewFor(companionBox(model.bounds()!), model.inventory.canvas, { width, height });
+    model.draw(1, view);
+    const p = new Vector3(-0.28, 1.08, 0.08).project(
+      lastCamera as unknown as import("three").Camera,
+    );
+    const capeX = ((p.x + 1) / 2) * width;
+    const capeY = ((1 - p.y) / 2) * height;
+    expect(model.hitTest(capeX, capeY)).toBe("HitAreaBody");
+
+    model.wear({ poses: [], parameters: [{ id: "Cape Off", value: 1 }], hiddenParts: [] });
+    model.update(0);
+    expect(model.hitTest(capeX, capeY)).toBeNull();
+    model.dispose();
+  });
+
+  test("rejects with AvatarError('webgl'), closes bitmaps, and emits no unhandled rejection when WebGPURenderer.init fails", async () => {
+    const bitmaps: FakeBitmap[] = [];
+    vi.stubGlobal("createImageBitmap", async () => {
+      const bm = fakeBitmap(16, 16);
+      bitmaps.push(bm);
+      return bm;
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const canvas = Object.assign(fakeCanvas(320, 400), {
+        width: 320,
+        height: 400,
+        style: {},
+        getContext: () => null,
+      }) as unknown as HTMLCanvasElement;
+      await expect(loadVrmModel(canvas, TEST_VRM, { forceWebGL: true })).rejects.toMatchObject({
+        name: "AvatarError",
+        code: "webgl",
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      expect(bitmaps.length).toBeGreaterThan(0);
+      expect(bitmaps.every((bm) => bm.closed === 1)).toBe(true);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+interface FakeBitmap extends ImageBitmap {
+  closed: number;
+}
+
+function fakeBitmap(width: number, height: number): FakeBitmap {
+  return {
+    width,
+    height,
+    closed: 0,
+    close() {
+      this.closed++;
+    },
+  } as FakeBitmap;
+}
+
+function fakeGpuDevice(options: { manualWorkDone?: boolean; failOnCopy?: number } = {}) {
+  const textures: (GpuTextureLike & { destroyed: boolean; usage: number })[] = [];
+  const copies: {
+    originY: number;
+    dstOriginY: number;
+    premultipliedAlpha: boolean;
+    width: number;
+    rows: number;
+  }[] = [];
+  const shaderModules: string[] = [];
+  const pipelines: string[] = [];
+  const passes: { targetMip: number; sourceMip: number; vertices: number }[] = [];
+  const workWaiters: (() => void)[] = [];
+  let submissions = 0;
+
+  const device: GpuDeviceLike = {
+    createTexture(desc) {
+      const tex = {
+        width: desc.size[0],
+        height: desc.size[1],
+        format: desc.format,
+        mipLevelCount: desc.mipLevelCount,
+        label: desc.label,
+        usage: desc.usage,
+        destroyed: false,
+        createView(viewDesc?: { readonly baseMipLevel?: number; readonly mipLevelCount?: number }) {
+          return {
+            baseMipLevel: viewDesc?.baseMipLevel ?? 0,
+            mipLevelCount: viewDesc?.mipLevelCount ?? 1,
+          };
+        },
+        destroy() {
+          this.destroyed = true;
+        },
+      };
+      textures.push(tex);
+      return tex;
+    },
+    createShaderModule(desc) {
+      shaderModules.push(desc.code);
+      return { code: desc.code };
+    },
+    createSampler() {
+      return { kind: "sampler" };
+    },
+    createRenderPipeline(desc) {
+      pipelines.push(desc.fragment.targets[0].format);
+      return { getBindGroupLayout: () => ({ kind: "layout" }) };
+    },
+    createBindGroup(desc) {
+      const viewEntry = desc.entries.find((e) => e.binding === 1);
+      const resource = viewEntry?.resource as { baseMipLevel: number } | undefined;
+      return { sourceMip: resource?.baseMipLevel ?? -1 };
+    },
+    createCommandEncoder() {
+      return {
+        beginRenderPass(desc) {
+          const targetMip = (desc.colorAttachments[0].view as { baseMipLevel: number })
+            .baseMipLevel;
+          let sourceMip = -1;
+          let vertices = 0;
+          return {
+            setPipeline() {},
+            setBindGroup(_index, group: { sourceMip: number }) {
+              sourceMip = group.sourceMip;
+            },
+            draw(count) {
+              vertices += count;
+            },
+            end() {
+              passes.push({ targetMip, sourceMip, vertices });
+            },
+          };
+        },
+        finish() {
+          return { kind: "cmd" };
+        },
+      };
+    },
+    queue: {
+      copyExternalImageToTexture(src, dst, size) {
+        if (options.failOnCopy !== undefined && copies.length === options.failOnCopy) {
+          throw new Error("GPU copy failed");
+        }
+        copies.push({
+          originY: src.origin[1],
+          dstOriginY: dst.origin[1],
+          premultipliedAlpha: dst.premultipliedAlpha,
+          width: size[0],
+          rows: size[1],
+        });
+      },
+      onSubmittedWorkDone() {
+        if (!options.manualWorkDone) return Promise.resolve();
+        return new Promise<void>((resolve) => {
+          workWaiters.push(resolve);
+        });
+      },
+      submit() {
+        submissions++;
+      },
+    },
+  };
+
+  return {
+    device,
+    textures,
+    copies,
+    shaderModules,
+    pipelines,
+    passes,
+    workWaiters,
+    get submissions() {
+      return submissions;
+    },
+  };
+}
+
+describe("gpu-textures", () => {
+  test("computes mip counts and 2 MiB horizontal strip slices", () => {
+    expect(UPLOAD_STRIP_BYTES).toBe(2 * 1024 * 1024);
+    expect(mipLevelsOf(1, 1)).toBe(1);
+    expect(mipLevelsOf(2048, 2048)).toBe(12);
+    expect(mipLevelsOf(4096, 512)).toBe(13);
+
+    // 2048px RGBA row = 8192 bytes -> 256 rows per 2 MiB strip.
+    expect(uploadStrips(2048 * 4, 600)).toEqual([
+      { y: 0, rows: 256 },
+      { y: 256, rows: 256 },
+      { y: 512, rows: 88 },
+    ]);
+    // Oversized single rows still make forward progress one row at a time.
+    expect(uploadStrips(UPLOAD_STRIP_BYTES + 4096, 2)).toEqual([
+      { y: 0, rows: 1 },
+      { y: 1, rows: 1 },
+    ]);
+  });
+
+  test("streams 2 MiB strips sequentially, closes ImageBitmaps once, and renders WGSL mipmaps", async () => {
+    const gpu = fakeGpuDevice({ manualWorkDone: true });
+    const uploader = createGpuTextures(gpu.device);
+    const bitmap = fakeBitmap(2048, 600);
+
+    const pending = uploader.upload(bitmap, {
+      srgb: true,
+      premultiplied: false,
+      mipmaps: true,
+      label: "BodyAtlas",
+    });
+
+    await Promise.resolve();
+    expect(gpu.copies).toEqual([
+      { originY: 0, dstOriginY: 0, premultipliedAlpha: false, width: 2048, rows: 256 },
+    ]);
+    expect(bitmap.closed).toBe(0);
+
+    gpu.workWaiters.shift()!();
+    await Promise.resolve();
+    expect(gpu.copies).toHaveLength(2);
+    expect(gpu.copies[1]).toEqual({
+      originY: 256,
+      dstOriginY: 256,
+      premultipliedAlpha: false,
+      width: 2048,
+      rows: 256,
+    });
+    expect(bitmap.closed).toBe(0);
+
+    gpu.workWaiters.shift()!();
+    await Promise.resolve();
+    expect(gpu.copies).toHaveLength(3);
+    expect(gpu.copies[2]).toEqual({
+      originY: 512,
+      dstOriginY: 512,
+      premultipliedAlpha: false,
+      width: 2048,
+      rows: 88,
+    });
+    expect(bitmap.closed).toBe(0);
+
+    gpu.workWaiters.shift()!();
+    const tex = await pending;
+    expect(bitmap.closed).toBe(1);
+    closeBitmapOnce(bitmap);
+    expect(bitmap.closed).toBe(1);
+
+    expect(tex).toMatchObject({
+      width: 2048,
+      height: 600,
+      format: "rgba8unorm-srgb",
+      mipLevelCount: 12,
+      label: "BodyAtlas",
+    });
+    expect(gpu.shaderModules).toHaveLength(1);
+    expect(gpu.shaderModules[0]).toContain("textureSample");
+    expect(gpu.pipelines).toEqual(["rgba8unorm-srgb"]);
+    expect(gpu.passes).toEqual(
+      Array.from({ length: 11 }, (_, i) => ({
+        targetMip: i + 1,
+        sourceMip: i,
+        vertices: 3,
+      })),
+    );
+    expect(gpu.submissions).toBe(1);
+
+    // Reuses the sRGB mip pipeline on subsequent uploads and destroys failed uploads cleanly.
+    const failing = fakeGpuDevice({ failOnCopy: 1 });
+    const failUploader = createGpuTextures(failing.device);
+    const badBitmap = fakeBitmap(2048, 400);
+    await expect(
+      failUploader.upload(badBitmap, { srgb: false, premultiplied: true, mipmaps: false }),
+    ).rejects.toThrow("GPU copy failed");
+    expect(failing.textures[0]?.destroyed).toBe(true);
+    expect(badBitmap.closed).toBe(1);
+  });
+
+  test("deduplicates shared scene texture sources, preserves per-slot transforms, and releases GPU textures", async () => {
+    const gpu = fakeGpuDevice();
+    const uploader = createGpuTextures(gpu.device);
+    const sharedBitmap = fakeBitmap(1024, 1024);
+
+    const base = new Texture(sharedBitmap);
+    base.flipY = false;
+    base.colorSpace = SRGBColorSpace;
+    base.generateMipmaps = true;
+
+    const slotA = base.clone();
+    slotA.wrapS = RepeatWrapping;
+    slotA.offset.set(0.25, 0.5);
+
+    const slotB = base.clone();
+    slotB.repeat.set(2, 3);
+
+    // Same decoded ImageBitmap sampled in linear space (e.g. packed roughness) uploads a second
+    // rgba8unorm texture and closes the bitmap only after the final pass.
+    const linearSlot = base.clone();
+    linearSlot.colorSpace = NoColorSpace;
+    linearSlot.generateMipmaps = false;
+
+    const mat1 = new MeshStandardMaterial({ map: slotA, roughnessMap: linearSlot });
+    const mat2 = new MeshBasicMaterial({ map: slotB });
+    const geom = new BoxGeometry(1, 1, 1);
+    const root = new Group();
+    root.add(new Mesh(geom, mat1), new Mesh(geom, mat2));
+
+    await adoptSceneTextures(uploader, root);
+
+    expect(gpu.textures).toHaveLength(2);
+    expect(gpu.textures.map((t) => [t.format, t.mipLevelCount])).toEqual([
+      ["rgba8unorm-srgb", 11],
+      ["rgba8unorm", 1],
+    ]);
+    expect(sharedBitmap.closed).toBe(1);
+
+    const adoptedA = mat1.map as unknown as UploadedTexture;
+    const adoptedB = mat2.map as unknown as UploadedTexture;
+    const adoptedLinear = mat1.roughnessMap as unknown as UploadedTexture;
+    expect(adoptedA).toBeInstanceOf(UploadedTexture);
+    expect(adoptedB).toBeInstanceOf(UploadedTexture);
+    expect(adoptedA).not.toBe(adoptedB);
+    expect(adoptedA.isExternalTexture).toBe(true);
+    expect(adoptedA.sourceTexture).toBe(adoptedB.sourceTexture);
+    expect(adoptedLinear.sourceTexture).not.toBe(adoptedA.sourceTexture);
+    expect(adoptedA.wrapS).toBe(RepeatWrapping);
+    expect([adoptedA.offset.x, adoptedA.offset.y]).toEqual([0.25, 0.5]);
+    expect([adoptedB.repeat.x, adoptedB.repeat.y]).toEqual([2, 3]);
+
+    expect(isWebGPUBackend({ backend: { isWebGPUBackend: true } })).toBe(true);
+    expect(isWebGPUBackend({ backend: {} })).toBe(false);
+    expect(gpuDeviceOf({ backend: { isWebGPUBackend: true, device: gpu.device } })).toBe(
+      gpu.device,
+    );
+    expect(gpuDeviceOf({ backend: {} })).toBeNull();
+
+    releaseSceneTextures(root);
+    expect(gpu.textures.slice(0, 2).every((t) => t.destroyed)).toBe(true);
+    const submissionsAfterRelease = gpu.submissions;
+    releaseSceneTextures(root);
+    expect(gpu.submissions).toBe(submissionsAfterRelease);
+    geom.dispose();
+    mat1.dispose();
+    mat2.dispose();
   });
 });

@@ -3,8 +3,10 @@
 import type { Bounds, View } from "../framing.ts";
 import { composeParameterOverrides } from "../holds.ts";
 import {
+  AvatarError,
   type AvatarModel,
   avatarErrorOf,
+  type CanvasSurface,
   type ModelInventory,
   type ModelOutfitLike,
   type ParameterHold,
@@ -20,7 +22,7 @@ import {
 
 /** Loads a .p2lrt model to draw on `canvas`, with the vendored runtime unless given another. */
 export async function loadPsd2liveModel(
-  canvas: HTMLCanvasElement,
+  canvas: CanvasSurface,
   bytes: Uint8Array,
   o: {
     readonly runtime?: Psd2liveRuntimeSource;
@@ -62,6 +64,7 @@ export class Psd2liveModel implements AvatarModel {
   readonly #playing = new Map<number, Playing>();
   /** Each pose group's entry as loaded, which taking an outfit off shows again. */
   readonly #poses: readonly number[];
+  readonly #trapHandlers = new Set<(error: AvatarError) => void>();
   #worn: ModelOutfitLike | null = null;
   #holds: readonly ParameterHold[] = [];
   /** What the runtime's override layer holds, by parameter id: a value and its weight. */
@@ -73,6 +76,7 @@ export class Psd2liveModel implements AvatarModel {
     this.#renderer = renderer;
     this.inventory = rig.inventory();
     this.#poses = this.inventory.poseGroups.map((_, group) => rig.poseShown(group));
+    this.#renderer.bindOnLost?.(() => this.#notifyLost());
   }
 
   setExpressions(ids: readonly string[]): void {
@@ -205,6 +209,11 @@ export class Psd2liveModel implements AvatarModel {
     return this.#run(() => this.rig.bounds(area));
   }
 
+  setViewport(width: number, height: number): void {
+    if (this.#disposed) return;
+    this.#renderer.setViewport?.(width, height);
+  }
+
   update(dt: number): void {
     if (this.#disposed) return;
     this.#run(() => {
@@ -246,9 +255,15 @@ export class Psd2liveModel implements AvatarModel {
     return this.#run(() => this.#renderer.alphaAt(clientX, clientY));
   }
 
+  onTrap(handler: (error: AvatarError) => void): void {
+    if (this.#disposed) return;
+    this.#trapHandlers.add(handler);
+  }
+
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
+    this.#trapHandlers.clear();
     // After a trap the runtime may trap again freeing the rig; its instance goes with the model.
     try {
       this.#renderer.dispose();
@@ -256,6 +271,12 @@ export class Psd2liveModel implements AvatarModel {
     try {
       this.rig.dispose();
     } catch {}
+  }
+
+  #notifyLost(): void {
+    if (this.#disposed) return;
+    const error = new AvatarError("lost", "The WebGL context was lost");
+    for (const handler of [...this.#trapHandlers]) handler(error);
   }
 
   #override(): void {

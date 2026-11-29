@@ -186,10 +186,14 @@ type BundleTarget =
       readonly outDir: string;
     };
 
+const WORKER_ENTRY_TS_URL =
+  /new\s+URL\(\s*(["'])\.\/worker-entry\.ts\1\s*,\s*import\.meta\.url\s*\)/g;
+
 /**
  * Bundles `.` and `./react` for browsers and Node ESM, and code-splits `./avatar` into `index.js`,
- * `shared.js`, and a lazy `vrm.js` chunk so PSD2Live-only consumers never load Three.js while both
- * avatar chunks share one `AvatarError` constructor. Rejects any third-party package inlined by mistake.
+ * `worker-entry.js`, `shared.js`, and a lazy `vrm.js` chunk so PSD2Live-only consumers never load
+ * Three.js while the avatar chunks share one `AvatarError` constructor. Rejects any third-party
+ * package inlined by mistake.
  */
 async function bundle(root: string): Promise<void> {
   const targets: readonly BundleTarget[] = [
@@ -225,6 +229,7 @@ async function bundle(root: string): Promise<void> {
       kind: "avatar",
       entries: {
         index: join(HERE, "src/avatar/index.ts"),
+        "worker-entry": join(HERE, "src/avatar/worker-entry.ts"),
         vrm: join(HERE, "src/avatar/vrm/model.ts"),
       },
       outDir: join(root, "dist/avatar"),
@@ -276,6 +281,16 @@ async function bundle(root: string): Promise<void> {
         moduleIds = chunks.flatMap((chunk) => (chunk.type === "chunk" ? chunk.moduleIds : []));
       } finally {
         await build.close();
+      }
+      if (target.kind === "avatar") {
+        for (const file of walkFiles(target.outDir, ".js")) {
+          const text = readFileSync(file, "utf8");
+          const rewritten = text.replace(
+            WORKER_ENTRY_TS_URL,
+            'new URL("./worker-entry.js", import.meta.url)',
+          );
+          if (rewritten !== text) writeFileSync(file, rewritten);
+        }
       }
       const inlined = moduleIds
         .map((id) => owningPackage(id))
