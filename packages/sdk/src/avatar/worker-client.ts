@@ -319,6 +319,7 @@ class WorkerAvatarModel implements AvatarModel {
     this.#settlePending();
     if (wasActive) {
       this.#host.activeModel = null;
+      this.#host.hasWorkerModel = false;
       this.#host.post({ type: "disposeModel" });
     }
   }
@@ -503,6 +504,7 @@ class CanvasWorkerHost {
   nextId = 1;
   activeLoadId = 0;
   activeModel: WorkerAvatarModel | null = null;
+  hasWorkerModel = false;
   readonly pendingLoads = new Map<number, PendingLoad>();
   terminated = false;
 
@@ -548,8 +550,10 @@ class CanvasWorkerHost {
           viewport,
         };
         try {
+          this.hasWorkerModel = true;
           this.post(msg, [payload.buffer]);
         } catch (error) {
+          this.hasWorkerModel = false;
           if (!this.pendingLoads.delete(id)) return;
           reject(avatarErrorOf(error, "runtime"));
         }
@@ -592,10 +596,14 @@ class CanvasWorkerHost {
   }
 
   #resetActive(reason: string): void {
+    const needDispose = this.activeModel !== null || this.hasWorkerModel;
+    this.hasWorkerModel = false;
     if (this.activeModel !== null) {
       const prev = this.activeModel;
       this.activeModel = null;
       prev.detachFromWorker();
+    }
+    if (needDispose) {
       this.post({ type: "disposeModel" });
     }
     for (const waiter of this.pendingLoads.values()) {
@@ -640,6 +648,7 @@ class CanvasWorkerHost {
         break;
       }
       case "loadFailed": {
+        if (msg.id === this.activeLoadId) this.hasWorkerModel = false;
         const waiter = this.pendingLoads.get(msg.id);
         this.pendingLoads.delete(msg.id);
         waiter?.reject(new AvatarError(msg.code, msg.message));
@@ -654,6 +663,7 @@ class CanvasWorkerHost {
         break;
       }
       case "trap": {
+        this.hasWorkerModel = false;
         const model = this.activeModel;
         this.activeModel = null;
         model?.handleTrap(new AvatarError(msg.code, msg.message));

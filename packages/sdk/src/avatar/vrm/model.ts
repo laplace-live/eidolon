@@ -11,6 +11,7 @@ import {
   type BufferAttribute,
   DirectionalLight,
   DoubleSide,
+  InstancedMesh,
   type InterleavedBufferAttribute,
   LoopOnce,
   LoopRepeat,
@@ -430,6 +431,7 @@ interface BoundMeshEntry {
   readonly posArray: ArrayLike<number> | null;
   readonly count: number;
   readonly skinned: SkinnedMesh | null;
+  readonly instanced: InstancedMesh | null;
   readonly skeletonCache: SkeletonBoundsCache | null;
   readonly skinIndex: BufferAttribute | InterleavedBufferAttribute | null;
   readonly skinWeight: BufferAttribute | InterleavedBufferAttribute | null;
@@ -1248,6 +1250,7 @@ export class VrmModel implements AvatarModel {
           ? (pos.array as ArrayLike<number>)
           : null;
       const skinned = node instanceof SkinnedMesh && node.skeleton ? node : null;
+      const instanced = skinned === null && node instanceof InstancedMesh ? node : null;
       const skeletonCache = skinned ? ensureSkeleton(skinned.skeleton) : null;
       const skinIndex = skinned ? (node.geometry.getAttribute("skinIndex") ?? null) : null;
       const skinWeight = skinned ? (node.geometry.getAttribute("skinWeight") ?? null) : null;
@@ -1406,6 +1409,7 @@ export class VrmModel implements AvatarModel {
         posArray,
         count: pos.count,
         skinned,
+        instanced,
         skeletonCache,
         skinIndex,
         skinWeight,
@@ -1588,6 +1592,31 @@ export class VrmModel implements AvatarModel {
       const outline = this.#activeOutlineFactors(entry.mesh);
 
       if (entry.isStaticMesh) {
+        if (entry.instanced !== null) {
+          const instanceCount = entry.instanced.count;
+          for (let inst = 0; inst < instanceCount; inst++) {
+            entry.instanced.getMatrixAt(inst, this.#scratchBindMat);
+            this.#scratchMat.multiplyMatrices(entry.mesh.matrixWorld, this.#scratchBindMat);
+            this.#scratchBox.copy(entry.morphedLocalBox).applyMatrix4(this.#scratchMat);
+            this.#scratchBox.expandByScalar(1e-4);
+            entry.cullBox.union(this.#scratchBox);
+            if (outline.world > 0 || outline.screen > 0) {
+              const scale =
+                spectralNormBound3x3(
+                  this.#scratchNormalMat.getNormalMatrix(this.#scratchMat).elements,
+                ) * spectralNormBound4x4Linear(this.#scratchMat.elements);
+              const screenScaled = outline.screen * scale;
+              if (screenScaled > entry.screenOutlineScaledFactor) {
+                entry.screenOutlineScaledFactor = screenScaled;
+              }
+              this.#scratchBox.expandByScalar(outline.world * scale);
+            }
+            this.#alphaCharWorldBox.union(this.#scratchBox);
+          }
+          if (entry.screenOutlineScaledFactor > 0) this.#hasScreenOutlineCullMesh = true;
+          if (!entry.cullBox.isEmpty()) this.#cullCharWorldBox.union(entry.cullBox);
+          continue;
+        }
         entry.cullBox.copy(entry.morphedLocalBox);
         entry.cullBox.applyMatrix4(entry.mesh.matrixWorld);
         entry.cullBox.expandByScalar(1e-4);
@@ -1811,6 +1840,19 @@ export class VrmModel implements AvatarModel {
       if (!(clipScale > 1e-6)) return true;
       for (const entry of this.#boundMeshes) {
         if (entry.screenOutlineScaledFactor <= 0 || !this.#isMeshVisible(entry.mesh)) continue;
+        if (entry.instanced !== null) {
+          for (let inst = 0; inst < entry.instanced.count; inst++) {
+            entry.instanced.getMatrixAt(inst, this.#scratchBindMat);
+            this.#scratchMat
+              .multiplyMatrices(entry.mesh.matrixWorld, this.#scratchBindMat)
+              .premultiply(this.#camera.matrixWorldInverse);
+            this.#scratchBox.copy(entry.morphedLocalBox).applyMatrix4(this.#scratchMat);
+            const maxDepth = Math.max(0, -this.#scratchBox.min.z);
+            const entryPad = (entry.screenOutlineScaledFactor * maxDepth) / clipScale;
+            if (entryPad > pad) pad = entryPad;
+          }
+          continue;
+        }
         this.#scratchMat.multiplyMatrices(this.#camera.matrixWorldInverse, entry.mesh.matrixWorld);
         this.#scratchBox.copy(entry.morphedLocalBox).applyMatrix4(this.#scratchMat);
         const maxDepth = Math.max(0, -this.#scratchBox.min.z);
@@ -1998,6 +2040,29 @@ export class VrmModel implements AvatarModel {
     return out;
   }
 
+  #transformStaticVertices(entry: BoundMeshEntry, worldMat: Matrix4): Float32Array {
+    const needed = entry.count * 3;
+    if (this.#skinnedScratch.length < needed) {
+      this.#skinnedScratch = new Float32Array(needed);
+    }
+    const out = this.#skinnedScratch;
+    const point = this.#scratchVec;
+    const activeMorphs = this.#activePositionMorphs(entry);
+    const hasMorphs = activeMorphs.length > 0;
+    const relative = entry.mesh.geometry.morphTargetsRelative;
+    const { pos, count } = entry;
+    for (let i = 0; i < count; i++) {
+      point.fromBufferAttribute(pos, i);
+      if (hasMorphs) this.#applyActiveMorphsToPoint(point, activeMorphs, relative, i);
+      point.applyMatrix4(worldMat);
+      const dst = i * 3;
+      out[dst] = point.x;
+      out[dst + 1] = point.y;
+      out[dst + 2] = point.z;
+    }
+    return out;
+  }
+
   #raycastClosestY(): number | null {
     const ray = this.#raycaster.ray;
     const nearSq = this.#raycaster.near * this.#raycaster.near;
@@ -2017,11 +2082,11 @@ export class VrmModel implements AvatarModel {
       start: number,
       end: number,
       mat: Material | undefined,
-      flipStatic: boolean,
+      flipWinding: boolean,
     ): void => {
       if (!mat || isMaterialFadedOut(mat)) return;
       const doubleSide = mat.side === DoubleSide;
-      const reverse = !doubleSide && (mat.side === BackSide) !== flipStatic;
+      const reverse = !doubleSide && (mat.side === BackSide) !== flipWinding;
       for (let t = start; t + 2 < end; t += 3) {
         const i0 = (idxArr ? idxArr[t]! : t) * 3;
         const i1 = (idxArr ? idxArr[t + 1]! : t + 1) * 3;
@@ -2041,6 +2106,33 @@ export class VrmModel implements AvatarModel {
       }
     };
 
+    const testMeshTriangles = (
+      entry: BoundMeshEntry,
+      verts: Float32Array,
+      rawMat: Material | Material[],
+      flipWinding: boolean,
+    ): void => {
+      const geom = entry.mesh.geometry;
+      const idxArr = geom.index ? (geom.index.array as ArrayLike<number>) : null;
+      const total = idxArr ? idxArr.length : entry.count;
+      if (Array.isArray(rawMat) && geom.groups.length > 0) {
+        for (const group of geom.groups) {
+          const groupStart = Math.max(0, group.start);
+          const groupEnd = Math.min(total, group.start + group.count);
+          testRange(
+            verts,
+            idxArr,
+            groupStart,
+            groupEnd,
+            rawMat[group.materialIndex ?? 0],
+            flipWinding,
+          );
+        }
+      } else {
+        testRange(verts, idxArr, 0, total, Array.isArray(rawMat) ? rawMat[0] : rawMat, flipWinding);
+      }
+    };
+
     for (const entry of this.#boundMeshes) {
       if (!this.#isMeshVisible(entry.mesh)) continue;
       if (!entry.cullUnbounded && (entry.cullBox.isEmpty() || !ray.intersectsBox(entry.cullBox))) {
@@ -2053,28 +2145,25 @@ export class VrmModel implements AvatarModel {
         continue;
       }
 
-      const verts = this.#skinMeshVertices(entry);
-      const geom = entry.mesh.geometry;
-      const idxArr = geom.index ? (geom.index.array as ArrayLike<number>) : null;
-      const total = idxArr ? idxArr.length : entry.count;
-      const flipStatic = entry.skinned === null && entry.mesh.matrixWorld.determinant() < 0;
-
-      if (Array.isArray(rawMat) && geom.groups.length > 0) {
-        for (const group of geom.groups) {
-          const groupStart = Math.max(0, group.start);
-          const groupEnd = Math.min(total, group.start + group.count);
-          testRange(
-            verts,
-            idxArr,
-            groupStart,
-            groupEnd,
-            rawMat[group.materialIndex ?? 0],
-            flipStatic,
-          );
+      if (entry.instanced !== null) {
+        for (let inst = 0; inst < entry.instanced.count; inst++) {
+          entry.instanced.getMatrixAt(inst, this.#scratchBindMat);
+          this.#scratchMat.multiplyMatrices(entry.mesh.matrixWorld, this.#scratchBindMat);
+          this.#scratchBox
+            .copy(entry.morphedLocalBox)
+            .applyMatrix4(this.#scratchMat)
+            .expandByScalar(1e-4);
+          if (!ray.intersectsBox(this.#scratchBox)) continue;
+          const verts = this.#transformStaticVertices(entry, this.#scratchMat);
+          testMeshTriangles(entry, verts, rawMat, this.#scratchMat.determinant() < 0);
         }
-      } else {
-        testRange(verts, idxArr, 0, total, Array.isArray(rawMat) ? rawMat[0] : rawMat, flipStatic);
+        continue;
       }
+
+      const verts = this.#skinMeshVertices(entry);
+      // Matches Three.js WebGPU/WebGL pipeline frontFaceCW (object.isMesh && matrixWorld.determinantAffine() < 0).
+      const flipWinding = entry.mesh.matrixWorld.determinant() < 0;
+      testMeshTriangles(entry, verts, rawMat, flipWinding);
     }
 
     return closestDistSq < Infinity ? closestY : null;
@@ -2092,7 +2181,12 @@ export class VrmModel implements AvatarModel {
 
     let totalVertices = 0;
     for (const entry of this.#boundMeshes) {
-      if (this.#isMeshVisible(entry.mesh)) totalVertices += entry.count;
+      if (!this.#isMeshVisible(entry.mesh)) continue;
+      if (entry.instanced !== null) {
+        totalVertices += entry.count * Math.max(0, entry.instanced.count);
+      } else {
+        totalVertices += entry.count;
+      }
     }
     if (totalVertices === 0) {
       return { charBox: null, headBox: null, headCenter: null };
@@ -2128,10 +2222,15 @@ export class VrmModel implements AvatarModel {
       activeMorphs: readonly ActivePositionMorph[],
       relative: boolean,
       i: number,
+      instanceWorldMat: Matrix4 | null,
     ): void => {
       point.fromBufferAttribute(entry.pos, i);
       if (activeMorphs.length > 0) {
         this.#applyActiveMorphsToPoint(point, activeMorphs, relative, i);
+      }
+      if (instanceWorldMat !== null) {
+        point.applyMatrix4(instanceWorldMat);
+        return;
       }
       const { skinned, skeletonCache, skinIndex, skinWeight } = entry;
       if (skinned && skeletonCache && skinIndex && skinWeight) {
@@ -2168,23 +2267,44 @@ export class VrmModel implements AvatarModel {
       const activeMorphs = this.#activePositionMorphs(entry);
       const relative = entry.mesh.geometry.morphTargetsRelative;
       const step = Math.max(1, Math.min(Math.max(1, Math.floor(entry.count / 16)), globalStep));
+      if (entry.instanced !== null) {
+        for (let inst = 0; inst < entry.instanced.count; inst++) {
+          entry.instanced.getMatrixAt(inst, this.#scratchBindMat);
+          this.#scratchMat.multiplyMatrices(entry.mesh.matrixWorld, this.#scratchBindMat);
+          let lastVisited = -1;
+          for (let i = 0; i < entry.count; i += step) {
+            transformVertex(entry, activeMorphs, relative, i, this.#scratchMat);
+            charMin.min(point);
+            charMax.max(point);
+            anyChar = true;
+            lastVisited = i;
+          }
+          if (entry.count > 1 && lastVisited !== entry.count - 1) {
+            transformVertex(entry, activeMorphs, relative, entry.count - 1, this.#scratchMat);
+            charMin.min(point);
+            charMax.max(point);
+            anyChar = true;
+          }
+        }
+        continue;
+      }
       let lastVisited = -1;
       for (let i = 0; i < entry.count; i += step) {
-        transformVertex(entry, activeMorphs, relative, i);
+        transformVertex(entry, activeMorphs, relative, i, null);
         charMin.min(point);
         charMax.max(point);
         anyChar = true;
         lastVisited = i;
       }
       if (entry.count > 1 && lastVisited !== entry.count - 1) {
-        transformVertex(entry, activeMorphs, relative, entry.count - 1);
+        transformVertex(entry, activeMorphs, relative, entry.count - 1, null);
         charMin.min(point);
         charMax.max(point);
         anyChar = true;
       }
       if (includeHead && headCenter !== null && entry.headSampleIndices.length > 0) {
         for (let s = 0; s < entry.headSampleIndices.length; s++) {
-          transformVertex(entry, activeMorphs, relative, entry.headSampleIndices[s]!);
+          transformVertex(entry, activeMorphs, relative, entry.headSampleIndices[s]!, null);
           charMin.min(point);
           charMax.max(point);
           anyChar = true;
