@@ -27,10 +27,43 @@ const mod = (name: string, hash: string, extra: Partial<UiMod> = {}): UiMod => (
   ...extra,
 });
 
-/** Resolves once every load in flight has settled. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** Resolves once no load is in flight: each mod wanted has run or failed. */
+async function settle(): Promise<void> {
+  await vi.waitFor(() => expect(modsView().loading).toEqual([]), { timeout: 5000, interval: 5 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** The page's head as mods.ts uses it, which Node hasn't: the mods' style elements, in order. */
+class FakeStyle {
+  readonly dataset: Record<string, string> = {};
+  textContent = "";
+  remove(): void {
+    const at = head.indexOf(this);
+    if (at !== -1) head.splice(at, 1);
+  }
+}
+let head: FakeStyle[] = [];
+const fakeDocument = {
+  createElement: () => new FakeStyle(),
+  head: {
+    querySelectorAll: () => [...head],
+    insertBefore(element: FakeStyle, before: FakeStyle | null) {
+      element.remove();
+      const at = before === null ? -1 : head.indexOf(before);
+      if (at === -1) head.push(element);
+      else head.splice(at, 0, element);
+    },
+    append(element: FakeStyle) {
+      element.remove();
+      head.push(element);
+    },
+  },
+};
+const styles = () => head.map((each) => `${each.dataset.mod}: ${each.textContent}`);
 
 beforeEach(() => {
+  head = [];
+  vi.stubGlobal("document", fakeDocument);
   sources = {};
   reports = [];
   failures = [];
@@ -63,6 +96,7 @@ beforeEach(() => {
 afterEach(() => {
   stopMods();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("syncMods", () => {
@@ -163,6 +197,90 @@ describe("syncMods", () => {
     await settle();
     expect(reports).toHaveLength(2);
     expect(failures).toHaveLength(2);
+  });
+
+  test("stops a setup that ends after its mod was turned off and on again", async () => {
+    const g = globalThis as { gate?: Promise<void>; open?: () => void; setups?: number };
+    const stopped: string[] = [];
+    (globalThis as { stopped?: string[] }).stopped = stopped;
+    g.setups = 0;
+    g.gate = new Promise((resolve) => {
+      g.open = resolve;
+    });
+    sources.slow = `export default async function setup(app) {
+      const n = ++globalThis.setups;
+      app.page({ id: "run-" + n, title: "Run " + n, render: () => null });
+      if (n === 1) await globalThis.gate;
+      return () => globalThis.stopped.push("cleanup " + n);
+    }`;
+    const on = [mod("slow", "a".repeat(64))];
+    syncMods(on, null, true);
+    await vi.waitFor(() => expect(g.setups).toBe(1));
+    syncMods([mod("slow", "a".repeat(64), { on: false })], null, true);
+    syncMods(on, null, true);
+    await settle();
+    expect(g.setups).toBe(2);
+    // The first setup ends last, at the same hash: it was turned off, so it stops.
+    g.open?.();
+    await vi.waitFor(() => expect(stopped).toEqual(["cleanup 1"]));
+    expect(modsView().pages.map((page) => page.title)).toEqual(["Run 2"]);
+  });
+
+  test("loads a mod again when the list comes again after its main.js couldn't be fetched", async () => {
+    sources.clock = `export default (app) => app.page({ id: "time", title: "Time", render: () => null });`;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const list = [mod("clock", "a".repeat(64))];
+    syncMods(list, null, true);
+    await settle();
+    expect(modsView().pages).toEqual([]);
+    // Not the mod's doing: nothing is reported, or shown.
+    expect(failures).toEqual([]);
+    expect(reports).toEqual([]);
+    // The stream connects again, and sends the list it sent before.
+    syncMods(list, null, true);
+    await settle();
+    expect(modsView().pages.map((page) => page.title)).toEqual(["Time"]);
+  });
+
+  test("runs at once what a stopped mod hands onStop, and adds none of its styles", async () => {
+    const stopped: string[] = [];
+    const g = globalThis as { later?: () => void; stopped?: string[] };
+    g.stopped = stopped;
+    sources.late = `export default function setup(app) {
+      app.style(".a { color: red }");
+      globalThis.later = () => {
+        app.style(".b { color: blue }");
+        app.onStop(() => globalThis.stopped.push("late"));
+      };
+    }`;
+    syncMods([mod("late", "a".repeat(64))], null, true);
+    await settle();
+    expect(styles()).toEqual(["late: .a { color: red }"]);
+    syncMods([mod("late", "a".repeat(64), { on: false })], null, true);
+    expect(styles()).toEqual([]);
+    g.later?.();
+    expect(styles()).toEqual([]);
+    expect(stopped).toEqual(["late"]);
+  });
+
+  test("keeps mods' styles in mods.json's order, whichever loads first, and as it changes", async () => {
+    const g = globalThis as { gate?: Promise<void>; open?: () => void };
+    g.gate = new Promise((resolve) => {
+      g.open = resolve;
+    });
+    sources.base = `export default async function setup(app) {
+      await globalThis.gate;
+      app.style(".x { color: red }");
+    }`;
+    sources.over = `export default (app) => app.style(".x { color: blue }");`;
+    syncMods([mod("base", "a".repeat(64)), mod("over", "b".repeat(64))], null, true);
+    await vi.waitFor(() => expect(styles()).toEqual(["over: .x { color: blue }"]));
+    g.open?.();
+    await settle();
+    expect(styles()).toEqual(["base: .x { color: red }", "over: .x { color: blue }"]);
+    syncMods([mod("over", "b".repeat(64)), mod("base", "a".repeat(64))], null, true);
+    expect(styles()).toEqual(["over: .x { color: blue }", "base: .x { color: red }"]);
   });
 
   test("leaves out a mod with no main.js to load", async () => {

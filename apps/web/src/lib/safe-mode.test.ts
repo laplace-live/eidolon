@@ -1,5 +1,9 @@
-import { describe, expect, test } from "vitest";
-import { safeMode, takeSafeMode } from "./safe-mode";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { reloadInSafeMode, safeMode, takeSafeMode } from "./safe-mode";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function memory(): Pick<Storage, "getItem" | "setItem"> & { readonly items: Map<string, string> } {
   const items = new Map<string, string>();
@@ -58,4 +62,16 @@ describe("takeSafeMode", () => {
     expect(takeSafeMode({ pathname: "/", search: "", hash: "" }, history(), refusing)).toBe(false);
     expect(takeSafeMode({ pathname: "/", search: "?safe", hash: "" }, history(), null)).toBe(true);
   });
+});
+
+test("reloadInSafeMode loads this page with ?safe in place of this entry", () => {
+  const location = {
+    href: "http://127.0.0.1:5173/chats/1?x=1#m",
+    assign: vi.fn(),
+    replace: vi.fn(),
+  };
+  vi.stubGlobal("window", { location });
+  reloadInSafeMode();
+  expect(location.replace).toHaveBeenCalledWith("http://127.0.0.1:5173/chats/1?x=1&safe=#m");
+  expect(location.assign).not.toHaveBeenCalled();
 });

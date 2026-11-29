@@ -42,7 +42,8 @@ section on Home or CSS beyond the colors is a mod's: the ui-mod skill.
        an alpha after `/` (`oklch(1 0 0 / 10%)`), and `var(--token)` for another token's color.
    - **Layout**, with the names `eidolon layout` lists:
      - `start`, the page the app opens on and its logo leads to: `home` (its default), `call`,
-       `chats`, `studio`, `tasks`, `jobs`, `usage` or `settings`. Home stays on the sidebar.
+       `chats`, `studio`, `tasks`, `jobs`, `usage` or `settings`. The sidebar keeps Home unless
+       `sidebar.hidden` leaves it out.
      - `sidebar.order`, the pages to list first, top to bottom; the rest keep their order after
        them. Only the pages move: New Chat stays above them and the chats below.
      - `sidebar.hidden`, what the sidebar leaves out: pages, `new-chat` or `chats`. Settings always

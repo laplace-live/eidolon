@@ -245,8 +245,9 @@ type Lexeme =
   | { readonly kind: "ident" | "function" | "hash"; readonly value: string }
   | { readonly kind: "(" | ")" | "," | "/" };
 
+// Case-insensitive, as CSS reads colors, but for the --names var() takes, which are not.
 const LEXEME =
-  /\s*(?:(?<number>[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(?<unit>%|deg|grad|rad|turn)?|(?<fn>[a-z][a-z0-9-]*)\(|(?<ident>-{0,2}[a-z][a-z0-9-]*)|(?<hash>#[0-9a-z]+)|(?<punct>[(),/]))/y;
+  /\s*(?:(?<number>[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(?<unit>%|deg|grad|rad|turn)?|(?<fn>[a-z][a-z0-9-]*)\(|(?<ident>-{0,2}[a-z][a-z0-9-]*)|(?<hash>#[0-9a-z]+)|(?<punct>[(),/]))/iy;
 
 class Unreadable extends Error {
   override readonly name = "Unreadable";
@@ -265,13 +266,15 @@ function lex(text: string): { lexemes: Lexeme[]; stuck: string | null } {
       return { lexemes, stuck: `a color can't hold ${JSON.stringify(text.slice(at).trim()[0])}` };
     }
     if (groups.number !== undefined) {
-      lexemes.push({ kind: "number", value: Number(groups.number), unit: groups.unit ?? "" });
+      const unit = (groups.unit ?? "").toLowerCase();
+      lexemes.push({ kind: "number", value: Number(groups.number), unit });
     } else if (groups.fn !== undefined) {
-      lexemes.push({ kind: "function", value: groups.fn });
+      lexemes.push({ kind: "function", value: groups.fn.toLowerCase() });
     } else if (groups.ident !== undefined) {
-      lexemes.push({ kind: "ident", value: groups.ident });
+      const ident = groups.ident;
+      lexemes.push({ kind: "ident", value: ident.startsWith("--") ? ident : ident.toLowerCase() });
     } else if (groups.hash !== undefined) {
-      lexemes.push({ kind: "hash", value: groups.hash });
+      lexemes.push({ kind: "hash", value: groups.hash.toLowerCase() });
     } else {
       lexemes.push({ kind: groups.punct as "(" | ")" | "," | "/" });
     }
@@ -339,7 +342,8 @@ class ColorReader {
     }
     if (next?.kind !== "function") throw new Unreadable(`write ${COLOR_FORMS}`);
     const name = next.value;
-    const example = EXAMPLES[name];
+    // Its own names alone: "constructor(" is no function a color takes.
+    const example = Object.hasOwn(EXAMPLES, name) ? EXAMPLES[name] : undefined;
     if (example === undefined) {
       throw new Unreadable(`${name}() isn't one this file takes: write ${COLOR_FORMS}`);
     }
@@ -440,7 +444,7 @@ function readColor(value: string): { refs: ReadonlySet<string> } | { problem: st
     return { problem: `is over ${MAX_VALUE_CHARS} characters` };
   }
   try {
-    const reader = new ColorReader(value.toLowerCase());
+    const reader = new ColorReader(value);
     reader.color();
     reader.end();
     return { refs: reader.refs };

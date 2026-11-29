@@ -54,9 +54,12 @@ export function leaveSafeMode(): void {
   window.location.reload();
 }
 
-/** This tab again in safe mode: the address it has, with ?safe. */
+/**
+ * This tab again in safe mode: the address it has, with ?safe, in place of this one in its history,
+ * since the load takes ?safe out again and Back would come to the same page.
+ */
 export function reloadInSafeMode(): void {
   const url = new URL(window.location.href);
   url.searchParams.set("safe", "");
-  window.location.assign(url.toString());
+  window.location.replace(url.toString());
 }

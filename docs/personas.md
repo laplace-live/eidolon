@@ -67,8 +67,10 @@ server at a time ([desktop.md](desktop.md#attaching-to-a-server-already-on-the-d
                         is saved; ui/AGENTS.md, written at each start, says how (web-app.md)
   ui/layout.json        the page the app opens on, and the sidebar's pages, their order and which
                         show, applied the same way
-  ui/mods/<name>/       a mod, main.js, which the app's pages run while ui/mods.json turns it on, and
-                        main.error, what a page found wrong with it; eidolon.d.ts beside them
+  ui/mods.json          the mods the app's pages run, in the order they load
+  ui/mods/<name>/       a mod, main.js, which the app's pages run while ui/mods.json turns it on;
+                        main.error, what a page found wrong with it; origin.json, the GitHub folder
+                        and commit one someone shared came from; eidolon.d.ts beside them
 ```
 
 ## A persona's sources

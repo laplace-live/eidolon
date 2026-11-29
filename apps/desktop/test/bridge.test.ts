@@ -44,6 +44,7 @@ import {
   pageAt,
   permissionRequestResultOf,
   permissionsStateOf,
+  safeModeUrl,
   updateCheckOutcomeOf,
   updateStateOf,
   versionsOf,
@@ -84,6 +85,13 @@ function fakeIpc(answers: unknown[] = []) {
   };
   return { ipc, sent, invoked, deliver };
 }
+
+test("safeModeUrl keeps the page, and adds ?safe", () => {
+  expect(safeModeUrl("eidolon-app://app/")).toBe("eidolon-app://app/?safe=");
+  expect(safeModeUrl("eidolon-app://app/chats/c1?tab=files#end")).toBe(
+    "eidolon-app://app/chats/c1?tab=files&safe=#end",
+  );
+});
 
 describe("pageAt", () => {
   test("names the app's page and the shell's by scheme and host, whatever the path", () => {

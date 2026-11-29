@@ -167,9 +167,9 @@ describe("set", () => {
     writeFileSync(FILE(), "{");
     const { code, err } = await layout("set", "start=call");
     expect(code).toBe(1);
-    expect(err).toMatch(
-      new RegExp(`^laplace-layout: ${FILE()} doesn't check out, so it was left as it is:\n`),
-    );
+    expect(
+      err.startsWith(`laplace-layout: ${FILE()} doesn't check out, so it was left as it is:\n`),
+    ).toBe(true);
     expect(err).toContain("Fix it, or start over with `eidolon layout reset`.\n");
     expect(readFileSync(FILE(), "utf8")).toBe("{");
   });

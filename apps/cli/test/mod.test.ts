@@ -119,6 +119,25 @@ describe("new and add", () => {
     expect(existsSync(join(MODS(), "notes", "main.error"))).toBe(false);
   });
 
+  test("new --on lists a mod once, though mods.json still had it after its folder went", async () => {
+    mkdirSync(uiDir(), { recursive: true });
+    writeFileSync(ON(), JSON.stringify({ on: ["clock"] }));
+    expect(await mod("new", "clock", "--on")).toEqual({
+      code: 0,
+      out: `Wrote ${MAIN("clock")}: the app's open windows run it now.\n`,
+      err: "",
+    });
+    expect(onList()).toEqual({ on: ["clock"] });
+  });
+
+  test("--json says whether the mod is on, not whether --on was passed", async () => {
+    await mod("add", "notes", file(SOURCE), "--on");
+    const again = JSON.parse((await mod("add", "notes", file(SOURCE), "--json")).out) as {
+      on: boolean;
+    };
+    expect(again.on).toBe(true);
+  });
+
   test("add refuses a file it can't read or one too big, and a name it can't take", async () => {
     const { code, err } = await mod("add", "Notes", file(" ".repeat(MAX_MOD_BYTES + 1)));
     expect(code).toBe(2);

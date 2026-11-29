@@ -40,8 +40,9 @@ describe("followUi", () => {
     expect(fetch.mock.calls[0]?.[0]).toBe("/api/local/ui/live");
   });
 
-  test("stops when its signal aborts", async () => {
+  test("stops when its signal aborts, without waiting out a retry first", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(lines([NOTHING]));
+    const timers = vi.spyOn(globalThis, "setTimeout");
     const controller = new AbortController();
     const seen: UiState[] = [];
     await followUi(controller.signal, (state) => {
@@ -49,5 +50,7 @@ describe("followUi", () => {
       controller.abort();
     });
     expect(seen).toHaveLength(1);
+    // The stream ends quietly on an abort: no retry is waited for after it.
+    expect(timers.mock.calls.filter(([, ms]) => ms === 500)).toEqual([]);
   });
 });
