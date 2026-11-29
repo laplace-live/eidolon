@@ -1409,10 +1409,9 @@ export class ChatRunner {
         );
         if (!told) await this.followUps.release(fired);
       } catch (error) {
-        // A chat deleted meanwhile drops them anyway.
-        logger.warning(
-          `[chat] Her follow-ups in ${due.chat} weren't put back: ${errorText(error)}`,
-        );
+        // Put back unread: one in a chat deleted meanwhile is dropped as it comes due again.
+        logger.warning(`[chat] Couldn't read whether she told her follow-ups: ${errorText(error)}`);
+        await this.followUps.release(fired);
       }
     });
     this.#claiming.add(ended);
