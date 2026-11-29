@@ -1064,6 +1064,14 @@ export function setSettingDefaults(derive: SettingDefaults | null): void {
 }
 
 /**
+ * Runs `fn`, and everything it starts, as no persona: a timer armed during her turn would
+ * otherwise read her settings as they stood then, whatever was saved since.
+ */
+export function outsidePersona<T>(fn: () => T): T {
+  return personaScopes.exit(fn);
+}
+
+/**
  * Runs `fn`, and everything it starts, as persona `id`: inside, the env readers and the persona
  * lookups resolve her settings as installing her would, and nothing is installed. The caller
  * validates the id, which becomes a folder name.

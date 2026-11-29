@@ -39,6 +39,8 @@ export class TurnConversation implements ConversationContext {
   readonly #turn: string;
   /** Her context blocks from the log, by the seq each came from. */
   readonly #blocks: ReadonlyMap<unknown, number>;
+  /** Her view's time notes, which a recorded position never counts. */
+  readonly #notes: ReadonlySet<unknown>;
   /** The list as the log has it, once what was taken is stored. */
   #taken: unknown[];
   #messages: unknown[];
@@ -50,6 +52,7 @@ export class TurnConversation implements ConversationContext {
       persona: ParticipantId;
       turn: string;
       blocks?: ReadonlyMap<unknown, number>;
+      notes?: ReadonlySet<unknown>;
     },
   ) {
     this.#messages = [...messages];
@@ -57,6 +60,7 @@ export class TurnConversation implements ConversationContext {
     this.#persona = options.persona;
     this.#turn = options.turn;
     this.#blocks = options.blocks ?? new Map();
+    this.#notes = options.notes ?? new Set();
   }
 
   /** A copy: providers splice into what they get, then hand it back through setMessages. */
@@ -104,8 +108,11 @@ export class TurnConversation implements ConversationContext {
         seqs: removed,
       });
     }
-    messages.forEach((message, position) => {
+    let notes = 0;
+    messages.forEach((message, index) => {
+      if (this.#notes.has(message)) notes++;
       if (taken.has(message)) return;
+      const position = index - notes;
       const block = blockOf(message);
       if (block === null) {
         logger.warning(

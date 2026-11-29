@@ -1255,7 +1255,7 @@ models. Her moods' labels carry the context `mood` and her gestures' `gesture`
 (`features/studio/appearance-labels.ts`). The preview's **Motion** tab is 动态, apart from her
 gestures' 动作, and its **Head Turn** 转头幅度.
 
-Her delivery cues are 表演提示, and the stage directions **Developer Mode** (开发者模式) shows,
+Her delivery cues are 表演提示. The stage directions that **Developer Mode** (开发者模式) shows are
 舞台提示.
 
 The English capitalizes as laplace-chat's does. A short label is Title Case, with articles,

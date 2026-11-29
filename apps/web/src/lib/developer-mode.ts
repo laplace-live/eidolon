@@ -6,6 +6,8 @@ const STORAGE_KEY = "eidolon.developerMode";
 
 const listeners = new Set<() => void>();
 let on: boolean | undefined;
+/** The storage refused the last switch: what this tab holds is the choice, not what it reads. */
+let unsaved = false;
 
 /** The choice this browser keeps; undefined when its storage can't be read. */
 function stored(): boolean | undefined {
@@ -33,8 +35,10 @@ export function setDeveloperMode(next: boolean): void {
   try {
     if (next) localStorage.setItem(STORAGE_KEY, "on");
     else localStorage.removeItem(STORAGE_KEY);
+    unsaved = false;
   } catch {
     // Not kept; it still applies to this tab.
+    unsaved = true;
   }
   apply(next);
 }
@@ -48,7 +52,7 @@ function subscribe(listener: () => void): () => void {
   if (listeners.size === 0) {
     window.addEventListener("storage", onStorage);
     // Another tab may have switched it while no view here listened.
-    on = stored() ?? on;
+    if (!unsaved) on = stored() ?? on;
   }
   listeners.add(listener);
   return () => {

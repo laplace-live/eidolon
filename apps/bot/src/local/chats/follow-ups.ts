@@ -8,7 +8,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { replaceJsonFile } from "@eidolon/assistant";
 import { isChatId, type ParticipantId } from "@eidolon/chat";
-import { chatFollowUps, errorText, isPlainObject, logger } from "@eidolon/config";
+import { chatFollowUps, errorText, isPlainObject, logger, outsidePersona } from "@eidolon/config";
 
 const FILE = "follow-ups.json";
 
@@ -55,7 +55,9 @@ export type PlanRefusal =
 export type FollowUpTimer = (fire: () => void, ms: number) => () => void;
 
 const realTimer: FollowUpTimer = (fire, ms) => {
-  const handle = setTimeout(fire, ms);
+  // schedule_follow_up arms it during her turn: outside her scope, each look reads the settings as
+  // saved since, chats.followUps among them.
+  const handle = outsidePersona(() => setTimeout(fire, ms));
   handle.unref();
   return () => clearTimeout(handle);
 };
@@ -149,9 +151,11 @@ export class FollowUps {
     this.#cancelTimer = null;
   }
 
-  /** Resolves once every write asked for so far is done. */
+  /** Resolves once every write asked for so far is done, one that failed tried again. */
   async flush(): Promise<void> {
     await this.#writes;
+    if (!this.#dirty) return;
+    await this.#persist().catch(() => {});
   }
 
   /** The follow-ups in chat `chat` still to come, `persona`'s alone when named, soonest first. */
@@ -236,6 +240,7 @@ export class FollowUps {
    */
   async claim(due: FollowUp, participants: readonly ParticipantId[]): Promise<FollowUp[]> {
     await this.#ready();
+    if (this.#stopped) return [];
     const record = this.#records.find((each) => each.id === due.id);
     if (record === undefined || record.status !== "pending") return [];
     const { chat, persona } = record;
@@ -256,6 +261,17 @@ export class FollowUps {
     await this.#persist();
     this.#arm();
     return fired.sort(soonestFirst);
+  }
+
+  /** Puts `fired` back as planned: her turn for them never started, as shutdown began. */
+  async release(fired: readonly FollowUp[]): Promise<void> {
+    const ids = new Set(fired.map((each) => each.id));
+    this.#records = this.#records.map((each) => {
+      if (!ids.has(each.id) || each.status !== "fired") return each;
+      const { endedAt: _, ...planned } = each;
+      return { ...planned, status: "pending" };
+    });
+    await this.#persist();
   }
 
   /** Hands the runner each follow-up due now, marks the missed ones, and sets the next look. */
@@ -373,7 +389,11 @@ export class FollowUps {
     );
   }
 
-  /** Writes the records, the ended ones kept ENDED_KEPT_MS; one write at a time, the latest last. */
+  /**
+   * Writes the records, the ended ones kept ENDED_KEPT_MS; one write at a time, the latest last.
+   * A write that fails rejects, so a cancel isn't reported as done while the file still plans it,
+   * and the next write or flush tries again.
+   */
   #persist(): Promise<void> {
     this.#dirty = true;
     const write = this.#writes.then(async () => {
@@ -387,10 +407,12 @@ export class FollowUps {
         await mkdir(this.#root, { recursive: true, mode: 0o700 });
         await replaceJsonFile(this.#path, { v: 1, followUps: this.#records });
       } catch (error) {
+        this.#dirty = true;
         logger.warning(`${this.#path} not written: ${errorText(error)}`);
+        throw error;
       }
     });
-    this.#writes = write;
+    this.#writes = write.catch(() => {});
     return write;
   }
 }

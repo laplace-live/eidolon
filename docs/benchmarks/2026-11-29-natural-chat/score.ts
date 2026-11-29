@@ -80,11 +80,11 @@ for (const file of argv) {
       said.length,
     ),
     share(
-      count(({ reply }) => /嘿嘿/.test(reply.text)),
+      count(({ words }) => /嘿嘿/.test(words)),
       said.length,
     ),
     share(
-      count(({ reply }) => /哈哈/.test(reply.text)),
+      count(({ words }) => /哈哈/.test(words)),
       said.length,
     ),
     share(

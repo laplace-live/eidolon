@@ -87,7 +87,8 @@ export function turnView(
     windowMessages: CHAT_WINDOW_MESSAGES,
     nameOf: (id) => readPersonaIdentity(id).name,
     viewerName,
-    timeZone: personaTimeZone(),
+    // Hers, whoever's scope a call's setup builds her seed in.
+    timeZone: withPersona(persona, personaTimeZone),
   });
 }
 
@@ -523,8 +524,13 @@ class Turn {
 
   #view(): TurnConversation {
     const { chat, viewer } = this.#request;
-    const { messages, blocks } = turnView(chat, this.#persona, viewer.uname ?? "");
-    return new TurnConversation(messages, { persona: this.#persona, turn: this.#id, blocks });
+    const { messages, blocks, notes } = turnView(chat, this.#persona, viewer.uname ?? "");
+    return new TurnConversation(messages, {
+      persona: this.#persona,
+      turn: this.#id,
+      blocks,
+      notes,
+    });
   }
 
   async #kickoff(parts: PersonaParts, conversation: TurnConversation): Promise<void> {

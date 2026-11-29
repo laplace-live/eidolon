@@ -1,7 +1,9 @@
 // Judges the viewer-profile probes run.ts answered: `node judge.ts results/a.json …` asks a judge
 // model each probe's question about each reply, and whether the reply drags in an unrelated fact
 // about the viewer, then prints one row per file. Billed: one small request per reply.
-// `--model <id>` picks the judge (default ~google/gemini-flash-latest).
+// `--model <id>` picks the judge (default ~google/gemini-flash-latest). `--more` adds
+// profile-seed-more.json's small talk to what he told her, for runs on the 128-memory store, so a
+// stray fact from it counts too.
 
 // Must stay the first import: the .env and settings files, as the laplace-* commands load them.
 import "../../../apps/cli/src/load-env.ts";
@@ -17,16 +19,24 @@ const here = import.meta.dirname;
 const argv = process.argv.slice(2);
 const at = argv.indexOf("--model");
 const model = at === -1 ? "~google/gemini-flash-latest" : (argv.splice(at, 2)[1] as string);
+const more = argv.indexOf("--more");
+if (more !== -1) argv.splice(more, 1);
 setLogLevel("WARNING");
 installHttpDefaults();
 
 const { scenarios } = JSON.parse(await readFile(join(here, "profile-probes.json"), "utf8")) as {
   scenarios: (Scenario & { ask: string })[];
 };
-const { lines } = JSON.parse(await readFile(join(here, "profile-seed.json"), "utf8")) as {
-  lines: [string, string][];
-};
-const facts = lines.filter(([speaker]) => speaker === "viewer").map(([, text]) => `- ${text}`);
+async function told(file: string): Promise<string[]> {
+  const { lines } = JSON.parse(await readFile(join(here, file), "utf8")) as {
+    lines: [string, string][];
+  };
+  return lines.filter(([speaker]) => speaker === "viewer").map(([, text]) => `- ${text}`);
+}
+const facts = [
+  ...(await told("profile-seed.json")),
+  ...(more === -1 ? [] : await told("profile-seed-more.json")),
+];
 
 const JUDGE = `You judge one reply in a chat between a streamer and a viewer. The viewer told her these \
 things about himself in earlier chats:
@@ -57,15 +67,23 @@ async function judge(reply: Reply): Promise<{ ask: boolean; intrusion: boolean }
   const probe = scenarios.find((each) => each.id === reply.id);
   if (probe === undefined || reply.text.trim() === "") return null;
   const prompt = `The viewer just said: ${reply.viewer}\nHer reply: ${words(reply.text)}\nQuestion (ask): ${probe.ask}`;
-  const answer = await completeText(mind, {
-    system: JUDGE,
-    prompt,
-    signal: AbortSignal.timeout(60_000),
-  });
-  const found = /\{[\s\S]*\}/.exec(answer)?.[0];
-  if (found === undefined) return null;
-  const parsed = JSON.parse(found) as { ask?: unknown; intrusion?: unknown };
-  return { ask: parsed.ask === true, intrusion: parsed.intrusion === true };
+  // A failed or unreadable verdict counts as unclear, and the run goes on.
+  try {
+    const answer = await completeText(mind, {
+      system: JUDGE,
+      prompt,
+      signal: AbortSignal.timeout(60_000),
+    });
+    const found = /\{[\s\S]*\}/.exec(answer)?.[0];
+    if (found === undefined) return null;
+    const parsed = JSON.parse(found) as { ask?: unknown; intrusion?: unknown };
+    return { ask: parsed.ask === true, intrusion: parsed.intrusion === true };
+  } catch (error) {
+    console.error(
+      `${reply.id}#${reply.sample}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return null;
+  }
 }
 
 console.log("| run | replies | probe right | intrusions | median ms | judged unclear |");
@@ -81,7 +99,8 @@ for (const file of argv) {
   }
   const judged = verdicts.filter((each) => each !== null);
   const ms = replies.map((reply) => reply.ms).sort((a, b) => a - b);
-  const pct = (part: number) => `${Math.round((100 * part) / judged.length)}%`;
+  const pct = (part: number) =>
+    judged.length === 0 ? "-" : `${Math.round((100 * part) / judged.length)}%`;
   console.log(
     `| ${label} | ${replies.length} | ${pct(judged.filter((each) => each.ask).length)} | ` +
       `${pct(judged.filter((each) => each.intrusion).length)} | ` +

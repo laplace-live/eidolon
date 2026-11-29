@@ -77,8 +77,10 @@ Three replies a chat on DeepSeek and two on Gemini after the change, the history
 - **History:** where her own earlier replies are full of 嘿嘿 and 嗯, DeepSeek keeps ending on 嗯
   (92–100%) whatever the prompt says; Gemini doesn't. Prompt text can't break that loop; a line
   that names what she just repeated could.
-- **Markup:** no reply of any run had an unknown or unclosed tag, Chinese brackets, or a second
-  direction.
+- **Markup:** of the 1,976 replies in `results/`, none had an unknown or unclosed tag or Chinese
+  brackets. Three had a second direction (one each in `ds-baseline`, `ds-v4` and `gem-v2`), and
+  one, in `ds-baseline`, before the change, carried DeepSeek's drafting notes to itself ("Let's
+  write: …").
 
 ## Results: time notes
 
@@ -114,19 +116,20 @@ whether she dragged in a fact that had nothing to do with the line.
 | 13 memories | ds, Mem0 | 89% | 17% | 3.9 s |
 | 13 memories | ds, Mem0 + profile | 92% | 19% | 4.5 s |
 | 13 memories | ds, profile alone | 81% | 11% | 3.1 s |
-| 128 memories | ds, Mem0 | 64% | 8% | 3.8 s |
-| 128 memories | ds, Mem0 + profile | 86% | 8% | 4.1 s |
-| 128 memories | ds, profile alone | 72% | 36% | 2.9 s |
-| 128 memories | gem, Mem0 | 64% | 6% | 12.9 s |
-| 128 memories | gem, Mem0 + profile | 81% | 8% | 14.6 s |
+| 128 memories | ds, Mem0 | 67% | 17% | 3.8 s |
+| 128 memories | ds, Mem0 + profile | 86% | 17% | 4.1 s |
+| 128 memories | ds, profile alone | 72% | 42% | 2.9 s |
+| 128 memories | gem, Mem0 | 67% | 17% | 12.9 s |
+| 128 memories | gem, Mem0 + profile | 81% | 17% | 14.6 s |
 
 - **With few memories, Mem0's search finds them all,** so a profile adds nothing.
-- **With a store of a real size, it misses,** and the profile beside it gets back 17 to 22 points
-  without more stray facts. The local viewer's own store holds about 490.
+- **With a store of a real size, it misses,** and the profile beside it gets back 14 to 19 points
+  without more stray facts. The local viewer's own store holds about 490. The 128-memory rows were
+  judged with `--more`, so a stray fact from the small talk counts too.
 - **A profile alone isn't enough:** it drops facts and keeps recent trivia she then brings up.
 
 ## Cost
 
-About $17.50 in all: $15.01 in the runs' results, $1.95 judging the probes, $0.47 in four probe
+About $19.60 in all: $15.01 in the runs' results, $4.03 judging the probes, $0.47 in four probe
 runs discarded for a bad flag, and a few cents seeding and building profiles. A DeepSeek turn cost
 about $0.0013 and a Gemini turn about $0.016.

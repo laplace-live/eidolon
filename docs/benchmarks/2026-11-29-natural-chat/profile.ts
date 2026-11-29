@@ -23,7 +23,8 @@ export const PROFILE_SYSTEM = `你在帮一位主播整理她对一位常来聊�
 
 const here = import.meta.dirname;
 const [command, ...rest] = process.argv.slice(2);
-const out = rest[rest.indexOf("--out") + 1];
+const outAt = rest.indexOf("--out");
+const out = outAt === -1 ? undefined : rest[outAt + 1];
 if (!process.env.EIDOLON_HOME || dataHome() !== process.env.EIDOLON_HOME) {
   throw new Error("EIDOLON_HOME must name a scratch data home: this reads and writes its Mem0");
 }
@@ -70,7 +71,7 @@ if (command === "seed") {
   }
   const held = await memory.newestFirst();
   console.log(`${held.length} memories:\n${held.map((item) => `- ${item.memory}`).join("\n")}`);
-} else if (command === "build" && out !== undefined && out !== "build") {
+} else if (command === "build" && out !== undefined) {
   const held = await memory.newestFirst();
   if (held.length === 0) throw new Error("no memories: run `seed` first");
   const listed = held.map((item) => `- ${item.memory}`).join("\n");

@@ -385,6 +385,8 @@ export class ChatRunner {
   readonly #tasks: ChatRunnerOptions["tasks"];
   readonly #now: () => number;
   readonly #holdMs: number;
+  /** Her follow-ups being taken as fired, which shutdown waits for. */
+  readonly #claiming = new Set<Promise<void>>();
   readonly #chats = new Map<string, Chat>();
   /**
    * Each chat's own permission level for her tasks, as its log last read or this runner last
@@ -1017,6 +1019,7 @@ export class ChatRunner {
       for (const reply of running) reply.live.end();
     }
     await this.#reads.flush();
+    await Promise.allSettled([...this.#claiming]);
     await this.followUps.flush();
   }
 
@@ -1372,6 +1375,27 @@ export class ChatRunner {
   }
 
   /**
+   * Takes `due` and the others of hers due in its chat as fired and starts her turn on them. One
+   * taken as shutdown began is put back, since no turn would store her line, and shutdown waits for
+   * this before its last write, so it is planned again at the next start.
+   */
+  async #claimFollowUp(due: FollowUp, chat: Chat): Promise<void> {
+    // A persona deleted since stays in her chats until removed, and has no turn to speak in.
+    const known = personaIds();
+    const present = (await this.participants(due.chat)).filter((p) => known.includes(p));
+    if (this.#closed) return;
+    const fired = await this.followUps.claim(due, present);
+    if (fired.length === 0) return;
+    if (this.#closed) {
+      await this.followUps.release(fired);
+      return;
+    }
+    const timeZone = withPersona(due.persona, personaTimeZone);
+    const nudge = followUpNudge(fired, this.followUps.now(), timeZone);
+    this.#speak(due.chat, chat, due.persona, { nudge });
+  }
+
+  /**
    * What a text turn of hers in chat `id` is handed: her tasks' (`#handed`), and the block of her
    * follow-ups there, with schedule_follow_up and cancel_follow_up when the turn `answers` a line
    * of the viewer's and they are on. A turn no line asked for plans none: a report quoting a page,
@@ -1405,14 +1429,13 @@ export class ChatRunner {
       due.chat,
       chat,
       async () => {
-        // A persona deleted since stays in her chats until removed, and has no turn to speak in.
-        const known = personaIds();
-        const present = (await this.participants(due.chat)).filter((p) => known.includes(p));
-        const fired = await this.followUps.claim(due, present);
-        if (fired.length === 0) return;
-        const timeZone = withPersona(due.persona, personaTimeZone);
-        const nudge = followUpNudge(fired, this.followUps.now(), timeZone);
-        this.#speak(due.chat, chat, due.persona, { nudge });
+        const claiming = this.#claimFollowUp(due, chat);
+        this.#claiming.add(claiming);
+        try {
+          await claiming;
+        } finally {
+          this.#claiming.delete(claiming);
+        }
       },
       { noCall: true },
     );

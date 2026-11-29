@@ -6739,8 +6739,8 @@ msgid "That file type isn't supported."
 msgstr "That file type isn't supported."
 
 #: src/lib/labels.ts
-msgid "That follow-up has already been sent or cancelled."
-msgstr "That follow-up has already been sent or cancelled."
+msgid "That follow-up is no longer planned."
+msgstr "That follow-up is no longer planned."
 
 #: src/features/setup/avatar-picker.tsx
 msgid "That image is over {max}."

@@ -208,7 +208,12 @@ export function viewWithBlocks(
   events: readonly ChatEvent[],
   id: ParticipantId,
   options: ViewOptions,
-): { messages: ViewMessage[]; blocks: Map<ViewMessage, number> } {
+): {
+  messages: ViewMessage[];
+  blocks: Map<ViewMessage, number>;
+  /** Her time notes in `messages`, which a block's recorded position never counts. */
+  notes: ReadonlySet<ViewMessage>;
+} {
   const start = windowStart(events, id, options.windowMessages);
   const viewer =
     summarize(header, events).participants.length > 1 ? `${viewerLabel(options.viewerName)}：` : "";
@@ -248,7 +253,7 @@ export function viewWithBlocks(
   };
   /** When the line before the one at hand was said, those before the window included. */
   let lastLineAt: number | null = null;
-  const notes = new WeakSet<ViewMessage>();
+  const notes = new Set<ViewMessage>();
   for (const event of events) {
     if (event.type === "tool-call" && event.persona === id) calls.set(event.callId, event);
     let note: string | null = null;
@@ -286,7 +291,7 @@ export function viewWithBlocks(
         break;
       case "context":
         if (event.persona === id) {
-          const at = Math.max(0, Math.min(event.position, view.length));
+          const at = blockIndex(view, notes, event.position);
           const block: ViewMessage = { role: event.role, content: event.content };
           view.splice(at, 0, block);
           blocks.set(block, event.seq);
@@ -338,7 +343,26 @@ export function viewWithBlocks(
         break;
     }
   }
-  return { messages: view, blocks };
+  return { messages: view, blocks, notes };
+}
+
+/**
+ * Where a block recorded at `position` goes in `view`: before the message that many places in,
+ * time notes left uncounted, since they come from the events' times and a later rule could place
+ * them anew. A log from before them splices its blocks where it always did.
+ */
+function blockIndex(
+  view: readonly ViewMessage[],
+  notes: ReadonlySet<ViewMessage>,
+  position: number,
+): number {
+  let counted = 0;
+  for (const [i, message] of view.entries()) {
+    if (notes.has(message)) continue;
+    if (counted >= position) return i;
+    counted++;
+  }
+  return view.length;
 }
 
 /**
@@ -349,7 +373,7 @@ export function viewWithBlocks(
 function movedOn(
   view: readonly ViewMessage[],
   placeholder: ViewToolMessage,
-  notes: WeakSet<ViewMessage>,
+  notes: ReadonlySet<ViewMessage>,
 ): boolean {
   return view.slice(view.indexOf(placeholder) + 1).some((message) => {
     if (message.role === "tool" || message.role === "assistant" || notes.has(message)) return false;

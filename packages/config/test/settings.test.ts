@@ -22,6 +22,7 @@ import {
   installSettings,
   loadSettings,
   logger,
+  outsidePersona,
   PROJECT_ROOT,
   personaFolders,
   personaIds,
@@ -545,6 +546,21 @@ describe("chat settings", () => {
     expect(warnings).toEqual([`Unknown setting chats.display in ${hers}`]);
     setEnv("CHAT_DISPLAY", "Focus");
     expect(chatDisplay()).toBe("focus");
+  });
+
+  test("a timer armed as a persona reads the settings saved since only outside her scope", async () => {
+    write("personas/alice/persona.yaml", "chat:\n  talkativeness: 0.9\n");
+    installSettings();
+    const later = (arm: (fire: () => void) => void) =>
+      new Promise<boolean>((resolve) => {
+        withPersona("alice", () => arm(() => resolve(chatFollowUps())));
+        write("settings.yaml", "chats:\n  followUps: false\n");
+        installSettings();
+      });
+    expect(await later((fire) => setTimeout(fire, 0))).toBe(true);
+    write("settings.yaml", "");
+    installSettings();
+    expect(await later((fire) => outsidePersona(() => setTimeout(fire, 0)))).toBe(false);
   });
 
   test("follow-ups are on unset, and the install's: settings.yaml's, under the environment's", () => {
