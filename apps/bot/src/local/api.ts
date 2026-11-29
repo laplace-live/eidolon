@@ -97,6 +97,8 @@ export const LOCAL_ROUTES = [
   "GET /api/local/skills",
   "POST /api/local/skills",
   "PUT /api/local/skills/:name",
+  "GET /api/local/ui",
+  "GET /api/local/ui/live",
   "GET /api/local/subspace",
   "POST /api/local/subspace/active",
   "POST /api/local/subspace/servers",
@@ -1339,6 +1341,8 @@ export interface LocalApi {
    * name.
    */
   "PUT /api/local/skills/:name": Endpoint<SkillChange, SkillsResponse>;
+  "GET /api/local/ui": Endpoint<undefined, UiState>;
+  "GET /api/local/ui/live": Endpoint<undefined, Raw<"ndjson">>;
   "GET /api/local/subspace": Endpoint<undefined, SubspaceStateResponse>;
   "POST /api/local/subspace/active": Endpoint<SubspaceActiveRequest, SubspaceStateResponse>;
   "POST /api/local/subspace/servers": Endpoint<SubspacePairRequest, SubspacePairResponse>;
@@ -2099,6 +2103,25 @@ export interface SkillsResponse {
   readonly skipped: readonly { readonly path: string; readonly message: string }[];
   /** Why skills.json can't be read, which then switches nothing off. */
   readonly errors: readonly string[];
+}
+
+/**
+ * What the data home's ui/theme.json sets over index.css: a CSS color by token name (`sidebar`
+ * for `--sidebar`) for each theme, and the corner radius. Every value has passed the server's
+ * check, which takes colors alone, never url() or anything else that would load.
+ */
+export interface UiTheme {
+  readonly light: Readonly<Record<string, string>>;
+  readonly dark: Readonly<Record<string, string>>;
+  readonly radius: string | null;
+}
+
+/** GET ui, and each line of ui/live: the app's look as the data home's ui folder gives it. */
+export interface UiState {
+  /** theme.json as it last checked out; null without one, or before one has. */
+  readonly theme: UiTheme | null;
+  /** Why theme.json doesn't check out now, one reason to a line; null when it does or is missing. */
+  readonly themeProblem: string | null;
 }
 
 /** PUT skills/:name. */

@@ -111,4 +111,5 @@ export {
   type TaskDeps,
   taskMain,
 } from "./task.ts";
+export { THEME_PARSER, themeMain } from "./theme.ts";
 export { transcribeMain } from "./transcribe.ts";

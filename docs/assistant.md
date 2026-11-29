@@ -326,7 +326,8 @@ call that started it. Each command waits for the owner's OK first ([Approvals](#
   (`cliEntry()`) on the app's own runtime (`jsRuntime()`, its flags before the CLI), setting
   `EIDOLON_HOME` to the app's data home, `ELECTRON_RUN_AS_NODE` inside Electron, and the npm
   launcher's `EIDOLON_APP_ROOT` and `EIDOLON_NO_DOTENV` when the app has them. `eidolon discover`
-  is the [persona-update](#the-built-in-skills) skill's step; `eidolon pipeline` and the rest run too,
+  is the [persona-update](#the-built-in-skills) skill's step and `eidolon theme` the
+  [customize-ui](#the-built-in-skills) skill's; `eidolon pipeline` and the rest run too,
   each behind the card like any other command, but a task's command dies at 30 minutes, so the
   paid stages stay Studio's. An app task's commands also get
   `EIDOLON_TASK_PERSONA` (`BashJobs`' `variables`), its chat's persona; a skill names it as
@@ -468,6 +469,12 @@ enum, so every task offers `skill`. Production never loads them: it has no assis
   or the web, running it again with that list as `--channel`. It leaves out look-alikes with
   `--skip` and saves with `--save`. It never runs the paid stages, and without `bash` it stops,
   pointing the owner to the Videos tab.
+- **`customize-ui`** changes the app's colors and corner radius on this computer. It runs
+  `eidolon theme` to read every token with what it colors and its value in each theme, plans the
+  change in both themes with its neighbors and its text's contrast, and writes it with one
+  `eidolon theme set`, which checks each value first; every open window of the app applies it at
+  once ([web-app.md](web-app.md#the-look)). It reports how to undo it, with `eidolon theme unset`
+  or `reset`. Without `bash` it stops.
 
 ### MCP servers
 

@@ -7064,6 +7064,10 @@ msgstr "Their Name"
 msgid "Theme"
 msgstr "Theme"
 
+#: src/hooks/use-ui-theme.ts
+msgid "theme.json has a problem, so the app keeps the colors it had."
+msgstr "theme.json has a problem, so the app keeps the colors it had."
+
 #: src/features/studio/route.tsx
 msgid "There is no persona called {id}."
 msgstr "There is no persona called {id}."
