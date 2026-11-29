@@ -438,6 +438,12 @@ interface BoundMeshEntry {
   readonly headSampleIndices: Uint32Array;
   readonly localRestBox: Box3;
   readonly morphedLocalBox: Box3;
+  readonly instancedRestBox: Box3 | null;
+  readonly instancedNodeBox: Box3 | null;
+  instancedMaxScale: number;
+  instancedMaxNormalScale: number;
+  instancedCachedCount: number;
+  instancedCachedVersion: number;
   readonly isStaticMesh: boolean;
   readonly boneIndices: Uint32Array | null;
   readonly boneBoxes: Float32Array | null;
@@ -1416,6 +1422,12 @@ export class VrmModel implements AvatarModel {
         headSampleIndices,
         localRestBox,
         morphedLocalBox: localRestBox.clone(),
+        instancedRestBox: instanced !== null ? new Box3() : null,
+        instancedNodeBox: instanced !== null ? new Box3() : null,
+        instancedMaxScale: 0,
+        instancedMaxNormalScale: 0,
+        instancedCachedCount: -1,
+        instancedCachedVersion: -1,
         isStaticMesh,
         boneIndices,
         boneBoxes,
@@ -1540,6 +1552,52 @@ export class VrmModel implements AvatarModel {
     return { world, screen };
   }
 
+  #ensureInstancedRestBounds(entry: BoundMeshEntry): void {
+    const instanced = entry.instanced;
+    const box = entry.instancedRestBox;
+    if (!instanced || !box) return;
+    const count = instanced.count;
+    const version = instanced.instanceMatrix.version;
+    if (entry.instancedCachedCount === count && entry.instancedCachedVersion === version) return;
+    entry.instancedCachedCount = count;
+    entry.instancedCachedVersion = version;
+    box.makeEmpty();
+    let maxScale = 0;
+    let maxNormalScale = 0;
+    for (let inst = 0; inst < count; inst++) {
+      instanced.getMatrixAt(inst, this.#scratchBindMat);
+      this.#scratchBox.copy(entry.localRestBox).applyMatrix4(this.#scratchBindMat);
+      box.union(this.#scratchBox);
+      const s = spectralNormBound4x4Linear(this.#scratchBindMat.elements);
+      if (s > maxScale) maxScale = s;
+      const ns = spectralNormBound3x3(
+        this.#scratchNormalMat.getNormalMatrix(this.#scratchBindMat).elements,
+      );
+      if (ns > maxNormalScale) maxNormalScale = ns;
+    }
+    entry.instancedMaxScale = maxScale;
+    entry.instancedMaxNormalScale = maxNormalScale;
+  }
+
+  #instancedMorphedNodeBox(
+    entry: BoundMeshEntry,
+    padX: number,
+    padY: number,
+    padZ: number,
+    out: Box3,
+  ): boolean {
+    this.#ensureInstancedRestBounds(entry);
+    const rest = entry.instancedRestBox;
+    if (!rest || rest.isEmpty()) {
+      out.makeEmpty();
+      return false;
+    }
+    out.copy(rest);
+    const morphRadius = Math.hypot(padX, padY, padZ) * entry.instancedMaxScale;
+    if (morphRadius > 0) out.expandByScalar(morphRadius);
+    return true;
+  }
+
   // Exact outer enclosure of every vertex across all visible meshes (including non-strided spikes and
   // active morph targets) via rest per-bone AABBs + Arvo affine box transforms, for 0-false-negative culling.
   #ensureCullBounds(): void {
@@ -1592,29 +1650,26 @@ export class VrmModel implements AvatarModel {
       const outline = this.#activeOutlineFactors(entry.mesh);
 
       if (entry.isStaticMesh) {
-        if (entry.instanced !== null) {
-          const instanceCount = entry.instanced.count;
-          for (let inst = 0; inst < instanceCount; inst++) {
-            entry.instanced.getMatrixAt(inst, this.#scratchBindMat);
-            this.#scratchMat.multiplyMatrices(entry.mesh.matrixWorld, this.#scratchBindMat);
-            this.#scratchBox.copy(entry.morphedLocalBox).applyMatrix4(this.#scratchMat);
-            this.#scratchBox.expandByScalar(1e-4);
-            entry.cullBox.union(this.#scratchBox);
-            if (outline.world > 0 || outline.screen > 0) {
-              const scale =
-                spectralNormBound3x3(
-                  this.#scratchNormalMat.getNormalMatrix(this.#scratchMat).elements,
-                ) * spectralNormBound4x4Linear(this.#scratchMat.elements);
-              const screenScaled = outline.screen * scale;
-              if (screenScaled > entry.screenOutlineScaledFactor) {
-                entry.screenOutlineScaledFactor = screenScaled;
-              }
-              this.#scratchBox.expandByScalar(outline.world * scale);
-            }
-            this.#alphaCharWorldBox.union(this.#scratchBox);
+        if (entry.instanced !== null && entry.instancedNodeBox !== null) {
+          if (!this.#instancedMorphedNodeBox(entry, padX, padY, padZ, entry.instancedNodeBox)) {
+            continue;
           }
-          if (entry.screenOutlineScaledFactor > 0) this.#hasScreenOutlineCullMesh = true;
-          if (!entry.cullBox.isEmpty()) this.#cullCharWorldBox.union(entry.cullBox);
+          entry.cullBox.copy(entry.instancedNodeBox).applyMatrix4(entry.mesh.matrixWorld);
+          entry.cullBox.expandByScalar(1e-4);
+          this.#cullCharWorldBox.union(entry.cullBox);
+          if (outline.world > 0 || outline.screen > 0) {
+            const meshScale =
+              spectralNormBound3x3(
+                this.#scratchNormalMat.getNormalMatrix(entry.mesh.matrixWorld).elements,
+              ) * spectralNormBound4x4Linear(entry.mesh.matrixWorld.elements);
+            const scale = meshScale * entry.instancedMaxNormalScale * entry.instancedMaxScale;
+            entry.screenOutlineScaledFactor = outline.screen * scale;
+            if (entry.screenOutlineScaledFactor > 0) this.#hasScreenOutlineCullMesh = true;
+            this.#scratchBox.copy(entry.cullBox).expandByScalar(outline.world * scale);
+            this.#alphaCharWorldBox.union(this.#scratchBox);
+          } else {
+            this.#alphaCharWorldBox.union(entry.cullBox);
+          }
           continue;
         }
         entry.cullBox.copy(entry.morphedLocalBox);
@@ -1840,21 +1895,10 @@ export class VrmModel implements AvatarModel {
       if (!(clipScale > 1e-6)) return true;
       for (const entry of this.#boundMeshes) {
         if (entry.screenOutlineScaledFactor <= 0 || !this.#isMeshVisible(entry.mesh)) continue;
-        if (entry.instanced !== null) {
-          for (let inst = 0; inst < entry.instanced.count; inst++) {
-            entry.instanced.getMatrixAt(inst, this.#scratchBindMat);
-            this.#scratchMat
-              .multiplyMatrices(entry.mesh.matrixWorld, this.#scratchBindMat)
-              .premultiply(this.#camera.matrixWorldInverse);
-            this.#scratchBox.copy(entry.morphedLocalBox).applyMatrix4(this.#scratchMat);
-            const maxDepth = Math.max(0, -this.#scratchBox.min.z);
-            const entryPad = (entry.screenOutlineScaledFactor * maxDepth) / clipScale;
-            if (entryPad > pad) pad = entryPad;
-          }
-          continue;
-        }
         this.#scratchMat.multiplyMatrices(this.#camera.matrixWorldInverse, entry.mesh.matrixWorld);
-        this.#scratchBox.copy(entry.morphedLocalBox).applyMatrix4(this.#scratchMat);
+        this.#scratchBox
+          .copy(entry.instancedNodeBox ?? entry.morphedLocalBox)
+          .applyMatrix4(this.#scratchMat);
         const maxDepth = Math.max(0, -this.#scratchBox.min.z);
         const entryPad = (entry.screenOutlineScaledFactor * maxDepth) / clipScale;
         if (entryPad > pad) pad = entryPad;
@@ -2260,51 +2304,25 @@ export class VrmModel implements AvatarModel {
       const relative = entry.mesh.geometry.morphTargetsRelative;
       const step = Math.max(1, Math.min(Math.max(1, Math.floor(entry.count / 16)), globalStep));
       if (entry.instanced !== null) {
-        const instCount = entry.instanced.count;
-        if (instCount <= 0) continue;
-        // Sample the local morphed box once, then transform that AABB across strided instances so
-        // high-instance meshes stay strictly inside the frame sample budget.
-        const localBox = this.#scratchBox.makeEmpty();
-        let lastVert = -1;
-        for (let i = 0; i < entry.count; i += step) {
-          point.fromBufferAttribute(entry.pos, i);
-          if (activeMorphs.length > 0) {
-            this.#applyActiveMorphsToPoint(point, activeMorphs, relative, i);
+        let padX = 0;
+        let padY = 0;
+        let padZ = 0;
+        if (activeMorphs.length > 0 && entry.morphMaxLocal !== null) {
+          const maxLocal = entry.morphMaxLocal;
+          for (const m of activeMorphs) {
+            this.#ensureMorphMaxLocal(entry, m);
+            const aw = Math.abs(m.weight);
+            const off = m.index * 3;
+            padX += aw * maxLocal[off]!;
+            padY += aw * maxLocal[off + 1]!;
+            padZ += aw * maxLocal[off + 2]!;
           }
-          localBox.expandByPoint(point);
-          lastVert = i;
         }
-        if (entry.count > 1 && lastVert !== entry.count - 1) {
-          point.fromBufferAttribute(entry.pos, entry.count - 1);
-          if (activeMorphs.length > 0) {
-            this.#applyActiveMorphsToPoint(point, activeMorphs, relative, entry.count - 1);
-          }
-          localBox.expandByPoint(point);
-        }
-        const lx0 = localBox.min.x;
-        const ly0 = localBox.min.y;
-        const lz0 = localBox.min.z;
-        const lx1 = localBox.max.x;
-        const ly1 = localBox.max.y;
-        const lz1 = localBox.max.z;
-        const instStep = Math.max(1, Math.ceil(instCount / 256));
-        let lastInst = -1;
-        const sampleInst = (inst: number): void => {
-          entry.instanced!.getMatrixAt(inst, this.#scratchBindMat);
-          this.#scratchMat.multiplyMatrices(entry.mesh.matrixWorld, this.#scratchBindMat);
-          localBox.min.set(lx0, ly0, lz0);
-          localBox.max.set(lx1, ly1, lz1);
-          localBox.applyMatrix4(this.#scratchMat);
-          charMin.min(localBox.min);
-          charMax.max(localBox.max);
+        if (this.#instancedMorphedNodeBox(entry, padX, padY, padZ, this.#scratchBox)) {
+          this.#scratchBox.applyMatrix4(entry.mesh.matrixWorld);
+          charMin.min(this.#scratchBox.min);
+          charMax.max(this.#scratchBox.max);
           anyChar = true;
-        };
-        for (let inst = 0; inst < instCount; inst += instStep) {
-          sampleInst(inst);
-          lastInst = inst;
-        }
-        if (instCount > 1 && lastInst !== instCount - 1) {
-          sampleInst(instCount - 1);
         }
         continue;
       }

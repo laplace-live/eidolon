@@ -2126,19 +2126,20 @@ describe("VrmModel", () => {
   test("hits mirrored negative-scale SkinnedMesh front faces and EXT_mesh_gpu_instancing copies", async () => {
     // 1. MirroredSleeve: FrontSide SkinnedMesh on a node with scale [-1, 1, 1] and local CCW triangle
     //    at x=0.22..0.42, y=1.0..1.2 -> mirrors in world space to x=-0.42..-0.22 with CW world winding.
-    // 2. InstancedPins: EXT_mesh_gpu_instancing mesh with base triangle around origin and 2 instances:
-    //    instance 0 at (+0.35, 1.48, 0.06) in HitAreaHead, instance 1 at (+0.35, 1.05, 0.06) in HitAreaBody.
+    // 2. InstancedPins: EXT_mesh_gpu_instancing mesh with 600 instances: instance 0 at (+0.35, 1.48)
+    //    in HitAreaHead, instance 1 outermost right at (+0.62, 1.25), instances 2..598 clustered at
+    //    (+0.35, 1.25), and instance 599 at (+0.35, 1.05) in HitAreaBody.
     const bodyPos = new Float32Array([-0.08, 0, 0, 0.08, 0, 0, 0, 1.6, 0]);
     const sleeveLocalPos = new Float32Array([0.22, 1.0, 0.06, 0.42, 1.0, 0.06, 0.32, 1.2, 0.06]);
     const sleeveJoints = new Uint16Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     const sleeveWeights = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
     const invBind = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.9, 0, 1]);
     const pinLocalPos = new Float32Array([-0.08, -0.08, 0, 0.08, -0.08, 0, 0, 0.08, 0]);
-    // 600 instances: 0 at head (+0.35, 1.48), 1..598 clustered at (+0.35, 1.25), 599 at body (+0.35, 1.05).
     const instCount = 600;
     const instanceTrans = new Float32Array(instCount * 3);
     instanceTrans.set([0.35, 1.48, 0.06], 0);
-    for (let k = 1; k < instCount - 1; k++) {
+    instanceTrans.set([0.62, 1.25, 0.06], 3);
+    for (let k = 2; k < instCount - 1; k++) {
       instanceTrans.set([0.35, 1.25, 0.06], k * 3);
     }
     instanceTrans.set([0.35, 1.05, 0.06], (instCount - 1) * 3);
@@ -2333,7 +2334,8 @@ describe("VrmModel", () => {
       expect(readPixelsSpy).toHaveBeenCalledTimes(2);
       expect(model.alphaAt(0, 0)).toBe(0);
 
-      // High-instance bounds() refreshes stride instances within the <= 257-instance sample budget.
+      // Cached instancedRestBox encloses all 600 copies (including outermost instance 1 at x=+0.62..+0.70)
+      // while per-frame bounds() refreshes reuse the cached union in O(1) without re-reading instanceMatrix.
       let instMesh: import("three").InstancedMesh | null = null;
       capturedScene!.traverse((obj) => {
         if ("isInstancedMesh" in obj && obj.isInstancedMesh === true) {
@@ -2341,10 +2343,12 @@ describe("VrmModel", () => {
         }
       });
       expect(instMesh).not.toBeNull();
+      const [outerRightX] = clientOf(0.69, 1.25, 0.06);
       const getMatSpy = vi.spyOn(instMesh!, "getMatrixAt");
       model.update(0.016);
-      expect(model.bounds()).not.toBeNull();
-      expect(getMatSpy.mock.calls.length).toBeLessThanOrEqual(257);
+      const refreshedBounds = model.bounds()!;
+      expect(refreshedBounds.x1).toBeGreaterThan((outerRightX / width) * 2048 - 15);
+      expect(getMatSpy).not.toHaveBeenCalled();
       getMatSpy.mockRestore();
 
       model.dispose();
