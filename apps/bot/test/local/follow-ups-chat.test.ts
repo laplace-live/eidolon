@@ -489,6 +489,39 @@ describe("one that comes due", () => {
     expect(await runner.followUps.pending(id)).toEqual([]);
   });
 
+  test("cut off when the log can't be read back, comes due again all the same", async () => {
+    const mind = new ScriptedMind(
+      says("你好呀"),
+      async function* (request: MindRequest) {
+        const { signal } = request;
+        await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+      },
+      says("在呢"),
+      says("考得怎么样呀？"),
+    );
+    serve(engine(mind));
+    const id = await greeted();
+    await runner.startFollowUps();
+    await plan(id, START + HOUR);
+    await time.advance(HOUR);
+    await until(() => mind.requests.length === 2);
+    const read = runner.store.read.bind(runner.store);
+    let refused = 0;
+    runner.store.read = (chat, options) => {
+      if (options?.afterSeq !== undefined && refused === 0) {
+        refused++;
+        return Promise.reject(new Error("EIO: i/o error"));
+      }
+      return read(chat, options);
+    };
+    await send(id, "在吗");
+    await time.advance(0);
+    await until(() => mind.requests.length === 4);
+    await idle(id);
+    expect(refused).toBe(1);
+    expect(await runner.followUps.pending(id)).toEqual([]);
+  });
+
   test("told while a newer line comes in, it isn't told again", async () => {
     const open = deferred<void>();
     const mind = new ScriptedMind(
