@@ -1,5 +1,5 @@
 // The settings page's sections as it lists and opens them: Desktop only in a desktop app that offers
-// its options. Rendered to markup, with the macros stubbed.
+// its options, and Advanced opening on Developer Mode. Rendered to markup, with the macros stubbed.
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -118,6 +118,16 @@ test("?tab=desktop opens the Desktop App card there, and leads elsewhere in a br
   const stale = render("/settings?tab=desktop", older);
   expect(stale.html).toBe("");
   expect(stale.redirectTo).toBe("?tab=providers");
+});
+
+test("?tab=advanced opens on Developer Mode's switch, off until this browser turns it on", () => {
+  const { html } = render("/settings?tab=advanced", undefined);
+  const control = /<button[^>]*role="switch"[^>]*>/.exec(html)?.[0] ?? "";
+  expect(control).toContain('aria-label="Developer Mode"');
+  expect(control).toContain('aria-checked="false"');
+  expect(html.indexOf("Developer Mode")).toBeLessThan(
+    html.indexOf("Everything the other sections"),
+  );
 });
 
 test("?tab=permissions opens the Permissions card when supported, and leads elsewhere otherwise", () => {

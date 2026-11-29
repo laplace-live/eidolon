@@ -1,5 +1,4 @@
 import type { Attachment, ChatDisplay, ParticipantId } from "@eidolon/chat";
-import { parseMarkup, trimTrailingPartialCue } from "@laplace.live/eidolon-sdk";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
@@ -28,6 +27,7 @@ import { useShellCall } from "@/features/call/call-context";
 import { type BotRun, botRuns, userText } from "@/features/call/transcript";
 import { TaskCard } from "@/features/tasks/task-card";
 import { chatFilePath } from "@/lib/chats";
+import { useDeveloperMode } from "@/lib/developer-mode";
 import { listOf } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { SentFiles } from "./attachments";
@@ -37,6 +37,7 @@ import {
   type AudioAttachment,
   type CallItem,
   type ChatItem,
+  herRuns,
   itemKey,
   manyVoices,
   type RetryLine,
@@ -279,12 +280,9 @@ function HerBubble({
   readonly onAutoPlayEnd?: AutoPlayEnd;
 }) {
   const { t } = useLingui();
-  const shown = trimTrailingPartialCue(text);
-  const runs = useMemo<BotRun[]>(
-    () => parseMarkup(shown).map((token) => ({ ...token, pending: false })),
-    [shown],
-  );
-  const photoAside = voice === null && shown === "";
+  const directions = useDeveloperMode() ? "keep" : "drop";
+  const runs = useMemo(() => herRuns(text, directions), [text, directions]);
+  const photoAside = voice === null && runs === null;
   const asideBelow = photoAside && images.length === 0;
   return (
     <div className="flex flex-col items-start gap-1.5">
@@ -295,7 +293,7 @@ function HerBubble({
             durationMs={voice.durationMs ?? null}
             mine={false}
             speaker={name}
-            transcript={shown === "" ? null : <BotText runs={runs} />}
+            transcript={runs === null ? null : <BotText runs={runs} />}
             autoPlay={autoPlay}
             onAutoPlayEnd={onAutoPlayEnd}
             fact={fact}
@@ -303,7 +301,7 @@ function HerBubble({
           />
         </div>
       )}
-      {voice === null && shown !== "" && (
+      {voice === null && runs !== null && (
         <HerWords name={name} runs={runs} call={call} aside={aside} />
       )}
       {images.length > 0 && (
@@ -578,6 +576,7 @@ const LiveCallRow = memo(function LiveCallRow(
     readonly group: boolean;
   },
 ) {
+  const directions = useDeveloperMode() ? "keep" : "drop";
   if (props.kind === "viewer") {
     const { said, hearing } = userText(props.entry);
     return (
@@ -589,7 +588,7 @@ const LiveCallRow = memo(function LiveCallRow(
   const { entry } = props;
   const persona = props.personaOf(props.persona);
   const name = shortNameOf(persona);
-  const runs = entry.kind === "bot" ? botRuns(entry) : [];
+  const runs = entry.kind === "bot" ? botRuns(entry, directions) : [];
   return (
     <div data-live-call className="contents">
       <Said persona={persona} group={props.group} first={props.first}>
@@ -719,6 +718,7 @@ export function ChatLog({
   readonly inert?: boolean;
 }) {
   const { t } = useLingui();
+  const directions = useDeveloperMode() ? "keep" : "drop";
   // Each line names its persona once the chat holds more than one, now or in its lines.
   const group = useMemo(() => personas.length > 1 || manyVoices(items), [personas, items]);
   const { scrollRef, contentRef, footRef, pinnedRef, onScroll } = useStickToBottom();
@@ -835,7 +835,7 @@ export function ChatLog({
           {[...new Set(lateTools)].map((tool) => (
             <ToolLine key={tool} tool={tool} />
           ))}
-          {liveRows(live, inCall).map((row) => (
+          {liveRows(live, inCall, directions).map((row) => (
             <Fragment key={row.kind === "pending" ? row.line.key : row.kind}>
               {liveRow(row)}
             </Fragment>

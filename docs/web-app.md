@@ -825,8 +825,19 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
   `chat.talkativeness` ([personas.md](personas.md#personayaml)), showing where each value
   comes from. Her `chat.maxRounds`, **Rounds per Reply**, is in its Advanced card.
 - **Her lines** render through the SDK's `parseMarkup` like a call's transcript: cues as chips and
-  directions as small labels, never as HTML. A selfie shows as a photo, served from the chat's
-  `files/`.
+  tags as styles, never as HTML. A selfie shows as a photo, served from the chat's `files/`.
+- **Her directions,** the free-form `[懒洋洋的，带点笑意]` most of her replies open with, show as
+  small labels only under **Developer Mode**, the switch atop Settings → Advanced, which this
+  browser keeps (`localStorage`'s `eidolon.developerMode`, `lib/developer-mode.ts`):
+  - **Off,** the default, her bubbles, voice transcripts and call lines leave them out, in a chat
+    and on `/call` alike (`withoutDirections` in `features/call/transcript.ts`), with the whitespace
+    one would leave: no blank before her first words, no space her words don't need, no empty
+    line. A line of hers that is a direction alone, as her words before a tool call can be,
+    doesn't show, and a reply streaming in keeps the thinking dots until words follow its
+    direction.
+  - **Every open view** follows the switch at once, other tabs included.
+  - **The same either way:** the log, what her voice reads, the chat list's last line and the
+    desktop app's notifications, which both always leave directions out.
 - **While she replies:**
   - Her words stream in, and a quiet line names the tool she is using, her task tools' included
     ([Tasks](#tasks)). Once a round of hers ends in a tool call, its words stay where she said
@@ -1230,6 +1241,9 @@ models. Her moods' labels carry the context `mood` and her gestures' `gesture`
 (`features/studio/appearance-labels.ts`). The preview's **Motion** tab is 动态, apart from her
 gestures' 动作, and its **Head Turn** 转头幅度.
 
+Her delivery cues are 表演提示, and the stage directions **Developer Mode** (开发者模式) shows,
+舞台提示.
+
 The English capitalizes as laplace-chat's does. A short label is Title Case, with articles,
 conjunctions and prepositions lowercased whatever their length and a phrasal verb's particle
 capitalized: a button, a menu item, a heading, a setting's name, a tab or column label, an
@@ -1417,7 +1431,8 @@ milky-green, whose template needs no index: recall is simply off. It checks:
   `<audio data-call>`;
 - a typed question and its reply, text and audio;
 - with `--selfie`, a same-origin `/api/selfie/` picture in its 3:4 box within 90 s;
-- Fish markup shown as chips and notes, never as `[…]` or `<tag>`;
+- Fish markup shown as chips, its directions left out as Developer Mode is off, never as `[…]` or
+  `<tag>`;
 - no bot error, page error, console error or CSP violation, and the page showing the call ended
   after Hang up;
 
