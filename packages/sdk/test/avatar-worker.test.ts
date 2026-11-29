@@ -106,6 +106,7 @@ class FakeWebGLContext {
   contextLost = false;
   throwOnClear: Error | null = null;
   draws = 0;
+  deletedTextures = 0;
   premultiplyAlpha = false;
   uploadedPremultiplied: boolean[] = [];
   pixelAlpha: (glX: number, glY: number) => number = () => 0;
@@ -166,7 +167,9 @@ class FakeWebGLContext {
   }
   copyTexSubImage2D() {}
   activeTexture() {}
-  deleteTexture() {}
+  deleteTexture() {
+    this.deletedTextures++;
+  }
   createRenderbuffer() {
     return {};
   }
@@ -784,6 +787,9 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
     vi.stubGlobal("fetch", async (input: string | URL | Request) => {
       const href = String(input);
       fetchedUrls.push(href);
+      if (href.endsWith("/missing.wasm")) {
+        return new Response("not found", { status: 404 });
+      }
       if (href.endsWith("/slow.wasm")) {
         await new Promise<void>((r) => {
           releaseSecondFetch = r;
@@ -804,6 +810,18 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
       (m): m is Extract<MainToStageWorker, { type: "load" }> => m.type === "load",
     );
     expect(relLoad?.psd2liveRuntime).toBeInstanceOf(WebAssembly.Module);
+
+    // If a superseding load's main-thread runtime fetch/compile fails, the superseded worker model
+    // must still receive disposeModel immediately rather than leaking GPU/WASM resources.
+    expect(relCanvas.offscreen.gl.deletedTextures).toBe(0);
+    await expect(
+      loadAvatarModel(relCanvas as unknown as HTMLCanvasElement, PSD2LIVE_FIXTURE, {
+        runtime: "./missing.wasm",
+      }),
+    ).rejects.toMatchObject({ code: "runtime" });
+    await settle(4);
+    expect(relWorker.sent.some((m) => m.type === "disposeModel")).toBe(true);
+    expect(relCanvas.offscreen.gl.deletedTextures).toBeGreaterThanOrEqual(6);
 
     // Terminating while main-thread runtime compilation is still awaiting rejects cleanly without posting.
     const sentCountBeforeSlow = relWorker.sent.length;
