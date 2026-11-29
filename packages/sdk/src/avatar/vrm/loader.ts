@@ -2,6 +2,7 @@
 // straight from their GLB bufferViews (no blob: URLs, which CSP connect-src 'self' blocks) and
 // normalizing VRM 0.x/1.0 rigs as laplace-persona does.
 import {
+  MToonMaterialLoaderPlugin,
   type VRM,
   VRMExpression,
   type VRMExpressionBind,
@@ -14,6 +15,7 @@ import {
   VRMMetaLoaderPlugin,
   VRMUtils,
 } from "@pixiv/three-vrm";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import {
   type AnimationClip,
   ClampToEdgeWrapping,
@@ -40,7 +42,10 @@ import {
   type GLTFLoaderPlugin,
   type GLTFParser,
 } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { interleavedGradientNoise, materialReference, screenCoordinate } from "three/tsl";
+import type { Node, NodeMaterial } from "three/webgpu";
 import { AvatarError, avatarErrorOf, type ModelInventory } from "../model.ts";
+import { closeBitmapOnce, releaseSceneTextures } from "./gpu-textures.ts";
 import {
   cleanText,
   embeddedImageMime,
@@ -273,21 +278,39 @@ function ensureExpressionManager(vrm: VRM): VRMExpressionManager {
 
 interface MaterialRest {
   readonly material: Material;
+  readonly isNode: boolean;
   readonly opacity: number;
   readonly transparent: boolean;
   readonly depthWrite: boolean;
+}
+
+function isNodeMaterial(mat: Material): mat is NodeMaterial {
+  return "isNodeMaterial" in mat && mat.isNodeMaterial === true;
 }
 
 class OutfitOpacityBind implements VRMExpressionBind {
   readonly #materials: readonly MaterialRest[];
 
   constructor(materials: readonly Material[]) {
-    this.#materials = materials.map((material) => ({
-      material,
-      opacity: material.opacity,
-      transparent: material.transparent,
-      depthWrite: material.depthWrite,
-    }));
+    let noise: ReturnType<typeof interleavedGradientNoise> | null = null;
+    this.#materials = materials.map((material) => {
+      const isNode = isNodeMaterial(material);
+      if (isNode && material.maskNode === null) {
+        // Dithered discard avoids flipping transparent + needsUpdate mid-switch (which recompiles
+        // WebGPU pipelines) while keeping NodeBuilder.isOpaque from forcing alpha back to 1.
+        noise ??= interleavedGradientNoise(screenCoordinate.xy);
+        material.maskNode = noise.lessThan(
+          materialReference("opacity", "float", material) as unknown as Node<"float">,
+        );
+      }
+      return {
+        material,
+        isNode,
+        opacity: material.opacity,
+        transparent: material.transparent,
+        depthWrite: material.depthWrite,
+      };
+    });
   }
 
   applyWeight(weight: number): void {
@@ -296,7 +319,7 @@ class OutfitOpacityBind implements VRMExpressionBind {
       const { material } = rest;
       const next = Math.min(material.opacity, rest.opacity * (1 - weight));
       material.opacity = next;
-      if (next < 1) {
+      if (!rest.isNode && next < 1) {
         if (!material.transparent) {
           material.transparent = true;
           material.needsUpdate = true;
@@ -310,13 +333,21 @@ class OutfitOpacityBind implements VRMExpressionBind {
     for (const rest of this.#materials) {
       const { material } = rest;
       material.opacity = rest.opacity;
-      material.depthWrite = rest.depthWrite;
-      if (material.transparent !== rest.transparent) {
-        material.transparent = rest.transparent;
-        material.needsUpdate = true;
+      if (!rest.isNode) {
+        material.depthWrite = rest.depthWrite;
+        if (material.transparent !== rest.transparent) {
+          material.transparent = rest.transparent;
+          material.needsUpdate = true;
+        }
       }
     }
   }
+}
+
+export function isMaterialFadedOut(material: Material | undefined): boolean {
+  if (!material || material.opacity > 0.01) return false;
+  if (material.transparent) return true;
+  return "maskNode" in material && material.maskNode != null;
 }
 
 class MorphOffsetBind implements VRMExpressionBind {
@@ -540,10 +571,13 @@ export function worldSpaceSpringBones(vrm: VRM): void {
 export function disposeVrmScene(root: Object3D | null, bitmaps: readonly ImageBitmap[]): void {
   for (const bitmap of bitmaps) {
     try {
-      bitmap.close();
+      closeBitmapOnce(bitmap);
     } catch {}
   }
-  if (root) VRMUtils.deepDispose(root);
+  if (root) {
+    releaseSceneTextures(root);
+    VRMUtils.deepDispose(root);
+  }
 }
 
 export interface LoadedVrmScene {
@@ -575,6 +609,9 @@ export async function loadVrmScene(
         new VRMLoaderPlugin(parser, {
           metaPlugin: new VRMMetaLoaderPlugin(parser, {
             acceptLicenseUrls: acceptedLicenseUrls(parser.json),
+          }),
+          mtoonMaterialPlugin: new MToonMaterialLoaderPlugin(parser, {
+            materialType: MToonNodeMaterial,
           }),
         }),
     );

@@ -59,6 +59,7 @@ describe("@laplace.live/eidolon-sdk package build", () => {
       "dist/react/index.node.js",
       "dist/react/index.d.ts",
       "dist/avatar/index.js",
+      "dist/avatar/worker-entry.js",
       "dist/avatar/shared.js",
       "dist/avatar/vrm.js",
       "dist/avatar/index.d.ts",
@@ -149,10 +150,22 @@ describe("@laplace.live/eidolon-sdk package build", () => {
       ]);
     }
     const avatar = readFileSync(join(stagedDir, "dist/avatar/index.js"), "utf8");
+    const avatarWorker = readFileSync(join(stagedDir, "dist/avatar/worker-entry.js"), "utf8");
     const avatarShared = readFileSync(join(stagedDir, "dist/avatar/shared.js"), "utf8");
-    expect(avatar).toContain('new URL("./wasm/p2l_runtime.wasm", import.meta.url)');
+    expect(
+      [avatar, avatarShared].some((c) =>
+        c.includes('new URL("./wasm/p2l_runtime.wasm", import.meta.url)'),
+      ),
+    ).toBe(true);
+    expect(
+      [avatar, avatarShared].some((c) =>
+        c.includes('new URL("./worker-entry.js", import.meta.url)'),
+      ),
+    ).toBe(true);
     expect(avatar).toContain('import("./vrm.js")');
-    for (const chunk of [avatar, avatarShared]) {
+    expect(avatarWorker).toContain('import("./vrm.js")');
+    for (const chunk of [avatar, avatarWorker, avatarShared]) {
+      expect(chunk).not.toContain("./worker-entry.ts");
       expect([chunk.includes('"three"'), chunk.includes('"@pixiv/three-vrm"')]).toEqual([
         false,
         false,
@@ -167,13 +180,23 @@ describe("@laplace.live/eidolon-sdk package build", () => {
         bundle.includes("VRMLoaderPlugin"),
       ]).toEqual([rel, false, false, false]);
     }
-    for (const dts of ["dist/avatar/index.d.ts", "dist/avatar/vrm/model.d.ts"]) {
+    for (const dts of [
+      "dist/avatar/index.d.ts",
+      "dist/avatar/model.d.ts",
+      "dist/avatar/load.d.ts",
+      "dist/avatar/stage.d.ts",
+      "dist/avatar/worker-client.d.ts",
+      "dist/avatar/worker-protocol.d.ts",
+      "dist/avatar/vrm/model.d.ts",
+    ]) {
       const text = readFileSync(join(stagedDir, dts), "utf8");
-      expect([dts, text.includes('"three"'), text.includes('"@pixiv/three-vrm"')]).toEqual([
+      expect([
         dts,
-        false,
-        false,
-      ]);
+        text.includes('"three"'),
+        text.includes('"@pixiv/three-vrm"'),
+        text.includes("GPUDevice"),
+        text.includes("GPUTexture"),
+      ]).toEqual([dts, false, false, false, false]);
     }
   });
 
@@ -308,7 +331,8 @@ describe("@laplace.live/eidolon-sdk package build", () => {
       );
       expect([nodeRes.status, nodeRes.stdout + nodeRes.stderr]).toEqual([0, ""]);
 
-      // The packed entry finds the runtime beside it, as a bundler would.
+      // The packed entry finds the runtime beside it, as a bundler would, and shares one AvatarError
+      // constructor across dist/avatar/index.js, dist/avatar/vrm.js, and dist/avatar/worker-entry.js.
       const avatarRes = spawnSync(
         process.execPath,
         [
@@ -317,12 +341,23 @@ describe("@laplace.live/eidolon-sdk package build", () => {
           [
             'import { readFileSync } from "node:fs";',
             'const avatar = await import("@laplace.live/eidolon-sdk/avatar");',
+            'const vrmChunk = await import("./node_modules/@laplace.live/eidolon-sdk/dist/avatar/vrm.js");',
+            "let onWorkerMessage;",
+            "const workerReplies = [];",
+            'globalThis.addEventListener = (type, fn) => { if (type === "message") onWorkerMessage = fn; };',
+            "globalThis.postMessage = (msg) => { workerReplies.push(msg); };",
+            'await import("./node_modules/@laplace.live/eidolon-sdk/dist/avatar/worker-entry.js");',
             "const url = avatar.psd2liveRuntimeUrl();",
-            `const inventory = await avatar.inspectPsd2liveRig(readFileSync(${JSON.stringify(FIXTURE)}), { runtime: readFileSync(url) });`,
+            "const wasm = readFileSync(url);",
+            `const rigBytes = readFileSync(${JSON.stringify(FIXTURE)});`,
+            "const inventory = await avatar.inspectPsd2liveRig(rigBytes, { runtime: wasm });",
             `const vrmInventory = avatar.inspectVrm(readFileSync(${JSON.stringify(VRM_FIXTURE)}));`,
-            "let vrmErrCode = null;",
-            "try { await avatar.loadVrmModel({}, new Uint8Array([1, 2, 3])); } catch (e) { vrmErrCode = e instanceof avatar.AvatarError ? e.code : 'wrong-ctor'; }",
-            "console.log(JSON.stringify({ url: url.href, clips: inventory.clips.map((clip) => clip.group), textures: inventory.textures, vrmExpressions: vrmInventory.expressions.map((e) => e.id), vrmErrCode }));",
+            "let vrmErrSameCtor = false, vrmErrCode = null;",
+            "try { await vrmChunk.loadVrmModel({}, new Uint8Array([1, 2, 3])); } catch (e) { vrmErrSameCtor = e instanceof avatar.AvatarError && e.constructor === avatar.AvatarError; vrmErrCode = e.code; }",
+            'onWorkerMessage({ data: { type: "init", canvas: { getContext() { throw new avatar.AvatarError("lost", "shared-ctor"); } } } });',
+            'onWorkerMessage({ data: { type: "load", id: 7, bytes: rigBytes, psd2liveRuntime: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength), viewport: { width: 100, height: 100 } } });',
+            "for (let i = 0; i < 20 && workerReplies.length === 0; i++) await new Promise((r) => setImmediate(r));",
+            "console.log(JSON.stringify({ url: url.href, clips: inventory.clips.map((clip) => clip.group), textures: inventory.textures, vrmExpressions: vrmInventory.expressions.map((e) => e.id), vrmErrSameCtor, vrmErrCode, workerReply: workerReplies[0] }));",
           ].join("\n"),
         ],
         { cwd: consumer, encoding: "utf8" },
@@ -333,7 +368,9 @@ describe("@laplace.live/eidolon-sdk package build", () => {
         clips: ["Idle", "Blink", "Nod", "Shake", "Talk"],
         textures: 6,
         vrmExpressions: ["happy"],
+        vrmErrSameCtor: true,
         vrmErrCode: "rig",
+        workerReply: { type: "loadFailed", id: 7, code: "lost", message: "shared-ctor" },
       });
     } finally {
       rmSync(join(stagedDir, "node_modules"), { recursive: true, force: true });

@@ -22,22 +22,26 @@ import {
   SRGBColorSpace,
   Vector2,
   Vector3,
-  WebGLRenderer,
 } from "three";
+import { RenderTarget, WebGPURenderer } from "three/webgpu";
 import type { Bounds, View } from "../framing.ts";
 import { composeParameterOverrides } from "../holds.ts";
 import {
   AvatarError,
   type AvatarModel,
   avatarErrorOf,
+  type CanvasSurface,
   type ModelInventory,
   type ModelOutfitLike,
   type ParameterHold,
+  type ViewportSize,
 } from "../model.ts";
+import { adoptSceneTextures, createGpuTextures, gpuDeviceOf } from "./gpu-textures.ts";
 import { EXPRESSION_FADE_MS, nextBlinkSeed, rampToward, specAxisSign, VrmIdle } from "./idle.ts";
 import { VRM_CANVAS } from "./inspect.ts";
 import {
   disposeVrmScene,
+  isMaterialFadedOut,
   type LoadedVrmScene,
   loadVrmScene,
   worldSpaceSpringBones,
@@ -55,59 +59,145 @@ const SPINE_SHARE = 0.15;
 const TORSO_TILT = 0.5;
 const JAW_OPEN_RAD = 0.35;
 
-/** Minimal surface a test can substitute for WebGLRenderer in headless Node suites. */
+/** Minimal surface a test can substitute for WebGPURenderer in headless Node suites. */
 export interface VrmSurface {
   render(
     pixelRatio: number,
-    size: { readonly width: number; readonly height: number },
+    size: ViewportSize,
     camera: { readonly projectionMatrix: { readonly elements: ArrayLike<number> } },
   ): void;
-  alphaAt(
-    px: number,
-    py: number,
-    size: { readonly width: number; readonly height: number },
-  ): number;
+  alphaAt(px: number, py: number, size: ViewportSize): number | Promise<number>;
+  onLost?(handler: () => void): void;
   dispose(): void;
 }
 
 export interface LoadVrmModelOptions {
   /** Seeds her blink timing; a fresh seed per model unless given. */
   readonly seed?: number;
+  readonly forceWebGL?: boolean;
   readonly surface?: VrmSurface;
 }
 
-class WebglVrmSurface implements VrmSurface {
-  readonly #renderer: WebGLRenderer;
+interface NavigatorGpuLike {
+  requestAdapter?: () => Promise<{
+    readonly limits?: Readonly<Record<string, unknown>>;
+  } | null>;
+}
+
+let cachedGpu: unknown;
+let bindingLimitsPromise: Promise<Record<string, number> | undefined> | null = null;
+
+function getBindingLimits(): Promise<Record<string, number> | undefined> {
+  const gpu =
+    typeof navigator === "object" && navigator !== null
+      ? (navigator as Navigator & { readonly gpu?: NavigatorGpuLike }).gpu
+      : undefined;
+  if (gpu === undefined) return Promise.resolve(undefined);
+  if (bindingLimitsPromise !== null && cachedGpu === gpu) return bindingLimitsPromise;
+  cachedGpu = gpu;
+  bindingLimitsPromise = (async () => {
+    try {
+      const adapter = await gpu.requestAdapter?.();
+      if (!adapter?.limits) return undefined;
+      const limits: Record<string, number> = {};
+      for (const key of [
+        "maxSampledTexturesPerShaderStage",
+        "maxSamplersPerShaderStage",
+      ] as const) {
+        const value = adapter.limits[key];
+        if (typeof value === "number") limits[key] = value;
+      }
+      return Object.keys(limits).length > 0 ? limits : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
+  return bindingLimitsPromise;
+}
+
+class WebgpuVrmSurface implements VrmSurface {
+  readonly #renderer: WebGPURenderer;
   readonly #scene: Scene;
   readonly #camera: PerspectiveCamera;
-  readonly #pixel = new Uint8Array(4);
+  #probeTarget: RenderTarget | null = null;
+  #probeCamera: PerspectiveCamera | null = null;
+  #lostHandler: (() => void) | null = null;
+  #cleanupLost: (() => void) | null = null;
   #width = 0;
   #height = 0;
+  #disposed = false;
 
-  constructor(canvas: HTMLCanvasElement, scene: Scene, camera: PerspectiveCamera) {
-    const context = canvas.getContext("webgl2", {
-      alpha: true,
-      antialias: true,
-      premultipliedAlpha: true,
-    });
-    if (!context) throw new AvatarError("webgl", "WebGL2 is not available");
-    this.#renderer = new WebGLRenderer({
-      canvas,
-      context,
-      alpha: true,
-      antialias: true,
-      premultipliedAlpha: true,
-    });
-    this.#renderer.outputColorSpace = SRGBColorSpace;
-    this.#renderer.toneMapping = NoToneMapping;
-    this.#renderer.setClearColor(0x000000, 0);
+  private constructor(renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera) {
+    this.#renderer = renderer;
     this.#scene = scene;
     this.#camera = camera;
   }
 
-  render(pixelRatio: number, size: { readonly width: number; readonly height: number }): void {
-    const width = Math.max(1, Math.round(size.width * pixelRatio));
-    const height = Math.max(1, Math.round(size.height * pixelRatio));
+  static async create(
+    canvas: CanvasSurface,
+    scene: Scene,
+    camera: PerspectiveCamera,
+    loaded: LoadedVrmScene,
+    forceWebGL?: boolean,
+  ): Promise<WebgpuVrmSurface> {
+    const requiredLimits = forceWebGL ? undefined : await getBindingLimits();
+    let renderer: WebGPURenderer | null = null;
+    let surface: WebgpuVrmSurface | null = null;
+    try {
+      renderer = new WebGPURenderer({
+        canvas: canvas as HTMLCanvasElement,
+        alpha: true,
+        antialias: true,
+        forceWebGL,
+        requiredLimits,
+      });
+      await renderer.init();
+      renderer.outputColorSpace = SRGBColorSpace;
+      renderer.toneMapping = NoToneMapping;
+      renderer.setClearColor(0x000000, 0);
+
+      surface = new WebgpuVrmSurface(renderer, scene, camera);
+      const created = surface;
+      const device = gpuDeviceOf(renderer);
+      if (device !== null) {
+        await adoptSceneTextures(createGpuTextures(device), loaded.vrm.scene);
+        device.lost?.then((info) => {
+          if (!created.#disposed && info.reason !== "destroyed") {
+            created.#lostHandler?.();
+          }
+        });
+      } else {
+        const onContextLost = (event: Event): void => {
+          event.preventDefault?.();
+          if (!created.#disposed) created.#lostHandler?.();
+        };
+        const target = canvas as Partial<EventTarget>;
+        target.addEventListener?.("webglcontextlost", onContextLost);
+        surface.#cleanupLost = () => {
+          target.removeEventListener?.("webglcontextlost", onContextLost);
+        };
+      }
+
+      scene.updateMatrixWorld(true);
+      await renderer.compileAsync(loaded.vrm.scene, camera, scene);
+      return surface;
+    } catch (error) {
+      try {
+        if (surface) surface.dispose();
+        else if (renderer?.hasInitialized()) {
+          // Renderer.dispose() calls setAnimationLoop(null), which re-runs init() if !hasInitialized().
+          void Promise.resolve(renderer.dispose()).catch(() => {});
+        }
+      } catch {}
+      throw avatarErrorOf(error, "webgl");
+    }
+  }
+
+  render(pixelRatio: number, size: ViewportSize): void {
+    if (this.#disposed) return;
+    const pr = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
+    const width = Math.max(1, Math.round(size.width * pr));
+    const height = Math.max(1, Math.round(size.height * pr));
     if (width !== this.#width || height !== this.#height) {
       this.#width = width;
       this.#height = height;
@@ -116,14 +206,12 @@ class WebglVrmSurface implements VrmSurface {
     this.#renderer.render(this.#scene, this.#camera);
   }
 
-  alphaAt(
-    px: number,
-    py: number,
-    size: { readonly width: number; readonly height: number },
-  ): number {
+  alphaAt(px: number, py: number, size: ViewportSize): number | Promise<number> {
     if (
+      this.#disposed ||
       this.#width <= 0 ||
       this.#height <= 0 ||
+      !(size.width > 0 && size.height > 0) ||
       px < 0 ||
       py < 0 ||
       px >= size.width ||
@@ -131,18 +219,55 @@ class WebglVrmSurface implements VrmSurface {
     ) {
       return 0;
     }
-    const gl = this.#renderer.getContext();
-    const x = Math.min(this.#width - 1, Math.max(0, Math.floor((px / size.width) * this.#width)));
-    const y = Math.min(
-      this.#height - 1,
-      Math.max(0, Math.floor(((size.height - py) / size.height) * this.#height)),
+    this.#probeTarget ??= new RenderTarget(1, 1);
+    this.#probeCamera ??= new PerspectiveCamera();
+    this.#probeCamera.copy(this.#camera);
+    const view = this.#camera.view;
+    const fullWidth = view?.enabled ? view.fullWidth : VRM_CANVAS.width;
+    const fullHeight = view?.enabled ? view.fullHeight : VRM_CANVAS.height;
+    const offsetX = view?.enabled ? view.offsetX : 0;
+    const offsetY = view?.enabled ? view.offsetY : 0;
+    const width = view?.enabled ? view.width : fullWidth;
+    const height = view?.enabled ? view.height : fullHeight;
+    this.#probeCamera.setViewOffset(
+      fullWidth,
+      fullHeight,
+      offsetX + (px / size.width) * width,
+      offsetY + (py / size.height) * height,
+      width / size.width,
+      height / size.height,
     );
-    gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.#pixel);
-    return (this.#pixel[3] ?? 0) / 255;
+    const prev = this.#renderer.getRenderTarget();
+    this.#renderer.setRenderTarget(this.#probeTarget);
+    try {
+      this.#renderer.clear();
+      this.#renderer.render(this.#scene, this.#probeCamera);
+    } finally {
+      this.#renderer.setRenderTarget(prev);
+    }
+    const target = this.#probeTarget;
+    return this.#renderer.readRenderTargetPixelsAsync(target, 0, 0, 1, 1).then((data) => {
+      if (this.#disposed) return 0;
+      return data instanceof Uint8Array || data instanceof Uint8ClampedArray
+        ? (data[3] ?? 0) / 255
+        : MathUtils.clamp(Number(data[3] ?? 0), 0, 1);
+    });
+  }
+
+  onLost(handler: () => void): void {
+    this.#lostHandler = handler;
   }
 
   dispose(): void {
-    this.#renderer.dispose();
+    if (this.#disposed) return;
+    this.#disposed = true;
+    this.#cleanupLost?.();
+    this.#cleanupLost = null;
+    this.#probeTarget?.dispose();
+    this.#probeTarget = null;
+    if (this.#renderer.hasInitialized()) {
+      void Promise.resolve(this.#renderer.dispose()).catch(() => {});
+    }
   }
 }
 
@@ -173,7 +298,7 @@ interface ExpressionRamp {
 }
 
 let createVrmModel: (
-  canvas: HTMLCanvasElement,
+  canvas: CanvasSurface,
   camera: PerspectiveCamera,
   surface: VrmSurface,
   loaded: LoadedVrmScene,
@@ -182,7 +307,7 @@ let createVrmModel: (
 
 /** Loads a `.vrm` model to draw on `canvas`. */
 export async function loadVrmModel(
-  canvas: HTMLCanvasElement,
+  canvas: CanvasSurface,
   bytes: Uint8Array,
   o: LoadVrmModelOptions = {},
 ): Promise<VrmModel> {
@@ -197,7 +322,8 @@ export async function loadVrmModel(
     scene.add(loaded.vrm.scene);
 
     const camera = new PerspectiveCamera(VRM_FOV_DEG, 1, 0.05, 100);
-    surface = o.surface ?? new WebglVrmSurface(canvas, scene, camera);
+    surface =
+      o.surface ?? (await WebgpuVrmSurface.create(canvas, scene, camera, loaded, o.forceWebGL));
     const seed = o.seed === undefined ? nextBlinkSeed() : o.seed >>> 0;
     return createVrmModel(canvas, camera, surface, loaded, seed);
   } catch (error) {
@@ -219,7 +345,7 @@ export class VrmModel implements AvatarModel {
 
   readonly kind = "vrm" as const;
   readonly inventory: ModelInventory;
-  readonly #canvas: HTMLCanvasElement;
+  readonly #canvas: CanvasSurface;
   readonly #camera: PerspectiveCamera;
   readonly #baseCamera: PerspectiveCamera;
   readonly #surface: VrmSurface;
@@ -251,6 +377,8 @@ export class VrmModel implements AvatarModel {
   readonly #raycaster = new Raycaster();
   readonly #ndc = new Vector2();
   readonly #scratchVec = new Vector3();
+  #viewport: ViewportSize | null = null;
+  #trapHandler: ((error: AvatarError) => void) | null = null;
   #restHeight = 1.6;
   #lastView: { ew: number; eh: number; x: number; y: number; zoom: number } | null = null;
   #worn: ModelOutfitLike | null = null;
@@ -267,7 +395,7 @@ export class VrmModel implements AvatarModel {
   #disposed = false;
 
   private constructor(
-    canvas: HTMLCanvasElement,
+    canvas: CanvasSurface,
     camera: PerspectiveCamera,
     surface: VrmSurface,
     loaded: LoadedVrmScene,
@@ -276,6 +404,11 @@ export class VrmModel implements AvatarModel {
     this.#canvas = canvas;
     this.#camera = camera;
     this.#surface = surface;
+    this.#surface.onLost?.(() => {
+      if (!this.#disposed) {
+        this.#trapHandler?.(new AvatarError("lost", "The GPU context was lost"));
+      }
+    });
     this.#vrm = loaded.vrm;
     this.inventory = loaded.inventory;
     this.#partNodes = loaded.partNodes;
@@ -568,6 +701,18 @@ export class VrmModel implements AvatarModel {
     });
   }
 
+  setViewport(width: number, height: number): void {
+    if (Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0) {
+      this.#viewport = { width, height };
+    } else {
+      this.#viewport = null;
+    }
+  }
+
+  onTrap(handler: (error: AvatarError) => void): void {
+    this.#trapHandler = handler;
+  }
+
   update(dt: number): void {
     if (this.#disposed) return;
     this.#run(() => {
@@ -586,8 +731,9 @@ export class VrmModel implements AvatarModel {
   draw(pixelRatio: number, view: View): void {
     if (this.#disposed) return;
     this.#run(() => {
-      const ew = Math.max(1, this.#canvas.clientWidth || 1);
-      const eh = Math.max(1, this.#canvas.clientHeight || 1);
+      const domCanvas = this.#canvas as Partial<HTMLCanvasElement>;
+      const ew = Math.max(1, this.#viewport ? this.#viewport.width : domCanvas.clientWidth || 1);
+      const eh = Math.max(1, this.#viewport ? this.#viewport.height : domCanvas.clientHeight || 1);
       const zoom = view.zoom > 0 ? view.zoom : 1;
       const last = this.#lastView;
       if (
@@ -615,23 +761,29 @@ export class VrmModel implements AvatarModel {
     });
   }
 
+  #viewportBox(): { left: number; top: number; width: number; height: number } | null {
+    const getRect = (this.#canvas as Partial<HTMLCanvasElement>).getBoundingClientRect;
+    const rect = typeof getRect === "function" ? getRect.call(this.#canvas) : null;
+    const size =
+      this.#viewport ?? (rect !== null && rect.width > 0 && rect.height > 0 ? rect : null);
+    if (size === null) return null;
+    return { left: rect?.left ?? 0, top: rect?.top ?? 0, width: size.width, height: size.height };
+  }
+
   hitTest(clientX: number, clientY: number): string | null {
     if (this.#disposed) return null;
     return this.#run(() => {
-      const rect = this.#canvas.getBoundingClientRect();
-      if (!(rect.width > 0 && rect.height > 0)) return null;
-      const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
-      const ndcY = 1 - ((clientY - rect.top) / rect.height) * 2;
+      const box = this.#viewportBox();
+      if (box === null) return null;
+      const ndcX = ((clientX - box.left) / box.width) * 2 - 1;
+      const ndcY = 1 - ((clientY - box.top) / box.height) * 2;
       if (ndcX < -1 || ndcX > 1 || ndcY < -1 || ndcY > 1) return null;
       this.#vrm.scene.updateMatrixWorld(true);
       const meshes: Mesh[] = [];
       const collect = (node: Object3D): void => {
         if (!node.visible) return;
         if (node instanceof Mesh) {
-          if (
-            Array.isArray(node.material) ||
-            !(node.material?.transparent && node.material.opacity <= 0.01)
-          ) {
+          if (Array.isArray(node.material) || !isMaterialFadedOut(node.material)) {
             meshes.push(node);
           }
         }
@@ -652,20 +804,28 @@ export class VrmModel implements AvatarModel {
   #isHitFaceVisible(entry: Intersection): boolean {
     if (entry.object instanceof Mesh && Array.isArray(entry.object.material)) {
       const material = entry.object.material[entry.face?.materialIndex ?? 0];
-      if (material?.transparent && material.opacity <= 0.01) return false;
+      if (isMaterialFadedOut(material)) return false;
     }
     return true;
   }
 
-  alphaAt(clientX: number, clientY: number): number {
+  alphaAt(clientX: number, clientY: number): number | Promise<number> {
     if (this.#disposed) return 0;
     return this.#run(() => {
-      const rect = this.#canvas.getBoundingClientRect();
-      if (!(rect.width > 0 && rect.height > 0)) return 0;
-      return this.#surface.alphaAt(clientX - rect.left, clientY - rect.top, {
-        width: rect.width,
-        height: rect.height,
+      const box = this.#viewportBox();
+      if (box === null) return 0;
+      const result = this.#surface.alphaAt(clientX - box.left, clientY - box.top, {
+        width: box.width,
+        height: box.height,
       });
+      if (typeof result === "number") return result;
+      return result.then(
+        (alpha) => (this.#disposed ? 0 : alpha),
+        (error) => {
+          if (this.#disposed) return 0;
+          throw avatarErrorOf(error, "trap");
+        },
+      );
     });
   }
 

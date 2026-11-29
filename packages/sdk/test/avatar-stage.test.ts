@@ -225,6 +225,57 @@ describe("the loop", () => {
     stage.show(fakeModel(), SETUP);
     expect(clock.pending.size).toBe(0);
   });
+
+  test("forwards ResizeObserver dimensions to model.setViewport and frames against them", () => {
+    let resized: ((entries: { contentRect: { width: number; height: number } }[]) => void) | null =
+      null;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(
+          callback: (entries: { contentRect: { width: number; height: number } }[]) => void,
+        ) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect() {
+          resized = null;
+        }
+      },
+    );
+
+    const stage = stageOf();
+    const box = { x: 700, y: 0, width: 660, height: 830 };
+    stage.frame(box);
+
+    (resized as ((entries: { contentRect: { width: number; height: number } }[]) => void) | null)?.(
+      [{ contentRect: { width: 640, height: 360 } }],
+    );
+    const model = {
+      ...fakeModel(),
+      setViewport: vi.fn<NonNullable<AvatarModel["setViewport"]>>(),
+    };
+    stage.show(model, SETUP);
+    expect(model.setViewport).toHaveBeenCalledWith(640, 360);
+    clock.frame(0);
+    expect(model.draw).toHaveBeenLastCalledWith(
+      1,
+      viewFor(box, INVENTORY.canvas, { width: 640, height: 360 }),
+    );
+
+    (resized as ((entries: { contentRect: { width: number; height: number } }[]) => void) | null)?.(
+      [{ contentRect: { width: 800, height: 600 } }],
+    );
+    expect(model.setViewport).toHaveBeenLastCalledWith(800, 600);
+    clock.frame(16);
+    expect(model.draw).toHaveBeenLastCalledWith(
+      1,
+      viewFor(box, INVENTORY.canvas, { width: 800, height: 600 }),
+    );
+
+    stage.dispose();
+    expect(resized).toBeNull();
+  });
 });
 
 describe("her direction", () => {
@@ -739,6 +790,153 @@ describe("models and errors", () => {
     const pending = stage.alphaAt(300, 200);
     stage.dispose();
     expect(await pending).toBe(0);
+  });
+
+  test("alphaAt awaits Promise<number> models and resolves 0 on model swap or rejection", async () => {
+    const stage = stageOf();
+    let resolveAlpha!: (value: number) => void;
+    const model = fakeModel();
+    model.alphaAt.mockImplementation(
+      () =>
+        new Promise<number>((resolve) => {
+          resolveAlpha = resolve;
+        }),
+    );
+    stage.show(model, SETUP);
+
+    const first = stage.alphaAt(220, 180);
+    clock.frame(0);
+    resolveAlpha(0.85);
+    expect(await first).toBe(0.85);
+
+    const stale = stage.alphaAt(220, 180);
+    clock.frame(16);
+    const resolveStale = resolveAlpha;
+    const next = fakeModel();
+    next.alphaAt.mockImplementation(() => Promise.reject(new Error("readback lost")));
+    stage.show(next, SETUP);
+    resolveStale(0.95);
+    expect(await stale).toBe(0);
+
+    const rejected = stage.alphaAt(220, 180);
+    clock.frame(32);
+    expect(await rejected).toBe(0);
+    stage.dispose();
+  });
+
+  test("hitTest delegates to sync hitTest or async hitTestAsync and reports failures once", async () => {
+    const onError = vi.fn();
+    const stage = stageOf({ onError });
+    expect(await stage.hitTest(200, 150)).toBeNull();
+
+    const syncModel = fakeModel();
+    syncModel.hitTest.mockReturnValue("HitAreaHead");
+    stage.show(syncModel, SETUP);
+    expect(await stage.hitTest(200, 150)).toBe("HitAreaHead");
+    expect(syncModel.hitTest).toHaveBeenCalledWith(200, 150);
+
+    syncModel.hitTest.mockImplementation(() => {
+      throw new Error("sync hit failure");
+    });
+    expect(await stage.hitTest(200, 150)).toBeNull();
+    expect(syncModel.dispose).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: "trap", message: "sync hit failure" }),
+    );
+
+    let resolveHit!: (area: string | null) => void;
+    const asyncModel = {
+      ...fakeModel(),
+      hitTestAsync: vi.fn<NonNullable<AvatarModel["hitTestAsync"]>>(
+        () =>
+          new Promise<string | null>((resolve) => {
+            resolveHit = resolve;
+          }),
+      ),
+    };
+    stage.show(asyncModel, SETUP);
+    const hit = stage.hitTest(310, 240);
+    expect(asyncModel.hitTest).not.toHaveBeenCalled();
+    expect(asyncModel.hitTestAsync).toHaveBeenCalledWith(310, 240);
+    resolveHit("HitAreaHead");
+    expect(await hit).toBe("HitAreaHead");
+
+    const superseded = stage.hitTest(310, 240);
+    const finishSuperseded = resolveHit;
+    const failingAsync = {
+      ...fakeModel(),
+      hitTestAsync: vi.fn<NonNullable<AvatarModel["hitTestAsync"]>>(() =>
+        Promise.reject(new AvatarError("trap", "worker unreachable")),
+      ),
+    };
+    stage.show(failingAsync, SETUP);
+    finishSuperseded("HitAreaHead");
+    expect(await superseded).toBeNull();
+
+    expect(await stage.hitTest(100, 100)).toBeNull();
+    expect(failingAsync.dispose).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: "trap", message: "worker unreachable" }),
+    );
+  });
+
+  test("model.onTrap routes asynchronous 'lost' and 'trap' errors to onError once", async () => {
+    const onError = vi.fn();
+    const stage = stageOf({ onError });
+
+    let triggerFirst!: (error: AvatarError) => void;
+    const first = {
+      ...fakeModel(),
+      onTrap: vi.fn<NonNullable<AvatarModel["onTrap"]>>((handler) => {
+        triggerFirst = handler;
+      }),
+    };
+    stage.show(first, SETUP);
+    const pendingAlpha = stage.alphaAt(120, 140);
+    expect(clock.pending.size).toBe(1);
+
+    triggerFirst(new AvatarError("lost", "The GPU context was lost"));
+    expect(first.dispose).toHaveBeenCalledTimes(1);
+    expect(stage.model).toBeNull();
+    expect(clock.pending.size).toBe(0);
+    expect(await pendingAlpha).toBe(0);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: "lost", message: "The GPU context was lost" }),
+    );
+    triggerFirst(new AvatarError("lost", "duplicate"));
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    let triggerReplaced!: (error: AvatarError) => void;
+    const replaced = {
+      ...fakeModel(),
+      onTrap: vi.fn<NonNullable<AvatarModel["onTrap"]>>((handler) => {
+        triggerReplaced = handler;
+      }),
+    };
+    let triggerActive!: (error: AvatarError) => void;
+    const active = {
+      ...fakeModel(),
+      onTrap: vi.fn<NonNullable<AvatarModel["onTrap"]>>((handler) => {
+        triggerActive = handler;
+      }),
+    };
+    stage.show(replaced, SETUP);
+    stage.show(active, SETUP);
+
+    triggerReplaced(new AvatarError("trap", "stale worker trap"));
+    expect(stage.model).toBe(active);
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    triggerActive(new AvatarError("trap", "wasm unreachable"));
+    expect(active.dispose).toHaveBeenCalledTimes(1);
+    expect(stage.model).toBeNull();
+    expect(onError).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: "trap", message: "wasm unreachable" }),
+    );
   });
 });
 

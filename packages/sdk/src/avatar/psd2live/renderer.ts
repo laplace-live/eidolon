@@ -16,7 +16,7 @@
 //   masks do the same on the target the group composites onto.
 // Without layer framebuffers isolated groups draw as their meshes alone.
 import type { View } from "../framing.ts";
-import { AvatarError, avatarErrorOf } from "../model.ts";
+import { AvatarError, avatarErrorOf, type CanvasSurface, type ViewportSize } from "../model.ts";
 import type { Psd2liveRig } from "./rig.ts";
 
 const VERTEX = `
@@ -255,13 +255,17 @@ interface GroupDraw {
 
 export class Psd2liveRenderer {
   readonly rig: Psd2liveRig;
-  readonly canvas: HTMLCanvasElement;
+  readonly canvas: CanvasSurface;
+  private viewport: ViewportSize | null = null;
   /** Zoom over the fitted view and a pan in element pixels, as the last draw used them. */
   private view: View = { zoom: 1, x: 0, y: 0 };
   private pixelRatio = 1;
   private lost = false;
-  private readonly onContextLost = (): void => {
+  private onLost: (() => void) | undefined;
+  private readonly onContextLost = (event?: Event): void => {
+    event?.preventDefault?.();
     this.lost = true;
+    this.onLost?.();
   };
   private gl!: WebGLRenderingContext;
   private indexType!: number;
@@ -280,21 +284,62 @@ export class Psd2liveRenderer {
   private current: Program | null = null;
   private transform: [number, number, number, number] = [1, -1, 0, 0];
 
-  constructor(rig: Psd2liveRig, canvas: HTMLCanvasElement) {
+  constructor(rig: Psd2liveRig, canvas: CanvasSurface) {
     this.rig = rig;
     this.canvas = canvas;
-    canvas.addEventListener("webglcontextlost", this.onContextLost);
+    (canvas as Partial<EventTarget>).addEventListener?.("webglcontextlost", this.onContextLost);
     try {
       this.setupGl();
     } catch (error) {
-      canvas.removeEventListener("webglcontextlost", this.onContextLost);
+      (canvas as Partial<EventTarget>).removeEventListener?.(
+        "webglcontextlost",
+        this.onContextLost,
+      );
       throw avatarErrorOf(error, "webgl");
     }
   }
 
+  setViewport(width: number, height: number): void {
+    this.viewport =
+      Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+        ? { width, height }
+        : null;
+  }
+
+  bindOnLost(onLost: () => void): void {
+    this.onLost = onLost;
+  }
+
+  private rect(): { left: number; top: number; width: number; height: number } {
+    if (
+      "getBoundingClientRect" in this.canvas &&
+      typeof this.canvas.getBoundingClientRect === "function"
+    ) {
+      const r = this.canvas.getBoundingClientRect();
+      return this.viewport !== null
+        ? { left: r.left, top: r.top, width: this.viewport.width, height: this.viewport.height }
+        : { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+    const v = this.viewport ?? { width: this.canvas.width || 1, height: this.canvas.height || 1 };
+    return { left: 0, top: 0, width: v.width, height: v.height };
+  }
+
+  private cssSize(): ViewportSize {
+    if (this.viewport !== null) return this.viewport;
+    if ("clientWidth" in this.canvas && typeof this.canvas.clientWidth === "number") {
+      return { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
+    }
+    return { width: this.canvas.width, height: this.canvas.height };
+  }
+
   /** The scale and offset that place the rig's canvas in the element (CSS pixels): x' = x * scale + left. */
-  layout(): { scale: number; left: number; top: number; rect: DOMRect } {
-    const r = this.canvas.getBoundingClientRect();
+  layout(): {
+    scale: number;
+    left: number;
+    top: number;
+    rect: { left: number; top: number; width: number; height: number };
+  } {
+    const r = this.rect();
     const scale = Math.min(r.width / this.rig.width, r.height / this.rig.height) * this.view.zoom;
     return {
       scale,
@@ -306,7 +351,11 @@ export class Psd2liveRenderer {
 
   /** Frees its GPU objects; the rig is its owner's to free. */
   dispose(): void {
-    this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
+    (this.canvas as Partial<EventTarget>).removeEventListener?.(
+      "webglcontextlost",
+      this.onContextLost,
+    );
+    this.onLost = undefined;
     const gl = this.gl;
     for (const t of this.textures) if (t) gl.deleteTexture(t);
     for (const m of this.meshes) {
@@ -328,7 +377,7 @@ export class Psd2liveRenderer {
 
   private setupGl(): void {
     // Premultiplied throughout, as the page composites the canvas.
-    const gl = this.canvas.getContext("webgl", {
+    const gl = (this.canvas as HTMLCanvasElement).getContext("webgl", {
       stencil: true,
       alpha: true,
       premultipliedAlpha: true,
@@ -549,8 +598,9 @@ export class Psd2liveRenderer {
     this.pixelRatio = pixelRatio;
     const canvas = this.canvas;
     const ratio = pixelRatio;
-    const w = Math.round(canvas.clientWidth * ratio);
-    const h = Math.round(canvas.clientHeight * ratio);
+    const css = this.cssSize();
+    const w = Math.round(css.width * ratio);
+    const h = Math.round(css.height * ratio);
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -632,7 +682,7 @@ export class Psd2liveRenderer {
    */
   alphaAt(clientX: number, clientY: number): number {
     const gl = this.gl;
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this.rect();
     const column = Math.floor((clientX - rect.left) * this.pixelRatio);
     const row = Math.floor((clientY - rect.top) * this.pixelRatio);
     if (column < 0 || row < 0 || column >= this.canvas.width || row >= this.canvas.height) return 0;

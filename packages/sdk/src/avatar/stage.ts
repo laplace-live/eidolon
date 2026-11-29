@@ -14,9 +14,11 @@ import {
   moodSettings,
   type ParameterHold,
   type ResolvedSetup,
+  type ViewportSize,
 } from "./model.ts";
 import { type AvatarStageMotion, AWAY } from "./motions.ts";
 import type { MouthSource } from "./mouth.ts";
+import { terminateCanvasWorker } from "./worker-client.ts";
 
 /** Animation frames, which tests replace with a clock of their own. */
 export interface FrameClock {
@@ -148,7 +150,9 @@ export class AvatarStage {
   #hidden = false;
   #offscreen = false;
   #disposed = false;
+  #viewport: ViewportSize | null = null;
   readonly #observer: IntersectionObserver | null = null;
+  readonly #resizeObserver: ResizeObserver | null = null;
 
   constructor(canvas: HTMLCanvasElement, o: AvatarStageOptions = {}) {
     this.#canvas = canvas;
@@ -183,6 +187,16 @@ export class AvatarStage {
         this.#reschedule();
       });
       this.#observer.observe(canvas);
+    }
+    if (typeof ResizeObserver !== "undefined") {
+      this.#resizeObserver = new ResizeObserver((entries) => {
+        const entry = entries.at(-1);
+        if (entry === undefined) return;
+        const { width, height } = entry.contentRect;
+        this.#viewport = width > 0 && height > 0 ? { width, height } : null;
+        this.#model?.setViewport?.(width, height);
+      });
+      this.#resizeObserver.observe(canvas);
     }
   }
 
@@ -222,6 +236,12 @@ export class AvatarStage {
       outfit: was.outfit && same,
       look: null,
     };
+    if (!same) {
+      if (this.#viewport !== null) {
+        model.setViewport?.(this.#viewport.width, this.#viewport.height);
+      }
+      model.onTrap?.((error) => this.#fail(model, error));
+    }
     this.#reschedule();
   }
 
@@ -262,6 +282,21 @@ export class AvatarStage {
     this.#asked = name;
   }
 
+  /** Hits a model area under a point of the page, resolving asynchronously for worker models. */
+  async hitTest(clientX: number, clientY: number): Promise<string | null> {
+    if (this.#disposed || this.#model === null) return null;
+    const model = this.#model;
+    try {
+      const area = await (model.hitTestAsync
+        ? model.hitTestAsync(clientX, clientY)
+        : model.hitTest(clientX, clientY));
+      return this.#model === model && !this.#disposed ? area : null;
+    } catch (error) {
+      this.#fail(model, error);
+      return null;
+    }
+  }
+
   /** The drawn alpha, 0..1, under a point of the page after the next draw; 0 without a model. */
   alphaAt(clientX: number, clientY: number): Promise<number> {
     if (this.#disposed || this.#model === null) return Promise.resolve(0);
@@ -290,8 +325,10 @@ export class AvatarStage {
       document.removeEventListener("visibilitychange", this.#onVisibility);
     }
     this.#observer?.disconnect();
+    this.#resizeObserver?.disconnect();
     this.gaze("direction");
     this.#drop();
+    terminateCanvasWorker(this.#canvas);
   }
 
   readonly #onVisibility = (): void => {
@@ -352,7 +389,12 @@ export class AvatarStage {
       }
       model.draw(this.#pixelRatio(), this.#view(model));
       // The drawing buffer is cleared once the page composites the frame, so it is read now.
-      for (const read of reads) read.done(model.alphaAt(read.x, read.y));
+      for (const read of reads) {
+        Promise.resolve(model.alphaAt(read.x, read.y)).then(
+          (alpha) => read.done(this.#model === model && !this.#disposed ? alpha : 0),
+          () => read.done(0),
+        );
+      }
     } catch (error) {
       for (const read of reads) read.done(0);
       this.#fail(model, error);
@@ -380,7 +422,7 @@ export class AvatarStage {
     return viewFor(
       this.#box ?? { x: 0, y: 0, width, height },
       { width, height },
-      { width: this.#canvas.clientWidth, height: this.#canvas.clientHeight },
+      this.#viewport ?? { width: this.#canvas.clientWidth, height: this.#canvas.clientHeight },
     );
   }
 

@@ -9,6 +9,15 @@ export const CHARACTER_MODEL_KINDS = ["psd2live", "vrm"] as const;
 
 export type CharacterModelKind = (typeof CHARACTER_MODEL_KINDS)[number];
 
+const P2LRT_MAGIC = [0x50, 0x32, 0x4c, 0x52, 0x54, 0, 0, 0] as const;
+
+export function isPsd2liveHeader(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength >= P2LRT_MAGIC.length &&
+    P2LRT_MAGIC.every((byte, index) => bytes[index] === byte)
+  );
+}
+
 /** What a model does on its own clips: idles, talks while she speaks, and nods or shakes her head. */
 export const GESTURES = ["idle", "talk", "nod", "shake"] as const;
 
@@ -84,6 +93,13 @@ export interface ModelOutfit {
 
 export type ModelOutfitLike = Pick<ModelOutfit, "poses" | "parameters" | "hiddenParts">;
 
+export type CanvasSurface = HTMLCanvasElement | OffscreenCanvas;
+
+export interface ViewportSize {
+  readonly width: number;
+  readonly height: number;
+}
+
 /** A model the stage draws. Every method may throw an AvatarError, after which it is unusable. */
 export interface AvatarModel {
   readonly kind: CharacterModelKind;
@@ -123,11 +139,17 @@ export interface AvatarModel {
   hold(holds: readonly ParameterHold[]): void;
   /** A hit area's bounds, or with none every mesh drawn, at the last update; null for nothing. */
   bounds(area?: string | null): Bounds | null;
+  /** Sets the CSS viewport size when the canvas has no layout box of its own. */
+  setViewport?(width: number, height: number): void;
   update(dt: number): void;
   draw(pixelRatio: number, view: View): void;
   hitTest(clientX: number, clientY: number): string | null;
+  /** Hits an area asynchronously when the model lives in a worker. */
+  hitTestAsync?(clientX: number, clientY: number): Promise<string | null>;
   /** The drawn alpha, 0..1, at a point of the page, read right after a draw. */
-  alphaAt(clientX: number, clientY: number): number;
+  alphaAt(clientX: number, clientY: number): number | Promise<number>;
+  /** Subscribes to asynchronous worker or GPU failures. */
+  onTrap?(handler: (error: AvatarError) => void): void;
   dispose(): void;
 }
 
