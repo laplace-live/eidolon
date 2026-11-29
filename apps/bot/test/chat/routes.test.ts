@@ -71,9 +71,12 @@ vi.mock("../../src/images.ts", async (actual) => {
   return { ...images, normalizeImage: vi.fn(images.normalizeImage) };
 });
 
+// Lines from moments ago, as a browser would send: an hour apart, her view would note the gap.
+const RECENT = Date.now();
+
 const user = (seq: number, text: string): ChatEventOf<"message"> => ({
   seq,
-  at: 1000 + seq,
+  at: RECENT + seq,
   type: "message",
   id: `u${seq}`,
   speaker: { kind: "user" },
@@ -81,7 +84,7 @@ const user = (seq: number, text: string): ChatEventOf<"message"> => ({
 });
 const hers = (seq: number, text: string, persona = MILKY): ChatEventOf<"message"> => ({
   seq,
-  at: 1000 + seq,
+  at: RECENT + seq,
   type: "message",
   id: `m${seq}`,
   speaker: { kind: "persona", id: persona },

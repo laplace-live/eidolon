@@ -18,6 +18,7 @@ import {
   chatMaxRounds,
   errorText,
   logger,
+  personaTimeZone,
   raceAbort,
   readPersonaIdentity,
   withPersona,
@@ -86,6 +87,7 @@ export function turnView(
     windowMessages: CHAT_WINDOW_MESSAGES,
     nameOf: (id) => readPersonaIdentity(id).name,
     viewerName,
+    timeZone: personaTimeZone(),
   });
 }
 
