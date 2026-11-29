@@ -81,6 +81,24 @@ describe("reduceLive", () => {
     expect(run([{ type: "ended", turn: "t1" }], stored)).toEqual(stored);
   });
 
+  test("her direction streaming in, left out, keeps the thinking dots until her words follow", () => {
+    const opening = run([
+      { type: "started", turn: "t1", persona: "mio" },
+      { type: "delta", turn: "t1", text: "[懒洋洋的，" },
+    ]);
+    expect(liveRows(opening, false, "keep")).toEqual([{ kind: "thinking" }]);
+    expect(liveRows(opening, false, "drop")).toEqual([{ kind: "thinking" }]);
+    const closed = run([{ type: "delta", turn: "t1", text: "带点笑意] " }], opening);
+    expect(liveRows(closed, false, "keep")).toEqual([
+      { kind: "streamed", text: "[懒洋洋的，带点笑意] " },
+    ]);
+    expect(liveRows(closed, false, "drop")).toEqual([{ kind: "thinking" }]);
+    const words = run([{ type: "delta", turn: "t1", text: "嗯" }], closed);
+    expect(liveRows(words, false, "drop")).toEqual([
+      { kind: "streamed", text: "[懒洋洋的，带点笑意] 嗯" },
+    ]);
+  });
+
   test("a tool shows while it runs, and only for the turn running it", () => {
     const started = run([{ type: "started", turn: "t1", persona: "mio" }]);
     const running = run(

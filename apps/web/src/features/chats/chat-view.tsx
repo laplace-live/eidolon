@@ -33,6 +33,7 @@ import { StopPicker } from "@/features/tasks/stop-picker";
 import { useChatTasks } from "@/features/tasks/use-chat-tasks";
 import { WaitingBar } from "@/features/tasks/waiting-bar";
 import { ApiError, type ErrorCode, type TaskSnapshot } from "@/lib/api";
+import { useDeveloperMode } from "@/lib/developer-mode";
 import { toastError } from "@/lib/feedback";
 import { listOf } from "@/lib/labels";
 import { statusQuery } from "@/lib/query";
@@ -205,9 +206,10 @@ export function ChatView({ id }: { readonly id: string }) {
     () => (focus === null ? revealed.tasks : new Set([...revealed.tasks, focus])),
     [focus, revealed.tasks],
   );
+  const directions = useDeveloperMode() ? "keep" : "drop";
   const shownItems = useMemo(
-    () => displayedItems(items, display, visible),
-    [items, display, visible],
+    () => displayedItems(items, display, visible, directions),
+    [items, display, visible, directions],
   );
   const header = chat.data?.header;
   const summary = useMemo(

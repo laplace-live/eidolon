@@ -14,7 +14,9 @@ import {
   sentFiles,
 } from "@eidolon/chat";
 import { trimTrailingPartialCue } from "@laplace.live/eidolon-sdk";
+import type { Directions } from "@/features/call/transcript";
 import type { ChatContents } from "@/lib/chats";
+import { herRuns } from "./items";
 
 export interface LiveTurn {
   readonly id: string;
@@ -235,18 +237,24 @@ export type LiveRow =
 /**
  * What the log shows below its stored lines, top to bottom. A line sent while she writes waits
  * below her words: the server stores it after the message she is finishing. `inCall`: a call's
- * lines arrive as they are said, with no reply to wait for.
+ * lines arrive as they are said, with no reply to wait for. Words that are so far only her
+ * direction, left out, are no words yet.
  */
-export function liveRows(live: LiveState, inCall: boolean): LiveRow[] {
+export function liveRows(
+  live: LiveState,
+  inCall: boolean,
+  directions: Directions = "keep",
+): LiveRow[] {
   const { turn, pending } = live;
   const rows: LiveRow[] = [];
   const streamed = turn === null ? "" : trimTrailingPartialCue(turn.text);
-  if (streamed !== "") rows.push({ kind: "streamed", text: streamed });
+  const words = herRuns(streamed, directions) !== null;
+  if (words) rows.push({ kind: "streamed", text: streamed });
   if (turn !== null && turn.tool !== null) rows.push({ kind: "tool", tool: turn.tool });
   for (const line of pending) rows.push({ kind: "pending", line });
   // A group's reply goes on between turns, while the director decides who answers next.
   const waiting = pending.some((line) => !line.failed) || live.following > 0;
-  if (!inCall && (turn === null ? waiting : streamed === "" && turn.tool === null)) {
+  if (!inCall && (turn === null ? waiting : !words && turn.tool === null)) {
     rows.push({ kind: "thinking" });
   }
   return rows;

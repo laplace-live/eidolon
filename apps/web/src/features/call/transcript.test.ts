@@ -1,13 +1,16 @@
-import type { BotOutputData } from "@laplace.live/eidolon-sdk";
+import { type BotOutputData, parseMarkup } from "@laplace.live/eidolon-sdk";
 import { describe, expect, test } from "vitest";
 import {
   type BotEntry,
+  type BotRun,
   botRuns,
+  type Directions,
   EMPTY_TRANSCRIPT,
   reduceTranscript,
   type Transcript,
   type TranscriptEvent,
   userText,
+  withoutDirections,
 } from "./transcript";
 
 function run(...events: TranscriptEvent[]): Transcript {
@@ -63,8 +66,25 @@ const progress = (segment_id: number, text: string, accumulated: string) =>
     },
   });
 
-/** Each entry as one line: pending words in ~tildes~, directions in {braces}, tags as <tag:words>. */
-function view(transcript: Transcript): string[] {
+/** Runs as one line: pending words in ~tildes~, directions in {braces}, tags as <tag:words>. */
+function line(runs: readonly BotRun[]): string {
+  return runs
+    .map((run) => {
+      const shown =
+        run.kind === "cue"
+          ? run.emoji
+          : run.kind === "direction"
+            ? `{${run.text}}`
+            : run.tags.length > 0
+              ? `<${run.tags.join("+")}:${run.text}>`
+              : run.text;
+      return run.pending ? `~${shown}~` : shown;
+    })
+    .join("");
+}
+
+/** Each entry as one line, the viewer's with what is still heard after a |. */
+function view(transcript: Transcript, directions: Directions = "keep"): string[] {
   return transcript.entries.map((entry) => {
     if (entry.kind === "selfie") return `selfie ${entry.paths.join(" ")}`;
     if (entry.kind === "user") {
@@ -72,19 +92,7 @@ function view(transcript: Transcript): string[] {
       const flags = `${entry.key ? " typed" : ""}${entry.failed ? " failed" : ""}`;
       return `you${flags}: ${words}${hearing ? `|${hearing}` : ""}`;
     }
-    const text = botRuns(entry)
-      .map((run) => {
-        const shown =
-          run.kind === "cue"
-            ? run.emoji
-            : run.kind === "direction"
-              ? `{${run.text}}`
-              : run.tags.length > 0
-                ? `<${run.tags.join("+")}:${run.text}>`
-                : run.text;
-        return run.pending ? `~${shown}~` : shown;
-      })
-      .join("");
+    const text = line(botRuns(entry, directions));
     return `${entry.speaker === null ? "bot" : entry.speaker.name}: ${text}`;
   });
 }
@@ -230,6 +238,53 @@ describe("replies", () => {
     const reply = run(announce(1, "我一般都能得A [chuckling] 嘿嘿 [break] 就觉得挺好的。"));
     expect(view(reply)).toEqual(["bot: ~我一般都能得A ~~😄~~ 嘿嘿 ~~就觉得挺好的。~"]);
   });
+
+  test("with her directions left out, a reply opens on her words, its cues and tags kept", () => {
+    const reply = run(
+      announce(7, "[温暖，带着怀念] 小时候上美术课<emphasis>老高兴了</emphasis>，"),
+      spoke(7, "[温暖，带着怀念] 小时候上美术课<emphasis>老高兴了</emphasis>，"),
+      announce(8, "我一般都能得A [chuckling] 嘿嘿。"),
+    );
+    expect(view(reply, "drop")).toEqual([
+      "bot: 小时候上美术课<emphasis:老高兴了>，~我一般都能得A ~~😄~~ 嘿嘿。~",
+    ]);
+    expect(view(run(announce(1, "[小声] Hi there.")), "drop")).toEqual(["bot: ~Hi there.~"]);
+  });
+});
+
+describe("withoutDirections", () => {
+  const runsOf = (text: string) =>
+    withoutDirections(parseMarkup(text).map((token) => ({ ...token, pending: false })));
+  const shown = (text: string) => line(runsOf(text));
+
+  test("leaves no blank before her first words, wherever her direction ends", () => {
+    expect(shown("[懒洋洋的，带点笑意] 嗯，你来啦")).toBe("嗯，你来啦");
+    expect(shown("[懒洋洋的，带点笑意]嗯，你来啦")).toBe("嗯，你来啦");
+    expect(shown("[懒洋洋的，带点笑意]\n\n嗯，你来啦")).toBe("嗯，你来啦");
+    expect(shown("[懒洋洋的] [chuckling] 嘿嘿")).toBe("😄 嘿嘿");
+    expect(shown("[懒洋洋的] <whisper> 晚安</whisper>")).toBe("<whisper:晚安>");
+  });
+
+  test("leaves the space the words either side need, and no empty line", () => {
+    expect(shown("嗯 [小声] 好吧")).toBe("嗯 好吧");
+    expect(shown("嗯，[小声] 好吧")).toBe("嗯，好吧");
+    expect(shown("Well,[softly] I see")).toBe("Well, I see");
+    expect(shown("Well, [softly] I see")).toBe("Well, I see");
+    expect(shown("Well, [softly]I see")).toBe("Well, I see");
+    expect(shown("Ha [chuckling][softly] I see")).toBe("Ha 😄 I see");
+    expect(shown("嗯\n[小声] 好吧")).toBe("嗯\n好吧");
+    expect(shown("嗯\n[小声]\n好吧")).toBe("嗯\n好吧");
+    expect(shown("嗯\n[小声]\n\n好吧")).toBe("嗯\n\n好吧");
+  });
+
+  test("a direction alone shows nothing, and the words around one keep their place", () => {
+    expect(runsOf("[懒洋洋的] ")).toEqual([]);
+    const source = "[懒洋洋的]\n嗯 [小声] 好吧";
+    expect(runsOf(source).map(({ start, kind }) => ({ start, kind }))).toEqual([
+      { start: source.indexOf("嗯"), kind: "text" },
+      { start: source.indexOf("好"), kind: "text" },
+    ]);
+  });
 });
 
 describe("selfies and resets", () => {
@@ -314,7 +369,9 @@ test("botRuns keeps every run's offset unique, so it can key the run", () => {
     run(announce(1, "[温暖] 你好。"), announce(2, "<emphasis>再见</emphasis>。")),
     run(announce(1, "第一句。"), announce(2, "第二句。")),
   ]) {
-    const starts = botRuns(reply.entries[0] as BotEntry).map((piece) => piece.start);
-    expect(new Set(starts).size).toBe(starts.length);
+    for (const directions of ["keep", "drop"] as const) {
+      const starts = botRuns(reply.entries[0] as BotEntry, directions).map((piece) => piece.start);
+      expect(new Set(starts).size).toBe(starts.length);
+    }
   }
 });

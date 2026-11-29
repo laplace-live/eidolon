@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { HourglassIcon } from "lucide-react";
 import { memo, type ReactNode, useMemo } from "react";
 import { Photo, Thinking, useStickToBottom } from "@/components/conversation";
+import { useDeveloperMode } from "@/lib/developer-mode";
 import { cn } from "@/lib/utils";
 import { BotText } from "./bot-text";
 import {
@@ -38,7 +39,8 @@ function UserBubble({ entry }: { readonly entry: UserEntry }) {
 
 /** Her reply; on a group call, under the name of whoever said it. */
 function BotBubble({ entry, name }: { readonly entry: BotEntry; readonly name: string }) {
-  const runs = useMemo(() => botRuns(entry), [entry]);
+  const directions = useDeveloperMode() ? "keep" : "drop";
+  const runs = useMemo(() => botRuns(entry, directions), [entry, directions]);
   const speaker = entry.speaker?.name ?? null;
   return (
     <div className="flex flex-col items-start gap-1">

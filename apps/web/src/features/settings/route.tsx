@@ -32,6 +32,7 @@ import { AccountsCard } from "./accounts-card";
 import { AssistantCard, KindsCard } from "./assistant";
 import { AllowedCommandsCard } from "./commands-card";
 import { DesktopCard } from "./desktop-card";
+import { DeveloperCard } from "./developer-card";
 import { McpServersCard } from "./mcp-card";
 import { ModsCard } from "./mods-card";
 import { Notices } from "./notices";
@@ -114,12 +115,15 @@ function Section({ section }: { readonly section: SectionId }) {
   switch (section) {
     case "advanced":
       return (
-        <SettingsCard
-          scope="app"
-          exclude={NAMED}
-          title={t`Advanced`}
-          description={t`Everything the other sections don't show. Most installs never change these.`}
-        />
+        <>
+          <DeveloperCard />
+          <SettingsCard
+            scope="app"
+            exclude={NAMED}
+            title={t`Advanced`}
+            description={t`Everything the other sections don't show. Most installs never change these.`}
+          />
+        </>
       );
     default:
       return (

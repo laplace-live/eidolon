@@ -2023,6 +2023,10 @@ msgstr "桌面形象"
 msgid "Details"
 msgstr "详情"
 
+#: src/features/settings/developer-card.tsx
+msgid "Developer Mode"
+msgstr "开发者模式"
+
 #: src/features/subspace/servers-card.tsx
 #: src/features/subspace/share-card.tsx
 msgid "Direct"
@@ -6008,6 +6012,10 @@ msgstr "每个任务显示为一张卡片"
 #: src/features/studio/video-table.tsx
 msgid "Show Finished"
 msgstr "显示已完成的"
+
+#: src/features/settings/developer-card.tsx
+msgid "Show her stage directions, such as [sleepy, teasing], in chats and call transcripts. They tell her voice how to say a line and are never said aloud."
+msgstr "在聊天和通话的文字记录里显示她的舞台提示，比如 [懒洋洋的，带点笑意]。它们告诉她的声音一句话该怎么说，不会被念出来。"
 
 #: src/features/studio/model-list.tsx
 msgid "Show in Explorer"

@@ -2023,6 +2023,10 @@ msgstr "Desktop Companion"
 msgid "Details"
 msgstr "Details"
 
+#: src/features/settings/developer-card.tsx
+msgid "Developer Mode"
+msgstr "Developer Mode"
+
 #: src/features/subspace/servers-card.tsx
 #: src/features/subspace/share-card.tsx
 msgid "Direct"
@@ -6008,6 +6012,10 @@ msgstr "Show each task as one card"
 #: src/features/studio/video-table.tsx
 msgid "Show Finished"
 msgstr "Show Finished"
+
+#: src/features/settings/developer-card.tsx
+msgid "Show her stage directions, such as [sleepy, teasing], in chats and call transcripts. They tell her voice how to say a line and are never said aloud."
+msgstr "Show her stage directions, such as [sleepy, teasing], in chats and call transcripts. They tell her voice how to say a line and are never said aloud."
 
 #: src/features/studio/model-list.tsx
 msgid "Show in Explorer"
