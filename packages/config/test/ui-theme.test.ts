@@ -2,17 +2,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { MAX_UI_FILE_BYTES } from "../src/ui.ts";
 import {
   colorProblem,
   DEFAULT_RADIUS,
-  MAX_THEME_BYTES,
   parseTheme,
   radiusProblem,
   readTheme,
   removeTheme,
+  themeGuide,
   themeText,
   UI_TOKENS,
-  uiGuide,
   writeTheme,
 } from "../src/ui-theme.ts";
 
@@ -53,7 +53,7 @@ describe("the tokens", () => {
   });
 
   test("the folder's guide lists each with its defaults", () => {
-    const guide = uiGuide();
+    const guide = themeGuide();
     for (const t of UI_TOKENS) {
       expect(guide).toContain(`| \`${t.name}\` | ${t.colors} | \`${t.light}\` | \`${t.dark}\` |`);
     }
@@ -240,7 +240,7 @@ describe("the file", () => {
 
   test("over its size limit is refused unread", () => {
     dir = mkdtempSync(join(tmpdir(), "eidolon-ui-"));
-    writeFileSync(join(dir, "theme.json"), " ".repeat(MAX_THEME_BYTES + 1));
+    writeFileSync(join(dir, "theme.json"), " ".repeat(MAX_UI_FILE_BYTES + 1));
     expect(readTheme(dir)).toEqual({ theme: null, problem: "theme.json is over 64 KiB" });
   });
 });

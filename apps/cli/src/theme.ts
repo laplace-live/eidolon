@@ -18,11 +18,11 @@ import {
   UI_SCHEMES,
   UI_TOKENS,
   type UiScheme,
-  uiDir,
   writeTheme,
 } from "@eidolon/config/ui-theme";
-import { ArgparseExit, type ParserSpec, parseArgs, parserError } from "./argparse.ts";
-import { type CommandDeps, printer, reportExit, resolveIo } from "./io.ts";
+import type { ParserSpec } from "./argparse.ts";
+import type { CommandDeps } from "./io.ts";
+import { leftAsItIs, refuse, runUiCommand, type UiRun, uiParser } from "./ui-command.ts";
 
 const PROG = "laplace-theme";
 
@@ -45,23 +45,7 @@ options:
   --json                Write JSON to stdout
 `;
 
-export const THEME_PARSER: ParserSpec = {
-  prog: PROG,
-  usage: USAGE,
-  help: HELP,
-  actions: [
-    {
-      dest: "action",
-      flags: [],
-      kind: "store",
-      nargs: "?",
-      default: "show",
-      choices: ["show", "set", "unset", "reset"],
-    },
-    { dest: "values", flags: [], kind: "store", nargs: "*" },
-    { dest: "json", flags: ["--json"], kind: "store_true" },
-  ],
-};
+export const THEME_PARSER: ParserSpec = uiParser(PROG, USAGE, HELP);
 
 /** A value's name: a token in one theme, or the radius. */
 type Name = { readonly scheme: UiScheme; readonly token: string } | "radius";
@@ -102,25 +86,16 @@ interface Change {
   readonly to: string;
 }
 
-interface Run {
-  readonly dir: string;
-  readonly json: boolean;
-  readonly out: (line?: string) => void;
-  readonly err: (line?: string) => void;
-}
-
 /** The theme to change, or null after saying why the file can't be changed as it stands. */
-function current({ dir, err }: Run): ThemeFile | null {
-  const read = readTheme(dir);
+function current(run: UiRun): ThemeFile | null {
+  const read = readTheme(run.dir);
   if (read.problem === null) return read.theme ?? EMPTY_THEME;
-  err(`${PROG}: ${join(dir, THEME_FILE)} doesn't check out, so it was left as it is:`);
-  for (const line of read.problem.split("\n")) err(`  ${line}`);
-  err("Fix it, or start over with `eidolon theme reset`.");
+  leftAsItIs(run, PROG, join(run.dir, THEME_FILE), read.problem);
   return null;
 }
 
 /** Writes `theme`, or removes the file when it sets nothing, and reports `changes`. */
-function save(run: Run, theme: ThemeFile, changes: readonly Change[]): number {
+function save(run: UiRun, theme: ThemeFile, changes: readonly Change[]): number {
   const path = join(run.dir, THEME_FILE);
   const empty = isEmptyTheme(theme);
   if (empty) removeTheme(run.dir);
@@ -138,20 +113,13 @@ function save(run: Run, theme: ThemeFile, changes: readonly Change[]): number {
   return 0;
 }
 
-/** Says why nothing was written, and exits 2. */
-function refuse(run: Run, problems: readonly string[]): number {
-  for (const problem of problems) run.err(`${PROG}: ${problem}`);
-  run.err("Nothing was written.");
-  return 2;
-}
-
 /** Why `theme` doesn't check out as a whole: a var() chain loops only across its values. */
 function wholeProblems(theme: ThemeFile): string[] {
   const whole = parseTheme(themeText(theme));
   return "problem" in whole ? whole.problem.split("\n") : [];
 }
 
-function set(run: Run, values: readonly string[]): number {
+function set(run: UiRun, values: readonly string[]): number {
   const problems: string[] = [];
   const pairs: [Name, string][] = [];
   for (const pair of values) {
@@ -171,13 +139,13 @@ function set(run: Run, values: readonly string[]): number {
     if (problem === null) pairs.push([name, value]);
     else problems.push(`${text}: ${JSON.stringify(value)} ${problem}`);
   }
-  if (problems.length > 0) return refuse(run, problems);
+  if (problems.length > 0) return refuse(run, PROG, problems);
   const before = current(run);
   if (before === null) return 1;
   let theme = before;
   for (const [name, value] of pairs) theme = withValue(theme, name, value);
   const loops = wholeProblems(theme);
-  if (loops.length > 0) return refuse(run, loops);
+  if (loops.length > 0) return refuse(run, PROG, loops);
   const changes = pairs.map(([name]) => ({
     name: textOf(name),
     from: currentValue(before, name),
@@ -186,11 +154,11 @@ function set(run: Run, values: readonly string[]): number {
   return save(run, theme, changes);
 }
 
-function unset(run: Run, values: readonly string[]): number {
+function unset(run: UiRun, values: readonly string[]): number {
   const names: Name[] = [];
   for (const text of values) {
     const name = nameOf(text);
-    if (name === null) return refuse(run, [unknownName(text)]);
+    if (name === null) return refuse(run, PROG, [unknownName(text)]);
     names.push(name);
   }
   const before = current(run);
@@ -213,11 +181,11 @@ function unset(run: Run, values: readonly string[]): number {
   if (changes.length === 0) return 0;
   // Taking a value away can leave a var() pointing back through a default.
   const loops = wholeProblems(theme);
-  if (loops.length > 0) return refuse(run, loops);
+  if (loops.length > 0) return refuse(run, PROG, loops);
   return save(run, theme, changes);
 }
 
-function reset(run: Run): number {
+function reset(run: UiRun): number {
   const path = join(run.dir, THEME_FILE);
   const removed = removeTheme(run.dir);
   if (run.json) run.out(JSON.stringify({ path, removed }, null, 2));
@@ -226,7 +194,7 @@ function reset(run: Run): number {
   return 0;
 }
 
-function show(run: Run): number {
+function show(run: UiRun): number {
   const path = join(run.dir, THEME_FILE);
   const read = readTheme(run.dir);
   const theme = read.theme ?? EMPTY_THEME;
@@ -293,31 +261,16 @@ function show(run: Run): number {
 }
 
 export async function themeMain(argv: readonly string[], deps: CommandDeps = {}): Promise<number> {
-  const io = resolveIo(deps);
-  let ns: Record<string, unknown>;
-  try {
-    ns = parseArgs(THEME_PARSER, argv);
-  } catch (error) {
-    if (error instanceof ArgparseExit) return reportExit(io, error);
-    throw error;
-  }
-  const action = ns.action as "show" | "set" | "unset" | "reset";
-  const values = (ns.values as string[] | undefined) ?? [];
-  if ((action === "show" || action === "reset") && values.length > 0) {
-    return reportExit(io, parserError(THEME_PARSER, `${action} takes no values`));
-  }
-  if ((action === "set" || action === "unset") && values.length === 0) {
-    const example = action === "set" ? "'light.primary=#c2410c'" : "light.primary";
-    return reportExit(io, parserError(THEME_PARSER, `${action} needs a NAME, such as ${example}`));
-  }
-  const run: Run = {
-    dir: uiDir(),
-    json: Boolean(ns.json),
-    out: printer(io.stdout),
-    err: printer(io.stderr),
-  };
-  if (action === "set") return set(run, values);
-  if (action === "unset") return unset(run, values);
-  if (action === "reset") return reset(run);
-  return show(run);
+  return runUiCommand(
+    {
+      parser: THEME_PARSER,
+      examples: { set: "'light.primary=#c2410c'", unset: "light.primary" },
+      show,
+      set,
+      unset,
+      reset,
+    },
+    argv,
+    deps,
+  );
 }

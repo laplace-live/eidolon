@@ -42,6 +42,7 @@
     "laplace-pair": "node apps/cli/src/main.ts pair",
     "laplace-subspace": "node apps/cli/src/main.ts subspace",
     "laplace-theme": "node apps/cli/src/main.ts theme",
+    "laplace-layout": "node apps/cli/src/main.ts layout",
     "typecheck": "tsc -p tsconfig.json && tsc -p packages/sdk/tsconfig.json && tsc -p packages/sdk/tsconfig.test.json && tsc -p apps/web/tsconfig.json && tsc -p apps/web/tsconfig.node.json",
     "lint": "biome check .",
     "format": "biome format --write .",

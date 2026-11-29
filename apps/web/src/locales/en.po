@@ -3545,6 +3545,10 @@ msgstr "Later"
 msgid "Latest Step"
 msgstr "Latest Step"
 
+#: src/hooks/use-ui.ts
+msgid "layout.json has a problem, so the app keeps the layout it had."
+msgstr "layout.json has a problem, so the app keeps the layout it had."
+
 #: src/features/studio/appearance-labels.ts
 msgctxt "mood"
 msgid "Lazy"
@@ -7064,7 +7068,7 @@ msgstr "Their Name"
 msgid "Theme"
 msgstr "Theme"
 
-#: src/hooks/use-ui-theme.ts
+#: src/hooks/use-ui.ts
 msgid "theme.json has a problem, so the app keeps the colors it had."
 msgstr "theme.json has a problem, so the app keeps the colors it had."
 

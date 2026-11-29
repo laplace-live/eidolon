@@ -1,11 +1,8 @@
-// The local app's look on this computer: <data home>/ui/theme.json, colors and a corner radius over
-// index.css's, which `eidolon theme` writes and the local server streams to the app's pages. A
-// subpath of its own (@eidolon/config/ui-theme), so production never loads it.
-import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { dataHome } from "./home.ts";
+// The local app's colors on this computer: <data home>/ui/theme.json, colors and a corner radius
+// over index.css's, which `eidolon theme` writes and the local server streams to the app's pages.
+// A subpath of its own (@eidolon/config/ui-theme), so production never loads it.
 import { isPlainObject } from "./py.ts";
+import { parseUiJson, readUiFile, removeUiFile, uiDir, writeUiFile } from "./ui.ts";
 
 export type UiScheme = "light" | "dark";
 export const UI_SCHEMES: readonly UiScheme[] = ["light", "dark"];
@@ -149,17 +146,10 @@ export interface ThemeFile {
 
 export const EMPTY_THEME: ThemeFile = { light: {}, dark: {}, radius: null };
 
-/** A hand-written theme is a few dozen lines; anything near this is something else. */
-export const MAX_THEME_BYTES = 64 * 1024;
 export const THEME_FILE = "theme.json";
 /** Why the local server last found theme.json wanting, beside it until it checks out again. */
 export const THEME_ERROR_FILE = "theme.error";
 const MAX_VALUE_CHARS = 200;
-
-/** `<home>/ui`: the app's look, and the AGENTS.md the local server writes there at each start. */
-export function uiDir(home: string = dataHome()): string {
-  return join(home, "ui");
-}
 
 export function isUiToken(name: string): boolean {
   return TOKENS.has(name);
@@ -520,12 +510,9 @@ function ordered(colors: Readonly<Record<string, string>>): Record<string, strin
 
 /** theme.json's text read as a theme, or every reason it doesn't check out, one to a line. */
 export function parseTheme(text: string): { theme: ThemeFile } | { problem: string } {
-  let value: unknown;
-  try {
-    value = JSON.parse(text.replace(/^\uFEFF/, ""));
-  } catch (error) {
-    return { problem: `theme.json is not JSON: ${(error as Error).message}` };
-  }
+  const json = parseUiJson(THEME_FILE, text);
+  if ("problem" in json) return json;
+  const value = json.value;
   if (!isPlainObject(value)) {
     return { problem: 'theme.json holds an object: {"light": {…}, "dark": {…}, "radius": …}' };
   }
@@ -578,18 +565,10 @@ export interface ThemeRead {
 
 /** The folder's theme.json, read whole. */
 export function readTheme(dir: string = uiDir()): ThemeRead {
-  const path = join(dir, THEME_FILE);
-  let text: string;
-  try {
-    if (statSync(path).size > MAX_THEME_BYTES) {
-      return { theme: null, problem: `theme.json is over ${MAX_THEME_BYTES / 1024} KiB` };
-    }
-    text = readFileSync(path, "utf8");
-  } catch (error) {
-    if ((error as { code?: unknown }).code === "ENOENT") return { theme: null, problem: null };
-    return { theme: null, problem: `theme.json can't be read: ${(error as Error).message}` };
-  }
-  const parsed = parseTheme(text);
+  const read = readUiFile(dir, THEME_FILE);
+  if ("problem" in read) return { theme: null, problem: read.problem };
+  if (read.text === null) return { theme: null, problem: null };
+  const parsed = parseTheme(read.text);
   return "theme" in parsed ? { theme: parsed.theme, problem: null } : { theme: null, ...parsed };
 }
 
@@ -614,43 +593,23 @@ export function themeText(theme: ThemeFile): string {
 
 /** Replaces the folder's theme.json with `theme`, through a temporary file, so no reader sees half. */
 export function writeTheme(theme: ThemeFile, dir: string = uiDir()): void {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const path = join(dir, THEME_FILE);
-  const temp = join(dir, `.${THEME_FILE}.${randomBytes(6).toString("hex")}.tmp`);
-  try {
-    writeFileSync(temp, themeText(theme), { flag: "wx", mode: 0o644 });
-    renameSync(temp, path);
-  } catch (error) {
-    rmSync(temp, { force: true });
-    throw error;
-  }
+  writeUiFile(dir, THEME_FILE, themeText(theme));
 }
 
 /** Removes the folder's theme.json, which leaves every token at its default. */
 export function removeTheme(dir: string = uiDir()): boolean {
-  try {
-    rmSync(join(dir, THEME_FILE));
-    return true;
-  } catch (error) {
-    if ((error as { code?: unknown }).code === "ENOENT") return false;
-    throw error;
-  }
+  return removeUiFile(dir, THEME_FILE);
 }
 
-/** The folder's AGENTS.md: how theme.json works, for whichever agent works there. */
-export function uiGuide(): string {
+/** theme.json's part of the folder's AGENTS.md: what it takes, and every token's defaults. */
+export function themeGuide(): string {
   const rows = UI_TOKENS.map(
     (t) => `| \`${t.name}\` | ${t.colors} | \`${t.light}\` | \`${t.dark}\` |`,
   ).join("\n");
-  return `# The app's look
+  return `## theme.json
 
-LAPLACE Eidolon's app, in its window or a browser tab, takes the colors and corner radius in
-\`theme.json\` here over its own. Eidolon writes this file and \`CLAUDE.md\` again each time it
-starts: change \`theme.json\`, never these two.
-
-## theme.json
-
-Every key is optional, and a token the file doesn't set keeps its default:
+The app's colors and corner radius, over its own. Every key is optional, and a token the file
+doesn't set keeps its default:
 
 \`\`\`json
 {
@@ -668,10 +627,6 @@ Every key is optional, and a token the file doesn't set keeps its default:
 - \`radius\` is the base corner radius, a length in \`rem\`, \`px\` or \`em\` (default
   \`${DEFAULT_RADIUS}\`); every smaller and larger corner scales from it.
 
-Every window of the app open on this computer applies the file as soon as it is saved, and keeps
-it across restarts. A file that doesn't check out changes nothing: the app keeps the colors it had
-and writes why to \`theme.error\` here, which it deletes once the file checks out again.
-
 Keep text readable. A \`*-foreground\` token is the text on the token of its name, and
 \`muted-foreground\` is quieter text on \`background\` and \`card\`. In oklch, keep a text color at
 least 0.45 apart in lightness (L) from the surface under it, which is about 4.5:1 contrast.
@@ -679,7 +634,7 @@ least 0.45 apart in lightness (L) from the surface under it, which is about 4.5:
 \`eidolon theme\` (\`pnpm laplace-theme\` in a checkout) prints the tokens with what theme.json
 sets, and \`eidolon theme set 'light.primary=#c2410c'\` checks a value before it writes it.
 
-## Tokens
+### Tokens
 
 | Token | Colors | Light | Dark |
 | --- | --- | --- | --- |

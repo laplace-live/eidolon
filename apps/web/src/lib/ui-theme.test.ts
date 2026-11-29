@@ -1,10 +1,6 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
-import type { UiState, UiTheme } from "./api";
-import { followUi, storedUiTheme, themeRules } from "./ui-theme";
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+import { describe, expect, test } from "vitest";
+import type { UiTheme } from "./api";
+import { storedUiTheme, themeRules } from "./ui-theme";
 
 const THEME: UiTheme = {
   light: { sidebar: "oklch(0.96 0.02 75)", primary: "#c2410c" },
@@ -56,41 +52,5 @@ describe("storedUiTheme", () => {
     JSON.stringify({ light: {}, dark: {}, radius: 12 }),
   ])("takes %s for none", (value) => {
     expect(storedUiTheme(storage(value))).toBeNull();
-  });
-});
-
-describe("followUi", () => {
-  const lines = (states: readonly UiState[]) =>
-    new Response(states.map((state) => `${JSON.stringify(state)}\n`).join(""), {
-      headers: { "content-type": "application/x-ndjson" },
-    });
-
-  test("hands on each state, follows again once a stream ends, and stops at a refusal", async () => {
-    const first: UiState = { theme: null, themeProblem: null };
-    const second: UiState = { theme: THEME, themeProblem: null };
-    const third: UiState = { theme: THEME, themeProblem: 'light.sidebar: "x" is wrong' };
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(lines([first, second]))
-      .mockResolvedValueOnce(lines([third]))
-      .mockResolvedValueOnce(
-        Response.json({ error: { code: "unauthorized", message: "no" } }, { status: 401 }),
-      );
-    const seen: UiState[] = [];
-    await followUi(new AbortController().signal, (state) => seen.push(state));
-    expect(seen).toEqual([first, second, third]);
-    expect(fetch).toHaveBeenCalledTimes(3);
-    expect(fetch.mock.calls[0]?.[0]).toBe("/api/local/ui/live");
-  });
-
-  test("stops when its signal aborts", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(lines([{ theme: null, themeProblem: null }]));
-    const controller = new AbortController();
-    const seen: UiState[] = [];
-    await followUi(controller.signal, (state) => {
-      seen.push(state);
-      controller.abort();
-    });
-    expect(seen).toHaveLength(1);
   });
 });

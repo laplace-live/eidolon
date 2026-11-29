@@ -2116,12 +2116,34 @@ export interface UiTheme {
   readonly radius: string | null;
 }
 
-/** GET ui, and each line of ui/live: the app's look as the data home's ui folder gives it. */
+/** A page on the app's sidebar. */
+export type UiPage = "home" | "call" | "studio" | "tasks" | "jobs" | "usage";
+
+/**
+ * What the data home's ui/layout.json sets: the page the app opens on, and the sidebar's pages to
+ * list first and what it leaves out. Every name has passed the server's check.
+ */
+export interface UiLayout {
+  /** The page the app opens on, which its logo leads to; null for Home. */
+  readonly start: UiPage | "chats" | "settings" | null;
+  readonly sidebar: {
+    /** Pages to list first, top to bottom; the rest follow in the app's order. */
+    readonly order: readonly UiPage[];
+    /** What the sidebar leaves out: a page, the New Chat button or the chats. */
+    readonly hidden: readonly (UiPage | "new-chat" | "chats")[];
+  };
+}
+
+/** GET ui, and each line of ui/live: the app's look and layout as the data home's ui folder has them. */
 export interface UiState {
   /** theme.json as it last checked out; null without one, or before one has. */
   readonly theme: UiTheme | null;
   /** Why theme.json doesn't check out now, one reason to a line; null when it does or is missing. */
   readonly themeProblem: string | null;
+  /** layout.json as it last checked out; null without one, or before one has. */
+  readonly layout: UiLayout | null;
+  /** Why layout.json doesn't check out now, one reason to a line; null when it does or is missing. */
+  readonly layoutProblem: string | null;
 }
 
 /** PUT skills/:name. */

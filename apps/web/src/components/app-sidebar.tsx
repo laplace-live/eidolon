@@ -1,5 +1,6 @@
 // The app's sidebar, as a desktop chat app keeps one: who calls reach, New Chat and the pages, the
-// chats, then Settings. It collapses to icons, and is a sheet on a phone.
+// chats, then Settings, as the data home's ui/layout.json arranges them. It collapses to icons, and
+// is a sheet on a phone.
 
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -38,30 +39,37 @@ import { NewChatMenu, SidebarChats } from "@/features/chats/chat-list";
 import { chatsQuery } from "@/features/chats/queries";
 import { tasksQuery } from "@/features/tasks/queries";
 import { endedSince, tasksPoll, waitingCount } from "@/features/tasks/state";
-import type { TaskStatus } from "@/lib/api";
+import { useUiLayout } from "@/hooks/use-ui";
+import type { TaskStatus, UiPage } from "@/lib/api";
 import { studioPath } from "@/lib/paths";
 import { statusQuery } from "@/lib/query";
+import { arrangeSidebar, homePath, sidebarShows } from "@/lib/ui-layout";
 
 /** How often the sidebar asks for the tasks while none is live: one may start in any chat. */
 const TASKS_IDLE_POLL_MS = 30_000;
 
 interface Page {
+  /** Its name in layout.json. */
+  readonly id: UiPage;
   readonly to: string;
   readonly label: string;
   readonly icon: ReactNode;
   readonly end?: boolean;
   /** Lit for every path under this one, not only its own. */
   readonly section?: string;
+  /** Lit at this path too. */
+  readonly alias?: string;
   /** Tasks waiting on the owner, beside Tasks. */
   readonly waiting?: number;
 }
 
 function lit(
-  page: Pick<Page, "to" | "end" | "section">,
+  page: Pick<Page, "to" | "end" | "section" | "alias">,
   pathname: string,
   parser: ReturnType<typeof useRouter>["parser"],
 ): boolean {
   if (page.section !== undefined) return pathname.startsWith(page.section);
+  if (page.alias === pathname) return true;
   return matchRoute(parser, page.to, pathname, !page.end)[0];
 }
 
@@ -130,6 +138,7 @@ export function AppSidebar() {
   const seenTasks = useRef<ReadonlyMap<string, TaskStatus>>(new Map());
   const { isMobile, state } = useSidebar();
   const { data: status } = useQuery(statusQuery);
+  const layout = useUiLayout();
   const assistant = status?.assistant.enabled === true;
   const tasks = useQuery({
     ...tasksQuery,
@@ -144,33 +153,47 @@ export function AppSidebar() {
     }
     seenTasks.current = new Map(tasks.map((task) => [task.id, task.status]));
   }, [tasks, queryClient]);
-  // The studio opens on the active persona; it stays lit on any persona's.
-  const pages: readonly Page[] = [
-    { to: "/", label: t`Home`, icon: <HouseIcon />, end: true },
-    { to: "/call", label: t`Call`, icon: <PhoneIcon /> },
-    ...(status
-      ? [
-          {
-            to: studioPath(status.persona.id),
-            label: t`Studio`,
-            icon: <BookOpenIcon />,
-            section: "/personas/",
-          },
-        ]
-      : []),
-    ...(assistant
-      ? [
-          {
-            to: "/tasks",
-            label: t`Tasks`,
-            icon: <ListTodoIcon />,
-            waiting: waitingCount(tasks ?? []),
-          },
-        ]
-      : []),
-    { to: "/jobs", label: t`Jobs`, icon: <WorkflowIcon /> },
-    { to: "/usage", label: t`Usage`, icon: <ReceiptIcon /> },
-  ];
+  // Home is at /home while / opens another page. The studio opens on the active persona; it stays
+  // lit on any persona's.
+  const home = homePath(layout, status);
+  const pages = arrangeSidebar<Page>(
+    [
+      {
+        id: "home",
+        to: home,
+        alias: home === "/" ? "/home" : undefined,
+        label: t`Home`,
+        icon: <HouseIcon />,
+        end: true,
+      },
+      { id: "call", to: "/call", label: t`Call`, icon: <PhoneIcon /> },
+      ...(status
+        ? [
+            {
+              id: "studio" as const,
+              to: studioPath(status.persona.id),
+              label: t`Studio`,
+              icon: <BookOpenIcon />,
+              section: "/personas/",
+            },
+          ]
+        : []),
+      ...(assistant
+        ? [
+            {
+              id: "tasks" as const,
+              to: "/tasks",
+              label: t`Tasks`,
+              icon: <ListTodoIcon />,
+              waiting: waitingCount(tasks ?? []),
+            },
+          ]
+        : []),
+      { id: "jobs", to: "/jobs", label: t`Jobs`, icon: <WorkflowIcon /> },
+      { id: "usage", to: "/usage", label: t`Usage`, icon: <ReceiptIcon /> },
+    ],
+    layout,
+  );
   const settings = lit({ to: "/settings" }, pathname, parser);
   // Collapsed to icons, its menus open beside the rail rather than over the page.
   const side = isMobile || state === "expanded" ? "bottom" : "right";
@@ -186,22 +209,24 @@ export function AppSidebar() {
         <SidebarContent className="group-data-[collapsible=icon]:overflow-auto">
           <SidebarGroup>
             <SidebarMenu className="gap-0.5">
-              <SidebarMenuItem>
-                <NewChatMenu side={side} align="start">
-                  {({ pending, disabled }) => (
-                    <SidebarMenuButton tooltip={t`New Chat`} disabled={disabled}>
-                      {pending ? <Spinner /> : <SquarePenIcon />}
-                      <span>{t`New Chat`}</span>
-                    </SidebarMenuButton>
-                  )}
-                </NewChatMenu>
-              </SidebarMenuItem>
+              {sidebarShows(layout, "new-chat") && (
+                <SidebarMenuItem>
+                  <NewChatMenu side={side} align="start">
+                    {({ pending, disabled }) => (
+                      <SidebarMenuButton tooltip={t`New Chat`} disabled={disabled}>
+                        {pending ? <Spinner /> : <SquarePenIcon />}
+                        <span>{t`New Chat`}</span>
+                      </SidebarMenuButton>
+                    )}
+                  </NewChatMenu>
+                </SidebarMenuItem>
+              )}
               {pages.map((page) => (
-                <PageItem key={page.to} page={page} current={lit(page, pathname, parser)} />
+                <PageItem key={page.id} page={page} current={lit(page, pathname, parser)} />
               ))}
             </SidebarMenu>
           </SidebarGroup>
-          <SidebarChats />
+          {sidebarShows(layout, "chats") && <SidebarChats />}
         </SidebarContent>
         <SidebarFooter>
           <SidebarMenu>

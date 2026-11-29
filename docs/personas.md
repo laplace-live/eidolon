@@ -65,6 +65,8 @@ server at a time ([desktop.md](desktop.md#attaching-to-a-server-already-on-the-d
   subspace/             Subspace host identity, paired servers, grants and relay login (0700; subspace.md)
   ui/theme.json         the app's colors and corner radius over its own, which its pages apply as it
                         is saved; ui/AGENTS.md, written at each start, says how (web-app.md)
+  ui/layout.json        the page the app opens on, and the sidebar's pages, their order and which
+                        show, applied the same way
 ```
 
 ## A persona's sources
