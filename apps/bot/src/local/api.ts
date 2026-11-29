@@ -2175,6 +2175,22 @@ export interface UiMod {
   readonly problem: string | null;
   /** What a page found wrong with this main.js, as its main.error keeps it; null for nothing yet. */
   readonly error: string | null;
+  /** Where it was added from, when someone shared it, as its origin.json says; null otherwise. */
+  readonly origin: UiModOrigin | null;
+}
+
+/** A shared mod's folder on GitHub at the commit `eidolon mod add --from` took it from. */
+export interface UiModOrigin {
+  /** `https://github.com/<owner>/<repo>/tree/<commit>`, then `/<folder>` unless it's the root. */
+  readonly url: string;
+  /** `<owner>/<repo>`. */
+  readonly repo: string;
+  /** The commit, its 40 hex characters. */
+  readonly commit: string;
+  /** The folder in the repository; "" for its root. */
+  readonly path: string;
+  /** Whether main.js has changed here since it was added from there. */
+  readonly changed: boolean;
 }
 
 /** PUT ui/mods/:name: turns a mod on or off in mods.json. */

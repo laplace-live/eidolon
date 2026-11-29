@@ -12,6 +12,7 @@ import {
   MAX_MOD_ERROR_CHARS,
   MOD_ERROR,
   MOD_MAIN,
+  MOD_ORIGIN,
   MOD_TYPES,
   MODS_ERROR_FILE,
   MODS_FILE,
@@ -176,9 +177,11 @@ export class UiFolder {
     } catch {
       // No mods folder: nothing in it to follow.
     }
-    const each = names.map(
-      (name) =>
-        `${name}:${signature(join(mods, name, MOD_MAIN))}:${signature(join(mods, name, MOD_ERROR))}`,
+    const each = names.map((name) =>
+      [
+        name,
+        ...[MOD_MAIN, MOD_ERROR, MOD_ORIGIN].map((file) => signature(join(mods, name, file))),
+      ].join(":"),
     );
     return [this.#theme.path, this.#layout.path, this.#mods.path]
       .map(signature)
@@ -226,6 +229,7 @@ export class UiFolder {
       hash: mod.hash,
       problem: mod.problem,
       error: mod.error,
+      origin: mod.origin,
     });
     return [
       ...on.map((name) =>

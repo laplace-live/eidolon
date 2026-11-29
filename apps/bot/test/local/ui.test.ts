@@ -8,7 +8,13 @@ import { join } from "node:path";
 import { dataHome } from "@eidolon/config";
 import { uiDir } from "@eidolon/config/ui";
 import { type LayoutFile, writeLayout } from "@eidolon/config/ui-layout";
-import { modsDir, writeModSource } from "@eidolon/config/ui-mods";
+import {
+  type ModOrigin,
+  modsDir,
+  parseModOrigin,
+  writeModOrigin,
+  writeModSource,
+} from "@eidolon/config/ui-mods";
 import { type ThemeFile, writeTheme } from "@eidolon/config/ui-theme";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { UiState } from "../../src/local/api.ts";
@@ -273,16 +279,41 @@ describe("mods", () => {
     writeFileSync(join(modsDir(), "alpha", "main.error"), "TypeError: nope\n");
     const ui = new UiFolder();
     expect(ui.refresh().mods).toEqual([
-      { name: "zeta", on: true, hash: hashOf(MAIN), problem: null, error: null },
-      { name: "gone", on: true, hash: null, problem: "there is no mods/gone/main.js", error: null },
+      { name: "zeta", on: true, hash: hashOf(MAIN), problem: null, error: null, origin: null },
+      {
+        name: "gone",
+        on: true,
+        hash: null,
+        problem: "there is no mods/gone/main.js",
+        error: null,
+        origin: null,
+      },
       {
         name: "alpha",
         on: false,
         hash: hashOf("export default 1;\n"),
         problem: null,
         error: "TypeError: nope",
+        origin: null,
       },
     ]);
+  });
+
+  test("says where a mod someone shared came from, following its origin.json", async () => {
+    writeModSource("notes", MAIN);
+    const origin = parseModOrigin(
+      `https://github.com/someone/eidolon-mods/tree/${"a".repeat(40)}/notes`,
+    ) as ModOrigin;
+    const live = follow(await (await serve(started()))("/api/local/ui/live"));
+    expect((await live.next()).mods[0]?.origin).toBeNull();
+    // Written after main.js, as `eidolon mod add --from` does: the poll sees it alone.
+    writeModOrigin("notes", origin, hashOf(MAIN));
+    const shared = await live.until((state) => state.mods[0]?.origin !== null);
+    expect(shared.mods[0]?.origin).toEqual({ ...origin, changed: false });
+    writeModSource("notes", "export default () => {};\n");
+    const changed = await live.until((state) => state.mods[0]?.origin?.changed === true);
+    expect(changed.mods[0]?.origin).toEqual({ ...origin, changed: true });
+    await live.cancel();
   });
 
   test("a mods.json that doesn't check out keeps the mods it last turned on, with mods.error", async () => {

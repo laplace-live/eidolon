@@ -1,6 +1,7 @@
-// laplace-mod (`eidolon mod`): lists, makes, turns on and off, and removes the local app's mods,
-// code in the data home's ui/mods folder that the app's open windows run while ui/mods.json turns
-// it on. Her task's command that changes a mod always waits for the owner's OK on its card.
+// laplace-mod (`eidolon mod`): lists, makes, shows, turns on and off, and removes the local app's
+// mods, code in the data home's ui/mods folder that the app's open windows run while ui/mods.json
+// turns it on, and adds the ones people share on GitHub, each pinned to the commit it came from.
+// Her task's command that changes a mod always waits for the owner's OK on its card.
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -10,13 +11,20 @@ import {
   MAX_MOD_BYTES,
   MOD_MAIN,
   MODS_FILE,
+  type ModOriginFound,
   type ModsFile,
   modFound,
+  modHash,
   modNameProblem,
+  modOriginText,
   modScaffold,
   modsDir,
+  parseModOrigin,
+  readModSource,
   readMods,
   removeMod,
+  sameModFolder,
+  writeModOrigin,
   writeModSource,
   writeMods,
 } from "@eidolon/config/ui-mods";
@@ -25,11 +33,11 @@ import { type CommandDeps, printer, reportExit, resolveIo } from "./io.ts";
 import { leftAsItIs, refuse, type UiRun } from "./ui-command.ts";
 
 const PROG = "laplace-mod";
-const ACTIONS = ["list", "new", "add", "on", "off", "remove"] as const;
+const ACTIONS = ["list", "new", "add", "show", "on", "off", "remove"] as const;
 type Action = (typeof ACTIONS)[number];
 
-const USAGE = `usage: ${PROG} [-h] [--on] [--all] [--json]
-                   [{list,new,add,on,off,remove}] [values ...]
+const USAGE = `usage: ${PROG} [-h] [--on] [--all] [--from URL] [--json]
+                   [{list,new,add,show,on,off,remove}] [values ...]
 `;
 
 const HELP = `${USAGE}
@@ -38,15 +46,18 @@ mods/<name>/main.js, that every open window of the app runs while ui/mods.json
 turns it on, and runs again as soon as it is saved.
 
 positional arguments:
-  {list,new,add,on,off,remove}
+  {list,new,add,show,on,off,remove}
                         What to do (default: list)
-  values                new, on, off, remove: NAMEs; add: NAME and the FILE
-                        to copy in as its main.js
+  values                new, on, off, remove: NAMEs; show: the NAME whose
+                        main.js to print; add: NAME and the FILE to copy in
+                        as its main.js
 
 options:
   -h, --help            show this help message and exit
   --on                  new, add: turn the mod on too
   --all                 off: every mod, whatever mods.json holds
+  --from URL            add: the FILE's folder on GitHub, at the commit read:
+                        https://github.com/<owner>/<repo>/tree/<commit>/<folder>
   --json                Write JSON to stdout
 `;
 
@@ -66,6 +77,7 @@ export const MOD_PARSER: ParserSpec = {
     { dest: "values", flags: [], kind: "store", nargs: "*" },
     { dest: "on", flags: ["--on"], kind: "store_true" },
     { dest: "all", flags: ["--all"], kind: "store_true" },
+    { dest: "from", flags: ["--from"], kind: "store" },
     { dest: "json", flags: ["--json"], kind: "store_true" },
   ],
 };
@@ -88,6 +100,11 @@ function save(run: UiRun, before: ModsFile, on: readonly string[]): void {
 
 function sizeText(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`;
+}
+
+/** `From owner/repo/folder at 1a2b3c4.`, and whether its main.js changed here since. */
+function fromText(origin: ModOriginFound): string {
+  return `From ${modOriginText(origin)}${origin.changed ? ", changed here since" : ""}.`;
 }
 
 function list(run: UiRun): number {
@@ -121,6 +138,7 @@ function list(run: UiRun): number {
     const state = mod.on ? "on " : "off";
     const what = mod.problem ?? sizeText(mod.size ?? 0);
     run.out(`${mod.name.padEnd(width)}  ${state}  ${what}`);
+    if (mod.origin !== null) run.out(`${" ".repeat(width + 2)}${fromText(mod.origin)}`);
     if (mod.error !== null) {
       run.out(`${" ".repeat(width + 2)}The last page to run it found, in main.error:`);
       for (const line of mod.error.split("\n")) run.out(`${" ".repeat(width + 4)}${line}`);
@@ -182,38 +200,92 @@ export function syntaxProblem(source: string, file: string): string | null {
     .replace(/^\[stdin\]/, file);
 }
 
-function add(run: UiRun, values: readonly string[], turnOn: boolean): number {
+function add(
+  run: UiRun,
+  values: readonly string[],
+  turnOn: boolean,
+  from: string | undefined,
+): number {
   const [name, file, ...rest] = values;
   if (name === undefined || file === undefined || rest.length > 0) {
     return refuse(run, PROG, ["add takes a NAME and the FILE to copy in as its main.js"]);
   }
   const problems = badNames([name]);
-  const from = resolve(file);
-  let source = "";
+  const origin = from === undefined ? null : parseModOrigin(from);
+  if (origin !== null && "problem" in origin) problems.push(origin.problem);
+  let source: string | null = null;
   try {
-    const size = statSync(from).size;
+    const size = statSync(resolve(file)).size;
     if (size > MAX_MOD_BYTES) problems.push(`${file} is over ${MAX_MOD_BYTES / 1024 / 1024} MiB`);
-    else source = readFileSync(from, "utf8");
+    else source = readFileSync(resolve(file), "utf8");
   } catch (error) {
     problems.push(`${file} can't be read: ${(error as Error).message}`);
   }
-  const syntax = problems.length === 0 ? syntaxProblem(source, file) : null;
+  const syntax = source === null ? null : syntaxProblem(source, file);
   if (syntax !== null) problems.push(`${file} doesn't parse as a module:\n${syntax}`);
-  if (problems.length > 0) return refuse(run, PROG, problems);
+  const existing = findMods(run.dir).find((mod) => mod.name === name);
+  if (origin !== null && !("problem" in origin) && existing !== undefined) {
+    // Someone's mod never takes the place of one made here, or of one from another folder.
+    const taken =
+      existing.origin === null
+        ? `${name} is a mod made here`
+        : sameModFolder(existing.origin, origin)
+          ? null
+          : `${name} came from ${modOriginText(existing.origin)}`;
+    if (taken !== null) {
+      problems.push(`${taken}: add this one under another name, or remove that one first`);
+    }
+  }
+  if (problems.length > 0 || source === null) return refuse(run, PROG, problems);
   const before = turnOn ? current(run) : { on: [] };
   if (before === null) return 1;
-  const replaced = findMods(run.dir).some((mod) => mod.name === name);
   writeModSource(name, source, run.dir);
+  if (origin !== null && !("problem" in origin)) {
+    writeModOrigin(name, origin, modHash(source), run.dir);
+  }
   if (turnOn && !before.on.includes(name)) save(run, before, [...before.on, name]);
   const path = join(modsDir(run.dir), name, MOD_MAIN);
-  if (run.json) run.out(JSON.stringify({ path, replaced, on: turnOn }, null, 2));
-  else {
+  const now = modFound(name, run.dir);
+  const replaced = existing !== undefined;
+  if (run.json) {
+    run.out(JSON.stringify({ path, replaced, on: turnOn, origin: now.origin }, null, 2));
+  } else {
     const isOn = (readMods(run.dir).mods?.on ?? []).includes(name);
     run.out(
       `${replaced ? "Replaced" : "Wrote"} ${path}${isOn ? ": the app's open windows run it now." : "."}`,
     );
+    if (now.origin !== null) run.out(fromText(now.origin));
     if (!isOn) run.out(`\`eidolon mod on ${name}\` runs it in the app's open windows.`);
   }
+  return 0;
+}
+
+/** Prints `name`'s main.js as it is, or with `--json`, with what `eidolon mod` lists of it. */
+function show(run: UiRun, write: (text: string) => void, name: string): number {
+  const read = readModSource(name, run.dir);
+  if ("problem" in read) {
+    run.err(`${PROG}: ${read.problem}: \`eidolon mod\` lists the mods`);
+    return 1;
+  }
+  if (!run.json) {
+    write(read.source);
+    return 0;
+  }
+  const mod = modFound(name, run.dir);
+  run.out(
+    JSON.stringify(
+      {
+        name,
+        path: join(modsDir(run.dir), name, MOD_MAIN),
+        on: (readMods(run.dir).mods?.on ?? []).includes(name),
+        hash: mod.hash,
+        origin: mod.origin,
+        source: read.source,
+      },
+      null,
+      2,
+    ),
+  );
   return 0;
 }
 
@@ -295,6 +367,11 @@ export async function modMain(argv: readonly string[], deps: CommandDeps = {}): 
   if (ns.on === true && action !== "new" && action !== "add")
     return usage("--on goes with new or add");
   if (ns.all === true && action !== "off") return usage("--all goes with off");
+  const from = typeof ns.from === "string" ? ns.from : undefined;
+  if (from !== undefined && action !== "add") return usage("--from goes with add");
+  if (action === "show" && values.length !== 1) return usage("show takes one NAME, such as notes");
+  const nameProblem = action === "show" ? modNameProblem(values[0] as string) : null;
+  if (nameProblem !== null) return usage(nameProblem);
   const run: UiRun = {
     dir: uiDir(),
     json: Boolean(ns.json),
@@ -307,7 +384,9 @@ export async function modMain(argv: readonly string[], deps: CommandDeps = {}): 
     case "new":
       return create(run, values, ns.on === true);
     case "add":
-      return add(run, values, ns.on === true);
+      return add(run, values, ns.on === true, from);
+    case "show":
+      return show(run, io.stdout, values[0] as string);
     case "on":
       return turnOn(run, values);
     case "off":

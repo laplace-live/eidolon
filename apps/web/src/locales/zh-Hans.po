@@ -1704,8 +1704,8 @@ msgid "Cloudflare TURN Key ID"
 msgstr "Cloudflare TURN 密钥 ID"
 
 #: src/features/settings/mods-card.tsx
-msgid "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder."
-msgstr "Eidolon 数据目录里 ui/mods 文件夹中的代码。模组开启时，应用的每个窗口都会运行它，每次保存后还会重新运行。模组能做你在应用里能做的一切，包括批准任务的命令：只开启你信任的模组。可以请她帮你做一个，也可以让代理参考 ui 文件夹里的 AGENTS.md。"
+msgid "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder. People share mods on GitHub under the topic <0>eidolon-mod</0>: give her one's link, and she reads it before she adds it."
+msgstr "Eidolon 数据目录里 ui/mods 文件夹中的代码。模组开启时，应用的每个窗口都会运行它，每次保存后还会重新运行。模组能做你在应用里能做的一切，包括批准任务的命令：只开启你信任的模组。可以请她帮你做一个，也可以让代理参考 ui 文件夹里的 AGENTS.md。大家在 GitHub 上用话题 <0>eidolon-mod</0> 分享模组：把某个模组的链接发给她，她会先读完再添加。"
 
 #: src/components/settings-form/labels.ts
 msgid "Code, web pages and small programs."
@@ -2667,6 +2667,14 @@ msgstr "朋友"
 #: src/features/studio/voice-styles-card.tsx
 msgid "From <0>{variable}</0> in the environment."
 msgstr "来自环境变量 <0>{variable}</0>。"
+
+#: src/features/settings/mods-card.tsx
+msgid "From <0>{where}</0>, changed here since."
+msgstr "来自 <0>{where}</0>，此后在这里改过。"
+
+#: src/features/settings/mods-card.tsx
+msgid "From <0>{where}</0>."
+msgstr "来自 <0>{where}</0>。"
 
 #: src/features/studio/model-list.tsx
 msgid "From a File"

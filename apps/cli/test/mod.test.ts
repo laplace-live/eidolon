@@ -1,4 +1,5 @@
 import "../../../packages/config/test/isolated-guard.ts";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,11 @@ const MODS = () => join(uiDir(), "mods");
 const MAIN = (name: string) => join(MODS(), name, "main.js");
 const ON = () => join(uiDir(), "mods.json");
 const SOURCE = 'export default function setup(app) { app.toast("hi"); }\n';
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const NEWER = "fedcba9876543210fedcba9876543210fedcba98";
+const FROM = (commit = COMMIT, folder = "notes") =>
+  `https://github.com/someone/eidolon-mods/tree/${commit}/${folder}`;
+const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
 afterEach(() => {
   rmSync(uiDir(), { recursive: true, force: true });
@@ -208,11 +214,140 @@ describe("on, off and remove", () => {
       [["list", "clock"], "list takes no values"],
       [["on", "clock", "--all"], "--all goes with off"],
       [["off", "clock", "--on"], "--on goes with new or add"],
+      [["list", "--from", FROM()], "--from goes with add"],
     ] as const) {
       const { code, err } = await mod(...argv);
       expect(code, argv.join(" ")).toBe(2);
       expect(err, argv.join(" ")).toContain(`laplace-mod: error: ${message}`);
     }
     expect((await mod("off")).err).toContain("off takes NAMEs, or --all for every mod");
+  });
+});
+
+describe("shared mods", () => {
+  test("add --from keeps the folder and commit it came from, which list shows", async () => {
+    expect(await mod("add", "notes", file(SOURCE), "--on", "--from", FROM())).toEqual({
+      code: 0,
+      out: [
+        "notes: on",
+        `Wrote ${MAIN("notes")}: the app's open windows run it now.`,
+        "From someone/eidolon-mods/notes at 0123456.",
+        "",
+      ].join("\n"),
+      err: "",
+    });
+    expect(JSON.parse(readFileSync(join(MODS(), "notes", "origin.json"), "utf8"))).toEqual({
+      from: FROM(),
+      sha256: hashOf(SOURCE),
+    });
+    expect((await mod()).out).toBe(
+      [
+        `mods: ${MODS()}`,
+        "",
+        "notes  on   56 B",
+        "       From someone/eidolon-mods/notes at 0123456.",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  test("a change made here shows, and an update from the same folder replaces it", async () => {
+    await mod("add", "notes", file(SOURCE), "--from", FROM());
+    expect((await mod("add", "notes", file("export default () => {};\n"))).out).toBe(
+      [
+        `Replaced ${MAIN("notes")}.`,
+        "From someone/eidolon-mods/notes at 0123456, changed here since.",
+        "`eidolon mod on notes` runs it in the app's open windows.",
+        "",
+      ].join("\n"),
+    );
+    const update = await mod("add", "notes", file(SOURCE), "--from", FROM(NEWER));
+    expect(update.code).toBe(0);
+    expect(update.out).toContain("\nFrom someone/eidolon-mods/notes at fedcba9.\n");
+    const listed = JSON.parse((await mod("--json")).out) as { mods: { origin: unknown }[] };
+    expect(listed.mods[0]?.origin).toEqual({
+      url: FROM(NEWER),
+      repo: "someone/eidolon-mods",
+      commit: NEWER,
+      path: "notes",
+      changed: false,
+    });
+  });
+
+  test("never takes the place of a mod made here, or of one from another folder", async () => {
+    await mod("new", "clock");
+    expect(await mod("add", "clock", file(SOURCE), "--from", FROM(COMMIT, "clock"))).toEqual({
+      code: 2,
+      out: "",
+      err: [
+        "laplace-mod: clock is a mod made here: add this one under another name, or remove that one first",
+        "Nothing was written.",
+        "",
+      ].join("\n"),
+    });
+    expect(readFileSync(MAIN("clock"), "utf8")).toBe(modScaffold("clock"));
+    await mod("add", "notes", file(SOURCE), "--from", FROM());
+    const other = await mod(
+      "add",
+      "notes",
+      file("export default () => {};\n"),
+      "--from",
+      `https://github.com/else/notes/tree/${NEWER}`,
+    );
+    expect(other.code).toBe(2);
+    expect(other.err).toContain(
+      "laplace-mod: notes came from someone/eidolon-mods/notes at 0123456: add this one under another name",
+    );
+    expect(readFileSync(MAIN("notes"), "utf8")).toBe(SOURCE);
+  });
+
+  test("--from takes a folder on GitHub at a commit, never a branch", async () => {
+    const branch = await mod(
+      "add",
+      "notes",
+      file(SOURCE),
+      "--from",
+      "https://github.com/someone/eidolon-mods/tree/main/notes",
+    );
+    expect(branch.code).toBe(2);
+    expect(branch.err).toContain(
+      'laplace-mod: --from names "main", which can move: name the commit',
+    );
+    expect(existsSync(MODS())).toBe(false);
+  });
+});
+
+describe("show", () => {
+  test("prints a mod's main.js as it is, or with --json, what list says of it", async () => {
+    await mod("add", "notes", file(SOURCE), "--on", "--from", FROM());
+    expect(await mod("show", "notes")).toEqual({ code: 0, out: SOURCE, err: "" });
+    expect(JSON.parse((await mod("show", "notes", "--json")).out)).toEqual({
+      name: "notes",
+      path: MAIN("notes"),
+      on: true,
+      hash: hashOf(SOURCE),
+      origin: {
+        url: FROM(),
+        repo: "someone/eidolon-mods",
+        commit: COMMIT,
+        path: "notes",
+        changed: false,
+      },
+      source: SOURCE,
+    });
+  });
+
+  test("says there's no such mod, and takes one name it can", async () => {
+    expect(await mod("show", "gone")).toEqual({
+      code: 1,
+      out: "",
+      err: "laplace-mod: there is no mods/gone/main.js: `eidolon mod` lists the mods\n",
+    });
+    expect((await mod("show")).err).toContain(
+      "laplace-mod: error: show takes one NAME, such as notes",
+    );
+    expect((await mod("show", "Gone")).err).toContain(
+      'laplace-mod: error: "Gone" can\'t name a mod',
+    );
   });
 });

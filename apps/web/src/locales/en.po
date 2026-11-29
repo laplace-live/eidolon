@@ -1704,8 +1704,8 @@ msgid "Cloudflare TURN Key ID"
 msgstr "Cloudflare TURN Key ID"
 
 #: src/features/settings/mods-card.tsx
-msgid "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder."
-msgstr "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder."
+msgid "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder. People share mods on GitHub under the topic <0>eidolon-mod</0>: give her one's link, and she reads it before she adds it."
+msgstr "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder. People share mods on GitHub under the topic <0>eidolon-mod</0>: give her one's link, and she reads it before she adds it."
 
 #: src/components/settings-form/labels.ts
 msgid "Code, web pages and small programs."
@@ -2667,6 +2667,14 @@ msgstr "Friends"
 #: src/features/studio/voice-styles-card.tsx
 msgid "From <0>{variable}</0> in the environment."
 msgstr "From <0>{variable}</0> in the environment."
+
+#: src/features/settings/mods-card.tsx
+msgid "From <0>{where}</0>, changed here since."
+msgstr "From <0>{where}</0>, changed here since."
+
+#: src/features/settings/mods-card.tsx
+msgid "From <0>{where}</0>."
+msgstr "From <0>{where}</0>."
 
 #: src/features/studio/model-list.tsx
 msgid "From a File"

@@ -23,6 +23,7 @@ const mod = (name: string, hash: string, extra: Partial<UiMod> = {}): UiMod => (
   hash,
   problem: null,
   error: null,
+  origin: null,
   ...extra,
 });
 
