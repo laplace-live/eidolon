@@ -1357,7 +1357,7 @@ export class ChatRunner {
     chat: Chat,
     persona: ParticipantId,
     prompt: { readonly kickoff: true } | { readonly nudge: string },
-  ): void {
+  ): Reply {
     const reply = new Reply([]);
     chat.reply = reply;
     const { signal } = reply.live.controller;
@@ -1372,12 +1372,14 @@ export class ChatRunner {
         files,
       );
     });
+    return reply;
   }
 
   /**
-   * Takes `due` and the others of hers due in its chat as fired and starts her turn on them. One
-   * taken as shutdown began is put back, since no turn would store her line, and shutdown waits for
-   * this before its last write, so it is planned again at the next start.
+   * Takes `due` and the others of hers due in its chat as fired and starts her turn on them. They
+   * are put back as planned when no turn of hers would store her line: one taken as shutdown began,
+   * or her turn cut off before she wrote by a newer line, a call or shutdown. Shutdown waits for
+   * this before its last write, so they are planned again at the next start.
    */
   async #claimFollowUp(due: FollowUp, chat: Chat): Promise<void> {
     // A persona deleted since stays in her chats until removed, and has no turn to speak in.
@@ -1392,7 +1394,16 @@ export class ChatRunner {
     }
     const timeZone = withPersona(due.persona, personaTimeZone);
     const nudge = followUpNudge(fired, this.followUps.now(), timeZone);
-    this.#speak(due.chat, chat, due.persona, { nudge });
+    const reply = this.#speak(due.chat, chat, due.persona, { nudge });
+    const ended = reply.live.ended.then(async () => {
+      if (reply.writing) return;
+      // A stop is the owner's: that one stays told.
+      if (reply.stopping === "yield" || this.#closed || chat.call !== null) {
+        await this.followUps.release(fired);
+      }
+    });
+    this.#claiming.add(ended);
+    void ended.finally(() => this.#claiming.delete(ended));
   }
 
   /**
