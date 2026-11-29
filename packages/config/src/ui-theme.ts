@@ -2,7 +2,7 @@
 // over index.css's, which `eidolon theme` writes and the local server streams to the app's pages.
 // A subpath of its own (@eidolon/config/ui-theme), so production never loads it.
 import { isPlainObject } from "./py.ts";
-import { parseUiJson, readUiFile, removeUiFile, uiDir, writeUiFile } from "./ui.ts";
+import { parseUiJson, readUiJson, removeUiFile, type UiRead, uiDir, writeUiFile } from "./ui.ts";
 
 export type UiScheme = "light" | "dark";
 export const UI_SCHEMES: readonly UiScheme[] = ["light", "dark"];
@@ -469,7 +469,7 @@ export function effectiveColors(theme: ThemeFile, scheme: UiScheme): Map<string,
 }
 
 /** Each var() chain in `theme` that leads back where it started, as a problem naming it. */
-function loops(theme: ThemeFile): string[] {
+export function themeLoops(theme: ThemeFile): string[] {
   const problems: string[] = [];
   for (const scheme of UI_SCHEMES) {
     const colors = effectiveColors(theme, scheme);
@@ -477,7 +477,7 @@ function loops(theme: ThemeFile): string[] {
       const read = readColor(colors.get(name) ?? "");
       return "refs" in read ? read.refs : new Set();
     };
-    for (const start of Object.keys(theme[scheme])) {
+    for (const start of Object.keys(ordered(theme[scheme]))) {
       const path = [start];
       const seen = new Set<string>();
       const walk = (name: string): boolean => {
@@ -509,7 +509,7 @@ function ordered(colors: Readonly<Record<string, string>>): Record<string, strin
 }
 
 /** theme.json's text read as a theme, or every reason it doesn't check out, one to a line. */
-export function parseTheme(text: string): { theme: ThemeFile } | { problem: string } {
+export function parseTheme(text: string): { value: ThemeFile } | { problem: string } {
   const json = parseUiJson(THEME_FILE, text);
   if ("problem" in json) return json;
   const value = json.value;
@@ -544,32 +544,20 @@ export function parseTheme(text: string): { theme: ThemeFile } | { problem: stri
   }
   let radius: string | null = null;
   if (value.radius !== undefined) {
-    const problem =
-      typeof value.radius === "string"
-        ? radiusProblem(value.radius.trim())
-        : "is not a length such as 0.75rem, 12px or 0";
-    if (problem === null) radius = (value.radius as string).trim();
+    // A radius that isn't text reads as "", which is no length either.
+    const given = typeof value.radius === "string" ? value.radius.trim() : "";
+    const problem = radiusProblem(given);
+    if (problem === null) radius = given;
     else problems.push(`radius: ${JSON.stringify(value.radius)} ${problem}`);
   }
   const theme: ThemeFile = { light: ordered(colors.light), dark: ordered(colors.dark), radius };
-  problems.push(...loops(theme));
-  return problems.length === 0 ? { theme } : { problem: problems.join("\n") };
-}
-
-export interface ThemeRead {
-  /** Null without a theme.json, and while it doesn't check out. */
-  readonly theme: ThemeFile | null;
-  /** Why theme.json doesn't check out, one reason to a line; null when it does or is missing. */
-  readonly problem: string | null;
+  problems.push(...themeLoops(theme));
+  return problems.length === 0 ? { value: theme } : { problem: problems.join("\n") };
 }
 
 /** The folder's theme.json, read whole. */
-export function readTheme(dir: string = uiDir()): ThemeRead {
-  const read = readUiFile(dir, THEME_FILE);
-  if ("problem" in read) return { theme: null, problem: read.problem };
-  if (read.text === null) return { theme: null, problem: null };
-  const parsed = parseTheme(read.text);
-  return "theme" in parsed ? { theme: parsed.theme, problem: null } : { theme: null, ...parsed };
+export function readTheme(dir: string = uiDir()): UiRead<ThemeFile> {
+  return readUiJson(dir, THEME_FILE, parseTheme);
 }
 
 /** Whether `theme` sets nothing, so every token keeps its default. */

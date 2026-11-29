@@ -3,8 +3,8 @@
 // safe mode, and the way back from it. The folder is this computer's, whichever server the app
 // talks to.
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useMutation } from "@tanstack/react-query";
 import { PuzzleIcon, ShieldCheckIcon } from "lucide-react";
-import { useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { useMods } from "@/components/mods";
 import { SectionCard } from "@/components/section-card";
@@ -96,19 +96,12 @@ function ModRow({
 export function ModsCard() {
   const { t } = useLingui();
   const view = useMods();
-  const [busy, setBusy] = useState<string | null>(null);
-
-  const turn = async (name: string, on: boolean) => {
-    setBusy(name);
-    try {
-      const state = await call("PUT /api/local/ui/mods/:name", { params: { name }, body: { on } });
-      syncMods(state.mods, state.modsProblem, !safeMode());
-    } catch (error) {
-      toastError(error);
-    } finally {
-      setBusy(null);
-    }
-  };
+  const turn = useMutation({
+    mutationFn: ({ name, on }: { readonly name: string; readonly on: boolean }) =>
+      call("PUT /api/local/ui/mods/:name", { params: { name }, body: { on } }),
+    onSuccess: (state) => syncMods(state.mods, state.modsProblem, !safeMode()),
+    onError: toastError,
+  });
 
   return (
     <SectionCard
@@ -166,8 +159,8 @@ export function ModsCard() {
               key={mod.name}
               mod={mod}
               loading={view.loading.includes(mod.name)}
-              busy={busy === mod.name || view.problem !== null}
-              onSwitch={(on) => void turn(mod.name, on)}
+              busy={(turn.isPending && turn.variables?.name === mod.name) || view.problem !== null}
+              onSwitch={(on) => turn.mutate({ name: mod.name, on })}
             />
           ))}
         </ul>

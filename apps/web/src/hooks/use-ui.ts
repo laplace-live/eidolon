@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
-import type { UiLayout } from "@/lib/api";
+import type { UiLayout, UiState } from "@/lib/api";
 import { setModHost, stopMods, syncMods } from "@/lib/mods";
 import { statusQuery } from "@/lib/query";
 import { safeMode } from "@/lib/safe-mode";
@@ -34,14 +34,12 @@ export function useUiLayout(): UiLayout | null {
 export function useUiFolder(): void {
   const { t } = useLingui();
   const [, navigate] = useLocation();
-  const version = useQuery(statusQuery).data?.version ?? "";
+  // The version alone, so the app's routes, which call this, render again only when it changes.
+  const version = useQuery({ ...statusQuery, select: (status) => status.version }).data ?? "";
   /** The theme last applied, as JSON: a state that changes only the layout leaves the style be. */
   const applied = useRef<string | null>(null);
-  const shown = useRef<{ theme: string | null; layout: string | null; mods: string | null }>({
-    theme: null,
-    layout: null,
-    mods: null,
-  });
+  /** The state before, whose problems the page has said. */
+  const last = useRef<UiState | null>(null);
 
   useEffect(() => {
     setModHost({
@@ -82,27 +80,24 @@ export function useUiFolder(): void {
         } else {
           confirmUiLayout();
         }
-        if (state.themeProblem !== null && state.themeProblem !== shown.current.theme) {
+        const before = last.current;
+        if (state.themeProblem !== null && state.themeProblem !== before?.themeProblem) {
           toast.warning(t`theme.json has a problem, so the app keeps the colors it had.`, {
             description: state.themeProblem,
           });
         }
-        if (state.layoutProblem !== null && state.layoutProblem !== shown.current.layout) {
+        if (state.layoutProblem !== null && state.layoutProblem !== before?.layoutProblem) {
           toast.warning(t`layout.json has a problem, so the app keeps the layout it had.`, {
             description: state.layoutProblem,
           });
         }
         syncMods(state.mods, state.modsProblem, !safeMode());
-        if (state.modsProblem !== null && state.modsProblem !== shown.current.mods) {
+        if (state.modsProblem !== null && state.modsProblem !== before?.modsProblem) {
           toast.warning(t`mods.json has a problem, so the app keeps the mods it had on.`, {
             description: state.modsProblem,
           });
         }
-        shown.current = {
-          theme: state.themeProblem,
-          layout: state.layoutProblem,
-          mods: state.modsProblem,
-        };
+        last.current = state;
       });
     };
     follow();

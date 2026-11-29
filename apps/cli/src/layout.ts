@@ -17,7 +17,7 @@ import {
 } from "@eidolon/config/ui-layout";
 import type { ParserSpec } from "./argparse.ts";
 import type { CommandDeps } from "./io.ts";
-import { leftAsItIs, refuse, runUiCommand, type UiRun, uiParser } from "./ui-command.ts";
+import { editable, refuse, runUiCommand, type UiRun, uiParser } from "./ui-command.ts";
 
 const PROG = "laplace-layout";
 
@@ -108,10 +108,7 @@ interface Change {
 
 /** The layout to change, or null after saying why the file can't be changed as it stands. */
 function current(run: UiRun): LayoutFile | null {
-  const read = readLayout(run.dir);
-  if (read.problem === null) return read.layout ?? EMPTY_LAYOUT;
-  leftAsItIs(run, PROG, join(run.dir, LAYOUT_FILE), read.problem);
-  return null;
+  return editable(run, PROG, LAYOUT_FILE, readLayout(run.dir), EMPTY_LAYOUT);
 }
 
 /** Writes `layout`, or removes the file when it sets nothing, and reports `changes`. */
@@ -203,7 +200,7 @@ function reset(run: UiRun): number {
 function show(run: UiRun): number {
   const path = join(run.dir, LAYOUT_FILE);
   const read = readLayout(run.dir);
-  const layout = read.layout ?? EMPTY_LAYOUT;
+  const layout = read.value ?? EMPTY_LAYOUT;
   const sidebar = arrangedSidebar(layout);
   if (run.json) {
     run.out(
@@ -211,7 +208,7 @@ function show(run: UiRun): number {
         {
           path,
           problem: read.problem,
-          layout: read.layout,
+          layout: read.value,
           start: currentValue(layout, "start"),
           sidebar,
         },
@@ -226,7 +223,7 @@ function show(run: UiRun): number {
     run.out("It doesn't check out, so the app keeps the layout it had:");
     for (const line of read.problem.split("\n")) run.out(`  ${line}`);
     run.out("Fix it, or start over with `eidolon layout reset`. Below is the app's own.");
-  } else if (read.layout === null) {
+  } else if (read.value === null) {
     run.out("No such file: the app opens on Home, and the sidebar is the app's own.");
   } else {
     run.out("* marks what it sets; everything else is the app's own.");

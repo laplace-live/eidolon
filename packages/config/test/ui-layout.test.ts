@@ -118,14 +118,14 @@ describe("parseLayout", () => {
           sidebar: { order: ["call", "tasks"], hidden: ["usage", "new-chat", "jobs"] },
         }),
       ),
-    ).toEqual({ layout: LAYOUT });
+    ).toEqual({ value: LAYOUT });
   });
 
   test("takes every key as optional, and a byte-order mark first", () => {
-    expect(parseLayout("{}")).toEqual({ layout: EMPTY_LAYOUT });
-    expect(parseLayout('\uFEFF{"sidebar": {}}')).toEqual({ layout: EMPTY_LAYOUT });
+    expect(parseLayout("{}")).toEqual({ value: EMPTY_LAYOUT });
+    expect(parseLayout('\uFEFF{"sidebar": {}}')).toEqual({ value: EMPTY_LAYOUT });
     expect(parseLayout('{"start": "call"}')).toEqual({
-      layout: { ...EMPTY_LAYOUT, start: "call" },
+      value: { ...EMPTY_LAYOUT, start: "call" },
     });
   });
 
@@ -215,7 +215,7 @@ describe("the file", () => {
       '{\n  "start": "chats",\n  "sidebar": {\n    "order": ["call", "tasks"],\n' +
         '    "hidden": ["new-chat", "jobs", "usage"]\n  }\n}\n',
     );
-    expect(parseLayout(layoutText(LAYOUT))).toEqual({ layout: LAYOUT });
+    expect(parseLayout(layoutText(LAYOUT))).toEqual({ value: LAYOUT });
     const hiddenOnly: LayoutFile = { start: null, sidebar: { order: [], hidden: ["chats"] } };
     expect(layoutText(hiddenOnly)).toBe('{\n  "sidebar": {\n    "hidden": ["chats"]\n  }\n}\n');
     expect(layoutText(EMPTY_LAYOUT)).toBe("{}\n");
@@ -225,13 +225,13 @@ describe("the file", () => {
 
   test("is written whole, read back, and removed", () => {
     dir = join(mkdtempSync(join(tmpdir(), "eidolon-ui-")), "ui");
-    expect(readLayout(dir)).toEqual({ layout: null, problem: null });
+    expect(readLayout(dir)).toEqual({ value: null, problem: null });
     writeLayout(LAYOUT, dir);
     expect(readFileSync(join(dir, "layout.json"), "utf8")).toBe(layoutText(LAYOUT));
-    expect(readLayout(dir)).toEqual({ layout: LAYOUT, problem: null });
+    expect(readLayout(dir)).toEqual({ value: LAYOUT, problem: null });
     writeFileSync(join(dir, "layout.json"), '{"start": "nope"}');
     expect(readLayout(dir)).toEqual({
-      layout: null,
+      value: null,
       problem:
         'start: "nope" is not a page the app opens on: write home, call, chats, studio, tasks, ' +
         "jobs, usage or settings",
@@ -243,6 +243,6 @@ describe("the file", () => {
   test("over its size limit is refused unread", () => {
     dir = mkdtempSync(join(tmpdir(), "eidolon-ui-"));
     writeFileSync(join(dir, "layout.json"), " ".repeat(MAX_UI_FILE_BYTES + 1));
-    expect(readLayout(dir)).toEqual({ layout: null, problem: "layout.json is over 64 KiB" });
+    expect(readLayout(dir)).toEqual({ value: null, problem: "layout.json is over 64 KiB" });
   });
 });

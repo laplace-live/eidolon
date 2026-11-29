@@ -3,7 +3,7 @@
 // server streams to the app's pages. A subpath of its own (@eidolon/config/ui-layout), so
 // production never loads it.
 import { isPlainObject } from "./py.ts";
-import { parseUiJson, readUiFile, removeUiFile, uiDir, writeUiFile } from "./ui.ts";
+import { parseUiJson, readUiJson, removeUiFile, type UiRead, uiDir, writeUiFile } from "./ui.ts";
 
 /** A page on the sidebar, which layout.json can move or leave out. */
 export type UiPage = "home" | "call" | "studio" | "tasks" | "jobs" | "usage";
@@ -78,11 +78,6 @@ function either(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
 }
 
-/** `names` in the sidebar's order, which is how hidden is written and shown. */
-export function sidebarOrdered<Name extends UiSidebarItem>(names: readonly Name[]): Name[] {
-  return HIDEABLE.filter((name): name is Name => (names as readonly string[]).includes(name));
-}
-
 /** Why `name` can't go in sidebar.order, or null when it can. */
 function orderProblem(name: string): string | null {
   if (PAGES.has(name)) return null;
@@ -134,14 +129,17 @@ export function readOrder(value: unknown): { names: UiPage[]; problems: string[]
   return readNames("sidebar.order", value, orderProblem);
 }
 
-/** `value` read as sidebar.hidden, in the sidebar's order, and every reason one can't be there. */
+/**
+ * `value` read as sidebar.hidden, in the sidebar's order, which is how it is written and shown,
+ * and every reason one can't be there.
+ */
 export function readHidden(value: unknown): { names: UiSidebarItem[]; problems: string[] } {
   const read = readNames<UiSidebarItem>("sidebar.hidden", value, hiddenProblem);
-  return { names: sidebarOrdered(read.names), problems: read.problems };
+  return { names: HIDEABLE.filter((name) => read.names.includes(name)), problems: read.problems };
 }
 
 /** layout.json's text read as a layout, or every reason it doesn't check out, one to a line. */
-export function parseLayout(text: string): { layout: LayoutFile } | { problem: string } {
+export function parseLayout(text: string): { value: LayoutFile } | { problem: string } {
   const json = parseUiJson(LAYOUT_FILE, text);
   if ("problem" in json) return json;
   const value = json.value;
@@ -187,26 +185,13 @@ export function parseLayout(text: string): { layout: LayoutFile } | { problem: s
     }
   }
   return problems.length === 0
-    ? { layout: { start, sidebar: { order, hidden } } }
+    ? { value: { start, sidebar: { order, hidden } } }
     : { problem: problems.join("\n") };
 }
 
-export interface LayoutRead {
-  /** Null without a layout.json, and while it doesn't check out. */
-  readonly layout: LayoutFile | null;
-  /** Why layout.json doesn't check out, one reason to a line; null when it does or is missing. */
-  readonly problem: string | null;
-}
-
 /** The folder's layout.json, read whole. */
-export function readLayout(dir: string = uiDir()): LayoutRead {
-  const read = readUiFile(dir, LAYOUT_FILE);
-  if ("problem" in read) return { layout: null, problem: read.problem };
-  if (read.text === null) return { layout: null, problem: null };
-  const parsed = parseLayout(read.text);
-  return "layout" in parsed
-    ? { layout: parsed.layout, problem: null }
-    : { layout: null, ...parsed };
+export function readLayout(dir: string = uiDir()): UiRead<LayoutFile> {
+  return readUiJson(dir, LAYOUT_FILE, parseLayout);
 }
 
 /** Whether `layout` sets nothing, so the app keeps its own. */

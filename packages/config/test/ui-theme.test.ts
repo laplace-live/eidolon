@@ -155,20 +155,20 @@ describe("parseTheme", () => {
       }),
     );
     expect(parsed).toEqual({
-      theme: {
+      value: {
         light: { primary: "#c2410c", sidebar: "oklch(0.96 0.02 75)" },
         dark: {},
         radius: "0.75rem",
       },
     });
-    expect(Object.keys((parsed as { theme: { light: object } }).theme.light)).toEqual([
+    expect(Object.keys((parsed as { value: { light: object } }).value.light)).toEqual([
       "primary",
       "sidebar",
     ]);
   });
 
   test("takes an empty object, and a byte order mark before it", () => {
-    expect(parseTheme("\uFEFF{}")).toEqual({ theme: { light: {}, dark: {}, radius: null } });
+    expect(parseTheme("\uFEFF{}")).toEqual({ value: { light: {}, dark: {}, radius: null } });
   });
 
   test("names every reason a file doesn't check out, one to a line", () => {
@@ -209,7 +209,7 @@ describe("parseTheme", () => {
     });
     // Dark's link is a color of its own.
     expect(parseTheme(JSON.stringify({ dark: { primary: "var(--link)" } }))).toEqual({
-      theme: { light: {}, dark: { primary: "var(--link)" }, radius: null },
+      value: { light: {}, dark: { primary: "var(--link)" }, radius: null },
     });
   });
 });
@@ -223,7 +223,7 @@ describe("the file", () => {
 
   test("is written with only what it sets, read back, and removed", () => {
     dir = join(mkdtempSync(join(tmpdir(), "eidolon-ui-")), "ui");
-    expect(readTheme(dir)).toEqual({ theme: null, problem: null });
+    expect(readTheme(dir)).toEqual({ value: null, problem: null });
     const theme = { light: { sidebar: "white", primary: "#c2410c" }, dark: {}, radius: null };
     writeTheme(theme, dir);
     expect(readFileSync(join(dir, "theme.json"), "utf8")).toBe(
@@ -231,7 +231,7 @@ describe("the file", () => {
     );
     expect(themeText(theme)).toBe(readFileSync(join(dir, "theme.json"), "utf8"));
     expect(readTheme(dir)).toEqual({
-      theme: { light: { primary: "#c2410c", sidebar: "white" }, dark: {}, radius: null },
+      value: { light: { primary: "#c2410c", sidebar: "white" }, dark: {}, radius: null },
       problem: null,
     });
     expect(removeTheme(dir)).toBe(true);
@@ -241,6 +241,6 @@ describe("the file", () => {
   test("over its size limit is refused unread", () => {
     dir = mkdtempSync(join(tmpdir(), "eidolon-ui-"));
     writeFileSync(join(dir, "theme.json"), " ".repeat(MAX_UI_FILE_BYTES + 1));
-    expect(readTheme(dir)).toEqual({ theme: null, problem: "theme.json is over 64 KiB" });
+    expect(readTheme(dir)).toEqual({ value: null, problem: "theme.json is over 64 KiB" });
   });
 });

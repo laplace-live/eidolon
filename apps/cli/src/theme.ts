@@ -8,13 +8,12 @@ import {
   effectiveColors,
   isEmptyTheme,
   isUiToken,
-  parseTheme,
   radiusProblem,
   readTheme,
   removeTheme,
   THEME_FILE,
   type ThemeFile,
-  themeText,
+  themeLoops,
   UI_SCHEMES,
   UI_TOKENS,
   type UiScheme,
@@ -22,7 +21,7 @@ import {
 } from "@eidolon/config/ui-theme";
 import type { ParserSpec } from "./argparse.ts";
 import type { CommandDeps } from "./io.ts";
-import { leftAsItIs, refuse, runUiCommand, type UiRun, uiParser } from "./ui-command.ts";
+import { editable, refuse, runUiCommand, type UiRun, uiParser } from "./ui-command.ts";
 
 const PROG = "laplace-theme";
 
@@ -88,10 +87,7 @@ interface Change {
 
 /** The theme to change, or null after saying why the file can't be changed as it stands. */
 function current(run: UiRun): ThemeFile | null {
-  const read = readTheme(run.dir);
-  if (read.problem === null) return read.theme ?? EMPTY_THEME;
-  leftAsItIs(run, PROG, join(run.dir, THEME_FILE), read.problem);
-  return null;
+  return editable(run, PROG, THEME_FILE, readTheme(run.dir), EMPTY_THEME);
 }
 
 /** Writes `theme`, or removes the file when it sets nothing, and reports `changes`. */
@@ -111,12 +107,6 @@ function save(run: UiRun, theme: ThemeFile, changes: readonly Change[]): number 
       : `Saved ${path}: the app's open windows apply it now.`,
   );
   return 0;
-}
-
-/** Why `theme` doesn't check out as a whole: a var() chain loops only across its values. */
-function wholeProblems(theme: ThemeFile): string[] {
-  const whole = parseTheme(themeText(theme));
-  return "problem" in whole ? whole.problem.split("\n") : [];
 }
 
 function set(run: UiRun, values: readonly string[]): number {
@@ -144,7 +134,8 @@ function set(run: UiRun, values: readonly string[]): number {
   if (before === null) return 1;
   let theme = before;
   for (const [name, value] of pairs) theme = withValue(theme, name, value);
-  const loops = wholeProblems(theme);
+  // Each value checks out alone; a var() chain can loop only across them.
+  const loops = themeLoops(theme);
   if (loops.length > 0) return refuse(run, PROG, loops);
   const changes = pairs.map(([name]) => ({
     name: textOf(name),
@@ -180,7 +171,7 @@ function unset(run: UiRun, values: readonly string[]): number {
   }
   if (changes.length === 0) return 0;
   // Taking a value away can leave a var() pointing back through a default.
-  const loops = wholeProblems(theme);
+  const loops = themeLoops(theme);
   if (loops.length > 0) return refuse(run, PROG, loops);
   return save(run, theme, changes);
 }
@@ -197,7 +188,7 @@ function reset(run: UiRun): number {
 function show(run: UiRun): number {
   const path = join(run.dir, THEME_FILE);
   const read = readTheme(run.dir);
-  const theme = read.theme ?? EMPTY_THEME;
+  const theme = read.value ?? EMPTY_THEME;
   const own = (scheme: UiScheme, token: string): string | null => theme[scheme][token] ?? null;
   if (run.json) {
     run.out(
@@ -228,7 +219,7 @@ function show(run: UiRun): number {
     run.out("It doesn't check out, so the app keeps the colors it had:");
     for (const line of read.problem.split("\n")) run.out(`  ${line}`);
     run.out("Fix it, or start over with `eidolon theme reset`. Below are the defaults.");
-  } else if (read.theme === null) {
+  } else if (read.value === null) {
     run.out("No such file: every token is at its default.");
   } else {
     run.out("* marks what it sets; every other token is at its default.");
