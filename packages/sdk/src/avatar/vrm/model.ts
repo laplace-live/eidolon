@@ -6,11 +6,17 @@ import {
   type AnimationAction,
   AnimationClip,
   AnimationMixer,
+  BackSide,
+  Box3,
+  type BufferAttribute,
   DirectionalLight,
-  type Intersection,
+  DoubleSide,
+  type InterleavedBufferAttribute,
   LoopOnce,
   LoopRepeat,
+  type Material,
   MathUtils,
+  Matrix4,
   Mesh,
   NoToneMapping,
   type Object3D,
@@ -18,6 +24,7 @@ import {
   type Quaternion,
   Raycaster,
   Scene,
+  type Skeleton,
   SkinnedMesh,
   SRGBColorSpace,
   Vector2,
@@ -122,6 +129,9 @@ class WebgpuVrmSurface implements VrmSurface {
   readonly #ditherOffset: Vector2;
   #probeTarget: RenderTarget | null = null;
   #probeCamera: PerspectiveCamera | null = null;
+  #probeWarmed = false;
+  #probeQueue: Promise<void> = Promise.resolve();
+  readonly #isWebGPU: boolean;
   #lostHandler: (() => void) | null = null;
   #cleanupLost: (() => void) | null = null;
   #width = 0;
@@ -134,11 +144,13 @@ class WebgpuVrmSurface implements VrmSurface {
     scene: Scene,
     camera: PerspectiveCamera,
     ditherOffset: Vector2,
+    isWebGPU: boolean,
   ) {
     this.#renderer = renderer;
     this.#scene = scene;
     this.#camera = camera;
     this.#ditherOffset = ditherOffset;
+    this.#isWebGPU = isWebGPU;
   }
 
   static async create(
@@ -164,9 +176,9 @@ class WebgpuVrmSurface implements VrmSurface {
       renderer.toneMapping = NoToneMapping;
       renderer.setClearColor(0x000000, 0);
 
-      surface = new WebgpuVrmSurface(renderer, scene, camera, loaded.ditherOffset);
-      const created = surface;
       const device = gpuDeviceOf(renderer);
+      surface = new WebgpuVrmSurface(renderer, scene, camera, loaded.ditherOffset, device !== null);
+      const created = surface;
       if (device !== null) {
         await adoptSceneTextures(createGpuTextures(device), loaded.vrm.scene);
         device.lost?.then((info) => {
@@ -219,6 +231,7 @@ class WebgpuVrmSurface implements VrmSurface {
       this.#height = height;
       this.#renderer.setSize(width, height, false);
     }
+    this.#camera.updateMatrixWorld();
     this.#renderer.render(this.#scene, this.#camera);
   }
 
@@ -254,31 +267,53 @@ class WebgpuVrmSurface implements VrmSurface {
       this.#height - 1,
       Math.max(0, Math.floor((py / size.height) * this.#height)),
     );
-    this.#probeCamera.setViewOffset(
-      fullWidth,
-      fullHeight,
-      offsetX + (physX / this.#width) * width,
-      offsetY + (physY / this.#height) * height,
-      width / this.#width,
-      height / this.#height,
-    );
-    const prev = this.#renderer.getRenderTarget();
-    this.#renderer.setRenderTarget(this.#probeTarget);
-    this.#ditherOffset.set(physX, physY);
-    try {
-      this.#renderer.clear();
-      this.#renderer.render(this.#scene, this.#probeCamera);
-    } finally {
-      this.#ditherOffset.set(0, 0);
-      this.#renderer.setRenderTarget(prev);
-    }
+    const viewX = offsetX + (physX / this.#width) * width;
+    const viewY = offsetY + (physY / this.#height) * height;
+    const viewW = width / this.#width;
+    const viewH = height / this.#height;
     const target = this.#probeTarget;
-    return this.#renderer.readRenderTargetPixelsAsync(target, 0, 0, 1, 1).then((data) => {
+    const probeCam = this.#probeCamera;
+    const runProbe = async (): Promise<number> => {
+      if (this.#disposed || this.#lost) return 0;
+      probeCam.copy(this.#camera);
+      probeCam.setViewOffset(fullWidth, fullHeight, viewX, viewY, viewW, viewH);
+      probeCam.updateMatrixWorld();
+      if (this.#isWebGPU && !this.#probeWarmed) {
+        this.#probeWarmed = true;
+        const prevWarm = this.#renderer.getRenderTarget();
+        this.#renderer.setRenderTarget(target);
+        try {
+          await this.#renderer.compileAsync(this.#scene, probeCam, this.#scene);
+        } catch (error) {
+          this.#probeWarmed = false;
+          throw error;
+        } finally {
+          this.#renderer.setRenderTarget(prevWarm);
+        }
+        if (this.#disposed || this.#lost) return 0;
+      }
+      const prev = this.#renderer.getRenderTarget();
+      this.#renderer.setRenderTarget(target);
+      this.#ditherOffset.set(physX, physY);
+      try {
+        this.#renderer.clear();
+        this.#renderer.render(this.#scene, probeCam);
+      } finally {
+        this.#ditherOffset.set(0, 0);
+        this.#renderer.setRenderTarget(prev);
+      }
+      const data = await this.#renderer.readRenderTargetPixelsAsync(target, 0, 0, 1, 1);
       if (this.#disposed) return 0;
       return data instanceof Uint8Array || data instanceof Uint8ClampedArray
         ? (data[3] ?? 0) / 255
         : MathUtils.clamp(Number(data[3] ?? 0), 0, 1);
-    });
+    };
+    const result = this.#probeQueue.then(runProbe);
+    this.#probeQueue = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
   }
 
   onLost(handler: () => void): void {
@@ -325,6 +360,25 @@ interface ExpressionRamp {
   current: number;
 }
 
+interface SkeletonBoundsCache {
+  readonly skeleton: Skeleton;
+  readonly matrices: Float32Array;
+  readonly headMask: Uint8Array;
+  readonly springMask: Uint8Array;
+}
+
+interface BoundMeshEntry {
+  readonly mesh: Mesh;
+  readonly pos: BufferAttribute | InterleavedBufferAttribute;
+  readonly count: number;
+  readonly skinned: SkinnedMesh | null;
+  readonly skeletonCache: SkeletonBoundsCache | null;
+  readonly skinIndex: BufferAttribute | InterleavedBufferAttribute | null;
+  readonly skinWeight: BufferAttribute | InterleavedBufferAttribute | null;
+  readonly headSampleIndices: Uint32Array;
+  readonly worldBox: Box3;
+}
+
 let createVrmModel: (
   canvas: CanvasSurface,
   camera: PerspectiveCamera,
@@ -343,6 +397,8 @@ export async function loadVrmModel(
   let surface: VrmSurface | null = null;
   try {
     const scene = new Scene();
+    // Recompose world matrices once per render/query instead of re-walking 100+ VRM nodes per pass.
+    scene.matrixWorldAutoUpdate = false;
     // MToon divides directional diffuse by PI (BRDF_Lambert), so intensity PI restores unit lit albedo.
     const keyLight = new DirectionalLight(0xffffff, Math.PI);
     keyLight.position.set(1, 1, 1).normalize();
@@ -405,11 +461,27 @@ export class VrmModel implements AvatarModel {
   readonly #raycaster = new Raycaster();
   readonly #ndc = new Vector2();
   readonly #scratchVec = new Vector3();
+  readonly #scratchTriA = new Vector3();
+  readonly #scratchTriB = new Vector3();
+  readonly #scratchTriC = new Vector3();
+  readonly #scratchHit = new Vector3();
+  readonly #scratchBox = new Box3();
+  readonly #scratchMat = new Matrix4();
+  readonly #scratchBindMat = new Matrix4();
+  readonly #skeletonCaches: readonly SkeletonBoundsCache[];
+  readonly #boundMeshes: readonly BoundMeshEntry[];
   readonly #initialSize: ViewportSize | null;
+  #skinnedScratch = new Float32Array(0);
+  #meshBoneScratch = new Float32Array(0);
   #viewport: ViewportSize | null = null;
   #trapHandler: ((error: AvatarError) => void) | null = null;
   #trapped: AvatarError | null = null;
   #restHeight = 1.6;
+  #matricesDirty = true;
+  #boundsDirty = true;
+  #cachedCharWorldBox: { readonly min: Vector3; readonly max: Vector3 } | null = null;
+  #cachedCharBounds: Bounds | null = null;
+  #cachedHeadBounds: Bounds | null = null;
   #lastView: { ew: number; eh: number; x: number; y: number; zoom: number } | null = null;
   #worn: ModelOutfitLike | null = null;
   #holds: readonly ParameterHold[] = [];
@@ -540,6 +612,9 @@ export class VrmModel implements AvatarModel {
     for (const [index, anim] of loaded.animations.entries()) {
       this.#clips.set(`anim:${index}`, anim);
     }
+    const { skeletonCaches, boundMeshes } = this.#indexBoundMeshes();
+    this.#skeletonCaches = skeletonCaches;
+    this.#boundMeshes = boundMeshes;
     this.#baseCamera = this.#frameRestCamera();
     this.#camera.copy(this.#baseCamera);
   }
@@ -585,6 +660,8 @@ export class VrmModel implements AvatarModel {
       this.#syncLayerTracks();
       this.#saveMixerPose();
       this.#applyProceduralPose();
+      this.#matricesDirty = true;
+      this.#boundsDirty = true;
     });
   }
 
@@ -693,6 +770,8 @@ export class VrmModel implements AvatarModel {
       this.#idle.reseed();
       this.#vrm.scene.updateMatrixWorld(true);
       this.#vrm.springBoneManager?.reset();
+      this.#matricesDirty = true;
+      this.#boundsDirty = true;
     });
   }
 
@@ -719,6 +798,8 @@ export class VrmModel implements AvatarModel {
         }
       }
       this.#composeOverrides();
+      this.#matricesDirty = true;
+      this.#boundsDirty = true;
     });
   }
 
@@ -734,9 +815,12 @@ export class VrmModel implements AvatarModel {
     return this.#run(() => {
       if (area !== undefined && area !== null) {
         if (!this.inventory.hitAreas.some(({ id }) => id === area)) return null;
-        if (area === "HitAreaHead") return this.#headBounds();
+        this.#ensureBounds();
+        if (area === "HitAreaHead") return this.#cachedHeadBounds;
+        return this.#cachedCharBounds;
       }
-      return this.#characterBounds();
+      this.#ensureBounds();
+      return this.#cachedCharBounds;
     });
   }
 
@@ -770,6 +854,8 @@ export class VrmModel implements AvatarModel {
         if (ramp.target === 0 && ramp.current === 0) this.#ramps.delete(id);
       }
       this.#stepFrame(step, true);
+      this.#matricesDirty = true;
+      this.#boundsDirty = true;
     });
   }
 
@@ -808,6 +894,7 @@ export class VrmModel implements AvatarModel {
         );
         this.#lastView = { ew, eh, x: view.x, y: view.y, zoom };
       }
+      this.#syncWorldMatrices();
       this.#surface.render(pixelRatio, { width: ew, height: eh }, this.#camera);
     });
   }
@@ -847,35 +934,21 @@ export class VrmModel implements AvatarModel {
       const ndcX = (local.x / local.size.width) * 2 - 1;
       const ndcY = 1 - (local.y / local.size.height) * 2;
       if (ndcX < -1 || ndcX > 1 || ndcY < -1 || ndcY > 1) return null;
-      this.#vrm.scene.updateMatrixWorld(true);
-      const meshes: Mesh[] = [];
-      const collect = (node: Object3D): void => {
-        if (!node.visible) return;
-        if (node instanceof Mesh) {
-          if (Array.isArray(node.material) || !isMaterialFadedOut(node.material)) {
-            meshes.push(node);
-          }
-        }
-        for (const child of node.children) collect(child);
-      };
-      collect(this.#vrm.scene);
-      if (meshes.length === 0) return null;
+      this.#ensureBounds();
+      if (this.#cachedCharWorldBox === null) return null;
+      this.#camera.updateMatrixWorld();
       this.#raycaster.setFromCamera(this.#ndc.set(ndcX, ndcY), this.#camera);
-      const hits = this.#raycaster.intersectObjects(meshes, false);
-      const hit = hits.find((entry) => this.#isHitFaceVisible(entry));
-      if (!hit) return null;
+      const charPad = this.#restHeight * 0.15;
+      this.#scratchBox.min.copy(this.#cachedCharWorldBox.min).addScalar(-charPad);
+      this.#scratchBox.max.copy(this.#cachedCharWorldBox.max).addScalar(charPad);
+      if (!this.#raycaster.ray.intersectsBox(this.#scratchBox)) return null;
+
+      const hitY = this.#raycastClosestY(this.#restHeight * 0.05);
+      if (hitY === null) return null;
       const neckY = this.#neckSplitY();
-      if (neckY !== null && hit.point.y >= neckY) return "HitAreaHead";
+      if (neckY !== null && hitY >= neckY) return "HitAreaHead";
       return "HitAreaBody";
     });
-  }
-
-  #isHitFaceVisible(entry: Intersection): boolean {
-    if (entry.object instanceof Mesh && Array.isArray(entry.object.material)) {
-      const material = entry.object.material[entry.face?.materialIndex ?? 0];
-      if (isMaterialFadedOut(material)) return false;
-    }
-    return true;
   }
 
   alphaAt(clientX: number, clientY: number): number | Promise<number> {
@@ -883,6 +956,13 @@ export class VrmModel implements AvatarModel {
     return this.#run(() => {
       const local = this.#localPoint(clientX, clientY);
       if (local === null) return 0;
+      if (
+        this.#surface instanceof WebgpuVrmSurface &&
+        !this.#mayCoverPoint(local.x, local.y, local.size)
+      ) {
+        return 0;
+      }
+      this.#syncWorldMatrices();
       const result = this.#surface.alphaAt(local.x, local.y, local.size);
       if (typeof result === "number") return result;
       return result.then(
@@ -1047,9 +1127,484 @@ export class VrmModel implements AvatarModel {
     }
   }
 
-  #frameRestCamera(): PerspectiveCamera {
+  #indexBoundMeshes(): {
+    readonly skeletonCaches: SkeletonBoundsCache[];
+    readonly boundMeshes: BoundMeshEntry[];
+  } {
+    const skeletonMap = new Map<Skeleton, SkeletonBoundsCache>();
+    const boundMeshes: BoundMeshEntry[] = [];
+    const ensureSkeleton = (skeleton: Skeleton): SkeletonBoundsCache => {
+      let cached = skeletonMap.get(skeleton);
+      if (!cached) {
+        const len = skeleton.bones.length;
+        const headMask = new Uint8Array(len);
+        const springMask = new Uint8Array(len);
+        for (let b = 0; b < len; b++) {
+          const bone = skeleton.bones[b];
+          if (!bone) continue;
+          if (this.#springBoneSet.has(bone)) springMask[b] = 1;
+          else if (this.#headBoneSet.has(bone)) headMask[b] = 1;
+        }
+        cached = {
+          skeleton,
+          matrices: new Float32Array(len * 16),
+          headMask,
+          springMask,
+        };
+        skeletonMap.set(skeleton, cached);
+      }
+      return cached;
+    };
+
+    this.#vrm.scene.traverse((node) => {
+      if (!(node instanceof Mesh)) return;
+      const pos = node.geometry.getAttribute("position");
+      if (!pos || pos.count <= 0) return;
+      const skinned = node instanceof SkinnedMesh && node.skeleton ? node : null;
+      const skeletonCache = skinned ? ensureSkeleton(skinned.skeleton) : null;
+      const skinIndex = skinned ? (node.geometry.getAttribute("skinIndex") ?? null) : null;
+      const skinWeight = skinned ? (node.geometry.getAttribute("skinWeight") ?? null) : null;
+      const headMatches: number[] = [];
+      if (skeletonCache && skinIndex && skinWeight) {
+        const { headMask, springMask } = skeletonCache;
+        for (let i = 0; i < pos.count; i++) {
+          let hw = 0;
+          let sw = 0;
+          for (let k = 0; k < 4; k++) {
+            const w = skinWeight.getComponent(i, k);
+            if (!(w > 0)) continue;
+            const bi = skinIndex.getComponent(i, k);
+            if (springMask[bi]) sw += w;
+            else if (headMask[bi]) hw += w;
+          }
+          if (hw >= 0.4 && sw < 0.3) headMatches.push(i);
+        }
+      }
+      let headSampleIndices: Uint32Array;
+      if (headMatches.length === 0) {
+        headSampleIndices = new Uint32Array(0);
+      } else if (headMatches.length <= 256) {
+        headSampleIndices = Uint32Array.from(headMatches);
+      } else {
+        const stride = headMatches.length / 256;
+        headSampleIndices = new Uint32Array(256);
+        for (let s = 0; s < 256; s++) {
+          headSampleIndices[s] =
+            headMatches[Math.min(headMatches.length - 1, Math.floor(s * stride))]!;
+        }
+      }
+      boundMeshes.push({
+        mesh: node,
+        pos,
+        count: pos.count,
+        skinned,
+        skeletonCache,
+        skinIndex,
+        skinWeight,
+        headSampleIndices,
+        worldBox: new Box3(),
+      });
+    });
+
+    return { skeletonCaches: [...skeletonMap.values()], boundMeshes };
+  }
+
+  #syncWorldMatrices(): void {
+    if (!this.#matricesDirty) return;
+    this.#matricesDirty = false;
     this.#vrm.scene.updateMatrixWorld(true);
-    const box = this.#worldBox();
+  }
+
+  #isMeshVisible(mesh: Object3D): boolean {
+    let cur: Object3D | null = mesh;
+    while (cur !== null) {
+      if (!cur.visible) return false;
+      if (cur === this.#vrm.scene) return true;
+      cur = cur.parent;
+    }
+    return this.#vrm.scene.visible;
+  }
+
+  #mayCoverPoint(px: number, py: number, size: ViewportSize): boolean {
+    if (
+      !(size.width > 0 && size.height > 0) ||
+      px < 0 ||
+      py < 0 ||
+      px >= size.width ||
+      py >= size.height
+    ) {
+      return false;
+    }
+    this.#ensureBounds();
+    const box = this.#cachedCharWorldBox;
+    if (box === null) return false;
+    const pad = this.#restHeight * 0.2;
+    const minX = box.min.x - pad;
+    const maxX = box.max.x + pad;
+    const minY = box.min.y - pad;
+    const maxY = box.max.y + pad;
+    const minZ = box.min.z - pad;
+    const maxZ = box.max.z + pad;
+    this.#camera.updateMatrixWorld();
+    let nx0 = Infinity;
+    let ny0 = Infinity;
+    let nx1 = -Infinity;
+    let ny1 = -Infinity;
+    const corner = this.#scratchVec;
+    for (const x of [minX, maxX]) {
+      for (const y of [minY, maxY]) {
+        for (const z of [minZ, maxZ]) {
+          corner.set(x, y, z).project(this.#camera);
+          // Any corner clipped past near/far means the camera sits inside or straddles the box.
+          if (corner.z < -1 || corner.z > 1) return true;
+          if (corner.x < nx0) nx0 = corner.x;
+          if (corner.x > nx1) nx1 = corner.x;
+          if (corner.y < ny0) ny0 = corner.y;
+          if (corner.y > ny1) ny1 = corner.y;
+        }
+      }
+    }
+    const ndcX = (px / size.width) * 2 - 1;
+    const ndcY = 1 - (py / size.height) * 2;
+    return ndcX >= nx0 && ndcX <= nx1 && ndcY >= ny0 && ndcY <= ny1;
+  }
+
+  #skinMeshVertices(entry: BoundMeshEntry): Float32Array {
+    const needed = entry.count * 3;
+    if (this.#skinnedScratch.length < needed) {
+      this.#skinnedScratch = new Float32Array(needed);
+    }
+    const out = this.#skinnedScratch;
+    const point = this.#scratchVec;
+    const { pos, count, skinned, skeletonCache, skinIndex, skinWeight } = entry;
+    if (skinned && skeletonCache && skinIndex && skinWeight) {
+      const baseMats = skeletonCache.matrices;
+      const boneCount = skeletonCache.skeleton.bones.length;
+      if (this.#meshBoneScratch.length < boneCount * 16) {
+        this.#meshBoneScratch = new Float32Array(boneCount * 16);
+      }
+      const mats = this.#meshBoneScratch;
+      const postMat =
+        skinned.bindMode !== "attached"
+          ? this.#scratchBindMat.multiplyMatrices(skinned.matrixWorld, skinned.bindMatrixInverse)
+          : null;
+      for (let b = 0; b < boneCount; b++) {
+        this.#scratchMat.fromArray(baseMats, b * 16).multiply(skinned.bindMatrix);
+        if (postMat !== null) this.#scratchMat.premultiply(postMat);
+        this.#scratchMat.toArray(mats, b * 16);
+      }
+
+      const fastArrays =
+        !("isInterleavedBufferAttribute" in pos) &&
+        pos.itemSize === 3 &&
+        !pos.normalized &&
+        !("isInterleavedBufferAttribute" in skinIndex) &&
+        skinIndex.itemSize === 4 &&
+        !("isInterleavedBufferAttribute" in skinWeight) &&
+        skinWeight.itemSize === 4 &&
+        !skinWeight.normalized;
+
+      if (fastArrays) {
+        const posArr = pos.array as ArrayLike<number>;
+        const idxArr = skinIndex.array as ArrayLike<number>;
+        const wArr = skinWeight.array as ArrayLike<number>;
+        for (let i = 0; i < count; i++) {
+          const p3 = i * 3;
+          const bx = posArr[p3]!;
+          const by = posArr[p3 + 1]!;
+          const bz = posArr[p3 + 2]!;
+          const s4 = i * 4;
+          let wx = 0;
+          let wy = 0;
+          let wz = 0;
+          for (let k = 0; k < 4; k++) {
+            const w = wArr[s4 + k]!;
+            if (!(w > 0)) continue;
+            const off = idxArr[s4 + k]! * 16;
+            wx +=
+              (mats[off]! * bx + mats[off + 4]! * by + mats[off + 8]! * bz + mats[off + 12]!) * w;
+            wy +=
+              (mats[off + 1]! * bx + mats[off + 5]! * by + mats[off + 9]! * bz + mats[off + 13]!) *
+              w;
+            wz +=
+              (mats[off + 2]! * bx + mats[off + 6]! * by + mats[off + 10]! * bz + mats[off + 14]!) *
+              w;
+          }
+          out[p3] = wx;
+          out[p3 + 1] = wy;
+          out[p3 + 2] = wz;
+        }
+        return out;
+      }
+
+      for (let i = 0; i < count; i++) {
+        const bx = pos.getX(i);
+        const by = pos.getY(i);
+        const bz = pos.getZ(i);
+        let wx = 0;
+        let wy = 0;
+        let wz = 0;
+        for (let k = 0; k < 4; k++) {
+          const w = skinWeight.getComponent(i, k);
+          if (!(w > 0)) continue;
+          const off = skinIndex.getComponent(i, k) * 16;
+          wx += (mats[off]! * bx + mats[off + 4]! * by + mats[off + 8]! * bz + mats[off + 12]!) * w;
+          wy +=
+            (mats[off + 1]! * bx + mats[off + 5]! * by + mats[off + 9]! * bz + mats[off + 13]!) * w;
+          wz +=
+            (mats[off + 2]! * bx + mats[off + 6]! * by + mats[off + 10]! * bz + mats[off + 14]!) *
+            w;
+        }
+        const dst = i * 3;
+        out[dst] = wx;
+        out[dst + 1] = wy;
+        out[dst + 2] = wz;
+      }
+      return out;
+    }
+    for (let i = 0; i < count; i++) {
+      point.fromBufferAttribute(pos, i);
+      entry.mesh.localToWorld(point);
+      const dst = i * 3;
+      out[dst] = point.x;
+      out[dst + 1] = point.y;
+      out[dst + 2] = point.z;
+    }
+    return out;
+  }
+
+  #raycastClosestY(pad: number): number | null {
+    const ray = this.#raycaster.ray;
+    const nearSq = this.#raycaster.near * this.#raycaster.near;
+    const farSq = Number.isFinite(this.#raycaster.far)
+      ? this.#raycaster.far * this.#raycaster.far
+      : Infinity;
+    const vA = this.#scratchTriA;
+    const vB = this.#scratchTriB;
+    const vC = this.#scratchTriC;
+    const hitPoint = this.#scratchHit;
+    let closestDistSq = Infinity;
+    let closestY = 0;
+
+    const testRange = (
+      verts: Float32Array,
+      idxArr: ArrayLike<number> | null,
+      start: number,
+      end: number,
+      mat: Material | undefined,
+      flipStatic: boolean,
+    ): void => {
+      if (!mat || isMaterialFadedOut(mat)) return;
+      const doubleSide = mat.side === DoubleSide;
+      const reverse = !doubleSide && (mat.side === BackSide) !== flipStatic;
+      for (let t = start; t + 2 < end; t += 3) {
+        const i0 = (idxArr ? idxArr[t]! : t) * 3;
+        const i1 = (idxArr ? idxArr[t + 1]! : t + 1) * 3;
+        const i2 = (idxArr ? idxArr[t + 2]! : t + 2) * 3;
+        vA.set(verts[i0]!, verts[i0 + 1]!, verts[i0 + 2]!);
+        vB.set(verts[i1]!, verts[i1 + 1]!, verts[i1 + 2]!);
+        vC.set(verts[i2]!, verts[i2 + 1]!, verts[i2 + 2]!);
+        const hit = reverse
+          ? ray.intersectTriangle(vC, vB, vA, true, hitPoint)
+          : ray.intersectTriangle(vA, vB, vC, !doubleSide, hitPoint);
+        if (hit === null) continue;
+        const distSq = ray.origin.distanceToSquared(hitPoint);
+        if (distSq >= nearSq && distSq <= farSq && distSq < closestDistSq) {
+          closestDistSq = distSq;
+          closestY = hitPoint.y;
+        }
+      }
+    };
+
+    for (const entry of this.#boundMeshes) {
+      if (!this.#isMeshVisible(entry.mesh) || entry.worldBox.isEmpty()) continue;
+      const rawMat = entry.mesh.material;
+      if (Array.isArray(rawMat)) {
+        if (rawMat.every((m) => isMaterialFadedOut(m))) continue;
+      } else if (isMaterialFadedOut(rawMat)) {
+        continue;
+      }
+      this.#scratchBox.copy(entry.worldBox).expandByScalar(pad);
+      if (!ray.intersectsBox(this.#scratchBox)) continue;
+
+      const verts = this.#skinMeshVertices(entry);
+      const geom = entry.mesh.geometry;
+      const idxArr = geom.index ? (geom.index.array as ArrayLike<number>) : null;
+      const total = idxArr ? idxArr.length : entry.count;
+      const flipStatic = entry.skinned === null && entry.mesh.matrixWorld.determinant() < 0;
+
+      if (Array.isArray(rawMat) && geom.groups.length > 0) {
+        for (const group of geom.groups) {
+          const groupStart = Math.max(0, group.start);
+          const groupEnd = Math.min(total, group.start + group.count);
+          testRange(
+            verts,
+            idxArr,
+            groupStart,
+            groupEnd,
+            rawMat[group.materialIndex ?? 0],
+            flipStatic,
+          );
+        }
+      } else {
+        testRange(verts, idxArr, 0, total, Array.isArray(rawMat) ? rawMat[0] : rawMat, flipStatic);
+      }
+    }
+
+    return closestDistSq < Infinity ? closestY : null;
+  }
+
+  #sampleWorldBoxes(includeHead: boolean): {
+    readonly charBox: { readonly min: Vector3; readonly max: Vector3 } | null;
+    readonly headBox: { readonly min: Vector3; readonly max: Vector3 } | null;
+    readonly headCenter: Vector3 | null;
+  } {
+    this.#syncWorldMatrices();
+    if (!this.#vrm.scene.visible) {
+      return { charBox: null, headBox: null, headCenter: null };
+    }
+
+    let totalVertices = 0;
+    for (const entry of this.#boundMeshes) {
+      entry.worldBox.makeEmpty();
+      if (this.#isMeshVisible(entry.mesh)) totalVertices += entry.count;
+    }
+    if (totalVertices === 0) {
+      return { charBox: null, headBox: null, headCenter: null };
+    }
+
+    for (const cache of this.#skeletonCaches) {
+      const { bones, boneInverses } = cache.skeleton;
+      const out = cache.matrices;
+      for (let b = 0; b < bones.length; b++) {
+        const bone = bones[b];
+        const inv = boneInverses[b];
+        if (bone && inv) {
+          this.#scratchMat.multiplyMatrices(bone.matrixWorld, inv).toArray(out, b * 16);
+        }
+      }
+    }
+
+    let headCenter: Vector3 | null = null;
+    let floorY = -Infinity;
+    if (includeHead) {
+      const headNode =
+        this.#vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Head) ??
+        this.#vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Neck);
+      if (headNode) {
+        headCenter = headNode.getWorldPosition(new Vector3());
+        floorY = headCenter.y - this.#restHeight * 0.04;
+      }
+    }
+
+    // Budget ~1,536 vertex samples across the whole avatar rather than per mesh so 100-part VRMs
+    // stay sub-millisecond while small meshes still sample at least 16 vertices (and their end).
+    const globalStep = Math.max(1, Math.ceil(totalVertices / 1536));
+    const charMin = new Vector3(Infinity, Infinity, Infinity);
+    const charMax = new Vector3(-Infinity, -Infinity, -Infinity);
+    const headMin = new Vector3(Infinity, Infinity, Infinity);
+    const headMax = new Vector3(-Infinity, -Infinity, -Infinity);
+    const point = this.#scratchVec;
+    let anyChar = false;
+    let anyHead = false;
+
+    const transformVertex = (entry: BoundMeshEntry, i: number): void => {
+      point.fromBufferAttribute(entry.pos, i);
+      const { skinned, skeletonCache, skinIndex, skinWeight } = entry;
+      if (skinned && skeletonCache && skinIndex && skinWeight) {
+        point.applyMatrix4(skinned.bindMatrix);
+        const bx = point.x;
+        const by = point.y;
+        const bz = point.z;
+        const mats = skeletonCache.matrices;
+        let wx = 0;
+        let wy = 0;
+        let wz = 0;
+        for (let k = 0; k < 4; k++) {
+          const w = skinWeight.getComponent(i, k);
+          if (!(w > 0)) continue;
+          const off = skinIndex.getComponent(i, k) * 16;
+          wx += (mats[off]! * bx + mats[off + 4]! * by + mats[off + 8]! * bz + mats[off + 12]!) * w;
+          wy +=
+            (mats[off + 1]! * bx + mats[off + 5]! * by + mats[off + 9]! * bz + mats[off + 13]!) * w;
+          wz +=
+            (mats[off + 2]! * bx + mats[off + 6]! * by + mats[off + 10]! * bz + mats[off + 14]!) *
+            w;
+        }
+        point.set(wx, wy, wz);
+        if (skinned.bindMode !== "attached") {
+          point.applyMatrix4(skinned.bindMatrixInverse).applyMatrix4(skinned.matrixWorld);
+        }
+      } else {
+        entry.mesh.localToWorld(point);
+      }
+    };
+
+    for (const entry of this.#boundMeshes) {
+      if (!this.#isMeshVisible(entry.mesh)) continue;
+      const step = Math.max(1, Math.min(Math.max(1, Math.floor(entry.count / 16)), globalStep));
+      let lastVisited = -1;
+      for (let i = 0; i < entry.count; i += step) {
+        transformVertex(entry, i);
+        entry.worldBox.expandByPoint(point);
+        charMin.min(point);
+        charMax.max(point);
+        anyChar = true;
+        lastVisited = i;
+      }
+      if (entry.count > 1 && lastVisited !== entry.count - 1) {
+        transformVertex(entry, entry.count - 1);
+        entry.worldBox.expandByPoint(point);
+        charMin.min(point);
+        charMax.max(point);
+        anyChar = true;
+      }
+      if (includeHead && headCenter !== null && entry.headSampleIndices.length > 0) {
+        for (let s = 0; s < entry.headSampleIndices.length; s++) {
+          transformVertex(entry, entry.headSampleIndices[s]!);
+          entry.worldBox.expandByPoint(point);
+          charMin.min(point);
+          charMax.max(point);
+          anyChar = true;
+          if (point.y >= floorY) {
+            headMin.min(point);
+            headMax.max(point);
+            anyHead = true;
+          }
+        }
+      }
+    }
+
+    return {
+      charBox: anyChar ? { min: charMin, max: charMax } : null,
+      headBox: anyHead ? { min: headMin, max: headMax } : null,
+      headCenter,
+    };
+  }
+
+  #ensureBounds(): void {
+    if (!this.#boundsDirty) return;
+    this.#boundsDirty = false;
+    const { charBox, headBox, headCenter } = this.#sampleWorldBoxes(true);
+    this.#cachedCharWorldBox = charBox;
+    this.#cachedCharBounds = charBox ? this.#projectWorldBox(charBox) : null;
+    if (!headCenter || !charBox) {
+      this.#cachedHeadBounds = null;
+      return;
+    }
+    if (headBox && headBox.max.y > headBox.min.y + 0.02) {
+      this.#cachedHeadBounds = this.#projectWorldBox(headBox);
+      return;
+    }
+    const r = this.#restHeight * 0.11;
+    this.#cachedHeadBounds = this.#projectWorldBox({
+      min: new Vector3(headCenter.x - r, headCenter.y - r * 0.3, headCenter.z - r),
+      max: new Vector3(headCenter.x + r, headCenter.y + r * 1.7, headCenter.z + r),
+    });
+  }
+
+  #frameRestCamera(): PerspectiveCamera {
+    const { charBox: box } = this.#sampleWorldBoxes(false);
     const minY = box ? box.min.y : 0;
     const maxY = box ? box.max.y : 1.6;
     const height = Math.max(0.1, maxY - minY);
@@ -1070,39 +1625,6 @@ export class VrmModel implements AvatarModel {
     cam.updateMatrixWorld(true);
     cam.updateProjectionMatrix();
     return cam;
-  }
-
-  #worldBox(
-    acceptMeshVertex?: (mesh: Mesh, vertexIndex: number) => boolean,
-    acceptWorld?: (worldPos: Vector3) => boolean,
-  ): { readonly min: Vector3; readonly max: Vector3 } | null {
-    const min = new Vector3(Infinity, Infinity, Infinity);
-    const max = new Vector3(-Infinity, -Infinity, -Infinity);
-    const point = new Vector3();
-    let any = false;
-    const walk = (node: Object3D): void => {
-      if (!node.visible) return;
-      if (node instanceof Mesh) {
-        const pos = node.geometry.getAttribute("position");
-        if (pos && pos.count > 0) {
-          // Stride huge meshes slightly so bounds() stays sub-millisecond on 100k-vertex avatars.
-          const step = Math.max(1, Math.floor(pos.count / 4096));
-          for (let i = 0; i < pos.count; i += step) {
-            if (acceptMeshVertex && !acceptMeshVertex(node, i)) continue;
-            if (node instanceof SkinnedMesh) node.getVertexPosition(i, point);
-            else point.fromBufferAttribute(pos, i);
-            node.localToWorld(point);
-            if (acceptWorld && !acceptWorld(point)) continue;
-            min.min(point);
-            max.max(point);
-            any = true;
-          }
-        }
-      }
-      for (const child of node.children) walk(child);
-    };
-    walk(this.#vrm.scene);
-    return any ? { min, max } : null;
   }
 
   #projectWorldBox(box: { readonly min: Vector3; readonly max: Vector3 }): Bounds | null {
@@ -1127,69 +1649,12 @@ export class VrmModel implements AvatarModel {
     return x0 <= x1 && y0 <= y1 ? { x0, y0, x1, y1 } : null;
   }
 
-  #characterBounds(): Bounds | null {
-    this.#vrm.scene.updateMatrixWorld(true);
-    const box = this.#worldBox();
-    return box ? this.#projectWorldBox(box) : null;
-  }
-
   #neckSplitY(): number | null {
     const head = this.#vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Head);
     const neck = this.#vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Neck);
     const anchor = neck ?? head;
     if (!anchor) return null;
     return anchor.getWorldPosition(this.#scratchVec).y;
-  }
-
-  #headBounds(): Bounds | null {
-    this.#vrm.scene.updateMatrixWorld(true);
-    const headNode =
-      this.#vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Head) ??
-      this.#vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Neck);
-    if (!headNode) return null;
-    const headPos = headNode.getWorldPosition(this.#scratchVec);
-    const headX = headPos.x;
-    const headY = headPos.y;
-    const headZ = headPos.z;
-    const avatarHeight = this.#restHeight;
-    const floorY = headY - avatarHeight * 0.04;
-
-    let cachedMesh: Mesh | null = null;
-    let skinIndex: ReturnType<Mesh["geometry"]["getAttribute"]> | undefined;
-    let skinWeight: ReturnType<Mesh["geometry"]["getAttribute"]> | undefined;
-    const skinnedHead = this.#worldBox(
-      (mesh, vertexIndex) => {
-        if (!(mesh instanceof SkinnedMesh) || !mesh.skeleton) return false;
-        if (mesh !== cachedMesh) {
-          cachedMesh = mesh;
-          skinIndex = mesh.geometry.getAttribute("skinIndex");
-          skinWeight = mesh.geometry.getAttribute("skinWeight");
-        }
-        if (!skinIndex || !skinWeight) return false;
-        let headWeight = 0;
-        let springWeight = 0;
-        for (let k = 0; k < 4; k++) {
-          const w = skinWeight.getComponent(vertexIndex, k);
-          if (!(w > 0)) continue;
-          const bone = mesh.skeleton.bones[skinIndex.getComponent(vertexIndex, k)];
-          if (!bone) continue;
-          if (this.#springBoneSet.has(bone)) springWeight += w;
-          else if (this.#headBoneSet.has(bone)) headWeight += w;
-        }
-        return headWeight >= 0.4 && springWeight < 0.3;
-      },
-      (worldPos) => worldPos.y >= floorY,
-    );
-
-    if (skinnedHead && skinnedHead.max.y > skinnedHead.min.y + 0.02) {
-      return this.#projectWorldBox(skinnedHead);
-    }
-
-    const r = avatarHeight * 0.11;
-    return this.#projectWorldBox({
-      min: new Vector3(headX - r, headY - r * 0.3, headZ - r),
-      max: new Vector3(headX + r, headY + r * 1.7, headZ + r),
-    });
   }
 
   #run<T>(task: () => T): T {
