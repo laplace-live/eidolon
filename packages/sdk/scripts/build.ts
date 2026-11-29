@@ -112,6 +112,15 @@ function walkFiles(dir: string, suffix: string): string[] {
   return globSync(`**/*${suffix}`, { cwd: dir }).map((file) => join(dir, file));
 }
 
+/** Replaces `pattern` in every `suffix` file under `dir`, writing back only files that change. */
+function rewriteFiles(dir: string, suffix: string, pattern: RegExp, replacement: string): void {
+  for (const file of walkFiles(dir, suffix)) {
+    const text = readFileSync(file, "utf8");
+    const rewritten = text.replace(pattern, replacement);
+    if (rewritten !== text) writeFileSync(file, rewritten);
+  }
+}
+
 /** Whether `id` is among `externals`: a package's name, or a `name/*` that takes its subpaths. */
 function isExternal(id: string, externals: readonly string[]): boolean {
   return externals.some((name) =>
@@ -283,14 +292,12 @@ async function bundle(root: string): Promise<void> {
         await build.close();
       }
       if (target.kind === "avatar") {
-        for (const file of walkFiles(target.outDir, ".js")) {
-          const text = readFileSync(file, "utf8");
-          const rewritten = text.replace(
-            WORKER_ENTRY_TS_URL,
-            'new URL("./worker-entry.js", import.meta.url)',
-          );
-          if (rewritten !== text) writeFileSync(file, rewritten);
-        }
+        rewriteFiles(
+          target.outDir,
+          ".js",
+          WORKER_ENTRY_TS_URL,
+          'new URL("./worker-entry.js", import.meta.url)',
+        );
       }
       const inlined = moduleIds
         .map((id) => owningPackage(id))
@@ -318,11 +325,7 @@ function emitTypes(root: string): void {
     stdio: "inherit",
   });
   if (proc.status !== 0) throw new Error(`tsc exited ${proc.status}`);
-  for (const file of walkFiles(outDir, ".d.ts")) {
-    const text = readFileSync(file, "utf8");
-    const rewritten = text.replace(RELATIVE_TS_SPECIFIER, "$1.js$3");
-    if (rewritten !== text) writeFileSync(file, rewritten);
-  }
+  rewriteFiles(outDir, ".d.ts", RELATIVE_TS_SPECIFIER, "$1.js$3");
 }
 
 /** Every specifier a module imports or re-exports, statically or through import(). */

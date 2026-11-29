@@ -773,15 +773,9 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
       disposeSpy.mockRestore();
     }
 
-    // Relative string runtime URLs resolve against document.baseURI, compile on the main thread,
-    // and post a WebAssembly.Module; workers reject non-Module psd2liveRuntime payloads.
-    vi.stubGlobal(
-      "document",
-      Object.assign(new EventTarget(), {
-        baseURI: "https://app.example.test/viewer/index.html",
-        hidden: false,
-      }),
-    );
+    // String runtime URLs are fetched as given on the main thread (so relative ones resolve against
+    // the page), compile there, and post a WebAssembly.Module; workers reject non-Module payloads.
+    vi.stubGlobal("document", Object.assign(new EventTarget(), { hidden: false }));
     const fetchedUrls: string[] = [];
     let releaseSecondFetch: () => void = () => {};
     vi.stubGlobal("fetch", async (input: string | URL | Request) => {
@@ -804,7 +798,7 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
       { runtime: "./wasm/p2l_runtime.wasm" },
     );
     expect(relModel.kind).toBe("psd2live");
-    expect(fetchedUrls).toEqual(["https://app.example.test/viewer/wasm/p2l_runtime.wasm"]);
+    expect(fetchedUrls).toEqual(["./wasm/p2l_runtime.wasm"]);
     const relWorker = FakeWorker.instances.at(-1)!;
     const relLoad = relWorker.sent.find(
       (m): m is Extract<MainToStageWorker, { type: "load" }> => m.type === "load",

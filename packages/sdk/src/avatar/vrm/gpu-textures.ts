@@ -1,6 +1,7 @@
 // Uploads decoded VRM ImageBitmaps to WebGPU in 2 MiB horizontal strips, waiting on each strip so
 // Dawn reuses one staging buffer instead of mapping the full atlas, then closes the bitmap at once.
 import { type Material, type Object3D, SRGBColorSpace, Texture } from "three";
+import { serialQueue } from "../serial.ts";
 
 export const UPLOAD_STRIP_BYTES = 2 * 1024 * 1024;
 
@@ -100,18 +101,6 @@ export function uploadStrips(rowBytes: number, rowCount: number): { y: number; r
     strips.push({ y, rows: Math.min(rows, rowCount - y) });
   }
   return strips;
-}
-
-function createSerialQueue(): <T>(run: () => Promise<T>) => Promise<T> {
-  let tail: Promise<unknown> = Promise.resolve();
-  return (run) => {
-    const next = tail.then(run);
-    tail = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    return next;
-  };
 }
 
 const MIP_SHADER = /* wgsl */ `
@@ -230,7 +219,7 @@ export function createGpuTextures(device: GpuDeviceLike): GpuTextures {
     return texture;
   };
 
-  const oneAtATime = createSerialQueue();
+  const oneAtATime = serialQueue();
   return {
     upload: (image, spec, keep = false) => oneAtATime(() => upload(image, spec, keep)),
     release: (textures) => {

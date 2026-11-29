@@ -100,6 +100,13 @@ export interface ViewportSize {
   readonly height: number;
 }
 
+/** The size `setViewport` keeps; null (the canvas's own box) for a non-finite or negative one. */
+export function viewportOf(width: number, height: number): ViewportSize | null {
+  return Number.isFinite(width) && Number.isFinite(height) && width >= 0 && height >= 0
+    ? { width, height }
+    : null;
+}
+
 /** A model the stage draws. Every method may throw an AvatarError, after which it is unusable. */
 export interface AvatarModel {
   readonly kind: CharacterModelKind;

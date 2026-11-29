@@ -16,7 +16,13 @@
 //   masks do the same on the target the group composites onto.
 // Without layer framebuffers isolated groups draw as their meshes alone.
 import type { View } from "../framing.ts";
-import { AvatarError, avatarErrorOf, type CanvasSurface, type ViewportSize } from "../model.ts";
+import {
+  AvatarError,
+  avatarErrorOf,
+  type CanvasSurface,
+  type ViewportSize,
+  viewportOf,
+} from "../model.ts";
 import type { Psd2liveRig } from "./rig.ts";
 
 const VERTEX = `
@@ -302,28 +308,24 @@ export class Psd2liveRenderer {
   }
 
   setViewport(width: number, height: number): void {
-    this.viewport =
-      Number.isFinite(width) && Number.isFinite(height) && width >= 0 && height >= 0
-        ? { width, height }
-        : null;
+    this.viewport = viewportOf(width, height);
   }
 
   bindOnLost(onLost: () => void): void {
     this.onLost = onLost;
   }
 
-  private rect(): { left: number; top: number; width: number; height: number } {
+  /** The element's CSS size the rig is fitted into: the viewport while set, else its box. */
+  private layoutSize(): ViewportSize {
+    if (this.viewport !== null) return this.viewport;
     if (
       "getBoundingClientRect" in this.canvas &&
       typeof this.canvas.getBoundingClientRect === "function"
     ) {
       const r = this.canvas.getBoundingClientRect();
-      return this.viewport !== null
-        ? { left: r.left, top: r.top, width: this.viewport.width, height: this.viewport.height }
-        : { left: r.left, top: r.top, width: r.width, height: r.height };
+      return { width: r.width, height: r.height };
     }
-    const v = this.viewport ?? this.initialSize;
-    return { left: 0, top: 0, width: v.width, height: v.height };
+    return this.initialSize;
   }
 
   private localPoint(clientX: number, clientY: number): [number, number] {
@@ -358,19 +360,13 @@ export class Psd2liveRenderer {
   }
 
   /** The scale and offset that place the rig's canvas in the element (CSS pixels): x' = x * scale + left. */
-  layout(): {
-    scale: number;
-    left: number;
-    top: number;
-    rect: { left: number; top: number; width: number; height: number };
-  } {
-    const r = this.rect();
+  layout(): { scale: number; left: number; top: number } {
+    const r = this.layoutSize();
     const scale = Math.min(r.width / this.rig.width, r.height / this.rig.height) * this.view.zoom;
     return {
       scale,
       left: r.width / 2 + this.view.x - (this.rig.width / 2) * scale,
       top: r.height / 2 + this.view.y - (this.rig.height / 2) * scale,
-      rect: r,
     };
   }
 

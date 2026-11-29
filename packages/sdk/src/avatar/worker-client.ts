@@ -11,10 +11,12 @@ import {
   type ModelOutfitLike,
   type ParameterHold,
   type ViewportSize,
+  viewportOf,
 } from "./model.ts";
 import { compilePsd2liveRuntime, type Psd2liveRuntimeSource } from "./psd2live/runtime.ts";
 import type {
   MainToStageWorker,
+  StageAlpha,
   StageAlphaRead,
   StageTimelineOp,
   StageWorkerToMain,
@@ -41,27 +43,6 @@ function measureCanvasViewport(canvas: HTMLCanvasElement): ViewportSize {
     }
   }
   return { width: canvas.clientWidth || 0, height: canvas.clientHeight || 0 };
-}
-
-function resolvePageUrl(source: string): string {
-  const base =
-    typeof document !== "undefined" && typeof document.baseURI === "string" && document.baseURI
-      ? document.baseURI
-      : typeof location !== "undefined" && typeof location.href === "string" && location.href
-        ? location.href
-        : undefined;
-  if (base !== undefined) {
-    try {
-      return new URL(source, base).href;
-    } catch {}
-  }
-  return source;
-}
-
-function resolveRuntimeSource(
-  source: Psd2liveRuntimeSource | undefined,
-): Psd2liveRuntimeSource | undefined {
-  return typeof source === "string" ? resolvePageUrl(source) : source;
 }
 
 interface StagedMutations {
@@ -91,13 +72,15 @@ function emptyMutations(): StagedMutations {
   return { ops: [], stepTotal: 0 };
 }
 
-function appendStepOp(ops: StageTimelineOp[], dt: number): void {
-  if (!(dt > 0)) return;
+/** Appends `op`, folding a step into a trailing step and an advance into a trailing advance. */
+function appendOp(ops: StageTimelineOp[], op: StageTimelineOp): void {
   const last = ops.at(-1);
-  if (last?.op === "step") {
-    ops[ops.length - 1] = { op: "step", dt: last.dt + dt };
+  if (op.op === "step" && last?.op === "step") {
+    ops[ops.length - 1] = { op: "step", dt: last.dt + op.dt };
+  } else if (op.op === "advance" && last?.op === "advance") {
+    ops[ops.length - 1] = { op: "advance", seconds: last.seconds + op.seconds };
   } else {
-    ops.push({ op: "step", dt });
+    ops.push(op);
   }
 }
 
@@ -108,22 +91,14 @@ function appendTimelineOps(
 ): void {
   const cap = Math.max(MAX_COALESCED_STEP_S, target.stepTotal, batchStep);
   for (const op of incoming) {
-    if (op.op === "step") {
-      const budget = Math.max(0, cap - target.stepTotal);
-      const allowed = Math.min(op.dt, budget);
-      if (allowed > 0) {
-        appendStepOp(target.ops, allowed);
-        target.stepTotal += allowed;
-      }
-    } else if (op.op === "advance") {
-      const last = target.ops.at(-1);
-      if (last?.op === "advance") {
-        target.ops[target.ops.length - 1] = { op: "advance", seconds: last.seconds + op.seconds };
-      } else {
-        target.ops.push(op);
-      }
-    } else {
-      target.ops.push(op);
+    if (op.op !== "step") {
+      appendOp(target.ops, op);
+      continue;
+    }
+    const allowed = Math.min(op.dt, Math.max(0, cap - target.stepTotal));
+    if (allowed > 0) {
+      appendOp(target.ops, { op: "step", dt: allowed });
+      target.stepTotal += allowed;
     }
   }
 }
@@ -186,13 +161,7 @@ class WorkerAvatarModel implements AvatarModel {
     o?: { readonly loop?: boolean; readonly priority?: number },
   ): void {
     if (this.#disposed) return;
-    this.#mutations.ops.push({
-      op: "play",
-      clip,
-      layer,
-      ...(o?.loop !== undefined ? { loop: o.loop } : {}),
-      ...(o?.priority !== undefined ? { priority: o.priority } : {}),
-    });
+    this.#mutations.ops.push({ op: "play", clip, layer, loop: o?.loop, priority: o?.priority });
   }
 
   mouth(level: number): void {
@@ -210,21 +179,12 @@ class WorkerAvatarModel implements AvatarModel {
 
   lookStrength(strength: number, o?: { readonly sway?: number }): void {
     if (this.#disposed) return;
-    this.#mutations.lookStrength =
-      o?.sway === undefined ? { strength } : { strength, sway: o.sway };
+    this.#mutations.lookStrength = { strength, sway: o?.sway };
   }
 
   advance(seconds: number): void {
     if (this.#disposed || !Number.isFinite(seconds) || !(seconds > 0)) return;
-    const last = this.#mutations.ops.at(-1);
-    if (last?.op === "advance") {
-      this.#mutations.ops[this.#mutations.ops.length - 1] = {
-        op: "advance",
-        seconds: last.seconds + seconds,
-      };
-    } else {
-      this.#mutations.ops.push({ op: "advance", seconds });
-    }
+    appendOp(this.#mutations.ops, { op: "advance", seconds });
   }
 
   roleParameters(role: string): readonly string[] {
@@ -248,18 +208,13 @@ class WorkerAvatarModel implements AvatarModel {
   }
 
   setViewport(width: number, height: number): void {
-    this.#viewport =
-      Number.isFinite(width) && Number.isFinite(height) && width >= 0 && height >= 0
-        ? { width, height }
-        : null;
+    this.#viewport = viewportOf(width, height);
   }
 
   update(dt: number): void {
-    if (this.#disposed) return;
-    if (Number.isFinite(dt) && dt > 0) {
-      appendStepOp(this.#mutations.ops, dt);
-      this.#mutations.stepTotal += dt;
-    }
+    if (this.#disposed || !Number.isFinite(dt) || !(dt > 0)) return;
+    appendOp(this.#mutations.ops, { op: "step", dt });
+    this.#mutations.stepTotal += dt;
   }
 
   draw(pixelRatio: number, view: View): void {
@@ -333,7 +288,7 @@ class WorkerAvatarModel implements AvatarModel {
     frameId: number,
     fullBounds: Bounds | null | undefined,
     bounds: Readonly<Record<string, Bounds | null>> | undefined,
-    alphas: readonly { readonly id: number; readonly alpha: number }[] | undefined,
+    alphas: readonly StageAlpha[] | undefined,
   ): void {
     if (this.#inFlightFrameId === frameId) {
       this.#inFlightFrameId = null;
@@ -386,28 +341,16 @@ class WorkerAvatarModel implements AvatarModel {
     clientX: number,
     clientY: number,
   ): { readonly x: number; readonly y: number; readonly viewport: ViewportSize } | null {
-    const hasRect = typeof this.#host.canvas.getBoundingClientRect === "function";
-    const rect = hasRect ? this.#host.canvas.getBoundingClientRect() : null;
-    const cw = this.#host.canvas.clientWidth;
-    const ch = this.#host.canvas.clientHeight;
-    const viewport =
-      this.#viewport ??
-      (cw > 0 && ch > 0
-        ? { width: cw, height: ch }
-        : rect !== null && rect.width > 0 && rect.height > 0
-          ? { width: rect.width, height: rect.height }
-          : { width: cw || 0, height: ch || 0 });
+    const viewport = this.#currentViewport();
     if (!(viewport.width > 0 && viewport.height > 0)) return null;
-    if (rect !== null) {
-      const scaleX = rect.width > 0 ? viewport.width / rect.width : 1;
-      const scaleY = rect.height > 0 ? viewport.height / rect.height : 1;
-      return {
-        x: (clientX - rect.left) * scaleX,
-        y: (clientY - rect.top) * scaleY,
-        viewport,
-      };
+    const canvas = this.#host.canvas;
+    if (typeof canvas.getBoundingClientRect !== "function") {
+      return { x: clientX, y: clientY, viewport };
     }
-    return { x: clientX, y: clientY, viewport };
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? viewport.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? viewport.height / rect.height : 1;
+    return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY, viewport };
   }
 
   #coalesce(batch: StagedMutations, pixelRatio: number, view: View): void {
@@ -415,14 +358,9 @@ class WorkerAvatarModel implements AvatarModel {
     const existing = this.#queuedFrame;
     if (existing === null) {
       this.#queuedFrame = {
-        expressions: batch.expressions,
-        outfit: batch.outfit,
-        holds: batch.holds,
-        lookStrength: batch.lookStrength,
+        ...batch,
         mouth: this.#mouth,
         lookAt: this.#lookAt,
-        ops: batch.ops,
-        stepTotal: batch.stepTotal,
         pixelRatio,
         view,
         viewport,
@@ -470,22 +408,21 @@ class WorkerAvatarModel implements AvatarModel {
     this.#queuedFrame = null;
     const frameId = this.#nextFrameId++;
     this.#inFlightFrameId = frameId;
-    const msg: MainToStageWorker = {
+    this.#host.post({
       type: "frame",
       frameId,
-      ...(frame.expressions !== undefined ? { expressions: frame.expressions } : {}),
-      ...(frame.outfit !== undefined ? { outfit: frame.outfit } : {}),
-      ...(frame.holds !== undefined ? { holds: frame.holds } : {}),
-      ...(frame.lookStrength !== undefined ? { lookStrength: frame.lookStrength } : {}),
+      expressions: frame.expressions,
+      outfit: frame.outfit,
+      holds: frame.holds,
+      lookStrength: frame.lookStrength,
       mouth: frame.mouth,
       lookAt: frame.lookAt,
-      ...(frame.ops.length > 0 ? { ops: frame.ops } : {}),
+      ops: frame.ops,
       pixelRatio: frame.pixelRatio,
       view: frame.view,
       viewport: frame.viewport,
-      ...(frame.alphaReads.length > 0 ? { alphaReads: frame.alphaReads } : {}),
-    };
-    this.#host.post(msg);
+      alphaReads: frame.alphaReads,
+    });
   }
 
   #settlePending(): void {
@@ -535,7 +472,6 @@ class CanvasWorkerHost {
     payload.set(bytes);
     const viewport = measureCanvasViewport(this.canvas);
     const isPsd2live = isPsd2liveHeader(payload);
-    const runtimeSource = isPsd2live ? resolveRuntimeSource(o.runtime) : undefined;
 
     return new Promise<AvatarModel>((resolve, reject) => {
       this.pendingLoads.set(id, { resolve, reject });
@@ -544,9 +480,9 @@ class CanvasWorkerHost {
           type: "load",
           id,
           bytes: payload,
-          ...(o.seed !== undefined ? { seed: o.seed } : {}),
-          ...(psd2liveRuntime !== undefined ? { psd2liveRuntime } : {}),
-          ...(o.forceWebGL !== undefined ? { forceWebGL: o.forceWebGL } : {}),
+          seed: o.seed,
+          psd2liveRuntime,
+          forceWebGL: o.forceWebGL,
           viewport,
         };
         try {
@@ -563,12 +499,12 @@ class CanvasWorkerHost {
         postLoad(undefined);
         return;
       }
-      if (runtimeSource instanceof WebAssembly.Module) {
-        postLoad(runtimeSource);
+      if (o.runtime instanceof WebAssembly.Module) {
+        postLoad(o.runtime);
         return;
       }
       // Compile on the main thread so pages share one cached WebAssembly.Module across stage workers.
-      void compilePsd2liveRuntime(runtimeSource).then(
+      void compilePsd2liveRuntime(o.runtime).then(
         (mod) => {
           if (this.terminated || this.activeLoadId !== id || !this.pendingLoads.has(id)) return;
           postLoad(mod);
