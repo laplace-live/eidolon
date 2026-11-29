@@ -42,6 +42,7 @@ import {
   type TasksQuery,
   type TaskTodoItem,
 } from "../../src/local/api.ts";
+import { CANCEL_FOLLOW_UP, SCHEDULE_FOLLOW_UP } from "../../src/local/chats/follow-up-tools.ts";
 import {
   type ChatAnswer,
   type ChatCall,
@@ -405,11 +406,20 @@ async function herView(id: string) {
   });
 }
 
+/** Her follow-ups' tools and block, which her text turns are handed too: follow-ups-chat.test.ts's. */
+const FOLLOW_UPS = new Set([SCHEDULE_FOLLOW_UP, CANCEL_FOLLOW_UP, "FollowUps"]);
+
+/** `names` less her follow-ups'; null for none. */
+const besidesFollowUps = (names: readonly string[] | undefined): string[] | null => {
+  const kept = (names ?? []).filter((name) => !FOLLOW_UPS.has(name));
+  return kept.length > 0 ? kept : null;
+};
+
 /** The names of what a turn was handed: start_task, her task tools, and its providers' labels. */
 const handedOf = (extras: TurnExtras | null | undefined) => ({
   background: extras?.background?.tools.map((tool) => tool.schema.name) ?? null,
-  tools: extras?.tools?.map((tool) => tool.schema.name) ?? null,
-  providers: extras?.providers?.map((entry) => entry.label) ?? null,
+  tools: besidesFollowUps(extras?.tools?.map((tool) => tool.schema.name)),
+  providers: besidesFollowUps(extras?.providers?.map((entry) => entry.label)),
 });
 
 /** The block `providers` put before the owner's one line, run as `persona`; null when none. */
@@ -451,7 +461,7 @@ const blocksIn = (request: MindRequest | undefined): string[] =>
   });
 
 const toolNames = (request: MindRequest | undefined) =>
-  (request?.tools ?? []).map((tool) => tool.name);
+  (request?.tools ?? []).map((tool) => tool.name).filter((name) => !FOLLOW_UPS.has(name));
 
 describe("start_task", () => {
   test("takes her brief, starts the task with her call as its origin, and answers at once", async () => {

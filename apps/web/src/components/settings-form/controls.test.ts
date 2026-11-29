@@ -155,6 +155,10 @@ describe("the control for each kind", () => {
     }
   });
 
+  test("follow-ups are a flag that reads on while unset, as the bot's default is", () => {
+    expect(control("chats.followUps")).toEqual({ type: "flag", fallback: "on" });
+  });
+
   test("task permissions are a select of the chat format's levels that names the bot's default while unset", () => {
     expect(control("assistant.permissions")).toEqual({
       type: "select",

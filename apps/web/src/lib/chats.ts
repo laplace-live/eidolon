@@ -7,10 +7,19 @@ import type {
   PermissionLevel,
   ReplyMode,
 } from "@eidolon/chat";
-import { ApiError, type ChatContents, call, type LocalChatSummary, send, stream, url } from "./api";
+import {
+  ApiError,
+  type ChatContents,
+  type ChatFollowUps,
+  call,
+  type LocalChatSummary,
+  send,
+  stream,
+  url,
+} from "./api";
 import { readNdjson } from "./ndjson";
 
-export type { ChatContents, LocalChatSummary };
+export type { ChatContents, ChatFollowUps, LocalChatSummary };
 
 async function* lines(
   body: ReadableStream<Uint8Array>,
@@ -161,4 +170,14 @@ export async function deleteChat(id: string): Promise<void> {
 /** An attachment's path, which an <img> or <audio> loads with the session cookie alone. */
 export function chatFilePath(id: string, name: string): string {
   return url("GET /api/local/chats/:id/files/:name", { params: { id, name } });
+}
+
+/** The follow-ups the personas planned in the chat, still to come, soonest first. */
+export function listFollowUps(id: string, signal?: AbortSignal): Promise<ChatFollowUps> {
+  return call("GET /api/local/chats/:id/follow-ups", { params: { id }, signal });
+}
+
+/** Cancels follow-up `followUp`, answering with the rest. */
+export function cancelFollowUp(id: string, followUp: string): Promise<ChatFollowUps> {
+  return call("DELETE /api/local/chats/:id/follow-ups/:followUp", { params: { id, followUp } });
 }

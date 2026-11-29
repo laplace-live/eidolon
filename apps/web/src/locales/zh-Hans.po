@@ -1424,6 +1424,10 @@ msgstr "与{name}通话"
 msgid "Call with {name} · {duration}"
 msgstr "与{name}通话 · {duration}"
 
+#: src/features/chats/labels.ts
+msgid "Calling off a follow-up…"
+msgstr "正在取消约好的再聊…"
+
 #: src/features/call/call-state.tsx
 msgid "Calling…"
 msgstr "正在呼叫…"
@@ -1500,6 +1504,10 @@ msgstr "无法连接亚空间中继服务器。请确认中继服务正在运行
 #: src/features/tasks/stop-picker.tsx
 msgid "Cancel"
 msgstr "取消"
+
+#: src/features/chats/follow-ups-menu.tsx
+msgid "Cancel Follow-up"
+msgstr "取消这次再聊"
 
 #: src/features/jobs/parts.tsx
 msgid "Cancel Job"
@@ -1594,6 +1602,7 @@ msgstr "和谁聊天"
 
 #: src/features/chats/chat-list.tsx
 #: src/features/chats/route.tsx
+#: src/features/settings/route.tsx
 #: src/features/studio/chat-section.tsx
 #: src/features/studio/route.tsx
 msgid "Chats"
@@ -2628,6 +2637,15 @@ msgstr "除了任务自己的文件夹，每个任务都能读写的文件夹，
 msgid "Follow Pointer"
 msgstr "视线跟随指针"
 
+#: src/components/settings-form/labels.ts
+#: src/features/chats/follow-ups-menu.tsx
+msgid "Follow-ups"
+msgstr "约好再聊"
+
+#: src/features/chats/follow-ups-menu.tsx
+msgid "Follow-ups are off, so none of these will be sent. Turn them on in <0>Settings</0>."
+msgstr "约好再聊已关闭，这些都不会发出。可以在<0>设置</0>里打开。"
+
 #: src/features/studio/voice-by-id.tsx
 msgid "For a voice neither list shows, such as one shared with you by link: copy its ID from its page on fish.audio."
 msgstr "用于两个列表里都没有的声音，比如别人通过链接分享给你的声音：在 fish.audio 上该声音的页面复制它的 ID。"
@@ -3042,6 +3060,10 @@ msgstr "她的声音"
 #: src/features/studio/models-section.tsx
 msgid "How She Talks"
 msgstr "通话方式"
+
+#: src/features/settings/route.tsx
+msgid "How the personas keep up with you in your chats here."
+msgstr "人设们在这里的聊天中怎样和你保持联系。"
 
 #: src/lib/labels.ts
 msgid "HTTP (/audio/transcriptions)"
@@ -4508,6 +4530,10 @@ msgstr "已开启，但这个窗口处于安全模式，不会运行它。"
 msgid "On, each persona remembers what she learns about you across calls and chats. Default on."
 msgstr "开启后，每位人设都会在通话与聊天之间记住她了解到的你的信息。默认开启。"
 
+#: src/components/settings-form/labels.ts
+msgid "On, when you mention something ahead, such as an exam tomorrow, she may plan to come back to it, and messages you first when it's due, which costs a reply each time. A chat's header lists what she planned there. Default on."
+msgstr "开启后，你提到之后的事（比如明天考试）时，她可能会约好到时候再来聊，时间到了就主动给你发消息，每次都要花一次回复的费用。聊天顶部会列出她在那里约好的事。默认开启。"
+
 #: src/features/home/readiness-labels.ts
 msgid "On: she remembers you from one call to the next."
 msgstr "已开启：她会在多次通话之间记得你。"
@@ -4951,6 +4977,10 @@ msgstr "计划"
 #: src/features/studio/videos-section.tsx
 msgid "Plan Again"
 msgstr "重新规划"
+
+#: src/features/chats/labels.ts
+msgid "Planning a follow-up…"
+msgstr "正在约好下次再聊…"
 
 #: src/features/call/call-notices.tsx
 #: src/features/studio/model-controls.tsx
@@ -5975,6 +6005,10 @@ msgstr "她会在通话中这样称呼你。留空则她不使用称呼。"
 msgid "She Wears"
 msgstr "她穿着"
 
+#: src/features/chats/follow-ups-menu.tsx
+msgid "She'll message you first when each is due."
+msgstr "到了时间，她会主动给你发消息。"
+
 #: src/features/settings/desktop-card.tsx
 msgid "She's back at the bottom right of your main display."
 msgstr "她回到了主显示器的右下角。"
@@ -6703,6 +6737,10 @@ msgstr "不允许使用该文件名。"
 #: src/lib/labels.ts
 msgid "That file type isn't supported."
 msgstr "不支持该文件类型。"
+
+#: src/lib/labels.ts
+msgid "That follow-up has already been sent or cancelled."
+msgstr "这次约好的再聊已经发出或取消了。"
 
 #: src/features/setup/avatar-picker.tsx
 msgid "That image is over {max}."
@@ -8157,6 +8195,10 @@ msgstr "你想和谁聊天？"
 #: src/features/setup/stepper.tsx
 msgid "Who you'll talk to"
 msgstr "你的聊天对象"
+
+#: src/features/chats/follow-ups-menu.tsx
+msgid "Whoever planned each will message you first when it's due."
+msgstr "到了时间，约好的那位会主动给你发消息。"
 
 #: src/features/chats/why-answered.tsx
 msgid "Why {name} Answered"

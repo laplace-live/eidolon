@@ -48,6 +48,7 @@ import { ChatMenu } from "./chat-menu";
 import { ChatSettingsSheet } from "./chat-settings";
 import type { ChatCommand } from "./commands";
 import { Composer } from "./composer";
+import { FollowUpsMenu } from "./follow-ups-menu";
 import { chatName, shortDate } from "./format";
 import { nextUp } from "./group";
 import { chatItems, displayedItems, retryLine } from "./items";
@@ -347,6 +348,7 @@ export function ChatView({ id }: { readonly id: string }) {
             {title === null ? shortDate(createdAt, lang, now) : names}
           </p>
         </div>
+        <FollowUpsMenu chatId={id} group={personas.length > 1} personaOf={personaOf} />
         <CallButton
           personas={personas}
           groupCall={chat.data.groupCall}

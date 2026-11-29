@@ -76,6 +76,7 @@ export function shownSections(app: EidolonDesktop | null): readonly SectionId[] 
 
 export type CardId =
   | "you"
+  | "chats"
   | "storage"
   | "embeddings"
   | "ytDlp"
@@ -94,7 +95,11 @@ type Named = Exclude<SectionId, "advanced">;
 
 /** The SettingsCards of each section, in order. */
 export const CARDS: Readonly<Record<Named, readonly CardSpec[]>> = {
-  general: [{ id: "you", paths: ["local.viewerName"] }],
+  general: [
+    { id: "you", paths: ["local.viewerName"] },
+    // The chats' own options; how they show her tasks is Assistant Mode's.
+    { id: "chats", paths: ["chats.followUps"] },
+  ],
   memory: [
     {
       id: "storage",

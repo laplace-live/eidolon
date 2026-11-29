@@ -258,6 +258,7 @@ export const SETTINGS: readonly SettingField[] = [
     provider: "ASSISTANT_SEARCH_PROVIDER",
   }),
   field("app", "chats.display", "CHAT_DISPLAY", "string", "Task display"),
+  field("app", "chats.followUps", "CHAT_FOLLOW_UPS", "flag", "Follow-ups"),
   field("app", "subspace.relayUrl", "EIDOLON_SUBSPACE_RELAY_URL", "string", "Subspace relay URL"),
   field("app", "subspace.authUrl", "EIDOLON_SUBSPACE_AUTH_URL", "string", "Subspace auth URL"),
 

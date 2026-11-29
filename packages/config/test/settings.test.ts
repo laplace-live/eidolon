@@ -8,6 +8,7 @@ import {
   assistantSettings,
   CREDENTIALS,
   chatDisplay,
+  chatFollowUps,
   chatInterests,
   chatMaxRounds,
   chatReplyMode,
@@ -544,6 +545,17 @@ describe("chat settings", () => {
     expect(warnings).toEqual([`Unknown setting chats.display in ${hers}`]);
     setEnv("CHAT_DISPLAY", "Focus");
     expect(chatDisplay()).toBe("focus");
+  });
+
+  test("follow-ups are on unset, and the install's: settings.yaml's, under the environment's", () => {
+    expect(chatFollowUps()).toBe(true);
+    write("settings.yaml", "chats:\n  followUps: false\n");
+    const hers = write("personas/alice/persona.yaml", "chats:\n  followUps: true\n");
+    installSettings();
+    expect([chatFollowUps(), withPersona("alice", chatFollowUps)]).toEqual([false, false]);
+    expect(warnings).toEqual([`Unknown setting chats.followUps in ${hers}`]);
+    setEnv("CHAT_FOLLOW_UPS", "on");
+    expect(chatFollowUps()).toBe(true);
   });
 
   test("max rounds are 8 unset, and her persona.yaml's win over the environment's", () => {

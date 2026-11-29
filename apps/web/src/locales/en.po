@@ -1424,6 +1424,10 @@ msgstr "Call with {name}"
 msgid "Call with {name} · {duration}"
 msgstr "Call with {name} · {duration}"
 
+#: src/features/chats/labels.ts
+msgid "Calling off a follow-up…"
+msgstr "Calling off a follow-up…"
+
 #: src/features/call/call-state.tsx
 msgid "Calling…"
 msgstr "Calling…"
@@ -1500,6 +1504,10 @@ msgstr "Can't reach the Subspace Relay. Check that the Relay is running and reac
 #: src/features/tasks/stop-picker.tsx
 msgid "Cancel"
 msgstr "Cancel"
+
+#: src/features/chats/follow-ups-menu.tsx
+msgid "Cancel Follow-up"
+msgstr "Cancel Follow-up"
 
 #: src/features/jobs/parts.tsx
 msgid "Cancel Job"
@@ -1594,6 +1602,7 @@ msgstr "Chat With"
 
 #: src/features/chats/chat-list.tsx
 #: src/features/chats/route.tsx
+#: src/features/settings/route.tsx
 #: src/features/studio/chat-section.tsx
 #: src/features/studio/route.tsx
 msgid "Chats"
@@ -2628,6 +2637,15 @@ msgstr "Folders every task may read and write besides its own, one per line."
 msgid "Follow Pointer"
 msgstr "Follow Pointer"
 
+#: src/components/settings-form/labels.ts
+#: src/features/chats/follow-ups-menu.tsx
+msgid "Follow-ups"
+msgstr "Follow-ups"
+
+#: src/features/chats/follow-ups-menu.tsx
+msgid "Follow-ups are off, so none of these will be sent. Turn them on in <0>Settings</0>."
+msgstr "Follow-ups are off, so none of these will be sent. Turn them on in <0>Settings</0>."
+
 #: src/features/studio/voice-by-id.tsx
 msgid "For a voice neither list shows, such as one shared with you by link: copy its ID from its page on fish.audio."
 msgstr "For a voice neither list shows, such as one shared with you by link: copy its ID from its page on fish.audio."
@@ -3042,6 +3060,10 @@ msgstr "How she sounds"
 #: src/features/studio/models-section.tsx
 msgid "How She Talks"
 msgstr "How She Talks"
+
+#: src/features/settings/route.tsx
+msgid "How the personas keep up with you in your chats here."
+msgstr "How the personas keep up with you in your chats here."
 
 #: src/lib/labels.ts
 msgid "HTTP (/audio/transcriptions)"
@@ -4508,6 +4530,10 @@ msgstr "On, but not in this window, which is in safe mode."
 msgid "On, each persona remembers what she learns about you across calls and chats. Default on."
 msgstr "On, each persona remembers what she learns about you across calls and chats. Default on."
 
+#: src/components/settings-form/labels.ts
+msgid "On, when you mention something ahead, such as an exam tomorrow, she may plan to come back to it, and messages you first when it's due, which costs a reply each time. A chat's header lists what she planned there. Default on."
+msgstr "On, when you mention something ahead, such as an exam tomorrow, she may plan to come back to it, and messages you first when it's due, which costs a reply each time. A chat's header lists what she planned there. Default on."
+
 #: src/features/home/readiness-labels.ts
 msgid "On: she remembers you from one call to the next."
 msgstr "On: she remembers you from one call to the next."
@@ -4951,6 +4977,10 @@ msgstr "Plan"
 #: src/features/studio/videos-section.tsx
 msgid "Plan Again"
 msgstr "Plan Again"
+
+#: src/features/chats/labels.ts
+msgid "Planning a follow-up…"
+msgstr "Planning a follow-up…"
 
 #: src/features/call/call-notices.tsx
 #: src/features/studio/model-controls.tsx
@@ -5975,6 +6005,10 @@ msgstr "She uses it in calls. Leave it empty and she won't use a name."
 msgid "She Wears"
 msgstr "She Wears"
 
+#: src/features/chats/follow-ups-menu.tsx
+msgid "She'll message you first when each is due."
+msgstr "She'll message you first when each is due."
+
 #: src/features/settings/desktop-card.tsx
 msgid "She's back at the bottom right of your main display."
 msgstr "She's back at the bottom right of your main display."
@@ -6703,6 +6737,10 @@ msgstr "That file name isn't allowed."
 #: src/lib/labels.ts
 msgid "That file type isn't supported."
 msgstr "That file type isn't supported."
+
+#: src/lib/labels.ts
+msgid "That follow-up has already been sent or cancelled."
+msgstr "That follow-up has already been sent or cancelled."
 
 #: src/features/setup/avatar-picker.tsx
 msgid "That image is over {max}."
@@ -8157,6 +8195,10 @@ msgstr "Who will you talk to?"
 #: src/features/setup/stepper.tsx
 msgid "Who you'll talk to"
 msgstr "Who you'll talk to"
+
+#: src/features/chats/follow-ups-menu.tsx
+msgid "Whoever planned each will message you first when it's due."
+msgstr "Whoever planned each will message you first when it's due."
 
 #: src/features/chats/why-answered.tsx
 msgid "Why {name} Answered"

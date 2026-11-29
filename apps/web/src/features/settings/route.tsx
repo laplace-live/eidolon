@@ -84,6 +84,10 @@ const CARD_LABELS: Readonly<
     title: msg`You`,
     body: msg`What every persona knows about you.`,
   },
+  chats: {
+    title: msg`Chats`,
+    body: msg`How the personas keep up with you in your chats here.`,
+  },
   storage: {
     title: msg`Storage`,
     body: msg`Every persona's memories of you live in a local Zvec index in your data home, and each change to them is logged to a SQLite file.`,
