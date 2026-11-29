@@ -53,7 +53,8 @@ server at a time ([desktop.md](desktop.md#attaching-to-a-server-already-on-the-d
                         at each start; bin/ leads those commands' PATH (assistant.md)
   locks/                the offline tools' locks, released when their process exits
   chats/<id>/           the local web app's text chats, 0700: chat.jsonl, meta.json, files/;
-                        chats/read.json, each chat's read watermark (chat.md)
+                        chats/read.json, each chat's read watermark; chats/follow-ups.json,
+                        the follow-ups the personas planned there (chat.md)
   tasks/<id>/           assistant tasks' records; tasks/allowed-commands.json, the commands
                         allowed for good from their cards (assistant.md)
   skills/<name>/        the owner's Agent Skills, each a SKILL.md, which tasks may load, besides
@@ -387,6 +388,7 @@ The install's settings, for every persona. Paths resolve in the data home.
 | `assistant.search.provider` | `ASSISTANT_SEARCH_PROVIDER` | string | Web search provider |
 | `assistant.search.model` | `ASSISTANT_SEARCH_MODEL` | string | Web search engine |
 | `chats.display` | `CHAT_DISPLAY` | string | Task display |
+| `chats.followUps` | `CHAT_FOLLOW_UPS` | flag | Follow-ups |
 | `subspace.relayUrl` | `EIDOLON_SUBSPACE_RELAY_URL` | string | Subspace relay URL |
 | `subspace.authUrl` | `EIDOLON_SUBSPACE_AUTH_URL` | string | Subspace auth URL |
 
@@ -445,6 +447,13 @@ default, shows each task as a card; `focus` hides the cards; `verbose` opens the
 newest running task, and on a call has her say how far a task's plan has got, a billed reply each
 time. Any other value reads as `normal`, with a warning. No mode hides a task that waits on you.
 Production's chat endpoint, which runs no tasks, never reads it.
+
+`chats.followUps` (default on) lets the personas in the local app's text chats plan to come back to
+something you mention ahead of time, an exam tomorrow or a trip next week, and message you first
+when it's due, a billed reply each time ([chat.md](chat.md#follow-ups)). Off, no turn of hers is
+offered the tools or her list of them, and one that comes due is marked missed and never sent; the
+ones still ahead wait, and are sent if it is on again when they come due. Production's chat
+endpoint never has them.
 
 `subspace.relayUrl` sets the base URL of the Subspace Relay (`https://eidolon-relay.vrp.moe` by
 default) and `subspace.authUrl` sets the LAPLACE ID / auth server used for account-based remote
@@ -544,7 +553,8 @@ instant; the cache moves with its `-wal` and `-shm` once checkpointed. Then
 - **The Chinese prompt text is load-bearing.** The `不要主动念` lines in `buildPersonaPrefix` stop
   the model narrating the clock and reading UIDs aloud, tracking `prompt.md`'s vocabulary; do not
   paraphrase them in passing. The same applies to the assistant's Chinese hints, task tool
-  descriptions, nudges, and status block (`apps/bot/src/local/tasks`).
+  descriptions, nudges, and status block (`apps/bot/src/local/tasks`), and to her follow-ups'
+  tool descriptions, block and nudge (`apps/bot/src/local/chats/follow-up-tools.ts`).
 - **`change_voice_style` is named once,** as `VOICE_TOOL_NAME` in `packages/tools/src/voice.ts`, and
   reaches the prompt via `voicePromptHint`, not `prompt.md`.
 - **Templates under `personas/` are published.** Never commit an index, source file, friend image,

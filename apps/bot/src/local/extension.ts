@@ -36,6 +36,7 @@ import { accountsRoutes } from "./routes/accounts.ts";
 import { appearanceRoutes } from "./routes/appearance.ts";
 import { chatRunner, chatsRoutes } from "./routes/chats.ts";
 import { credentialsRoutes } from "./routes/credentials.ts";
+import { followUpsRoutes } from "./routes/follow-ups.ts";
 import { jobsRoutes } from "./routes/jobs.ts";
 import { mcpRoutes } from "./routes/mcp.ts";
 import { memoriesRoutes } from "./routes/memories.ts";
@@ -75,6 +76,7 @@ export function localRouteModules(
     ...memoriesRoutes(app),
     ...usageRoutes(),
     ...chatsRoutes(chats),
+    ...followUpsRoutes(chats),
     ...tasksRoutes(tasks),
     ...mcpRoutes(tasks),
     ...skillsRoutes(tasks),
@@ -98,9 +100,9 @@ export interface LocalExtensionOptions {
 
 export interface LocalAppExtension extends LocalExtension {
   /**
-   * Loads the app's tasks and Subspace tunnels, and starts following its ui folder, once the
-   * server listens: a start that can't bind its port exits, and would cut a resumed task or
-   * Subspace tunnel off.
+   * Loads the app's tasks, the chats' follow-ups and Subspace tunnels, and starts following its ui
+   * folder, once the server listens: a start that can't bind its port exits, and would cut a
+   * resumed task, a follow-up's turn or a Subspace tunnel off.
    */
   startTasks(): Promise<void>;
 }
@@ -227,6 +229,7 @@ function checkProxyAuth(
 export function createLocalExtension(options: LocalExtensionOptions): LocalAppExtension {
   const stopHooks: (() => Promise<void>)[] = [];
   let manager: TaskManager | null = null;
+  let chatsOf: (() => ChatRunner) | null = null;
   let subspaceManager: SubspaceManager | null = null;
   let uiFolder: UiFolder | null = null;
   let authenticateRequest: Authenticate | null = null;
@@ -271,6 +274,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
       });
       manager = tasks;
       const chats = chatRunner({ onStop }, { tasks });
+      chatsOf = chats;
       // Stop hooks run newest first: every run is left before the chats shut down.
       onStop(() => tasks.stop());
       const tunneledRequests = new WeakSet<Request>();
@@ -545,6 +549,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
     async startTasks() {
       uiFolder?.start();
       await manager?.boot();
+      await chatsOf?.().startFollowUps();
       await subspaceManager?.boot();
     },
 

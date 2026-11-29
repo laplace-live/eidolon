@@ -203,6 +203,7 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set([
   "facts",
   "file",
   "files",
+  "follow-ups",
   "glossary",
   "grants",
   "identity",

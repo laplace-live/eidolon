@@ -19,6 +19,7 @@ export {
 export { daysInMonth, isLeap, ordinalToYmd, ymdToOrdinal } from "./calendar.ts";
 export {
   chatDisplay,
+  chatFollowUps,
   chatInterests,
   chatMaxRounds,
   chatReplyMode,

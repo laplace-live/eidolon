@@ -843,6 +843,15 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
   - **Every open view** follows the switch at once, other tabs included.
   - **The same either way:** the log, what her voice reads, the chat list's last line and the
     desktop app's notifications, which both always leave directions out.
+- **Her follow-ups** ([chat.md](chat.md#follow-ups)): while a persona in the chat has one planned,
+  a quiet clock with how many sits in the header before **Call**, opening **Follow-ups**: each
+  one's time on this computer's clock (Today, Tomorrow or Yesterday, else its weekday and date),
+  whose it is in a group, and her note, with an × that cancels it (**Cancel Follow-up**,
+  `features/chats/follow-ups-menu.tsx`). While `chats.followUps` is off it says none will be sent,
+  linking to Settings → General, whose **Chats** card holds **Follow-ups**. They are read under
+  the chat's own query key, so each read of the log reads them again. While one of her follow-up
+  tools runs, her reply's quiet line reads **Planning a follow-up…** or **Calling off a
+  follow-up…**, in every display, as her other tools' lines do; the log stores them as no card.
 - **While she replies:**
   - Her words stream in, and a quiet line names the tool she is using, her task tools' included
     ([Tasks](#tasks)). Once a round of hers ends in a tool call, its words stay where she said

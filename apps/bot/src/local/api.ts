@@ -85,6 +85,8 @@ export const LOCAL_ROUTES = [
   "POST /api/local/chats/:id/read",
   "POST /api/local/chats/:id/participants",
   "GET /api/local/chats/:id/files/:name",
+  "GET /api/local/chats/:id/follow-ups",
+  "DELETE /api/local/chats/:id/follow-ups/:followUp",
   "GET /api/local/tasks",
   "GET /api/local/tasks/:id",
   "GET /api/local/tasks/:id/events",
@@ -160,6 +162,7 @@ export const ERROR_CODES = [
   "job-not-running",
   "job-not-resumable",
   "unknown-chat",
+  "unknown-follow-up",
   "missing-key",
   "chat-in-call",
   "realtime-in-group",
@@ -1295,6 +1298,13 @@ export interface LocalApi {
   "POST /api/local/chats/:id/participants": Endpoint<ChatParticipantsRequest, Ok>;
   /** Audio answers Range requests, so a player can seek. */
   "GET /api/local/chats/:id/files/:name": Endpoint<undefined, Raw<"image" | "audio">>;
+  /** The follow-ups the personas planned in the chat, still to come. */
+  "GET /api/local/chats/:id/follow-ups": Endpoint<undefined, ChatFollowUps>;
+  /**
+   * Cancels one, answering with the rest. 400 bad-request for a malformed id; 404 unknown-chat, and
+   * unknown-follow-up when none still to come in the chat has that id.
+   */
+  "DELETE /api/local/chats/:id/follow-ups/:followUp": Endpoint<undefined, ChatFollowUps>;
   /** The app's tasks, which she starts in her chats with start_task; nothing else starts one. */
   "GET /api/local/tasks": Endpoint<undefined, TasksResponse, TasksQuery>;
   /**
@@ -1449,6 +1459,28 @@ export interface ChatContents {
    * `settings` event of the chat's own sets `permissions`.
    */
   readonly defaultPermissions: PermissionLevel;
+}
+
+/**
+ * A follow-up a persona planned in a chat with schedule_follow_up, still to come: she messages
+ * first once it is due and no reply or call runs there.
+ */
+export interface ChatFollowUp {
+  /** What she and DELETE name it by. */
+  readonly id: string;
+  readonly persona: ParticipantId;
+  /** When it is due, in ms since the epoch. */
+  readonly at: number;
+  /** What she means to bring up, as she wrote it for herself. */
+  readonly note: string;
+  readonly createdAt: number;
+}
+
+/** GET chats/:id/follow-ups: the chat's follow-ups still to come, soonest first. */
+export interface ChatFollowUps {
+  readonly followUps: readonly ChatFollowUp[];
+  /** The app's chats.followUps: while it is off, one that comes due is missed, never sent. */
+  readonly enabled: boolean;
 }
 
 export interface ChatCallInfo {

@@ -2,6 +2,8 @@ import type { Attachment, ChatDisplay, ParticipantId } from "@eidolon/chat";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
+  AlarmClockOffIcon,
+  AlarmClockPlusIcon,
   CameraIcon,
   CircleExclamationPointIcon,
   HourglassIcon,
@@ -60,6 +62,8 @@ const TOOL_ICONS: Readonly<Record<string, ReactNode>> = {
   steer_task: <MessageSquareShareIcon />,
   stop_task: <SquareIcon />,
   check_task: <ScanSearchIcon />,
+  schedule_follow_up: <AlarmClockPlusIcon />,
+  cancel_follow_up: <AlarmClockOffIcon />,
 };
 
 /** Marks a line said on a call. */

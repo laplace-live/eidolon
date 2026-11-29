@@ -1,10 +1,10 @@
 // The local app's chats: one JSONL store in the data home, and per chat one reply at a time: a
-// greeting, the answer to a viewer's line, typed or spoken, which may chain persona to persona, or
-// her word on a task she started. A reply runs to its end whether or not anyone still reads it; only
-// stop, delete, a call, shutdown and a newer viewer line stop one. In a group, an answer may first
-// wait for the viewer to stop typing. A call takes the chat over while it is on: it opens on her
-// view, and stores its lines and her task starts; her tasks' ends and pauses reach her on it, and in
-// a verbose chat their plans' progress.
+// greeting, the answer to a viewer's line, typed or spoken, which may chain persona to persona, her
+// word on a task she started, or her follow-up when it comes due. A reply runs to its end whether
+// or not anyone still reads it; only stop, delete, a call, shutdown and a newer viewer line stop
+// one. In a group, an answer may first wait for the viewer to stop typing. A call takes the chat
+// over while it is on: it opens on her view, and stores its lines and her task starts; her tasks'
+// ends and pauses reach her on it, and in a verbose chat their plans' progress.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isLive } from "@eidolon/assistant";
@@ -35,6 +35,9 @@ import {
   errorText,
   logger,
   newId,
+  personaIds,
+  personaTimeZone,
+  withPersona,
 } from "@eidolon/config";
 import type { DirectorReply } from "@eidolon/context";
 import {
@@ -91,6 +94,8 @@ import {
   taskWaitingNudge,
 } from "../tasks/tool.ts";
 import { callsDisabled, disabledCallPersonas, missingCallKeys } from "./call-keys.ts";
+import { followUpNudge, followUpsProvider, followUpTools } from "./follow-up-tools.ts";
+import { type FollowUp, FollowUps, type FollowUpTimer } from "./follow-ups.ts";
 import { type GroupCallRefusal, groupCallRefusal } from "./group.ts";
 import { HearingFailed, hearingRefusal } from "./hearing.ts";
 import { LiveTurn } from "./live.ts";
@@ -191,10 +196,15 @@ export interface ChatRunnerOptions {
     | "cancel"
     | "snapshotsOf"
   >;
-  /** ms since the epoch, which spaces a call's milestones. Default: Date.now. */
+  /**
+   * ms since the epoch, which spaces a call's milestones and times her follow-ups. Default:
+   * Date.now.
+   */
   readonly now?: () => number;
   /** How long a group's answer waits for the viewer to be quiet; 0 doesn't wait. Default: HOLD_MS. */
   readonly holdMs?: number;
+  /** What wakes her follow-ups' scheduler. Default: setTimeout's. */
+  readonly followUpTimer?: FollowUpTimer;
 }
 
 type Tasks = NonNullable<ChatRunnerOptions["tasks"]>;
@@ -366,6 +376,8 @@ class Reply {
 
 export class ChatRunner {
   readonly store: JsonlChatStore;
+  /** What the personas planned to come back to in these chats, beside them in follow-ups.json. */
+  readonly followUps: FollowUps;
   readonly #reads: ChatReadStore;
   readonly #turn: ChatTurn;
   readonly #answer: ChatAnswer;
@@ -395,6 +407,19 @@ export class ChatRunner {
     this.#tasks = options.tasks;
     this.#now = options.now ?? Date.now;
     this.#holdMs = options.holdMs ?? HOLD_MS;
+    this.followUps = new FollowUps({
+      root: this.store.root,
+      now: this.#now,
+      ...(options.followUpTimer === undefined ? {} : { timer: options.followUpTimer }),
+    });
+  }
+
+  /**
+   * Starts firing her follow-ups as they come due, those due while the app was closed first: each
+   * one's turn starts once its chat is free.
+   */
+  startFollowUps(): Promise<void> {
+    return this.followUps.start((due) => this.#followUp(due));
   }
 
   async list(): Promise<LocalChatSummary[]> {
@@ -687,6 +712,7 @@ export class ChatRunner {
       ]);
       // The chat is no longer hers alone: her call there takes no more tasks until it ends.
       if (add.length > 0 && chat.call !== null) chat.call.tasks = false;
+      if (remove.length > 0) await this.followUps.dropPersonas(id, remove);
       return true;
     }).finally(() => {
       chat.changing -= 1;
@@ -933,7 +959,7 @@ export class ChatRunner {
 
   /**
    * Stops any reply and the voice message being heard, and the chat's tasks, then removes the
-   * chat's folder; ChatInCall during a call.
+   * chat's folder and its follow-ups; ChatInCall during a call.
    */
   remove(id: string): Promise<void> {
     const chat = this.#chat(id);
@@ -954,6 +980,7 @@ export class ChatRunner {
       try {
         await this.store.remove(id);
         await this.#reads.remove(id);
+        await this.followUps.dropChat(id);
       } finally {
         if (this.#chats.get(id) === chat) this.#chats.delete(id);
         this.#levels.delete(id);
@@ -968,6 +995,8 @@ export class ChatRunner {
    */
   async shutdown(): Promise<void> {
     this.#closed = true;
+    // One due but still waiting for its chat stays planned, for the next start.
+    this.followUps.stop();
     const running = [...this.#chats.values()].flatMap((chat) => (chat.reply ? [chat.reply] : []));
     for (const reply of running) reply.abort();
     for (const chat of this.#chats.values()) chat.cancel.abort();
@@ -988,6 +1017,7 @@ export class ChatRunner {
       for (const reply of running) reply.live.end();
     }
     await this.#reads.flush();
+    await this.followUps.flush();
   }
 
   #chat(id: string): Chat {
@@ -1257,7 +1287,7 @@ export class ChatRunner {
         ...(owed.length > 0 ? { owed } : {}),
         signal,
         late,
-        ...this.#handed(id, chat, answering),
+        ...this.#textExtras(id, chat, answering, true),
       };
       return this.#answer(request, files);
     });
@@ -1316,8 +1346,8 @@ export class ChatRunner {
   }
 
   /**
-   * Her turn with no viewer line, in a chat of hers alone: a greeting, or her word on a task's end,
-   * which a nudge asks for. GET live streams it.
+   * Her turn with no viewer line: a greeting or her word on a task's end, in a chat of hers alone,
+   * or her follow-up, in any chat, which a nudge asks for. GET live streams it.
    */
   #speak(
     id: string,
@@ -1333,12 +1363,59 @@ export class ChatRunner {
       const viewer = localViewer();
       // With no line to weigh, an auto reply is text.
       const mode = replyModeFor(log, persona) === "voice" ? "voice" : "text";
-      const handed = this.#handed(id, chat, null);
+      const handed = this.#textExtras(id, chat, null, false);
       return this.#turn(
         { chat: log, persona, viewer, signal, late, mode, ...prompt, ...handed },
         files,
       );
     });
+  }
+
+  /**
+   * What a text turn of hers in chat `id` is handed: her tasks' (`#handed`), and the block of her
+   * follow-ups there, with schedule_follow_up and cancel_follow_up when the turn `answers` a line
+   * of the viewer's and they are on. A turn no line asked for plans none: a report quoting a page,
+   * or a follow-up planning the next, must not set her messaging the owner.
+   */
+  #textExtras(id: string, chat: Chat, answering: Answering | null, answers: boolean): TurnExtras {
+    const tasks = this.#handed(id, chat, answering);
+    const tools = answers && this.followUps.enabled();
+    const handed = [...(tasks.tools ?? []), ...(tools ? followUpTools(this.followUps, id) : [])];
+    return {
+      ...(tasks.background === undefined ? {} : { background: tasks.background }),
+      ...(handed.length > 0 ? { tools: handed } : {}),
+      // Each puts its block just before the owner's line: the status block, put last, stays nearest.
+      providers: [followUpsProvider(this.followUps, id, { tools }), ...(tasks.providers ?? [])],
+    };
+  }
+
+  /**
+   * Her follow-ups in a chat as they come due: once no reply or call runs there, in one turn of its
+   * queue, the ones of hers due by then are taken as fired, and her turn starts as a report turn
+   * does, answering followUpNudge. In a group, she alone speaks, with no director. None after
+   * shutdown begins, which leaves them for the next start.
+   */
+  async #followUp(due: FollowUp): Promise<void> {
+    const chat = await this.#existing(due.chat);
+    if (chat === null) {
+      await this.followUps.dropChat(due.chat);
+      return;
+    }
+    await this.#whenIdle(
+      due.chat,
+      chat,
+      async () => {
+        // A persona deleted since stays in her chats until removed, and has no turn to speak in.
+        const known = personaIds();
+        const present = (await this.participants(due.chat)).filter((p) => known.includes(p));
+        const fired = await this.followUps.claim(due, present);
+        if (fired.length === 0) return;
+        const timeZone = withPersona(due.persona, personaTimeZone);
+        const nudge = followUpNudge(fired, this.followUps.now(), timeZone);
+        this.#speak(due.chat, chat, due.persona, { nudge });
+      },
+      { noCall: true },
+    );
   }
 
   /**
@@ -1481,16 +1558,26 @@ export class ChatRunner {
   }
 
   /**
-   * Runs `work` in the chat's queue once no reply runs there; not once shutdown has begun, nor for
-   * a chat that's gone.
+   * Runs `work` in the chat's queue once no reply runs there, and with `noCall`, no call either;
+   * not once shutdown has begun, nor for a chat that's gone.
    */
-  async #whenIdle(id: string, chat: Chat, work: () => Promise<void>): Promise<void> {
+  async #whenIdle(
+    id: string,
+    chat: Chat,
+    work: () => Promise<void>,
+    { noCall = false } = {},
+  ): Promise<void> {
     for (;;) {
       // The reply that called start_task may not have stored her started result yet.
       await this.#idle(chat);
+      const call = noCall && !this.#closed ? chat.call : null;
+      if (call !== null) {
+        await call.live.ended;
+        continue;
+      }
       const done = await this.#serial(chat, async () => {
         if (this.#closed || this.#chats.get(id) !== chat) return true;
-        if (chat.reply !== null) return false;
+        if (chat.reply !== null || (noCall && chat.call !== null)) return false;
         await work();
         return true;
       });

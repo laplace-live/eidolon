@@ -13,6 +13,8 @@ const TOOL_STATES: Readonly<Record<string, MessageDescriptor>> = {
   steer_task: msg`Passing it on to the task…`,
   stop_task: msg`Stopping the task…`,
   check_task: msg`Checking on the task…`,
+  schedule_follow_up: msg`Planning a follow-up…`,
+  cancel_follow_up: msg`Calling off a follow-up…`,
 };
 
 export function toolState(name: string): MessageDescriptor {
