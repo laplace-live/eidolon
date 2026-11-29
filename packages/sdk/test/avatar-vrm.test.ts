@@ -2134,7 +2134,14 @@ describe("VrmModel", () => {
     const sleeveWeights = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
     const invBind = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.9, 0, 1]);
     const pinLocalPos = new Float32Array([-0.08, -0.08, 0, 0.08, -0.08, 0, 0, 0.08, 0]);
-    const instanceTrans = new Float32Array([0.35, 1.48, 0.06, 0.35, 1.05, 0.06]);
+    // 600 instances: 0 at head (+0.35, 1.48), 1..598 clustered at (+0.35, 1.25), 599 at body (+0.35, 1.05).
+    const instCount = 600;
+    const instanceTrans = new Float32Array(instCount * 3);
+    instanceTrans.set([0.35, 1.48, 0.06], 0);
+    for (let k = 1; k < instCount - 1; k++) {
+      instanceTrans.set([0.35, 1.25, 0.06], k * 3);
+    }
+    instanceTrans.set([0.35, 1.05, 0.06], (instCount - 1) * 3);
 
     const chunks = [
       new Uint8Array(bodyPos.buffer),
@@ -2211,7 +2218,7 @@ describe("VrmModel", () => {
             min: [-0.08, -0.08, 0],
             max: [0.08, 0.08, 0],
           },
-          { bufferView: 6, componentType: 5126, count: 2, type: "VEC3" },
+          { bufferView: 6, componentType: 5126, count: instCount, type: "VEC3" },
         ],
         materials: [{ name: "SingleSidedMat", doubleSided: false }],
         meshes: [
@@ -2252,6 +2259,7 @@ describe("VrmModel", () => {
     );
 
     vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
+    let capturedScene: import("three").Scene | null = null;
     let capturedCamera: import("three").Camera | null = null;
     const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
       this: WebGPURenderer,
@@ -2275,8 +2283,11 @@ describe("VrmModel", () => {
     const clearBufSpy = vi.spyOn(WebGPURenderer.prototype, "clear").mockImplementation(() => {});
     const renderSpy = vi
       .spyOn(WebGPURenderer.prototype, "render")
-      .mockImplementation((_scene, camera) => {
-        if (capturedCamera === null) capturedCamera = camera;
+      .mockImplementation((scene, camera) => {
+        if (capturedCamera === null) {
+          capturedScene = scene as import("three").Scene;
+          capturedCamera = camera;
+        }
       });
     const compileSpy = vi
       .spyOn(WebGPURenderer.prototype, "compileAsync")
@@ -2321,6 +2332,20 @@ describe("VrmModel", () => {
       expect(await model.alphaAt(bodyPinX, bodyPinY)).toBe(1);
       expect(readPixelsSpy).toHaveBeenCalledTimes(2);
       expect(model.alphaAt(0, 0)).toBe(0);
+
+      // High-instance bounds() refreshes stride instances within the <= 257-instance sample budget.
+      let instMesh: import("three").InstancedMesh | null = null;
+      capturedScene!.traverse((obj) => {
+        if ("isInstancedMesh" in obj && obj.isInstancedMesh === true) {
+          instMesh = obj as import("three").InstancedMesh;
+        }
+      });
+      expect(instMesh).not.toBeNull();
+      const getMatSpy = vi.spyOn(instMesh!, "getMatrixAt");
+      model.update(0.016);
+      expect(model.bounds()).not.toBeNull();
+      expect(getMatSpy.mock.calls.length).toBeLessThanOrEqual(257);
+      getMatSpy.mockRestore();
 
       model.dispose();
     } finally {

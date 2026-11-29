@@ -2182,11 +2182,8 @@ export class VrmModel implements AvatarModel {
     let totalVertices = 0;
     for (const entry of this.#boundMeshes) {
       if (!this.#isMeshVisible(entry.mesh)) continue;
-      if (entry.instanced !== null) {
-        totalVertices += entry.count * Math.max(0, entry.instanced.count);
-      } else {
-        totalVertices += entry.count;
-      }
+      if (entry.instanced !== null && entry.instanced.count <= 0) continue;
+      totalVertices += entry.count;
     }
     if (totalVertices === 0) {
       return { charBox: null, headBox: null, headCenter: null };
@@ -2222,15 +2219,10 @@ export class VrmModel implements AvatarModel {
       activeMorphs: readonly ActivePositionMorph[],
       relative: boolean,
       i: number,
-      instanceWorldMat: Matrix4 | null,
     ): void => {
       point.fromBufferAttribute(entry.pos, i);
       if (activeMorphs.length > 0) {
         this.#applyActiveMorphsToPoint(point, activeMorphs, relative, i);
-      }
-      if (instanceWorldMat !== null) {
-        point.applyMatrix4(instanceWorldMat);
-        return;
       }
       const { skinned, skeletonCache, skinIndex, skinWeight } = entry;
       if (skinned && skeletonCache && skinIndex && skinWeight) {
@@ -2268,43 +2260,71 @@ export class VrmModel implements AvatarModel {
       const relative = entry.mesh.geometry.morphTargetsRelative;
       const step = Math.max(1, Math.min(Math.max(1, Math.floor(entry.count / 16)), globalStep));
       if (entry.instanced !== null) {
-        for (let inst = 0; inst < entry.instanced.count; inst++) {
-          entry.instanced.getMatrixAt(inst, this.#scratchBindMat);
+        const instCount = entry.instanced.count;
+        if (instCount <= 0) continue;
+        // Sample the local morphed box once, then transform that AABB across strided instances so
+        // high-instance meshes stay strictly inside the frame sample budget.
+        const localBox = this.#scratchBox.makeEmpty();
+        let lastVert = -1;
+        for (let i = 0; i < entry.count; i += step) {
+          point.fromBufferAttribute(entry.pos, i);
+          if (activeMorphs.length > 0) {
+            this.#applyActiveMorphsToPoint(point, activeMorphs, relative, i);
+          }
+          localBox.expandByPoint(point);
+          lastVert = i;
+        }
+        if (entry.count > 1 && lastVert !== entry.count - 1) {
+          point.fromBufferAttribute(entry.pos, entry.count - 1);
+          if (activeMorphs.length > 0) {
+            this.#applyActiveMorphsToPoint(point, activeMorphs, relative, entry.count - 1);
+          }
+          localBox.expandByPoint(point);
+        }
+        const lx0 = localBox.min.x;
+        const ly0 = localBox.min.y;
+        const lz0 = localBox.min.z;
+        const lx1 = localBox.max.x;
+        const ly1 = localBox.max.y;
+        const lz1 = localBox.max.z;
+        const instStep = Math.max(1, Math.ceil(instCount / 256));
+        let lastInst = -1;
+        const sampleInst = (inst: number): void => {
+          entry.instanced!.getMatrixAt(inst, this.#scratchBindMat);
           this.#scratchMat.multiplyMatrices(entry.mesh.matrixWorld, this.#scratchBindMat);
-          let lastVisited = -1;
-          for (let i = 0; i < entry.count; i += step) {
-            transformVertex(entry, activeMorphs, relative, i, this.#scratchMat);
-            charMin.min(point);
-            charMax.max(point);
-            anyChar = true;
-            lastVisited = i;
-          }
-          if (entry.count > 1 && lastVisited !== entry.count - 1) {
-            transformVertex(entry, activeMorphs, relative, entry.count - 1, this.#scratchMat);
-            charMin.min(point);
-            charMax.max(point);
-            anyChar = true;
-          }
+          localBox.min.set(lx0, ly0, lz0);
+          localBox.max.set(lx1, ly1, lz1);
+          localBox.applyMatrix4(this.#scratchMat);
+          charMin.min(localBox.min);
+          charMax.max(localBox.max);
+          anyChar = true;
+        };
+        for (let inst = 0; inst < instCount; inst += instStep) {
+          sampleInst(inst);
+          lastInst = inst;
+        }
+        if (instCount > 1 && lastInst !== instCount - 1) {
+          sampleInst(instCount - 1);
         }
         continue;
       }
       let lastVisited = -1;
       for (let i = 0; i < entry.count; i += step) {
-        transformVertex(entry, activeMorphs, relative, i, null);
+        transformVertex(entry, activeMorphs, relative, i);
         charMin.min(point);
         charMax.max(point);
         anyChar = true;
         lastVisited = i;
       }
       if (entry.count > 1 && lastVisited !== entry.count - 1) {
-        transformVertex(entry, activeMorphs, relative, entry.count - 1, null);
+        transformVertex(entry, activeMorphs, relative, entry.count - 1);
         charMin.min(point);
         charMax.max(point);
         anyChar = true;
       }
       if (includeHead && headCenter !== null && entry.headSampleIndices.length > 0) {
         for (let s = 0; s < entry.headSampleIndices.length; s++) {
-          transformVertex(entry, activeMorphs, relative, entry.headSampleIndices[s]!, null);
+          transformVertex(entry, activeMorphs, relative, entry.headSampleIndices[s]!);
           charMin.min(point);
           charMax.max(point);
           anyChar = true;
