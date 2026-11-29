@@ -1,6 +1,7 @@
 // End-to-end OffscreenCanvas worker tests wiring FakeWorker to worker-entry.ts on Node.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { WebGPURenderer } from "three/webgpu";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   AvatarError,
@@ -20,6 +21,9 @@ import type { MainToStageWorker, StageWorkerToMain } from "../src/avatar/worker-
 const ROOT = resolve(import.meta.dirname, "../../..");
 const PSD2LIVE_FIXTURE = new Uint8Array(
   readFileSync(resolve(ROOT, "apps/bot/test/local/fixtures/psd2live/tml.p2lrt")),
+);
+const VRM_FIXTURE = new Uint8Array(
+  readFileSync(resolve(ROOT, "apps/bot/test/local/fixtures/vrm/test.vrm")),
 );
 // Minimal 12-byte Binary glTF header ("glTF", version 2, length 12) so isVrmHeader() routes into worker-entry's VRM loader.
 const TRUNCATED_VRM_HEADER = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0, 12, 0, 0, 0]);
@@ -537,12 +541,12 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
       type: "frame",
       frameId: 1,
       expressions: ["smile"],
-      playsBefore: [
-        { clip: setup.gestures.idle, layer: 0, loop: true },
-        { clip: setup.gestures.talk, layer: 1, loop: true },
+      ops: [
+        { op: "play", clip: setup.gestures.idle, layer: 0, loop: true },
+        { op: "play", clip: setup.gestures.talk, layer: 1, loop: true },
+        { op: "advance", seconds: 3 },
+        { op: "play", clip: setup.gestures.nod, layer: 2, priority: 2 },
       ],
-      advance: 3,
-      playsAfter: [{ clip: setup.gestures.nod, layer: 2, priority: 2 }],
       mouth: 0.65,
       pixelRatio: 2,
       viewport: { width: 400, height: 500 },
@@ -560,7 +564,7 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
       (m): m is Extract<MainToStageWorker, { type: "frame" }> => m.type === "frame",
     );
     expect(sentBeforeRelease).toHaveLength(2);
-    expect(sentBeforeRelease[1]?.step).toBeCloseTo(0.15, 5);
+    expect(sentBeforeRelease[1]?.ops).toEqual([{ op: "step", dt: expect.closeTo(0.15, 5) }]);
 
     stage.mouth({ read: () => 0.2 });
     stage.direct({ ...directionOf(directionState()), mood: ["sad"], speaking: false });
@@ -568,6 +572,13 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
     // An unknown-only setExpressions call must leave the staged "sad" expression intact.
     model.setExpressions(["nonexistent-expression"]);
     stage.mouth({ read: () => 0.9 });
+    // Starting a new gesture on a later coalesced frame must NOT apply earlier 60 ms step to the new gesture.
+    stage.direct({
+      ...directionOf(directionState()),
+      mood: ["sad"],
+      speaking: false,
+      gesture: { name: "shake", seq: 2 },
+    });
     clock.frame(100);
     await settle(4);
     expect(worker.sent.filter((m) => m.type === "frame")).toHaveLength(2);
@@ -582,23 +593,39 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
       frameId: 3,
       expressions: ["sad"],
       mouth: 0.9,
-      step: expect.closeTo(0.15, 5),
+      ops: [
+        { op: "play", clip: null, layer: 1 },
+        { op: "step", dt: expect.closeTo(0.06, 5) },
+        { op: "play", clip: setup.gestures.shake, layer: 2, priority: 2 },
+        { op: "step", dt: expect.closeTo(0.09, 5) },
+      ],
     });
 
     expect(await stage.hitTest(300, 168)).toBe("HitAreaHead");
     expect(await stage.hitTest(105, 55)).toBeNull();
-    expect(model.hitTest(300, 168)).toBe("HitAreaHead");
-    expect(model.hitTest(50, 50)).toBeNull();
+    expect(await model.hitTest(300, 168)).toBe("HitAreaHead");
+    expect(await model.hitTest(50, 50)).toBeNull();
 
     // Under CSS transform: scale(0.5), getBoundingClientRect() is 200x250 while viewport is 400x500;
     // client (200, 109) maps to local (200, 118) in viewport space.
     canvas.rectScale = 0.5;
     model.setViewport?.(400, 500);
-    expect(model.hitTest(200, 109)).toBe("HitAreaHead");
+    expect(await model.hitTest(200, 109)).toBe("HitAreaHead");
     expect(await stage.hitTest(200, 109)).toBe("HitAreaHead");
     const scaledAlpha = stage.alphaAt(200, 109);
     clock.frame(116);
     expect(await scaledAlpha).toBeCloseTo(204 / 255, 5);
+
+    // Hiding every part refreshes WorkerAvatarModel.bounds() to null on frameDone.
+    expect(model.bounds(null)).not.toBeNull();
+    stage.wear({
+      poses: [],
+      parameters: [],
+      hiddenParts: model.inventory.parts.map((p) => p.id),
+    });
+    clock.frame(132);
+    await settle(6);
+    expect(model.bounds(null)).toBeNull();
 
     stage.dispose();
     expect(worker.terminated).toBe(true);
@@ -703,6 +730,70 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
       code: "rig",
     });
     expect(FakeWorker.instances).toHaveLength(1);
+
+    // Full VRM success path on the same reused worker, including raycast hitTest returning null in empty bounds corners.
+    const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
+      this: WebGPURenderer,
+    ) {
+      Object.assign(this as unknown as Record<string, unknown>, {
+        _initialized: true,
+        backend: {},
+      });
+      return this;
+    });
+    const clearSpy = vi
+      .spyOn(WebGPURenderer.prototype, "setClearColor")
+      .mockImplementation(() => {});
+    const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
+    const renderSpy = vi.spyOn(WebGPURenderer.prototype, "render").mockImplementation(() => {});
+    const compileSpy = vi
+      .spyOn(WebGPURenderer.prototype, "compileAsync")
+      .mockResolvedValue({} as never);
+    const disposeSpy = vi
+      .spyOn(WebGPURenderer.prototype, "dispose")
+      .mockImplementation(async () => {});
+    try {
+      const vrmModel = await loadAvatarModel(canvas as unknown as HTMLCanvasElement, VRM_FIXTURE, {
+        forceWebGL: true,
+        seed: 20,
+      });
+      expect(vrmModel.kind).toBe("vrm");
+      expect(vrmModel.inventory.expressions.map((e) => e.id)).toEqual(["happy"]);
+      expect(vrmModel.bounds(null)).not.toBeNull();
+      expect(FakeWorker.instances).toHaveLength(1);
+      // Corner (101, 51) is inside the canvas at (100, 50) -> local (1, 1), where no VRM mesh sits.
+      expect(await vrmModel.hitTest(101, 51)).toBeNull();
+    } finally {
+      initSpy.mockRestore();
+      clearSpy.mockRestore();
+      setSizeSpy.mockRestore();
+      renderSpy.mockRestore();
+      compileSpy.mockRestore();
+      disposeSpy.mockRestore();
+    }
+
+    // Relative string runtime URLs resolve against document.baseURI on the main thread before posting.
+    vi.stubGlobal(
+      "document",
+      Object.assign(new EventTarget(), {
+        baseURI: "https://app.example.test/viewer/index.html",
+        hidden: false,
+      }),
+    );
+    const relCanvas = new FakeDomCanvas();
+    const relPromise = loadAvatarModel(
+      relCanvas as unknown as HTMLCanvasElement,
+      PSD2LIVE_FIXTURE,
+      { runtime: "./wasm/p2l_runtime.wasm" },
+    );
+    const relWorker = FakeWorker.instances.at(-1)!;
+    relWorker.holdLoads = true;
+    const relLoad = relWorker.sent.find(
+      (m): m is Extract<MainToStageWorker, { type: "load" }> => m.type === "load",
+    );
+    expect(relLoad?.psd2liveRuntime).toBe("https://app.example.test/viewer/wasm/p2l_runtime.wasm");
+    terminateCanvasWorker(relCanvas as unknown as HTMLCanvasElement);
+    await expect(relPromise).rejects.toMatchObject({ code: "trap" });
 
     const clock = new FakeClock();
     const stage = new AvatarStage(canvas as unknown as HTMLCanvasElement, { clock });

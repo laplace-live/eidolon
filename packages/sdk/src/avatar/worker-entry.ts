@@ -23,6 +23,18 @@ function zeroAlphas(
   return reads?.map((r) => ({ id: r.id, alpha: 0 }));
 }
 
+function snapshotBounds(current: AvatarModel): {
+  readonly fullBounds: Bounds | null;
+  readonly bounds: Record<string, Bounds | null>;
+} {
+  const fullBounds = current.bounds(null);
+  const bounds: Record<string, Bounds | null> = {};
+  for (const area of current.inventory.hitAreas) {
+    bounds[area.id] = current.bounds(area.id);
+  }
+  return { fullBounds, bounds };
+}
+
 interface WorkerScope {
   addEventListener(
     type: "message",
@@ -39,7 +51,7 @@ const post = (message: StageWorkerToMain): void => {
 let canvas: OffscreenCanvas | null = null;
 let model: AvatarModel | null = null;
 let loadSeq = 0;
-// Serializes frame draws, async WebGPU alpha readbacks, hit tests, and model teardown.
+// Serializes loads, frame draws, async WebGPU alpha readbacks, hit tests, and model teardown.
 let work: Promise<void> = Promise.resolve();
 
 function enqueue<T>(step: () => T | Promise<T>): Promise<T> {
@@ -122,11 +134,7 @@ function handleLoad(seq: number, msg: Extract<MainToStageWorker, { type: "load" 
         const ids = ready.roleParameters(role);
         if (ids.length > 0) roles[role] = ids;
       }
-      const fullBounds = ready.bounds(null);
-      const bounds: Record<string, Bounds | null> = {};
-      for (const area of ready.inventory.hitAreas) {
-        bounds[area.id] = ready.bounds(area.id);
-      }
+      const { fullBounds, bounds } = snapshotBounds(ready);
       post({
         type: "loaded",
         id: msg.id,
@@ -153,7 +161,11 @@ function handleLoad(seq: number, msg: Extract<MainToStageWorker, { type: "load" 
 async function applyFrame(
   current: AvatarModel,
   msg: Extract<MainToStageWorker, { type: "frame" }>,
-): Promise<{ readonly id: number; readonly alpha: number }[] | undefined> {
+): Promise<{
+  readonly fullBounds: Bounds | null;
+  readonly bounds: Record<string, Bounds | null>;
+  readonly alphas: { readonly id: number; readonly alpha: number }[] | undefined;
+}> {
   current.setViewport?.(msg.viewport.width, msg.viewport.height);
   if (msg.outfit !== undefined) current.wear(msg.outfit.value);
   if (msg.lookStrength !== undefined) {
@@ -162,30 +174,41 @@ async function applyFrame(
       msg.lookStrength.sway === undefined ? undefined : { sway: msg.lookStrength.sway },
     );
   }
-  if (msg.playsBefore !== undefined) {
-    for (const p of msg.playsBefore) {
-      current.play(p.clip, p.layer, { loop: p.loop, priority: p.priority });
-    }
-  }
   if (msg.expressions !== undefined) current.setExpressions(msg.expressions);
   if (msg.holds !== undefined) current.hold(msg.holds);
   current.lookAt(msg.lookAt[0], msg.lookAt[1]);
   current.mouth(msg.mouth);
-  current.update(msg.step);
-  if (msg.advance !== undefined) current.advance?.(msg.advance);
-  if (msg.playsAfter !== undefined) {
-    for (const p of msg.playsAfter) {
-      current.play(p.clip, p.layer, { loop: p.loop, priority: p.priority });
+  if (msg.ops !== undefined && msg.ops.length > 0) {
+    let stepped = false;
+    for (const entry of msg.ops) {
+      if (entry.op === "play") {
+        current.play(entry.clip, entry.layer, { loop: entry.loop, priority: entry.priority });
+      } else if (entry.op === "step") {
+        current.update(entry.dt);
+        stepped = true;
+      } else {
+        if (!stepped) {
+          current.update(0);
+          stepped = true;
+        }
+        current.advance?.(entry.seconds);
+      }
     }
+    if (!stepped) current.update(0);
+  } else {
+    current.update(0);
   }
   current.draw(msg.pixelRatio, msg.view);
-  if (msg.alphaReads === undefined || msg.alphaReads.length === 0) return undefined;
+  const { fullBounds, bounds } = snapshotBounds(current);
+  if (msg.alphaReads === undefined || msg.alphaReads.length === 0) {
+    return { fullBounds, bounds, alphas: undefined };
+  }
   const alphas: { readonly id: number; readonly alpha: number }[] = [];
   for (const r of msg.alphaReads) {
     const alpha = await Promise.resolve(current.alphaAt(r.x, r.y));
     alphas.push({ id: r.id, alpha });
   }
-  return alphas;
+  return { fullBounds, bounds, alphas };
 }
 
 scope.addEventListener("message", (event: MessageEvent<MainToStageWorker>) => {
@@ -209,8 +232,8 @@ scope.addEventListener("message", (event: MessageEvent<MainToStageWorker>) => {
         }
         const current = model;
         try {
-          const alphas = await applyFrame(current, msg);
-          post({ type: "frameDone", frameId: msg.frameId, alphas });
+          const { fullBounds, bounds, alphas } = await applyFrame(current, msg);
+          post({ type: "frameDone", frameId: msg.frameId, fullBounds, bounds, alphas });
         } catch (error) {
           const wasCurrent = model === current;
           if (wasCurrent) disposeCurrentModel();
@@ -222,7 +245,7 @@ scope.addEventListener("message", (event: MessageEvent<MainToStageWorker>) => {
       break;
     }
     case "hitTest": {
-      void enqueue(() => {
+      void enqueue(async () => {
         if (model === null) {
           post({ type: "hitResult", id: msg.id, area: null });
           return;
@@ -230,7 +253,8 @@ scope.addEventListener("message", (event: MessageEvent<MainToStageWorker>) => {
         const current = model;
         try {
           current.setViewport?.(msg.viewport.width, msg.viewport.height);
-          post({ type: "hitResult", id: msg.id, area: current.hitTest(msg.x, msg.y) });
+          const area = await Promise.resolve(current.hitTest(msg.x, msg.y));
+          post({ type: "hitResult", id: msg.id, area });
         } catch (error) {
           const wasCurrent = model === current;
           if (wasCurrent) disposeCurrentModel();

@@ -119,6 +119,7 @@ class WebgpuVrmSurface implements VrmSurface {
   readonly #renderer: WebGPURenderer;
   readonly #scene: Scene;
   readonly #camera: PerspectiveCamera;
+  readonly #ditherOffset: Vector2;
   #probeTarget: RenderTarget | null = null;
   #probeCamera: PerspectiveCamera | null = null;
   #lostHandler: (() => void) | null = null;
@@ -128,10 +129,16 @@ class WebgpuVrmSurface implements VrmSurface {
   #lost = false;
   #disposed = false;
 
-  private constructor(renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera) {
+  private constructor(
+    renderer: WebGPURenderer,
+    scene: Scene,
+    camera: PerspectiveCamera,
+    ditherOffset: Vector2,
+  ) {
     this.#renderer = renderer;
     this.#scene = scene;
     this.#camera = camera;
+    this.#ditherOffset = ditherOffset;
   }
 
   static async create(
@@ -157,7 +164,7 @@ class WebgpuVrmSurface implements VrmSurface {
       renderer.toneMapping = NoToneMapping;
       renderer.setClearColor(0x000000, 0);
 
-      surface = new WebgpuVrmSurface(renderer, scene, camera);
+      surface = new WebgpuVrmSurface(renderer, scene, camera, loaded.ditherOffset);
       const created = surface;
       const device = gpuDeviceOf(renderer);
       if (device !== null) {
@@ -239,20 +246,30 @@ class WebgpuVrmSurface implements VrmSurface {
     const offsetY = view?.enabled ? view.offsetY : 0;
     const width = view?.enabled ? view.width : fullWidth;
     const height = view?.enabled ? view.height : fullHeight;
+    const physX = Math.min(
+      this.#width - 1,
+      Math.max(0, Math.floor((px / size.width) * this.#width)),
+    );
+    const physY = Math.min(
+      this.#height - 1,
+      Math.max(0, Math.floor((py / size.height) * this.#height)),
+    );
     this.#probeCamera.setViewOffset(
       fullWidth,
       fullHeight,
-      offsetX + (px / size.width) * width,
-      offsetY + (py / size.height) * height,
-      width / size.width,
-      height / size.height,
+      offsetX + (physX / this.#width) * width,
+      offsetY + (physY / this.#height) * height,
+      width / this.#width,
+      height / this.#height,
     );
     const prev = this.#renderer.getRenderTarget();
     this.#renderer.setRenderTarget(this.#probeTarget);
+    this.#ditherOffset.set(physX, physY);
     try {
       this.#renderer.clear();
       this.#renderer.render(this.#scene, this.#probeCamera);
     } finally {
+      this.#ditherOffset.set(0, 0);
       this.#renderer.setRenderTarget(prev);
     }
     const target = this.#probeTarget;

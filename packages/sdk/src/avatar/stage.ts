@@ -295,9 +295,7 @@ export class AvatarStage {
     const model = this.#model;
     try {
       this.#syncViewport(model);
-      const area = await (model.hitTestAsync
-        ? model.hitTestAsync(clientX, clientY)
-        : model.hitTest(clientX, clientY));
+      const area = await model.hitTest(clientX, clientY);
       return this.#model === model && !this.#disposed ? area : null;
     } catch (error) {
       this.#fail(model, error);

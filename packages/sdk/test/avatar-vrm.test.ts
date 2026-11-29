@@ -1292,7 +1292,7 @@ describe("VrmModel", () => {
     model.dispose();
   });
 
-  test("loads MToonNodeMaterial and wires dithered maskNode on LAPLACE_outfit without flipping transparent", async () => {
+  const mtoonOutfitGlb = (): Uint8Array => {
     const positions = new Float32Array([
       // 0..2: body triangle spanning y=0..1.6
       -0.1, 0, 0, 0.1, 0, 0, 0, 1.6, 0,
@@ -1310,7 +1310,7 @@ describe("VrmModel", () => {
     }));
     const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
 
-    const glb = buildGlb(
+    return buildGlb(
       {
         asset: { version: "2.0" },
         buffers: [{ byteLength: bin.byteLength }],
@@ -1367,13 +1367,33 @@ describe("VrmModel", () => {
               },
             },
           },
+          {
+            name: "VeilMToon",
+            alphaMode: "BLEND",
+            pbrMetallicRoughness: {
+              baseColorFactor: [1, 1, 1, 0.5],
+              baseColorTexture: { index: 0 },
+            },
+            extensions: {
+              VRMC_materials_mtoon: {
+                specVersion: "1.0",
+                shadeColorFactor: [0.6, 0.6, 0.6],
+              },
+            },
+          },
         ],
         meshes: [
           { name: "BodyMesh", primitives: [{ attributes: { POSITION: 0 }, material: 0 }] },
           { name: "CapeMesh", primitives: [{ attributes: { POSITION: 1 }, material: 1 }] },
+          { name: "VeilMesh", primitives: [{ attributes: { POSITION: 1 }, material: 2 }] },
         ],
-        nodes: [...boneNodes, { name: "Body", mesh: 0 }, { name: "Cape", mesh: 1 }],
-        scenes: [{ nodes: [0, boneNodes.length, boneNodes.length + 1] }],
+        nodes: [
+          ...boneNodes,
+          { name: "Body", mesh: 0 },
+          { name: "Cape", mesh: 1 },
+          { name: "Veil", mesh: 2 },
+        ],
+        scenes: [{ nodes: [0, boneNodes.length, boneNodes.length + 1, boneNodes.length + 2] }],
         scene: 0,
         extensionsUsed: ["VRMC_vrm", "VRMC_materials_mtoon", "LAPLACE_outfit"],
         extensions: {
@@ -1397,12 +1417,16 @@ describe("VrmModel", () => {
             },
           },
           LAPLACE_outfit: {
-            expressions: [{ name: "Cape Off", hide: ["Cape"], morphs: [] }],
+            expressions: [{ name: "Cape Off", hide: ["Cape", "Veil"], morphs: [] }],
           },
         },
       },
       bin,
     );
+  };
+
+  test("loads MToonNodeMaterial and wires dithered maskNode on LAPLACE_outfit without flipping transparent", async () => {
+    const glb = mtoonOutfitGlb();
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
@@ -1414,14 +1438,25 @@ describe("VrmModel", () => {
         ).toHaveLength(0);
         const bodyMesh = loaded.partNodes.get("Body") as Mesh;
         const capeMesh = loaded.partNodes.get("Cape") as Mesh;
+        const veilMesh = loaded.partNodes.get("Veil") as Mesh;
         expect(bodyMesh.material).toBeInstanceOf(MToonNodeMaterial);
         expect(capeMesh.material).toBeInstanceOf(MToonNodeMaterial);
+        expect(veilMesh.material).toBeInstanceOf(MToonNodeMaterial);
         const bodyMat = bodyMesh.material as MToonNodeMaterial;
         const capeMat = capeMesh.material as MToonNodeMaterial;
+        const veilMat = veilMesh.material as MToonNodeMaterial;
         expect(capeMat.isNodeMaterial).toBe(true);
         expect(bodyMat.maskNode).toBeNull();
         expect(capeMat.maskNode).not.toBeNull();
         expect(capeMat.transparent).toBe(false);
+        expect(
+          (capeMat.userData as { __eidolonOutfitFade?: { value: number } }).__eidolonOutfitFade
+            ?.value,
+        ).toBe(1);
+        // Already-transparent MToon parts must keep maskNode null so rest opacity=0.5 loses no pixels.
+        expect(veilMat.transparent).toBe(true);
+        expect(veilMat.maskNode).toBeNull();
+        expect(veilMat.opacity).toBeCloseTo(0.5, 5);
 
         const gpu = fakeGpuDevice();
         await adoptSceneTextures(createGpuTextures(gpu.device), loaded.vrm.scene);
@@ -1454,10 +1489,21 @@ describe("VrmModel", () => {
         loaded.vrm.expressionManager!.update();
         expect(capeMat.opacity).toBe(0);
         expect(capeMat.transparent).toBe(false);
+        expect(
+          (capeMat.userData as { __eidolonOutfitFade?: { value: number } }).__eidolonOutfitFade
+            ?.value,
+        ).toBe(0);
+        expect(veilMat.opacity).toBe(0);
+        expect(veilMat.maskNode).toBeNull();
 
         loaded.vrm.expressionManager!.setValue("Cape Off", 0);
         loaded.vrm.expressionManager!.update();
         expect(capeMat.opacity).toBe(1);
+        expect(
+          (capeMat.userData as { __eidolonOutfitFade?: { value: number } }).__eidolonOutfitFade
+            ?.value,
+        ).toBe(1);
+        expect(veilMat.opacity).toBeCloseTo(0.5, 5);
       } finally {
         disposeVrmScene(loaded.vrm.scene, loaded.bitmaps);
       }
@@ -1587,17 +1633,75 @@ describe("VrmModel", () => {
       });
 
       loseDuringCompile = false;
-      const canvasB = Object.assign(fakeCanvas(320, 400), {
-        width: 320,
-        height: 400,
-        style: {},
-      }) as unknown as HTMLCanvasElement;
-      const model = await loadVrmModel(canvasB, TEST_VRM, { forceWebGL: true });
-      canvasB.dispatchEvent(new Event("webglcontextlost"));
-      expect(() => model.draw(1, { zoom: 1, x: 0, y: 0 })).toThrowError(
-        expect.objectContaining({ name: "AvatarError", code: "lost" }),
-      );
-      model.dispose();
+      const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
+      const getTargetSpy = vi
+        .spyOn(WebGPURenderer.prototype, "getRenderTarget")
+        .mockReturnValue(null);
+      const setTargetSpy = vi
+        .spyOn(WebGPURenderer.prototype, "setRenderTarget")
+        .mockImplementation(() => {});
+      const clearBufferSpy = vi
+        .spyOn(WebGPURenderer.prototype, "clear")
+        .mockImplementation(() => {});
+      const seenDitherOffsets: [number, number][] = [];
+      const renderSpy = vi.spyOn(WebGPURenderer.prototype, "render").mockImplementation(() => {});
+      const readPixelsSpy = vi
+        .spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync")
+        .mockResolvedValue(new Uint8Array([0, 0, 0, 200]));
+      try {
+        const canvasB = Object.assign(fakeCanvas(320, 400), {
+          width: 320,
+          height: 400,
+          style: {},
+        }) as unknown as HTMLCanvasElement;
+        const model = await loadVrmModel(canvasB, mtoonOutfitGlb(), { forceWebGL: true });
+        const findVec2InNode = (
+          node: unknown,
+          seen = new Set<unknown>(),
+        ): { x: number; y: number } | null => {
+          if (typeof node !== "object" || node === null || seen.has(node)) return null;
+          seen.add(node);
+          if ("isVector2" in node && node.isVector2 === true) {
+            return node as unknown as { x: number; y: number };
+          }
+          for (const val of Object.values(node)) {
+            const hit = findVec2InNode(val, seen);
+            if (hit !== null) return hit;
+          }
+          return null;
+        };
+        renderSpy.mockImplementation((scene) => {
+          scene.traverse((obj) => {
+            if (!(obj instanceof Mesh)) return;
+            const vec = findVec2InNode((obj.material as MToonNodeMaterial).maskNode);
+            if (vec && seenDitherOffsets.length < 4) {
+              seenDitherOffsets.push([vec.x, vec.y]);
+            }
+          });
+        });
+        model.draw(2, { zoom: 1, x: 0, y: 0 });
+        expect(seenDitherOffsets[0]).toEqual([0, 0]);
+        seenDitherOffsets.length = 0;
+        expect(await model.alphaAt(123, 45)).toBeCloseTo(200 / 255, 5);
+        // At DPR=2 (640x800 physical), CSS (123, 45) maps to physical pixel (246, 90) during the 1x1 probe.
+        expect(seenDitherOffsets[0]).toEqual([246, 90]);
+        seenDitherOffsets.length = 0;
+        model.draw(2, { zoom: 1, x: 0, y: 0 });
+        expect(seenDitherOffsets[0]).toEqual([0, 0]);
+
+        canvasB.dispatchEvent(new Event("webglcontextlost"));
+        expect(() => model.draw(1, { zoom: 1, x: 0, y: 0 })).toThrowError(
+          expect.objectContaining({ name: "AvatarError", code: "lost" }),
+        );
+        model.dispose();
+      } finally {
+        setSizeSpy.mockRestore();
+        getTargetSpy.mockRestore();
+        setTargetSpy.mockRestore();
+        clearBufferSpy.mockRestore();
+        renderSpy.mockRestore();
+        readPixelsSpy.mockRestore();
+      }
     } finally {
       initSpy.mockRestore();
       clearSpy.mockRestore();

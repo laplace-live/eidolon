@@ -304,9 +304,10 @@ call's turns. The local app's Studio previews a persona's models with it.
   advances her clips and idle behaviors (`advance`), names the parameters a role such as `AngleX`
   moves (`roleParameters`), holds parameters over its clips, expressions and outfit (`hold`,
   each `ParameterHold` moving one from what the layers below give it toward a value by a weight, a
-  later hold over an earlier one), reads synchronous or async pixel alpha (`alphaAt`:
-  `number | Promise<number>`), and for `OffscreenCanvas` / worker adapters accepts a CSS viewport
-  (`setViewport`), async hit tests (`hitTestAsync`), and async trap listeners (`onTrap`).
+  later hold over an earlier one), runs synchronous or async hit tests (`hitTest`:
+  `string | null | Promise<string | null>`) and pixel alpha reads (`alphaAt`:
+  `number | Promise<number>`), and accepts an explicit CSS viewport (`setViewport`) and async trap
+  listeners (`onTrap`).
 - **Errors** are `AvatarError`s with a `code`: `runtime` (the runtime, decoder, `Worker` or
   `OffscreenCanvas` wasn't available or didn't load), `rig`
   (the file isn't a `.p2lrt` or `.vrm` it reads, with the check's reason), `webgl` (no WebGL 1 for
@@ -355,8 +356,8 @@ real audio time.
   itself, and leaves out every clip (idle, talking and gestures), the stage's own nods and shakes,
   and the wandering eyes.
 - **Hit tests, alpha reads and errors:** `hitTest(clientX, clientY)` resolves
-  (`Promise<string | null>`) to the hit area under a page point (`model.hitTestAsync` for worker
-  models, else `model.hitTest`; `null` without a model), and `alphaAt(clientX, clientY)` resolves
+  (`Promise<string | null>`) to the hit area under a page point (`await model.hitTest`; `null`
+  without a model), and `alphaAt(clientX, clientY)` resolves
   (`Promise<number>`) to the drawn alpha under a page point after the next draw. A model that
   throws, traps in its worker (`onTrap`), or loses its GPU context is disposed and reported to
   `onError` once, so the page can show her picture instead; `dispose()` also terminates any

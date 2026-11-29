@@ -139,13 +139,11 @@ export interface AvatarModel {
   hold(holds: readonly ParameterHold[]): void;
   /** A hit area's bounds, or with none every mesh drawn, at the last update; null for nothing. */
   bounds(area?: string | null): Bounds | null;
-  /** Sets the CSS viewport size when the canvas has no layout box of its own. */
+  /** Sets the CSS viewport size the model draws at, overriding the canvas's own layout box while set. */
   setViewport?(width: number, height: number): void;
   update(dt: number): void;
   draw(pixelRatio: number, view: View): void;
-  hitTest(clientX: number, clientY: number): string | null;
-  /** Hits an area asynchronously when the model lives in a worker. */
-  hitTestAsync?(clientX: number, clientY: number): Promise<string | null>;
+  hitTest(clientX: number, clientY: number): string | null | Promise<string | null>;
   /** The drawn alpha, 0..1, at a point of the page, read right after a draw. */
   alphaAt(clientX: number, clientY: number): number | Promise<number>;
   /** Subscribes to asynchronous worker or GPU failures. */

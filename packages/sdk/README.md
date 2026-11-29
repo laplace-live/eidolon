@@ -21,8 +21,9 @@ OffscreenCanvas`). `.p2lrt` uses WebGL 1; `.vrm` uses `WebGPURenderer` (`three/w
 automatic WebGL 2 fallback and a `forceWebGL` escape hatch) and `MToonNodeMaterial`
 (`@pixiv/three-vrm/nodes`), `renderer.compileAsync` shader warm-up, 2 MiB strip-chunked WebGPU
 texture uploads that close `ImageBitmap`s immediately, dithered `maskNode` `LAPLACE_outfit` fades,
-and a lazy 1×1 `RenderTarget` + `readRenderTargetPixelsAsync` for `alphaAt` (`AvatarModel.alphaAt`
-returns `number | Promise<number>`, and `AvatarStage.hitTest(clientX, clientY)` resolves to
+and a lazy 1×1 `RenderTarget` + `readRenderTargetPixelsAsync` for `alphaAt` (`AvatarModel.hitTest`
+returns `string | null | Promise<string | null>`, `AvatarModel.alphaAt` returns
+`number | Promise<number>`, and `AvatarStage.hitTest(clientX, clientY)` resolves to
 `Promise<string | null>`). The page's CSP must allow `'wasm-unsafe-eval'` in `script-src` and
 `'self'` in `worker-src` (plus `blob:` for Draco-compressed VRM meshes). Bundlers that resolve
 `new URL("…", import.meta.url)` (Vite, webpack 5) ship `worker-entry.js`, PSD2Live's runtime and
