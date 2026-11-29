@@ -1386,6 +1386,7 @@ export class ChatRunner {
     const known = personaIds();
     const present = (await this.participants(due.chat)).filter((p) => known.includes(p));
     if (this.#closed) return;
+    const before = chat.lastSeq ?? (await this.store.summary(due.chat)).lastSeq;
     const fired = await this.followUps.claim(due, present);
     if (fired.length === 0) return;
     if (this.#closed) {
@@ -1396,10 +1397,22 @@ export class ChatRunner {
     const nudge = followUpNudge(fired, this.followUps.now(), timeZone);
     const reply = this.#speak(due.chat, chat, due.persona, { nudge });
     const ended = reply.live.ended.then(async () => {
-      if (reply.writing) return;
-      // A stop is the owner's: that one stays told.
-      if (reply.stopping === "yield" || this.#closed || chat.call !== null) {
-        await this.followUps.release(fired);
+      // A stop is the owner's: those stay told.
+      if (!(reply.stopping === "yield" || this.#closed || chat.call !== null)) return;
+      try {
+        const { events } = await this.store.read(due.chat, { afterSeq: before });
+        const told = events.some(
+          (event) =>
+            event.type === "message" &&
+            event.speaker.kind === "persona" &&
+            event.speaker.id === due.persona,
+        );
+        if (!told) await this.followUps.release(fired);
+      } catch (error) {
+        // A chat deleted meanwhile drops them anyway.
+        logger.warning(
+          `[chat] Her follow-ups in ${due.chat} weren't put back: ${errorText(error)}`,
+        );
       }
     });
     this.#claiming.add(ended);
