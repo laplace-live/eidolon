@@ -1,5 +1,11 @@
 # laplace-eidolon
 
+## 0.26.0
+
+### Minor Changes
+
+- fa948c9: Support VRM 3D character models in Appearance, calls, and Companion
+
 ## 0.25.0
 
 ### Minor Changes
