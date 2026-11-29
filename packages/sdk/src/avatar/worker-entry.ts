@@ -1,7 +1,8 @@
 // Dedicated OffscreenCanvas worker driving a 2D (.p2lrt) or 3D (.vrm) AvatarModel off the main thread.
 import type { Bounds } from "./framing.ts";
 import { AvatarError, type AvatarModel, avatarErrorOf, isPsd2liveHeader } from "./model.ts";
-import { loadPsd2liveModel } from "./psd2live/model.ts";
+import { instantiatePsd2liveModel } from "./psd2live/model.ts";
+import { compilePsd2liveRuntime } from "./psd2live/runtime.ts";
 import { isVrmHeader } from "./vrm/inspect.ts";
 import type { MainToStageWorker, StageAlphaRead, StageWorkerToMain } from "./worker-protocol.ts";
 
@@ -77,10 +78,11 @@ async function loadModelOnSurface(
   msg: Extract<MainToStageWorker, { type: "load" }>,
 ): Promise<AvatarModel> {
   if (isPsd2liveHeader(msg.bytes)) {
-    return loadPsd2liveModel(surface, msg.bytes, {
-      runtime: msg.psd2liveRuntime,
-      seed: msg.seed,
-    });
+    if (msg.psd2liveRuntime !== undefined && !(msg.psd2liveRuntime instanceof WebAssembly.Module)) {
+      throw new AvatarError("runtime", "Expected compiled PSD2Live WebAssembly.Module");
+    }
+    const module = msg.psd2liveRuntime ?? (await compilePsd2liveRuntime());
+    return instantiatePsd2liveModel(surface, msg.bytes, module, msg.seed);
   }
   if (isVrmHeader(msg.bytes)) {
     let vrmMod: typeof import("./vrm/model.ts");

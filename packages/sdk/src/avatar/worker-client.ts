@@ -12,7 +12,7 @@ import {
   type ParameterHold,
   type ViewportSize,
 } from "./model.ts";
-import { type Psd2liveRuntimeSource, psd2liveRuntimeUrl } from "./psd2live/runtime.ts";
+import { compilePsd2liveRuntime, type Psd2liveRuntimeSource } from "./psd2live/runtime.ts";
 import type {
   MainToStageWorker,
   StageAlphaRead,
@@ -58,19 +58,10 @@ function resolvePageUrl(source: string): string {
   return source;
 }
 
-function serializeRuntime(
+function resolveRuntimeSource(
   source: Psd2liveRuntimeSource | undefined,
-): WebAssembly.Module | ArrayBuffer | string {
-  if (source === undefined) return psd2liveRuntimeUrl().href;
-  if (source instanceof URL) return source.href;
-  if (typeof source === "string") return resolvePageUrl(source);
-  if (source instanceof WebAssembly.Module) return source;
-  if (ArrayBuffer.isView(source)) {
-    const copy = new Uint8Array(source.byteLength);
-    copy.set(new Uint8Array(source.buffer, source.byteOffset, source.byteLength));
-    return copy.buffer;
-  }
-  return source.slice(0);
+): Psd2liveRuntimeSource | undefined {
+  return typeof source === "string" ? resolvePageUrl(source) : source;
 }
 
 interface StagedMutations {
@@ -537,33 +528,52 @@ class CanvasWorkerHost {
     this.activeLoadId = id;
     this.#resetActive("Model load was superseded");
 
-    const psd2liveRuntime = isPsd2liveHeader(bytes) ? serializeRuntime(o.runtime) : undefined;
     // Copy caller bytes so shared caches (e.g. React Query ArrayBuffer) are never detached by transfer.
     const payload = new Uint8Array(bytes.byteLength);
     payload.set(bytes);
     const viewport = measureCanvasViewport(this.canvas);
+    const isPsd2live = isPsd2liveHeader(payload);
+    const runtimeSource = isPsd2live ? resolveRuntimeSource(o.runtime) : undefined;
 
     return new Promise<AvatarModel>((resolve, reject) => {
       this.pendingLoads.set(id, { resolve, reject });
-      const msg: MainToStageWorker = {
-        type: "load",
-        id,
-        bytes: payload,
-        ...(o.seed !== undefined ? { seed: o.seed } : {}),
-        ...(psd2liveRuntime !== undefined ? { psd2liveRuntime } : {}),
-        ...(o.forceWebGL !== undefined ? { forceWebGL: o.forceWebGL } : {}),
-        viewport,
+      const postLoad = (psd2liveRuntime: WebAssembly.Module | undefined): void => {
+        const msg: MainToStageWorker = {
+          type: "load",
+          id,
+          bytes: payload,
+          ...(o.seed !== undefined ? { seed: o.seed } : {}),
+          ...(psd2liveRuntime !== undefined ? { psd2liveRuntime } : {}),
+          ...(o.forceWebGL !== undefined ? { forceWebGL: o.forceWebGL } : {}),
+          viewport,
+        };
+        try {
+          this.post(msg, [payload.buffer]);
+        } catch (error) {
+          if (!this.pendingLoads.delete(id)) return;
+          reject(avatarErrorOf(error, "runtime"));
+        }
       };
-      const transfer: Transferable[] =
-        psd2liveRuntime instanceof ArrayBuffer
-          ? [payload.buffer, psd2liveRuntime]
-          : [payload.buffer];
-      try {
-        this.post(msg, transfer);
-      } catch (error) {
-        this.pendingLoads.delete(id);
-        reject(avatarErrorOf(error, "runtime"));
+
+      if (!isPsd2live) {
+        postLoad(undefined);
+        return;
       }
+      if (runtimeSource instanceof WebAssembly.Module) {
+        postLoad(runtimeSource);
+        return;
+      }
+      // Compile on the main thread so pages share one cached WebAssembly.Module across stage workers.
+      void compilePsd2liveRuntime(runtimeSource).then(
+        (mod) => {
+          if (this.terminated || this.activeLoadId !== id || !this.pendingLoads.has(id)) return;
+          postLoad(mod);
+        },
+        (error) => {
+          if (!this.pendingLoads.delete(id)) return;
+          reject(avatarErrorOf(error, "runtime"));
+        },
+      );
     });
   }
 
