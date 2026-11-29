@@ -5,8 +5,8 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, rmSync, type Stats, statSync } from "node:fs";
 import { join } from "node:path";
-import { isPlainObject } from "./py.ts";
-import { parseUiJson, readUiFile, removeUiFile, uiDir, writeUiFile } from "./ui.ts";
+import { errorText, isPlainObject } from "./py.ts";
+import { parseUiJson, readUiJson, removeUiFile, type UiRead, uiDir, writeUiFile } from "./ui.ts";
 
 /** Each mod's folder, and the types it is written against. */
 export const MODS_DIR = "mods";
@@ -58,7 +58,7 @@ export interface ModsFile {
 export const EMPTY_MODS: ModsFile = { on: [] };
 
 /** mods.json's text read as the mods it turns on, or every reason it doesn't check out. */
-export function parseMods(text: string): { mods: ModsFile } | { problem: string } {
+export function parseMods(text: string): { value: ModsFile } | { problem: string } {
   const json = parseUiJson(MODS_FILE, text);
   if ("problem" in json) return json;
   const value = json.value;
@@ -81,23 +81,12 @@ export function parseMods(text: string): { mods: ModsFile } | { problem: string 
       } else on.push(name);
     }
   }
-  return problems.length === 0 ? { mods: { on } } : { problem: problems.join("\n") };
-}
-
-export interface ModsRead {
-  /** Null without a mods.json, and while it doesn't check out. */
-  readonly mods: ModsFile | null;
-  /** Why mods.json doesn't check out, one reason to a line; null when it does or is missing. */
-  readonly problem: string | null;
+  return problems.length === 0 ? { value: { on } } : { problem: problems.join("\n") };
 }
 
 /** The folder's mods.json, read whole. */
-export function readMods(dir: string = uiDir()): ModsRead {
-  const read = readUiFile(dir, MODS_FILE);
-  if ("problem" in read) return { mods: null, problem: read.problem };
-  if (read.text === null) return { mods: null, problem: null };
-  const parsed = parseMods(read.text);
-  return "mods" in parsed ? { mods: parsed.mods, problem: null } : { mods: null, ...parsed };
+export function readMods(dir: string = uiDir()): UiRead<ModsFile> {
+  return readUiJson(dir, MODS_FILE, parseMods);
 }
 
 export function modsText(mods: ModsFile): string {
@@ -128,7 +117,7 @@ export interface ModOriginFound extends ModOrigin {
 }
 
 /** The shape `--from` takes, for whoever passes it another. */
-export const MOD_FROM_SHAPE = "https://github.com/<owner>/<repo>/tree/<commit>/<folder>";
+const MOD_FROM_SHAPE = "https://github.com/<owner>/<repo>/tree/<commit>/<folder>";
 const MAX_FROM_CHARS = 1000;
 // An owner is letters, digits and hyphens; a repository letters, digits, dots, hyphens and
 // underscores; the ref and each folder anything a URL's path segment holds.
@@ -200,7 +189,8 @@ export function readModSource(
   name: string,
   dir: string = uiDir(),
 ): { readonly source: string; readonly hash: string } | { readonly problem: string } {
-  if (!isModName(name)) return { problem: modNameProblem(name) as string };
+  const problem = modNameProblem(name);
+  if (problem !== null) return { problem };
   const path = join(modsDir(dir), name, MOD_MAIN);
   try {
     const stat = statSync(path);
@@ -214,7 +204,7 @@ export function readModSource(
     if ((error as { code?: unknown }).code === "ENOENT") {
       return { problem: `there is no ${MODS_DIR}/${name}/${MOD_MAIN}` };
     }
-    return { problem: `${name}/${MOD_MAIN} can't be read: ${(error as Error).message}` };
+    return { problem: `${name}/${MOD_MAIN} can't be read: ${errorText(error)}` };
   }
 }
 
@@ -289,6 +279,23 @@ export function modFound(name: string, dir: string = uiDir()): ModFound {
     : { name, hash: read.hash, size: Buffer.byteLength(read.source), problem: null, error, origin };
 }
 
+/** A mod as `eidolon mod` and the app list it, and whether mods.json turns it on. */
+export interface ModListed extends ModFound {
+  readonly on: boolean;
+}
+
+/** Every mod: those `on` names first, in its order, which they load in, then the rest by name. */
+export function listMods(on: readonly string[], dir: string = uiDir()): ModListed[] {
+  const found = findMods(dir);
+  return [
+    ...on.map((name) => ({
+      ...(found.find((mod) => mod.name === name) ?? modFound(name, dir)),
+      on: true,
+    })),
+    ...found.filter((mod) => !on.includes(mod.name)).map((mod) => ({ ...mod, on: false })),
+  ];
+}
+
 /**
  * Writes where `name`'s main.js came from: `origin`, with the hash of the main.js it had there, so
  * a main.js changed here since shows as changed.
@@ -301,16 +308,6 @@ export function writeModOrigin(
 ): void {
   const text = `${JSON.stringify({ from: origin.url, sha256 }, null, 2)}\n`;
   writeUiFile(join(modsDir(dir), name), MOD_ORIGIN, text);
-}
-
-/** Writes what a page found wrong with `name`'s main.js, the one `hash` names. */
-export function writeModError(
-  name: string,
-  hash: string,
-  message: string,
-  dir: string = uiDir(),
-): void {
-  writeUiFile(join(modsDir(dir), name), MOD_ERROR, modErrorText(message, hash));
 }
 
 /** Writes `source` as `name`'s main.js, making its folder. */

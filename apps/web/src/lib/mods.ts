@@ -20,7 +20,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import { send, type UiMod } from "@/lib/api";
+import { call, send, type UiMod } from "@/lib/api";
 
 /** What a mod's part ids, page and section, may be: its path segment. */
 const PART_ID = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
@@ -123,6 +123,12 @@ let host: ModHost = {
 };
 /** What this page last told the server about each mod's main.js, so it says each thing once. */
 const reported = new Map<string, string>();
+/**
+ * What syncMods last took, as JSON. The stream sends the same list again at each save of theme.json
+ * or layout.json, and after Settings has applied its switch's answer: that changes and renders
+ * nothing.
+ */
+let synced: string | null = null;
 
 export function subscribeMods(listener: () => void): () => void {
   listeners.add(listener);
@@ -163,23 +169,6 @@ export function describeError(error: unknown): string {
   const own = frames.filter((line) => line.includes("eidolon-mod://"));
   const stack = (own.length > 0 ? own : frames).slice(0, 6).join("\n");
   return (stack ? `${head}\n${stack}` : head).slice(0, MAX_REPORT_CHARS);
-}
-
-/**
- * Tells the server what went wrong with `name`'s main.js at `hash`, once for each thing to say: its
- * main.error keeps it until main.js is saved again.
- */
-export function reportModError(name: string, hash: string, message: string): void {
-  const key = `${name}@${hash}`;
-  if (reported.get(key) === message) return;
-  reported.set(key, message);
-  void send("PUT /api/local/ui/mods/:name/error", {
-    params: { name },
-    body: { hash, message },
-  }).catch(() => {
-    // A page that can't reach the server shows the error itself; main.error waits for the next.
-    reported.delete(key);
-  });
 }
 
 function stopRunning(mod: Running): void {
@@ -356,13 +345,24 @@ async function load(name: string, hash: string): Promise<void> {
   }
 }
 
-/** Says `name` failed at `hash`: to the console, the server, and the viewer once. */
+/**
+ * Says `name` failed at `hash`: to the console, then once for each thing to say, to the server,
+ * whose main.error keeps it until main.js is saved again, and the viewer.
+ */
 export function failed(name: string, hash: string, error: unknown): void {
   const message = describeError(error);
   console.error(`The mod ${name} failed`, error);
-  const told = reported.get(`${name}@${hash}`) === message;
-  reportModError(name, hash, message);
-  if (!told) host.failed(name, message);
+  const key = `${name}@${hash}`;
+  if (reported.get(key) === message) return;
+  reported.set(key, message);
+  void call("PUT /api/local/ui/mods/:name/error", {
+    params: { name },
+    body: { hash, message },
+  }).catch(() => {
+    // A page that can't reach the server shows the error itself; main.error waits for the next.
+    reported.delete(key);
+  });
+  host.failed(name, message);
 }
 
 /** Sets what mods get from the app: its version, and how it navigates and says one failed. */
@@ -376,6 +376,9 @@ export function setModHost(next: ModHost): void {
  * again stops, then runs anew.
  */
 export function syncMods(mods: readonly UiMod[], problem: string | null, run: boolean): void {
+  const key = JSON.stringify([mods, problem, run]);
+  if (key === synced) return;
+  synced = key;
   listed = mods;
   listProblem = problem;
   const on = run ? mods.filter((mod) => mod.on && mod.hash !== null) : [];
@@ -404,6 +407,7 @@ export function syncMods(mods: readonly UiMod[], problem: string | null, run: bo
 
 /** Stops every mod: the page's own, as it leaves. */
 export function stopMods(): void {
+  synced = null;
   wanted.clear();
   settled.clear();
   for (const mod of running.values()) stopRunning(mod);

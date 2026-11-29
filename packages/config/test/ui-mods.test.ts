@@ -9,6 +9,7 @@ import {
   isModName,
   MAX_MOD_BYTES,
   type ModOrigin,
+  modErrorText,
   modFound,
   modHash,
   modOriginText,
@@ -22,7 +23,6 @@ import {
   readMods,
   removeMod,
   sameModFolder,
-  writeModError,
   writeModOrigin,
   writeModSource,
   writeMods,
@@ -40,6 +40,10 @@ afterEach(() => {
 
 const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
+/** `name`'s main.error, as the local server writes it when a page reports one. */
+const writeModError = (name: string, hash: string, message: string) =>
+  writeFileSync(join(dir, "mods", name, "main.error"), modErrorText(message, hash));
+
 describe("names", () => {
   test.each(["clock", "a", "my-mod-2", "0", `a${"b".repeat(38)}c`])("takes %s", (name) => {
     expect(isModName(name)).toBe(true);
@@ -55,9 +59,9 @@ describe("names", () => {
 
 describe("parseMods", () => {
   test("reads the mods it turns on, in their order", () => {
-    expect(parseMods('{"on": ["notes", "clock"]}')).toEqual({ mods: { on: ["notes", "clock"] } });
-    expect(parseMods("{}")).toEqual({ mods: EMPTY_MODS });
-    expect(parseMods('\uFEFF{"on": []}')).toEqual({ mods: EMPTY_MODS });
+    expect(parseMods('{"on": ["notes", "clock"]}')).toEqual({ value: { on: ["notes", "clock"] } });
+    expect(parseMods("{}")).toEqual({ value: EMPTY_MODS });
+    expect(parseMods('\uFEFF{"on": []}')).toEqual({ value: EMPTY_MODS });
   });
 
   test("names every reason it doesn't check out, one to a line", () => {
@@ -81,9 +85,9 @@ describe("parseMods", () => {
   test("is written as one line, and none at all once it turns nothing on", () => {
     expect(modsText({ on: ["clock"] })).toBe('{"on":["clock"]}\n');
     writeMods({ on: ["clock"] }, dir);
-    expect(readMods(dir)).toEqual({ mods: { on: ["clock"] }, problem: null });
+    expect(readMods(dir)).toEqual({ value: { on: ["clock"] }, problem: null });
     writeMods(EMPTY_MODS, dir);
-    expect(readMods(dir)).toEqual({ mods: null, problem: null });
+    expect(readMods(dir)).toEqual({ value: null, problem: null });
   });
 });
 
@@ -91,12 +95,7 @@ describe("the mods folder", () => {
   test("finds each folder a mod can be named after, with its main.js's hash and error", () => {
     writeModSource("clock", "export default () => {};\n", dir);
     writeModSource("notes", "export default 1;\n", dir);
-    writeModError(
-      "notes",
-      hashOf("export default 1;\n"),
-      "TypeError: setup is not a function",
-      dir,
-    );
+    writeModError("notes", hashOf("export default 1;\n"), "TypeError: setup is not a function");
     mkdirSync(join(dir, "mods", "empty"), { recursive: true });
     mkdirSync(join(dir, "mods", "Upper"), { recursive: true });
     writeFileSync(join(dir, "mods", "eidolon.d.ts"), "// types\n");
@@ -148,7 +147,7 @@ describe("the mods folder", () => {
 
   test("an error is about the main.js it names: one saved since starts with none", () => {
     writeModSource("clock", "export default 1;\n", dir);
-    writeModError("clock", hashOf("export default 1;\n"), "x".repeat(5000), dir);
+    writeModError("clock", hashOf("export default 1;\n"), "x".repeat(5000));
     expect(modFound("clock", dir).error).toHaveLength(4000);
     expect(readFileSync(join(dir, "mods", "clock", "main.error"), "utf8")).toBe(
       `${"x".repeat(4000)}\nmain.js sha256:${hashOf("export default 1;\n")}\n`,
@@ -165,7 +164,7 @@ describe("the mods folder", () => {
 
   test("removes a mod's folder, and nothing it can't name", () => {
     writeModSource("clock", "export default 1;\n", dir);
-    writeModError("clock", hashOf("export default 1;\n"), "oops", dir);
+    writeModError("clock", hashOf("export default 1;\n"), "oops");
     expect(removeMod("clock", dir)).toBe(true);
     expect(findMods(dir)).toEqual([]);
     expect(removeMod("clock", dir)).toBe(false);

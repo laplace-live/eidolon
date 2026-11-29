@@ -5,10 +5,11 @@
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { errorText, logger } from "@eidolon/config";
-import { uiDir } from "@eidolon/config/ui";
+import { type UiRead, uiDir } from "@eidolon/config/ui";
 import { LAYOUT_ERROR_FILE, LAYOUT_FILE, layoutGuide, readLayout } from "@eidolon/config/ui-layout";
 import {
   findMods,
+  listMods,
   MAX_MOD_ERROR_CHARS,
   MOD_ERROR,
   MOD_MAIN,
@@ -67,30 +68,28 @@ function signature(path: string): string | null {
   }
 }
 
-interface FileRead<T> {
-  readonly value: T | null;
-  readonly problem: string | null;
-}
-
 /** One of the folder's files, and the error file the server keeps beside it. */
 class UiFile<T> {
   readonly path: string;
   readonly #errorPath: string;
-  readonly #read: () => FileRead<T>;
+  readonly #read: () => UiRead<T>;
+  /** What the file set when it last checked out. */
+  #value: T | null = null;
   /** What this server last left in the error file; undefined until it has written or removed it. */
   #error: string | null | undefined;
 
-  constructor(dir: string, name: string, errorName: string, read: () => FileRead<T>) {
+  constructor(dir: string, name: string, errorName: string, read: () => UiRead<T>) {
     this.path = join(dir, name);
     this.#errorPath = join(dir, errorName);
     this.#read = read;
   }
 
-  /** The file read again: what it sets, or `last` while it doesn't check out, and why it doesn't. */
-  refresh(last: T | null): FileRead<T> {
+  /** The file read again: what it sets, or what it last set while it doesn't check out, and why. */
+  refresh(): UiRead<T> {
     const read = this.#read();
     this.#writeError(read.problem);
-    return { value: read.problem === null ? read.value : last, problem: read.problem };
+    if (read.problem === null) this.#value = read.value;
+    return { value: this.#value, problem: read.problem };
   }
 
   #writeError(problem: string | null): void {
@@ -121,8 +120,6 @@ export class UiFolder {
     mods: [],
     modsProblem: null,
   };
-  /** mods.json as it last checked out. */
-  #on: ModsFile | null = null;
   /** The files' signatures as the last read found them. */
   #read: string | undefined;
   readonly #listeners = new Set<(state: UiState) => void>();
@@ -131,18 +128,9 @@ export class UiFolder {
 
   constructor(dir: string = uiDir()) {
     this.dir = dir;
-    this.#theme = new UiFile(dir, THEME_FILE, THEME_ERROR_FILE, () => {
-      const read = readTheme(dir);
-      return { value: read.theme, problem: read.problem };
-    });
-    this.#layout = new UiFile(dir, LAYOUT_FILE, LAYOUT_ERROR_FILE, () => {
-      const read = readLayout(dir);
-      return { value: read.layout, problem: read.problem };
-    });
-    this.#mods = new UiFile(dir, MODS_FILE, MODS_ERROR_FILE, () => {
-      const read = readMods(dir);
-      return { value: read.mods, problem: read.problem };
-    });
+    this.#theme = new UiFile(dir, THEME_FILE, THEME_ERROR_FILE, () => readTheme(dir));
+    this.#layout = new UiFile(dir, LAYOUT_FILE, LAYOUT_ERROR_FILE, () => readLayout(dir));
+    this.#mods = new UiFile(dir, MODS_FILE, MODS_ERROR_FILE, () => readMods(dir));
   }
 
   /** Writes the folder's guide and mods' types for this version, reads its files, follows them. */
@@ -196,10 +184,9 @@ export class UiFolder {
   refresh(): UiState {
     // Taken before the reads: a save landing during them shows as a change at the next poll.
     this.#read = this.#signature();
-    const theme = this.#theme.refresh(this.#state.theme);
-    const layout = this.#layout.refresh(this.#state.layout);
-    const mods = this.#mods.refresh(this.#on);
-    this.#on = mods.value;
+    const theme = this.#theme.refresh();
+    const layout = this.#layout.refresh();
+    const mods = this.#mods.refresh();
     const next: UiState = {
       theme: theme.value,
       themeProblem: theme.problem,
@@ -217,26 +204,20 @@ export class UiFolder {
 
   /** Every mod: those `on` names first, in its order, then the rest of the folder's by name. */
   #modList(on: readonly string[]): UiMod[] {
-    const found = findMods(this.dir);
-    for (const mod of found) {
+    const mods = listMods(on, this.dir);
+    for (const mod of mods) {
       // A main.error about a main.js saved since says nothing now, to the app or an agent.
       const path = join(modsDir(this.dir), mod.name, MOD_ERROR);
       if (mod.error === null && signature(path) !== null) rmSync(path, { force: true });
     }
-    const wire = (mod: ReturnType<typeof modFound>, isOn: boolean): UiMod => ({
-      name: mod.name,
-      on: isOn,
-      hash: mod.hash,
-      problem: mod.problem,
-      error: mod.error,
-      origin: mod.origin,
-    });
-    return [
-      ...on.map((name) =>
-        wire(found.find((mod) => mod.name === name) ?? modFound(name, this.dir), true),
-      ),
-      ...found.filter((mod) => !on.includes(mod.name)).map((mod) => wire(mod, false)),
-    ];
+    return mods.map(({ name, on, hash, problem, error, origin }) => ({
+      name,
+      on,
+      hash,
+      problem,
+      error,
+      origin,
+    }));
   }
 
   /** `name`'s main.js as a page loads it, or null without one it can. */
@@ -253,9 +234,7 @@ export class UiFolder {
   reportModError(name: string, hash: string, message: string): UiState {
     const mod = modFound(name, this.dir);
     const text = message.trim().slice(0, MAX_MOD_ERROR_CHARS);
-    if (mod.hash === null || mod.hash !== hash || text === "" || mod.error === text) {
-      return this.#state;
-    }
+    if (mod.hash !== hash || text === "" || mod.error === text) return this.#state;
     writeDataFile(join(modsDir(this.dir), name, MOD_ERROR), modErrorText(text, hash));
     return this.refresh();
   }
@@ -265,7 +244,7 @@ export class UiFolder {
     const read = readMods(this.dir);
     if (read.problem !== null) return "invalid-mods";
     if (on && !findMods(this.dir).some((mod) => mod.name === name)) return "unknown-mod";
-    const list = read.mods?.on ?? [];
+    const list = read.value?.on ?? [];
     if (list.includes(name) !== on) {
       const next = on ? [...list, name] : list.filter((each) => each !== name);
       if (next.length === 0) rmSync(this.#mods.path, { force: true });

@@ -5,9 +5,11 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { uiDir } from "@eidolon/config/ui";
+import { errorText, jsRuntime } from "@eidolon/config";
 import {
+  EMPTY_MODS,
   findMods,
+  listMods,
   MAX_MOD_BYTES,
   MOD_MAIN,
   MODS_FILE,
@@ -29,8 +31,8 @@ import {
   writeMods,
 } from "@eidolon/config/ui-mods";
 import { ArgparseExit, type ParserSpec, parseArgs, parserError } from "./argparse.ts";
-import { type CommandDeps, printer, reportExit, resolveIo } from "./io.ts";
-import { leftAsItIs, refuse, type UiRun } from "./ui-command.ts";
+import { type CommandDeps, reportExit, resolveIo } from "./io.ts";
+import { editable, refuse, type UiRun, uiRun } from "./ui-command.ts";
 
 const PROG = "laplace-mod";
 const ACTIONS = ["list", "new", "add", "show", "on", "off", "remove"] as const;
@@ -84,10 +86,7 @@ export const MOD_PARSER: ParserSpec = {
 
 /** mods.json's list to change, or null after saying why it can't be changed as it stands. */
 function current(run: UiRun): ModsFile | null {
-  const read = readMods(run.dir);
-  if (read.problem === null) return read.mods ?? { on: [] };
-  leftAsItIs(run, PROG, join(run.dir, MODS_FILE), read.problem, "eidolon mod off --all");
-  return null;
+  return editable(run, PROG, MODS_FILE, readMods(run.dir), EMPTY_MODS, "eidolon mod off --all");
 }
 
 /** Writes `on` as mods.json's list, saying what it turned on or off. */
@@ -109,15 +108,7 @@ function fromText(origin: ModOriginFound): string {
 
 function list(run: UiRun): number {
   const read = readMods(run.dir);
-  const on = read.mods?.on ?? [];
-  const found = findMods(run.dir);
-  const mods = [
-    ...on.map((name) => ({
-      ...(found.find((mod) => mod.name === name) ?? modFound(name, run.dir)),
-      on: true,
-    })),
-    ...found.filter((mod) => !on.includes(mod.name)).map((mod) => ({ ...mod, on: false })),
-  ];
+  const mods = listMods(read.value?.on ?? [], run.dir);
   if (run.json) {
     run.out(JSON.stringify({ folder: modsDir(run.dir), problem: read.problem, mods }, null, 2));
     return read.problem === null ? 0 : 1;
@@ -165,7 +156,7 @@ function create(run: UiRun, names: readonly string[], turnOn: boolean): number {
       `${name} is a mod already: \`eidolon mod add ${name} <file>\` replaces its main.js`,
     ]);
   }
-  const before = turnOn ? current(run) : { on: [] };
+  const before = turnOn ? current(run) : EMPTY_MODS;
   if (before === null) return 1;
   writeModSource(name, modScaffold(name), run.dir);
   const path = join(modsDir(run.dir), name, MOD_MAIN);
@@ -182,13 +173,13 @@ function create(run: UiRun, names: readonly string[], turnOn: boolean): number {
  * Why `source` doesn't parse as an ES module, as Node says it, where and with a caret, or null when
  * it does or Node can't be asked: the page then says what it finds.
  */
-export function syntaxProblem(source: string, file: string): string | null {
-  // The app's own runtime: in the desktop app, Electron, which ELECTRON_RUN_AS_NODE keeps Node.
-  const checked = spawnSync(process.execPath, ["--input-type=module", "--check", "-"], {
-    input: source,
-    encoding: "utf8",
-    timeout: 20_000,
-  });
+function syntaxProblem(source: string, file: string): string | null {
+  const runtime = jsRuntime();
+  const checked = spawnSync(
+    runtime.command,
+    [...runtime.args, "--input-type=module", "--check", "-"],
+    { env: { ...process.env, ...runtime.env }, input: source, encoding: "utf8", timeout: 20_000 },
+  );
   if (checked.error !== undefined || checked.status === 0 || checked.status === null) return null;
   const lines = checked.stderr.split("\n");
   const end = lines.findIndex((line) => /^[A-Za-z]*Error: /.test(line));
@@ -219,7 +210,7 @@ function add(
     if (size > MAX_MOD_BYTES) problems.push(`${file} is over ${MAX_MOD_BYTES / 1024 / 1024} MiB`);
     else source = readFileSync(resolve(file), "utf8");
   } catch (error) {
-    problems.push(`${file} can't be read: ${(error as Error).message}`);
+    problems.push(`${file} can't be read: ${errorText(error)}`);
   }
   const syntax = source === null ? null : syntaxProblem(source, file);
   if (syntax !== null) problems.push(`${file} doesn't parse as a module:\n${syntax}`);
@@ -237,7 +228,7 @@ function add(
     }
   }
   if (problems.length > 0 || source === null) return refuse(run, PROG, problems);
-  const before = turnOn ? current(run) : { on: [] };
+  const before = turnOn ? current(run) : EMPTY_MODS;
   if (before === null) return 1;
   writeModSource(name, source, run.dir);
   if (origin !== null && !("problem" in origin)) {
@@ -250,7 +241,7 @@ function add(
   if (run.json) {
     run.out(JSON.stringify({ path, replaced, on: turnOn, origin: now.origin }, null, 2));
   } else {
-    const isOn = (readMods(run.dir).mods?.on ?? []).includes(name);
+    const isOn = (readMods(run.dir).value?.on ?? []).includes(name);
     run.out(
       `${replaced ? "Replaced" : "Wrote"} ${path}${isOn ? ": the app's open windows run it now." : "."}`,
     );
@@ -277,7 +268,7 @@ function show(run: UiRun, write: (text: string) => void, name: string): number {
       {
         name,
         path: join(modsDir(run.dir), name, MOD_MAIN),
-        on: (readMods(run.dir).mods?.on ?? []).includes(name),
+        on: (readMods(run.dir).value?.on ?? []).includes(name),
         hash: mod.hash,
         origin: mod.origin,
         source: read.source,
@@ -315,7 +306,7 @@ function turnOff(run: UiRun, names: readonly string[], all: boolean): number {
   }
   if (all) {
     // Whatever mods.json holds: the way back from one that doesn't check out.
-    writeMods({ on: [] }, run.dir);
+    writeMods(EMPTY_MODS, run.dir);
     if (run.json) run.out(JSON.stringify({ on: [] }, null, 2));
     else run.out("Every mod is off: the app's open windows stop running them now.");
     return 0;
@@ -372,12 +363,7 @@ export async function modMain(argv: readonly string[], deps: CommandDeps = {}): 
   if (action === "show" && values.length !== 1) return usage("show takes one NAME, such as notes");
   const nameProblem = action === "show" ? modNameProblem(values[0] as string) : null;
   if (nameProblem !== null) return usage(nameProblem);
-  const run: UiRun = {
-    dir: uiDir(),
-    json: Boolean(ns.json),
-    out: printer(io.stdout),
-    err: printer(io.stderr),
-  };
+  const run = uiRun(io, Boolean(ns.json));
   switch (action) {
     case "list":
       return list(run);

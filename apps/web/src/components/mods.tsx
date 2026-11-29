@@ -71,7 +71,7 @@ function PartFailed({ part, error }: { readonly part: ModPart; readonly error: u
 }
 
 /** `part`, rendered apart from the rest of the page; a new version of its mod renders anew. */
-export function ModPartView({ part }: { readonly part: ModPart }) {
+function ModPartView({ part }: { readonly part: ModPart }) {
   return (
     <PartBoundary
       key={`${part.mod}@${part.hash}/${part.id}`}

@@ -2,7 +2,7 @@
 // page follows through ui/live while it shows; a mod's main.js, which a page runs; and what a page
 // found wrong with one, or a mod turned on or off from Settings.
 import { isPlainObject } from "@eidolon/config";
-import { isModName, MAX_MOD_ERROR_CHARS } from "@eidolon/config/ui-mods";
+import { isModName } from "@eidolon/config/ui-mods";
 import { localError, localJson, NO_STORE, ndjsonResponse, readJson } from "../responses.ts";
 import type { LocalRouteSpec } from "../router.ts";
 import { UiFolder } from "../ui.ts";
@@ -18,7 +18,7 @@ export function uiRoutes(ui: UiFolder = new UiFolder()): LocalRouteSpec[] {
     {
       route: "GET /api/local/ui/mods/:name/main.js",
       handler: (_request, { params }) => {
-        const read = isModName(params.name ?? "") ? ui.modSource(params.name as string) : null;
+        const read = ui.modSource(params.name ?? "");
         if (read === null) return localError(404, "unknown-mod", NO_SUCH_MOD);
         return new Response(read.source, {
           headers: {
@@ -68,10 +68,7 @@ export function uiRoutes(ui: UiFolder = new UiFolder()): LocalRouteSpec[] {
         }
         const name = params.name ?? "";
         if (!isModName(name)) return localError(404, "unknown-mod", NO_SUCH_MOD);
-        return localJson(
-          200,
-          ui.reportModError(name, value.hash, value.message.slice(0, MAX_MOD_ERROR_CHARS)),
-        );
+        return localJson(200, ui.reportModError(name, value.hash, value.message));
       },
     },
   ];

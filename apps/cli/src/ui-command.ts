@@ -1,8 +1,10 @@
-// What `eidolon theme` and `eidolon layout` share: an action on one file in the data home's ui
-// folder, show by default, and how each says it wrote nothing.
-import { uiDir } from "@eidolon/config/ui";
+// What `eidolon theme`, `eidolon layout` and `eidolon mod` share: a run over the data home's ui
+// folder, and how each says it wrote nothing; theme and layout also take an action on one file,
+// show by default.
+import { join } from "node:path";
+import { type UiRead, uiDir } from "@eidolon/config/ui";
 import { ArgparseExit, type ParserSpec, parseArgs, parserError } from "./argparse.ts";
-import { type CommandDeps, printer, reportExit, resolveIo } from "./io.ts";
+import { type CliIo, type CommandDeps, printer, reportExit, resolveIo } from "./io.ts";
 
 export interface UiRun {
   /** The data home's ui folder. */
@@ -20,6 +22,11 @@ export interface UiCommand {
   readonly set: (run: UiRun, values: readonly string[]) => number;
   readonly unset: (run: UiRun, values: readonly string[]) => number;
   readonly reset: (run: UiRun) => number;
+}
+
+/** A command's run over the data home's ui folder. */
+export function uiRun(io: CliIo, json: boolean): UiRun {
+  return { dir: uiDir(), json, out: printer(io.stdout), err: printer(io.stderr) };
 }
 
 /** The parser of a command over `[{show,set,unset,reset}] [values ...]` and `--json`. */
@@ -68,12 +75,7 @@ export async function runUiCommand(
       parserError(command.parser, `${action} needs a NAME, such as ${example}`),
     );
   }
-  const run: UiRun = {
-    dir: uiDir(),
-    json: Boolean(ns.json),
-    out: printer(io.stdout),
-    err: printer(io.stderr),
-  };
+  const run = uiRun(io, Boolean(ns.json));
   if (action === "set" || action === "unset") return command[action](run, values);
   return command[action](run);
 }
@@ -85,16 +87,21 @@ export function refuse(run: UiRun, prog: string, problems: readonly string[]): n
   return 2;
 }
 
-/** Says why the file at `path` can't be changed as it stands, and exits 1. */
-export function leftAsItIs(
+/**
+ * What the file `name` sets, `empty` without one, to change: null, for an exit 1, after saying why
+ * it can't be changed as it stands.
+ */
+export function editable<T>(
   run: UiRun,
   prog: string,
-  path: string,
-  problem: string,
+  name: string,
+  read: UiRead<T>,
+  empty: T,
   startOver = `eidolon ${prog.replace(/^laplace-/, "")} reset`,
-): number {
-  run.err(`${prog}: ${path} doesn't check out, so it was left as it is:`);
-  for (const line of problem.split("\n")) run.err(`  ${line}`);
+): T | null {
+  if (read.problem === null) return read.value ?? empty;
+  run.err(`${prog}: ${join(run.dir, name)} doesn't check out, so it was left as it is:`);
+  for (const line of read.problem.split("\n")) run.err(`  ${line}`);
   run.err(`Fix it, or start over with \`${startOver}\`.`);
-  return 1;
+  return null;
 }

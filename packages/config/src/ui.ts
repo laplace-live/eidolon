@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataHome } from "./home.ts";
+import { errorText } from "./py.ts";
 
 /** A hand-written file here is a few dozen lines; anything near this is something else. */
 export const MAX_UI_FILE_BYTES = 64 * 1024;
@@ -28,7 +29,7 @@ export function readUiFile(
     return { text: readFileSync(path, "utf8") };
   } catch (error) {
     if ((error as { code?: unknown }).code === "ENOENT") return { text: null };
-    return { problem: `${name} can't be read: ${(error as Error).message}` };
+    return { problem: `${name} can't be read: ${errorText(error)}` };
   }
 }
 
@@ -40,8 +41,31 @@ export function parseUiJson(
   try {
     return { value: JSON.parse(text.replace(/^\uFEFF/, "")) };
   } catch (error) {
-    return { problem: `${name} is not JSON: ${(error as Error).message}` };
+    return { problem: `${name} is not JSON: ${errorText(error)}` };
   }
+}
+
+/** One of the folder's JSON files, read whole. */
+export interface UiRead<T> {
+  /** What it sets; null without the file, and while it doesn't check out. */
+  readonly value: T | null;
+  /** Why it doesn't check out, one reason to a line; null when it does or is missing. */
+  readonly problem: string | null;
+}
+
+/** `name` in `dir`, read by `parse` as what it sets or every reason it doesn't check out. */
+export function readUiJson<T>(
+  dir: string,
+  name: string,
+  parse: (text: string) => { readonly value: T } | { readonly problem: string },
+): UiRead<T> {
+  const read = readUiFile(dir, name);
+  if ("problem" in read) return { value: null, problem: read.problem };
+  if (read.text === null) return { value: null, problem: null };
+  const parsed = parse(read.text);
+  return "value" in parsed
+    ? { value: parsed.value, problem: null }
+    : { value: null, problem: parsed.problem };
 }
 
 /** Replaces `name` in `dir` with `text`, through a temporary file, so no reader sees half. */
