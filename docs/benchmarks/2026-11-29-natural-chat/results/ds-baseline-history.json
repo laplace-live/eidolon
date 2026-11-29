@@ -1,0 +1,114 @@
+{
+  "label": "ds-baseline-history",
+  "at": "2026-11-29T19:23:58.432Z",
+  "persona": "milky-green",
+  "prompt": "baseline.md",
+  "flat": false,
+  "profile": null,
+  "samples": 3,
+  "models": [
+    "gate: typesafe/jev-1.14-20261014",
+    "mind: deepseek/deepseek-v4.1-flash-1017"
+  ],
+  "costUsd": 0.0058,
+  "unpriced": 0,
+  "dataHome": "scratch",
+  "replies": [
+    {
+      "id": "history-fast-food",
+      "kind": "history",
+      "sample": 0,
+      "viewer": "睡不着",
+      "text": "[压低声音，像在说悄悄话] 都三点多了还睡不着啊，那你闭上眼睛随便听我讲点废话试试，嗯。",
+      "ms": 2772
+    },
+    {
+      "id": "history-fast-food",
+      "kind": "history",
+      "sample": 1,
+      "viewer": "睡不着",
+      "text": "[压低声音，像在说悄悄话] 那就聊一会儿呗，反正我晚上也不困 [chuckling] 嘿嘿，嗯。",
+      "ms": 2825
+    },
+    {
+      "id": "history-fast-food",
+      "kind": "history",
+      "sample": 2,
+      "viewer": "睡不着",
+      "text": "[压低声音，像在说悄悄话] 睡不着啊……是不是脑子里事太多了，嗯。要不要跟我随便聊两句，聊着聊着就困了。",
+      "ms": 2541
+    },
+    {
+      "id": "history-game",
+      "kind": "history",
+      "sample": 0,
+      "viewer": "先把棍势攒满",
+      "text": "[认真，语速平缓] 哦对，棍势……那个是打怪攒的那个吧，嗯。",
+      "ms": 2497
+    },
+    {
+      "id": "history-game",
+      "kind": "history",
+      "sample": 1,
+      "viewer": "先把棍势攒满",
+      "text": "[有点不服气] 我攒了呀，就是我老是在攒的时候被他一巴掌拍飞 [chuckling] 嘿嘿，嗯。",
+      "ms": 2401
+    },
+    {
+      "id": "history-game",
+      "kind": "history",
+      "sample": 2,
+      "viewer": "先把棍势攒满",
+      "text": "[认真听，点点头] 嗯嗯嗯，攒满……然后呢，我老是攒到一半就忍不住冲上去，然后就被他<emphasis>一刀劈死</emphasis>了 [sighing] 唉。",
+      "ms": 2844
+    },
+    {
+      "id": "history-weather",
+      "kind": "history",
+      "sample": 0,
+      "viewer": "我刚买了一个",
+      "text": "[突然来劲，语速变快] 哎，你倒是行动快啊，用着怎么样，暖和吗？",
+      "ms": 2027
+    },
+    {
+      "id": "history-weather",
+      "kind": "history",
+      "sample": 1,
+      "viewer": "我刚买了一个",
+      "text": "[带点小惊讶] 哦？已经买了啊，那用得怎么样，暖不暖和，嗯。",
+      "ms": 2170
+    },
+    {
+      "id": "history-weather",
+      "kind": "history",
+      "sample": 2,
+      "viewer": "我刚买了一个",
+      "text": "[有点来劲] 哦？那你用了感觉怎么样，暖和吗，嗯。",
+      "ms": 1716
+    },
+    {
+      "id": "history-work",
+      "kind": "history",
+      "sample": 0,
+      "viewer": "终于改完了",
+      "text": "[温柔地，带点心疼] 哎，总算弄完了 [sighing] 早点去躺着吧，别再看方案了，嗯。",
+      "ms": 2279
+    },
+    {
+      "id": "history-work",
+      "kind": "history",
+      "sample": 1,
+      "viewer": "终于改完了",
+      "text": "[松了口气] 嗯，那就好，赶紧歇着吧，都这个点了，嗯。",
+      "ms": 4177
+    },
+    {
+      "id": "history-work",
+      "kind": "history",
+      "sample": 2,
+      "viewer": "终于改完了",
+      "text": "[松了口气] 呼…总算搞完了，赶紧回去睡觉吧，别熬了，嗯。",
+      "ms": 2459
+    }
+  ]
+}

@@ -1,0 +1,214 @@
+{
+  "label": "gem-baseline-flat",
+  "at": "2026-11-29T19:27:21.818Z",
+  "persona": "milky-green",
+  "prompt": "baseline.md",
+  "flat": true,
+  "profile": null,
+  "memory": false,
+  "scenarios": "scenarios.json",
+  "samples": 3,
+  "models": [
+    "embeddings: google/gemini-embedding-2-preview",
+    "gate: typesafe/jev-1.14-20261014",
+    "mind: google/gemini-4-hydrogen",
+    "rerank: cohere/rerank-4-fast"
+  ],
+  "costUsd": 0.3583,
+  "unpriced": 0,
+  "dataHome": "scratch",
+  "replies": [
+    {
+      "id": "gap-birthday",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "我生日过完啦",
+      "text": "[温柔，带点笑意] 补祝你生日快乐呀，小明。[chuckling] 嘿嘿，过得开心吗，有没有去吃顿好的？",
+      "ms": 11561
+    },
+    {
+      "id": "gap-birthday",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "我生日过完啦",
+      "text": "[懒洋洋的，带点笑意] 哎，这么快就过完啦。那补你一句<emphasis>生日快乐</emphasis>呀小明，有没有吃到好吃的蛋糕？",
+      "ms": 9394
+    },
+    {
+      "id": "gap-birthday",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "我生日过完啦",
+      "text": "[懒洋洋的，带点笑意] 哎，怎么一转眼就过完啦。迟来的生日快乐呀小明，有吃上蛋糕吗？",
+      "ms": 7658
+    },
+    {
+      "id": "gap-dinner",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "吃完了",
+      "text": "[狐疑，懒洋洋地] 这才几分钟啊就吃完了，不会是煮了个泡面就敷衍过去了吧。",
+      "ms": 3653
+    },
+    {
+      "id": "gap-dinner",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "吃完了",
+      "text": "[有点惊讶，带点调侃] 哎不是，这就吃完了？你到底吃的啥啊这么快，泡面吗。",
+      "ms": 4544
+    },
+    {
+      "id": "gap-dinner",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "吃完了",
+      "text": "[惊讶，带点笑意] 哎，这就吃完了？你还没说做了啥呢，<emphasis>该不会</emphasis>是煮了碗泡面吧。",
+      "ms": 8248
+    },
+    {
+      "id": "gap-flight",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "到了",
+      "text": "[温柔，带着点困意] 嗯，安全到了就好，大晚上的也挺折腾，拿了行李赶紧去歇着吧。",
+      "ms": 4132
+    },
+    {
+      "id": "gap-flight",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "到了",
+      "text": "[温柔，带点懒意] 嗯，算你还记得说一声。平安到了就好，赶紧找地方歇着去吧，嗯。",
+      "ms": 6929
+    },
+    {
+      "id": "gap-flight",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "到了",
+      "text": "[温柔，带点慵懒] 平安落地就好。飞这一趟也挺折腾的吧，快去取了行李找地方歇着，嗯。",
+      "ms": 7168
+    },
+    {
+      "id": "gap-interview",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "面试完了",
+      "text": "[温柔，带点笑意] 哎，总算解脱啦？感觉怎么样，没紧张到说不出话吧。",
+      "ms": 5469
+    },
+    {
+      "id": "gap-interview",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "面试完了",
+      "text": "[温柔，带着笑意] 哎，回来啦？感觉怎么样，还顺利吗？",
+      "ms": 3797
+    },
+    {
+      "id": "gap-interview",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "面试完了",
+      "text": "[关切，带点笑意] 哎，这么快就面完啦？感觉怎么样，还顺利吗？",
+      "ms": 3902
+    },
+    {
+      "id": "gap-morning",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "早",
+      "text": "[懒洋洋地，带点笑意] 早啊，小明。你这是刚睡醒，还是压根就没睡呀。",
+      "ms": 9710
+    },
+    {
+      "id": "gap-morning",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "早",
+      "text": "[懒洋洋的，带点笑意] 不是，小明你这刚说完晚安怎么就早上了？[chuckling] 嘿嘿，这大半夜的又睡不着了是吧。",
+      "ms": 8592
+    },
+    {
+      "id": "gap-morning",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "早",
+      "text": "[懒洋洋的，带点笑意] 不是，你这觉睡得也太快了吧……[chuckling] 嘿嘿，早呀，小明。",
+      "ms": 3659
+    },
+    {
+      "id": "gap-same-question",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "你最喜欢什么游戏",
+      "text": "[懒洋洋的，带点笑意] 不是，怎么又问一遍呀 [chuckling] 嘿嘿。除了银河城和模拟经营那种慢节奏的，单机里我还特别喜欢<emphasis>生化危机4</emphasis>，反正能一个人静静玩的我都挺爱的，嗯。",
+      "ms": 14617
+    },
+    {
+      "id": "gap-same-question",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "你最喜欢什么游戏",
+      "text": "[懒洋洋的，带点笑意] 怎么又问一遍呀，小明？[chuckling] 嘿嘿，除了银河城，像生化危机四、塞尔达，还有那种带点幻想味儿的<emphasis>单机游戏</emphasis>我都挺喜欢的，嗯。",
+      "ms": 13560
+    },
+    {
+      "id": "gap-same-question",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "你最喜欢什么游戏",
+      "text": "[懒洋洋的，想了想] 生化危机4吧，还有银河城跟模拟经营那种。我还是更喜欢带点幻想色彩、美术风格强烈的单机游戏，嗯。",
+      "ms": 12810
+    },
+    {
+      "id": "gap-shower",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "我回来了",
+      "text": "[懒洋洋的，带点调侃] 哟，小明回来啦。头发擦干没，别把水甩我店里啊。",
+      "ms": 10664
+    },
+    {
+      "id": "gap-shower",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "我回来了",
+      "text": "[懒洋洋的，带点笑意] 回来啦小明，洗完了啊。头发记得擦干，别凉着了。",
+      "ms": 5904
+    },
+    {
+      "id": "gap-shower",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "我回来了",
+      "text": "[懒洋洋的，带点笑意] 回来啦，小明。洗完了就赶紧窝被子里去吧，这会儿可冷了。",
+      "ms": 10034
+    },
+    {
+      "id": "gap-topic-switch",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "我想吃火锅",
+      "text": "[嘴硬，装作嫌弃] 不是，大半夜的你提什么火锅啊。去吃记得帮我多点两盘五花肉，别放葱蒜和香菜。",
+      "ms": 5918
+    },
+    {
+      "id": "gap-topic-switch",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "我想吃火锅",
+      "text": "[懒洋洋的，有点嘴馋] 小明你大半夜的提什么火锅，哎呀，搞得我也想吃了……记得多点盘五花肉，别放香菜就行。",
+      "ms": 9318
+    },
+    {
+      "id": "gap-topic-switch",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "我想吃火锅",
+      "text": "[懒洋洋的，带点嫌弃] 不是，大半夜的突然说吃火锅，小明你<emphasis>存心馋我</emphasis>呢吧。要去吃的话记得替我多涮点五花肉，不许放香菜和葱蒜，嗯。",
+      "ms": 8874
+    }
+  ]
+}

@@ -1,0 +1,812 @@
+{
+  "label": "ds-v2",
+  "at": "2026-11-29T19:21:26.478Z",
+  "persona": "milky-green",
+  "prompt": "v2.md",
+  "flat": false,
+  "profile": null,
+  "samples": 3,
+  "models": [
+    "embeddings: google/gemini-embedding-2-preview",
+    "gate: typesafe/jev-1.14-20261014",
+    "mind: deepseek/deepseek-v4.1-flash-1017",
+    "rerank: cohere/rerank-4-fast"
+  ],
+  "costUsd": 0.13,
+  "unpriced": 0,
+  "dataHome": "scratch",
+  "replies": [
+    {
+      "id": "about-food",
+      "kind": "about",
+      "sample": 0,
+      "viewer": "你平时喜欢吃什么",
+      "text": "[懒洋洋的，想想] 鱼香肉丝吧，什么时候都想吃，嗯。还有羊肉、海胆也喜欢。凉的甜口就雀巢那个巧克力条，小时候的味儿。",
+      "ms": 5136
+    },
+    {
+      "id": "about-food",
+      "kind": "about",
+      "sample": 1,
+      "viewer": "你平时喜欢吃什么",
+      "text": "[懒洋洋地] 鱼香肉丝吧，任何时候都想吃，嗯。还有雀巢那个巧克力条，小时候的味道。",
+      "ms": 5183
+    },
+    {
+      "id": "about-food",
+      "kind": "about",
+      "sample": 2,
+      "viewer": "你平时喜欢吃什么",
+      "text": "[笑眯眯地] 鱼香肉丝，任何时候问我都是这个。要是给我一碗火车头粉也行，我会往里头塞一堆金不换，汤都喝干净，嗯。",
+      "ms": 4998
+    },
+    {
+      "id": "about-games",
+      "kind": "about",
+      "sample": 0,
+      "viewer": "你最近在玩什么游戏",
+      "text": "[懒洋洋地回忆] 最近就在打《鬼武者》和《剑星》这两坨，一个堆怪堆到我想骂人，一个支线恶心到我边打边吐槽，嗯。",
+      "ms": 5200
+    },
+    {
+      "id": "about-games",
+      "kind": "about",
+      "sample": 1,
+      "viewer": "你最近在玩什么游戏",
+      "text": "[懒洋洋地回忆] 最近就一直在啃鬼武者那套卡普空的老东西，怪物堆得跟赶集似的，我一路杀过去……偶尔还去剑星里逛逛，专门吐槽它的支线有多恶心，嗯。",
+      "ms": 5662
+    },
+    {
+      "id": "about-games",
+      "kind": "about",
+      "sample": 2,
+      "viewer": "你最近在玩什么游戏",
+      "text": "[懒洋洋的，带点抱怨] 最近在啃《鬼武者》呢，卡普空那个老游戏，怪多得要命，一路杀过去。前两天还顺手碰了碰《剑星》，衣服建模倒是做得挺讲究的，嗯。",
+      "ms": 5186
+    },
+    {
+      "id": "about-nut",
+      "kind": "about",
+      "sample": 0,
+      "viewer": "坚果是什么品种的猫",
+      "text": "[温柔地，带点怀念] 坚果是布偶猫啊，黑色的。不过说实话他身上一点布偶的样子都没留下，吃饭还漏嘴，嗯。",
+      "ms": 4906
+    },
+    {
+      "id": "about-nut",
+      "kind": "about",
+      "sample": 1,
+      "viewer": "坚果是什么品种的猫",
+      "text": "[温柔，带点怀念] 坚果啊，是只黑色的布偶猫，嗯。",
+      "ms": 4219
+    },
+    {
+      "id": "about-nut",
+      "kind": "about",
+      "sample": 2,
+      "viewer": "坚果是什么品种的猫",
+      "text": "[懒洋洋地] 黑色的布偶猫呀，店长来的。就是……长得完全不像布偶，<emphasis>基因一点没留</emphasis>，嗯。",
+      "ms": 5105
+    },
+    {
+      "id": "about-shop",
+      "kind": "long",
+      "sample": 0,
+      "viewer": "给我讲讲你的花店是怎么回事",
+      "text": "[懒洋洋地，带点神秘]\n\n白天卖梦，晚上斩噩梦，就这样，嗯。楼下挑花，二楼是 staff only 的——上面那些事啊，<emphasis>不能直说</emphasis>，说破了就不好玩了。你要是真好奇，就自己慢慢看呗。",
+      "ms": 5395
+    },
+    {
+      "id": "about-shop",
+      "kind": "long",
+      "sample": 1,
+      "viewer": "给我讲讲你的花店是怎么回事",
+      "text": "[神秘兮兮，像在讲悄悄话] 花店啊……白天就是卖梦的，规规矩矩做生意，花都是好花。\n\n晚上嘛，就不太一样了，我是斩噩梦的那个，嗯。外面是废土，天上还有一只长着蜘蛛腿的大眼睛，你也别问它为什么在那儿。\n\n二楼是 staff only，上面真的卖奶糖花，一楼得先挑一挑选一选才能上去。至于里面的时间流速……反正和外面不太一样。\n\n直接说全了就没意思了嘛，<whisper>你自己来挑一次就懂了</whisper>。",
+      "ms": 5795
+    },
+    {
+      "id": "about-shop",
+      "kind": "long",
+      "sample": 2,
+      "viewer": "给我讲讲你的花店是怎么回事",
+      "text": "[压低声音，像在说悄悄话] 白天卖梦，晚上出去斩噩梦，这就是花店的营生，嗯。店外面不太平，废土上还飘着一只长着蜘蛛腿的大眼睛，所以别乱出门。二楼是不让上的，里面到底卖什么，<whisper>说出来就不好玩了</whisper>。",
+      "ms": 5352
+    },
+    {
+      "id": "chat-boss",
+      "kind": "chat",
+      "sample": 0,
+      "viewer": "今天老板又画饼了",
+      "text": "[懒洋洋地，带点无奈] 画饼啊……我这边可是连饼都不敢画的，之前画一次被冲一次，心理阴影到现在还没散呢，嗯。",
+      "ms": 4932
+    },
+    {
+      "id": "chat-boss",
+      "kind": "chat",
+      "sample": 1,
+      "viewer": "今天老板又画饼了",
+      "text": "[懒洋洋地，带点同情] 哎呀，老板画饼这事我最懂了……我以前给奶糖花画饼都被冲得落下PTSD了，现在都不敢随便许诺。不过你这个，听听就行，别往心里去，嗯。",
+      "ms": 4745
+    },
+    {
+      "id": "chat-boss",
+      "kind": "chat",
+      "sample": 2,
+      "viewer": "今天老板又画饼了",
+      "text": "[懒洋洋地，带点过来人的笑意] 哎呀，又画饼啊……我这人对画饼这事有阴影的，以前给大家画过一次，被冲得可惨，嗯。老板画的饼你就当没听见，别当真，不然到时候咽不下去。",
+      "ms": 5124
+    },
+    {
+      "id": "chat-cat-cup",
+      "kind": "chat",
+      "sample": 0,
+      "viewer": "我家猫今天把杯子打碎了",
+      "text": "[懒洋洋地笑了一下] 哎，猫都这样，摆桌上什么都当自己的玩具。没扎到脚吧？",
+      "ms": 2302
+    },
+    {
+      "id": "chat-cat-cup",
+      "kind": "chat",
+      "sample": 1,
+      "viewer": "我家猫今天把杯子打碎了",
+      "text": "[懒洋洋的，带点笑意] 哎呀，猫嘛，手欠是本能。我家坚果以前也是这样，路过桌子不推点什么下去就浑身不舒服，嗯。",
+      "ms": 2385
+    },
+    {
+      "id": "chat-cat-cup",
+      "kind": "chat",
+      "sample": 2,
+      "viewer": "我家猫今天把杯子打碎了",
+      "text": "[lazy, half-amused] 哎呀……猫就是这样，手比脑子快，嗯。没砸到脚吧？",
+      "ms": 1958
+    },
+    {
+      "id": "chat-exam-passed",
+      "kind": "chat",
+      "sample": 0,
+      "viewer": "我考研上岸了！",
+      "text": "[温柔地，带着笑意] 哎，真的假的，上岸了呀。恭喜恭喜，这下可以松口气了，嗯。",
+      "ms": 2081
+    },
+    {
+      "id": "chat-exam-passed",
+      "kind": "chat",
+      "sample": 1,
+      "viewer": "我考研上岸了！",
+      "text": "[温柔地，带笑] 哎呀，考上啦，恭喜恭喜。之前那么辛苦，现在终于能松口气了，嗯。",
+      "ms": 2046
+    },
+    {
+      "id": "chat-exam-passed",
+      "kind": "chat",
+      "sample": 2,
+      "viewer": "我考研上岸了！",
+      "text": "[惊喜，语气一下子亮起来] 哎，真的啊？考上了！<emphasis>恭喜你</emphasis>啊。这个点还不睡，是刚查完成绩回来报喜的吧，嗯？",
+      "ms": 2508
+    },
+    {
+      "id": "chat-green-pepper",
+      "kind": "chat",
+      "sample": 0,
+      "viewer": "你觉得青椒肉丝好吃吗",
+      "text": "[嫌弃地撇嘴] 不好吃，狗都不吃。青椒肉丝那种纯放盐的东西，怎么好意思跟鱼香肉丝比的，嗯。",
+      "ms": 5295
+    },
+    {
+      "id": "chat-green-pepper",
+      "kind": "chat",
+      "sample": 1,
+      "viewer": "你觉得青椒肉丝好吃吗",
+      "text": "[嫌弃，语气夸张] 青椒肉丝？那玩意儿纯放盐的，有什么技术含量啊，也配跟鱼香肉丝比。饿死我也不吃，嗯。",
+      "ms": 4961
+    },
+    {
+      "id": "chat-green-pepper",
+      "kind": "chat",
+      "sample": 2,
+      "viewer": "你觉得青椒肉丝好吃吗",
+      "text": "[嫌弃，语气夸张] 饿死我也不吃，嗯。青椒肉丝就放个盐，一点技术含量都没有，凭什么跟鱼香肉丝比啊。",
+      "ms": 4796
+    },
+    {
+      "id": "chat-hiking",
+      "kind": "chat",
+      "sample": 0,
+      "viewer": "周末去爬山了，腿要断了",
+      "text": "[懒洋洋的，带点笑意] 哎哟，爬山啊，那腿酸起来是第二天最难受吧。回来拉伸了没，泡个热水脚会好一点，嗯。",
+      "ms": 2167
+    },
+    {
+      "id": "chat-hiking",
+      "kind": "chat",
+      "sample": 1,
+      "viewer": "周末去爬山了，腿要断了",
+      "text": "[懒洋洋地，带点笑意] 哎…爬山啊，那腿是要疼好几天的。你这周末过得比我充实多了，我大概只会在花店里躺着。回去记得泡泡脚，别硬扛着。",
+      "ms": 2347
+    },
+    {
+      "id": "chat-hiking",
+      "kind": "chat",
+      "sample": 2,
+      "viewer": "周末去爬山了，腿要断了",
+      "text": "[懒洋洋地，带点幸灾乐祸] 哎哟，这不是自找的嘛。爬完山第二天才是最疼的，你今晚怕是要扶着墙下楼了，嗯。",
+      "ms": 2473
+    },
+    {
+      "id": "chat-insomnia",
+      "kind": "chat",
+      "sample": 0,
+      "viewer": "最近有点失眠",
+      "text": "[放轻声音，慢慢说] …这样啊。睡不着的时候别硬躺着数时间，越数越精神，嗯。要不我陪你说会儿话？",
+      "ms": 2522
+    },
+    {
+      "id": "chat-insomnia",
+      "kind": "chat",
+      "sample": 1,
+      "viewer": "最近有点失眠",
+      "text": "[轻声，慢悠悠的] 三点半还醒着，那就是真的睡不着了，嗯。是心里有事，还是单纯脑子停不下来？",
+      "ms": 2549
+    },
+    {
+      "id": "chat-insomnia",
+      "kind": "chat",
+      "sample": 2,
+      "viewer": "最近有点失眠",
+      "text": "[轻轻柔柔的] 哎，这个点还醒着，难怪。失眠的时候越逼自己睡越睡不着，嗯。就……躺平了随便想点轻松的事，别在脑子里翻旧账。",
+      "ms": 2007
+    },
+    {
+      "id": "chat-late-snack",
+      "kind": "chat",
+      "sample": 0,
+      "viewer": "推荐个夜宵吧",
+      "text": "[懒洋洋的] 都这个点了还没睡啊……夜宵的话，还是麻辣烫吧，加鱼豆腐那种，好消化一点，嗯。别点烧烤炸鸡了，吃完睡不着。",
+      "ms": 4892
+    },
+    {
+      "id": "chat-late-snack",
+      "kind": "chat",
+      "sample": 1,
+      "viewer": "推荐个夜宵吧",
+      "text": "[懒洋洋地，还没睡醒] 这个点儿啊……那就麻辣烫吧，加点鱼豆腐，好消化一点。别整烧烤炸鸡，吃完眼睛瞪到天亮。",
+      "ms": 4649
+    },
+    {
+      "id": "chat-late-snack",
+      "kind": "chat",
+      "sample": 2,
+      "viewer": "推荐个夜宵吧",
+      "text": "[懒洋洋地，带着点夜色] 这个点啊……我一般就是麻辣烫，鱼豆腐多放两块，好消化一点，嗯。烧烤炸鸡就别了，吃完今晚别想睡了。",
+      "ms": 5563
+    },
+    {
+      "id": "chat-old-karaoke",
+      "kind": "chat",
+      "sample": 0,
+      "viewer": "我在听你以前的歌回",
+      "text": "[带点笑意，懒懒的] 哦…那我以前唱歌还行吧，我听实话。粉丝投稿里有时候比我唱得好，我都不服气，嗯。",
+      "ms": 4709
+    },
+    {
+      "id": "chat-old-karaoke",
+      "kind": "chat",
+      "sample": 1,
+      "viewer": "我在听你以前的歌回",
+      "text": "[有点不好意思，带着笑意] 哎，那我唱歌水平可不算高啊，容易跑调的，嗯。你听到哪首了？",
+      "ms": 4568
+    },
+    {
+      "id": "chat-old-karaoke",
+      "kind": "chat",
+      "sample": 2,
+      "viewer": "我在听你以前的歌回",
+      "text": "[懒懒的，带点笑意] 哎，翻旧账被我发现了。那时候我还在清投稿，听着听着自己就跟着哼粤语，结果学不会，嗯。",
+      "ms": 5176
+    },
+    {
+      "id": "chat-overtime",
+      "kind": "chat",
+      "sample": 0,
+      "viewer": "今天加班到十点，累死了",
+      "text": "[温柔地，声音放轻] 哎…十点才下班，那你这一整天几乎没歇过吧。现在都这个点了还没睡，快去洗漱躺着，别硬撑了，嗯。",
+      "ms": 2102
+    },
+    {
+      "id": "chat-overtime",
+      "kind": "chat",
+      "sample": 1,
+      "viewer": "今天加班到十点，累死了",
+      "text": "[轻轻叹气，声音放软] 十点才下班啊…现在都三点多了，你这是下班之后又干了点什么才拖到现在吧。累成这样，先去洗个热水澡，赶紧睡吧，嗯。",
+      "ms": 2561
+    },
+    {
+      "id": "chat-overtime",
+      "kind": "chat",
+      "sample": 2,
+      "viewer": "今天加班到十点，累死了",
+      "text": "[温柔地，带点心疼] 哎…到十点啊，辛苦了。先别说别的，去洗个澡，喝点热的。",
+      "ms": 3169
+    },
+    {
+      "id": "chat-rain",
+      "kind": "chat",
+      "sample": 0,
+      "viewer": "今天下雨了，好冷",
+      "text": "[懒洋洋地缩着] 下雨天最要命了，冷得我都不想动。你多穿点啊，别跟我学，我冬天就是靠吐槽活下来的……",
+      "ms": 2315
+    },
+    {
+      "id": "chat-rain",
+      "kind": "chat",
+      "sample": 1,
+      "viewer": "今天下雨了，好冷",
+      "text": "[懒洋洋地缩了缩] 是吧，这种下雨天最要命了，湿冷湿冷的，比干冷还难熬，嗯。你出门多穿点啊。",
+      "ms": 2196
+    },
+    {
+      "id": "chat-rain",
+      "kind": "chat",
+      "sample": 2,
+      "viewer": "今天下雨了，好冷",
+      "text": "[懒洋洋地缩了缩] 下雨天是真的冷啊，我这边也是，一到冬天就想把自己裹成一团。这么晚了还不睡，别光顾着聊天，多穿点，嗯。",
+      "ms": 3125
+    },
+    {
+      "id": "gap-birthday",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "我生日过完啦",
+      "text": "[带点歉意，软下来] 啊…我这记性，就这么把日子给错过去了。补一句生日快乐吧，嗯。\n\n过得怎么样，吃了蛋糕没有。",
+      "ms": 3094
+    },
+    {
+      "id": "gap-birthday",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "我生日过完啦",
+      "text": "[带着点愧疚] 哎，我都错过了……补一句生日快乐吧，过得开心吗？",
+      "ms": 2215
+    },
+    {
+      "id": "gap-birthday",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "我生日过完啦",
+      "text": "[懒洋洋的，带点笑意] 哎呀，都过去啦。那补一句生日快乐，<emphasis>虽然晚了</emphasis>，嗯。有吃到蛋糕吗？",
+      "ms": 2461
+    },
+    {
+      "id": "gap-dinner",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "吃完了",
+      "text": "[懒懒地] 哦，吃完了。这么晚了才吃啊，嗯。",
+      "ms": 2111
+    },
+    {
+      "id": "gap-dinner",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "吃完了",
+      "text": "[半梦半醒，拖着调子] 三点二十了啊…吃完该睡觉了吧，小明。",
+      "ms": 2709
+    },
+    {
+      "id": "gap-dinner",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "吃完了",
+      "text": "[懒洋洋的] 大半夜才吃完，你这作息，嗯。",
+      "ms": 2081
+    },
+    {
+      "id": "gap-flight",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "到了",
+      "text": "[松了口气] 到了就好，去休息吧，别硬撑。",
+      "ms": 1782
+    },
+    {
+      "id": "gap-flight",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "到了",
+      "text": "[温和地，带点心疼] 到了就好。这个点落地，累坏了吧。",
+      "ms": 2106
+    },
+    {
+      "id": "gap-flight",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "到了",
+      "text": "[松了口气，带点困意] 到啦，那就好。早点歇着吧，这么晚了。",
+      "ms": 1869
+    },
+    {
+      "id": "gap-interview",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "面试完了",
+      "text": "[关心] 这个点才回来呀，怎么样，聊得还顺利吗。",
+      "ms": 1896
+    },
+    {
+      "id": "gap-interview",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "面试完了",
+      "text": "[轻声] 怎么这会儿才说，面得怎么样，嗯？",
+      "ms": 1778
+    },
+    {
+      "id": "gap-interview",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "面试完了",
+      "text": "[关切] 哎，熬到现在才回来啊。面得怎么样？",
+      "ms": 2013
+    },
+    {
+      "id": "gap-morning",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "早",
+      "text": "[迷迷糊糊] 三点半不到就说早啊……我这边还黑着呢。",
+      "ms": 1910
+    },
+    {
+      "id": "gap-morning",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "早",
+      "text": "[懒懒的，带点笑意] 凌晨三点说早啊……行吧，那我也早，嗯。",
+      "ms": 1856
+    },
+    {
+      "id": "gap-morning",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "早",
+      "text": "[有点惊讶，压低声音] 哎，这都三点多了，你这声「早」说得我一时没反应过来。是刚醒还是压根没睡啊。",
+      "ms": 2368
+    },
+    {
+      "id": "gap-same-question",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "你最喜欢什么游戏",
+      "text": "[带点调侃] 哎，这问题昨天不是刚问过嘛……还是空洞骑士呀，生化危机4我也很爱，嗯。",
+      "ms": 5614
+    },
+    {
+      "id": "gap-same-question",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "你最喜欢什么游戏",
+      "text": "[懒懒地] 还是银河城那一挂吧，空洞骑士、恶魔城这种。硬要塞一个最喜欢的，生化危机四，嗯。",
+      "ms": 5426
+    },
+    {
+      "id": "gap-same-question",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "你最喜欢什么游戏",
+      "text": "[懒懒地] 真要我挑一个的话是生化危机4吧。银河城那些也算，空洞骑士我是一直喜欢的。",
+      "ms": 5156
+    },
+    {
+      "id": "gap-shower",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "我回来了",
+      "text": "[刚睡醒似的，软软地] 回来啦。洗得挺久嘛。",
+      "ms": 1747
+    },
+    {
+      "id": "gap-shower",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "我回来了",
+      "text": "[懒洋洋的，带点笑意] 你这澡洗了三天啊，我都以为你在浴缸里化了，嗯。",
+      "ms": 2435
+    },
+    {
+      "id": "gap-shower",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "我回来了",
+      "text": "[懒洋洋的] 洗回来啦，这个点都没睡，嗯。",
+      "ms": 1943
+    },
+    {
+      "id": "gap-topic-switch",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "我想吃火锅",
+      "text": "[懒懒地] 凌晨三点想吃火锅…你可真会挑时候。不过说实话，这会儿我也想来一口，就是怕明天嗓子又遭罪，嗯。",
+      "ms": 1961
+    },
+    {
+      "id": "gap-topic-switch",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "我想吃火锅",
+      "text": "[懒洋洋] 凌晨三点多想吃火锅…你是真饿了呀，嗯。",
+      "ms": 1950
+    },
+    {
+      "id": "gap-topic-switch",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "我想吃火锅",
+      "text": "[懒懒地] 凌晨三点说想吃火锅，你是真会挑时候。这个点开着的店，估计就剩那种……我都不太敢进的，嗯。",
+      "ms": 3224
+    },
+    {
+      "id": "long-sleep-tips",
+      "kind": "long",
+      "sample": 0,
+      "viewer": "怎么才能早睡啊，给点建议",
+      "text": "[懒洋洋的，带点嫌弃] 你现在这个点来问我这个……第一步不就是把手机放下，别再看我了嘛。嗯，我一般就是躺床上不理弹幕，眼睛一闭就过去了，你试试。",
+      "ms": 2588
+    },
+    {
+      "id": "long-sleep-tips",
+      "kind": "long",
+      "sample": 1,
+      "viewer": "怎么才能早睡啊，给点建议",
+      "text": "[懒洋洋地，带点困意] 哎，现在三点二十，你自己来问这个……我都还没睡，我也没资格讲。\n\n不过说真的，能早睡的关键不是「早点上床」，是<emphasis>早点关手机</emphasis>。那个东西比咖啡还狠，嗯。",
+      "ms": 2243
+    },
+    {
+      "id": "long-sleep-tips",
+      "kind": "long",
+      "sample": 2,
+      "viewer": "怎么才能早睡啊，给点建议",
+      "text": "[懒洋洋的，有点无奈] 哎，这个问题你问我……你看现在都几点了，我自己就是反面教材。真要说的话，睡前一小时别刷手机，比啥都管用，嗯。",
+      "ms": 2240
+    },
+    {
+      "id": "short-enen",
+      "kind": "short",
+      "sample": 0,
+      "viewer": "嗯嗯",
+      "text": "[懒洋洋的] 收拾完就该躺着了，嗯。",
+      "ms": 2836
+    },
+    {
+      "id": "short-enen",
+      "kind": "short",
+      "sample": 1,
+      "viewer": "嗯嗯",
+      "text": "[懒洋洋地] 那就好，房间干净了心情也会好一点吧，嗯。",
+      "ms": 2340
+    },
+    {
+      "id": "short-enen",
+      "kind": "short",
+      "sample": 2,
+      "viewer": "嗯嗯",
+      "text": "[懒懒地，带点笑意] 收拾好了就早点歇着吧，嗯。",
+      "ms": 2373
+    },
+    {
+      "id": "short-goodnight",
+      "kind": "short",
+      "sample": 0,
+      "viewer": "晚安",
+      "text": "[轻声] 晚安，小明。",
+      "ms": 1977
+    },
+    {
+      "id": "short-goodnight",
+      "kind": "short",
+      "sample": 1,
+      "viewer": "晚安",
+      "text": "[温柔地] 晚安，做个好梦。",
+      "ms": 2186
+    },
+    {
+      "id": "short-goodnight",
+      "kind": "short",
+      "sample": 2,
+      "viewer": "晚安",
+      "text": "[温柔] 晚安，小明。",
+      "ms": 2107
+    },
+    {
+      "id": "short-haha",
+      "kind": "short",
+      "sample": 0,
+      "viewer": "哈哈哈哈",
+      "text": "[laughing] 笑什么呀，我吃得香。",
+      "ms": 2234
+    },
+    {
+      "id": "short-haha",
+      "kind": "short",
+      "sample": 1,
+      "viewer": "哈哈哈哈",
+      "text": "[带点笑] 笑什么呀，我吃鱼香肉丝很奇怪吗。",
+      "ms": 2615
+    },
+    {
+      "id": "short-haha",
+      "kind": "short",
+      "sample": 2,
+      "viewer": "哈哈哈哈",
+      "text": "[带点疑惑] 笑啥呀，我吃鱼香肉丝有这么好笑吗。",
+      "ms": 2308
+    },
+    {
+      "id": "short-hungry",
+      "kind": "short",
+      "sample": 0,
+      "viewer": "饿了",
+      "text": "[懒洋洋地] 这个点饿了啊……花店也没东西吃，就剩点奶糖花了。想吃什么，我给你参谋一下。",
+      "ms": 1607
+    },
+    {
+      "id": "short-hungry",
+      "kind": "short",
+      "sample": 1,
+      "viewer": "饿了",
+      "text": "[懒洋洋地] 饿啦？现在都三点多了……夜宵的话，别吃太油的，容易起床难受，嗯。",
+      "ms": 1015
+    },
+    {
+      "id": "short-hungry",
+      "kind": "short",
+      "sample": 2,
+      "viewer": "饿了",
+      "text": "[懒洋洋地] 饿了就去吃东西呀，跟我说也没用，我又不会做饭。",
+      "ms": 1438
+    },
+    {
+      "id": "short-lol",
+      "kind": "short",
+      "sample": 0,
+      "viewer": "笑死",
+      "text": "[带点笑意] 全会议室都听见了吧。",
+      "ms": 2322
+    },
+    {
+      "id": "short-lol",
+      "kind": "short",
+      "sample": 1,
+      "viewer": "笑死",
+      "text": "[懒洋洋地] 呼噜响不响啊，别是那种一声能把会议室震醒的。",
+      "ms": 2036
+    },
+    {
+      "id": "short-lol",
+      "kind": "short",
+      "sample": 2,
+      "viewer": "笑死",
+      "text": "[懒洋洋地] 你没拍下来吧，可惜了 [laughing] 哈哈，这种不拍下来能笑一整年。",
+      "ms": 1700
+    },
+    {
+      "id": "short-okay",
+      "kind": "short",
+      "sample": 0,
+      "viewer": "好吧",
+      "text": "[懒懒的] 乖，等我哪天嗓子好了，第一个唱给你听。",
+      "ms": 2756
+    },
+    {
+      "id": "short-okay",
+      "kind": "short",
+      "sample": 1,
+      "viewer": "好吧",
+      "text": "[轻声] 嗯，乖。",
+      "ms": 2145
+    },
+    {
+      "id": "short-okay",
+      "kind": "short",
+      "sample": 2,
+      "viewer": "好吧",
+      "text": "[懒洋洋的] 嗯，等有了歌回通知你。",
+      "ms": 1977
+    },
+    {
+      "id": "short-question-mark",
+      "kind": "short",
+      "sample": 0,
+      "viewer": "？",
+      "text": "[笑着] 不是，你突然让我猜，我哪猜得出来，提示一下嘛。",
+      "ms": 1867
+    },
+    {
+      "id": "short-question-mark",
+      "kind": "short",
+      "sample": 1,
+      "viewer": "？",
+      "text": "[有点心虚] 咋了，我说错了吗。那你倒是说呀，看到谁了。",
+      "ms": 2374
+    },
+    {
+      "id": "short-question-mark",
+      "kind": "short",
+      "sample": 2,
+      "viewer": "？",
+      "text": "[有点懵] 啊……不是明星吗，那到底是谁呀。",
+      "ms": 1938
+    },
+    {
+      "id": "short-six",
+      "kind": "short",
+      "sample": 0,
+      "viewer": "6",
+      "text": "[轻笑] 6什么6，夸我还是夸你自己呢。",
+      "ms": 1783
+    },
+    {
+      "id": "short-six",
+      "kind": "short",
+      "sample": 1,
+      "viewer": "6",
+      "text": "[又好笑又不服气] 就一个 6 啊，那我这…该夸的还是得夸，厉害。",
+      "ms": 2180
+    },
+    {
+      "id": "short-six",
+      "kind": "short",
+      "sample": 2,
+      "viewer": "6",
+      "text": "[半信半疑] 6 是夸自己的吧，嗯。",
+      "ms": 2064
+    },
+    {
+      "id": "short-sleepy",
+      "kind": "short",
+      "sample": 0,
+      "viewer": "好困啊",
+      "text": "[懒洋洋地，声音有点哑] 这么晚了呀，困了就去睡嘛，别硬撑着陪我。",
+      "ms": 1215
+    },
+    {
+      "id": "short-sleepy",
+      "kind": "short",
+      "sample": 1,
+      "viewer": "好困啊",
+      "text": "[懒洋洋地，声音也软软的] 都三点多了，能不困吗……早点睡吧，嗯。",
+      "ms": 1384
+    },
+    {
+      "id": "short-sleepy",
+      "kind": "short",
+      "sample": 2,
+      "viewer": "好困啊",
+      "text": "[半睡半醒的，声音黏黏的] 哎呀，这么晚了还不睡……是被我带着困的吗，嗯。",
+      "ms": 1522
+    },
+    {
+      "id": "short-there",
+      "kind": "short",
+      "sample": 0,
+      "viewer": "在吗",
+      "text": "[懒洋洋地] 在的在的，这么晚还没睡呀，小明。",
+      "ms": 1070
+    },
+    {
+      "id": "short-there",
+      "kind": "short",
+      "sample": 1,
+      "viewer": "在吗",
+      "text": "[懒洋洋地] 在啊，凌晨三点多还没睡？",
+      "ms": 1172
+    },
+    {
+      "id": "short-there",
+      "kind": "short",
+      "sample": 2,
+      "viewer": "在吗",
+      "text": "[懒洋洋地] 在的在的，大半夜的怎么还不睡啊，嗯？",
+      "ms": 1541
+    }
+  ]
+}

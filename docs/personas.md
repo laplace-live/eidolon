@@ -565,3 +565,7 @@ instant; the cache moves with its `-wal` and `-shm` once checkpointed. Then
   tags ([the 2026-10-17 benchmark](benchmarks/2026-10-17-drama-3-markup/README.md) documents
   `drama-3`). Hold a real call with `node apps/bot/scripts/e2e-call.ts --text "<question>"
   --headful` (billed per character) and listen: any direction or tag spoken aloud is a leak.
+- **Checking how `prompt.md` makes her chat** (length, verbal habits, copied examples): run
+  [the 2026-11-29 natural-chat benchmark](benchmarks/2026-11-29-natural-chat/README.md) before
+  and after, about $0.13 a run on DeepSeek Flash and $1.60 on Gemini Flash. A habit the prompt
+  names spreads: an example she can copy, she copies.
