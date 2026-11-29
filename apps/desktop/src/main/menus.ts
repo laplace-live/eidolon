@@ -25,7 +25,7 @@ export interface MenuActions {
   readonly about: () => void;
   /** Turns the desktop companion on or off. */
   readonly companion: (on: boolean) => void;
-  /** Loads the window's page again in safe mode, which runs no mods, frozen by one or not. */
+  /** Loads the window's page again in safe mode, which runs no mods, even while one has it frozen. */
   readonly reloadWithoutMods: () => void;
 }
 

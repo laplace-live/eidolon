@@ -89,6 +89,11 @@ function current(run: UiRun): ModsFile | null {
   return editable(run, PROG, MODS_FILE, readMods(run.dir), EMPTY_MODS, "eidolon mod off --all");
 }
 
+/** Whether mods.json turns `name` on now. */
+function isOn(run: UiRun, name: string): boolean {
+  return (readMods(run.dir).value?.on ?? []).includes(name);
+}
+
 /** Writes `on` as mods.json's list, saying what it turned on or off. */
 function save(run: UiRun, before: ModsFile, on: readonly string[]): void {
   writeMods({ on }, run.dir);
@@ -160,11 +165,13 @@ function create(run: UiRun, names: readonly string[], turnOn: boolean): number {
   if (before === null) return 1;
   writeModSource(name, modScaffold(name), run.dir);
   const path = join(modsDir(run.dir), name, MOD_MAIN);
-  if (turnOn) save(run, before, [...before.on, name]);
-  if (run.json) run.out(JSON.stringify({ path, on: turnOn }, null, 2));
+  // mods.json can list a mod whose folder went: it is on again, and listed once.
+  if (turnOn && !before.on.includes(name)) save(run, before, [...before.on, name]);
+  const on = isOn(run, name);
+  if (run.json) run.out(JSON.stringify({ path, on }, null, 2));
   else {
-    run.out(`Wrote ${path}${turnOn ? ": the app's open windows run it now." : "."}`);
-    if (!turnOn) run.out(`\`eidolon mod on ${name}\` runs it in the app's open windows.`);
+    run.out(`Wrote ${path}${on ? ": the app's open windows run it now." : "."}`);
+    if (!on) run.out(`\`eidolon mod on ${name}\` runs it in the app's open windows.`);
   }
   return 0;
 }
@@ -238,15 +245,15 @@ function add(
   const path = join(modsDir(run.dir), name, MOD_MAIN);
   const now = modFound(name, run.dir);
   const replaced = existing !== undefined;
+  const on = isOn(run, name);
   if (run.json) {
-    run.out(JSON.stringify({ path, replaced, on: turnOn, origin: now.origin }, null, 2));
+    run.out(JSON.stringify({ path, replaced, on, origin: now.origin }, null, 2));
   } else {
-    const isOn = (readMods(run.dir).value?.on ?? []).includes(name);
     run.out(
-      `${replaced ? "Replaced" : "Wrote"} ${path}${isOn ? ": the app's open windows run it now." : "."}`,
+      `${replaced ? "Replaced" : "Wrote"} ${path}${on ? ": the app's open windows run it now." : "."}`,
     );
     if (now.origin !== null) run.out(fromText(now.origin));
-    if (!isOn) run.out(`\`eidolon mod on ${name}\` runs it in the app's open windows.`);
+    if (!on) run.out(`\`eidolon mod on ${name}\` runs it in the app's open windows.`);
   }
   return 0;
 }
@@ -268,7 +275,7 @@ function show(run: UiRun, write: (text: string) => void, name: string): number {
       {
         name,
         path: join(modsDir(run.dir), name, MOD_MAIN),
-        on: (readMods(run.dir).value?.on ?? []).includes(name),
+        on: isOn(run, name),
         hash: mod.hash,
         origin: mod.origin,
         source: read.source,

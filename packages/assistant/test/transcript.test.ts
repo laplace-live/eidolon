@@ -265,6 +265,7 @@ describe("task.json", () => {
           command: "npm test",
           timeout: 1800,
           granted: true,
+          mods: true,
           review: "send",
         },
         external: true,
@@ -378,6 +379,10 @@ describe("task.json", () => {
       {
         ...snapshot("t1"),
         pending: { kind: "command", call: "c", command: "ls", timeout: 120, granted: false },
+      },
+      {
+        ...snapshot("t1"),
+        pending: { kind: "command", call: "c", command: "ls", timeout: 120, mods: false },
       },
       { ...snapshot("t1"), bash: { denied: "ls" } },
       { ...snapshot("t1"), bash: {} },

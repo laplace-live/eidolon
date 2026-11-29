@@ -7,6 +7,8 @@ const RETRY_MIN_MS = 500;
 const RETRY_MAX_MS = 5000;
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  // An abort that came first fired already: none is left to cut the wait short.
+  if (signal.aborted) return Promise.resolve();
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(timer);

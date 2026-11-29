@@ -533,8 +533,9 @@ the folder's `AGENTS.md` says how mods work; `@eidolon/config/ui-mods`
   menu on Windows, which work while a mod has the page frozen.
 - **Trusted, not sandboxed:** a mod runs on the app's origin with all of its power, so it can do
   anything the owner can in the app, answering a task's card included. `connect-src 'self'` keeps
-  it from fetching anywhere but the app's own server. The routes are this computer's under
-  Subspace and refuse a remote peer, as the look's are.
+  its `fetch` and sockets to the app's own server, but an image or media from any https address
+  still loads, and its address can carry data out. The routes are this computer's under Subspace
+  and refuse a remote peer, as the look's are.
 - **Not covered:** a mod that hangs the page's thread freezes that window until it is reloaded
   without mods; a task under Full Access writing a mod by a way the gate doesn't recognize, which
   a command run as the owner can; Tailwind classes the app's own pages don't use, which a mod

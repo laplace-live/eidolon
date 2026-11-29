@@ -105,11 +105,16 @@ export interface ModHost {
   readonly failed: (name: string, message: string) => void;
 }
 
+/** One load of a mod's main.js: a mod turned off and on again is loaded anew, at the same hash. */
+interface Attempt {
+  readonly hash: string;
+}
+
 const running = new Map<string, Running>();
-/** The hash each mod is being loaded at, which a load checks it still is before it starts. */
-const wanted = new Map<string, string | null>();
-/** The hash each mod's last load ended at, run or failed: a mod wanted at another is loading. */
-const settled = new Map<string, string>();
+/** Each mod's load now, which a load checks it still is as it goes. */
+const wanted = new Map<string, Attempt>();
+/** Each mod's load that ended, run or failed: a mod wanted by another load is loading. */
+const settled = new Map<string, Attempt>();
 /** The order mods.json turns them on in, which their pages and sections follow. */
 let order: readonly string[] = [];
 let listed: readonly UiMod[] = [];
@@ -125,8 +130,8 @@ let host: ModHost = {
 const reported = new Map<string, string>();
 /**
  * What syncMods last took, as JSON. The stream sends the same list again at each save of theme.json
- * or layout.json, and after Settings has applied its switch's answer: that changes and renders
- * nothing.
+ * or layout.json, which changes and renders nothing; a load that couldn't fetch its main.js clears
+ * it, so the next list, sent as the stream connects again, loads that mod again.
  */
 let synced: string | null = null;
 
@@ -151,7 +156,7 @@ function publish(): void {
     sections: mods.flatMap((mod) => mod.sections),
     mods: listed,
     problem: listProblem,
-    loading: [...wanted].flatMap(([name, hash]) => (settled.get(name) === hash ? [] : [name])),
+    loading: [...wanted].flatMap(([name, load]) => (settled.get(name) === load ? [] : [name])),
   };
   for (const listener of [...listeners]) listener();
 }
@@ -171,14 +176,26 @@ export function describeError(error: unknown): string {
   return (stack ? `${head}\n${stack}` : head).slice(0, MAX_REPORT_CHARS);
 }
 
-function stopRunning(mod: Running): void {
-  for (const stop of mod.stops.splice(0).reverse()) {
-    try {
-      stop();
-    } catch (error) {
-      console.error("A mod's cleanup failed", error);
-    }
+function runStop(stop: () => void): void {
+  try {
+    stop();
+  } catch (error) {
+    console.error("A mod's cleanup failed", error);
   }
+}
+
+function stopRunning(mod: Running): void {
+  for (const stop of mod.stops.splice(0).reverse()) runStop(stop);
+}
+
+/** The mods' style elements in the page, as they stand. */
+function modStyles(): HTMLStyleElement[] {
+  return [...document.head.querySelectorAll<HTMLStyleElement>("style[data-mod]")];
+}
+
+/** Where in mods.json's order `name` is: a mod it doesn't turn on comes before every one. */
+function rank(name: string | undefined): number {
+  return order.indexOf(name ?? "");
 }
 
 function text(value: unknown, what: string): string {
@@ -247,10 +264,14 @@ function appFor(name: string, hash: string, into: Running): ModApp {
     },
     style(css) {
       if (typeof css !== "string") throw new TypeError("style takes CSS as text");
+      // A mod stopped already would leave it behind, with nothing left to take it away.
+      if (!live()) return;
       const element = document.createElement("style");
       element.dataset.mod = name;
       element.textContent = css;
-      document.head.append(element);
+      // In mods.json's order, whichever mod loads first: a later mod's styles win over an earlier's.
+      const after = modStyles().find((each) => rank(each.dataset.mod) > rank(name));
+      document.head.insertBefore(element, after ?? null);
       into.stops.push(() => element.remove());
     },
     toast(message, options) {
@@ -274,7 +295,9 @@ function appFor(name: string, hash: string, into: Running): ModApp {
     },
     onStop(cleanup) {
       if (typeof cleanup !== "function") throw new TypeError("onStop takes a function");
-      into.stops.push(cleanup as () => void);
+      // A mod stopped already won't stop again: what it hands over now runs now.
+      if (live()) into.stops.push(cleanup as () => void);
+      else runStop(cleanup as () => void);
     },
   };
 }
@@ -303,18 +326,33 @@ export function setModImporter(next: (name: string, source: string) => Promise<u
   importSource = next;
 }
 
-/** Loads `name`'s main.js at `hash` and sets it up, unless a newer one is wanted by then. */
-async function load(name: string, hash: string): Promise<void> {
-  const into: Running = { hash, pages: [], sections: [], stops: [] };
+/** Loads `name`'s main.js at `attempt`'s hash and sets it up, unless it is another load's by then. */
+async function load(name: string, attempt: Attempt): Promise<void> {
+  const { hash } = attempt;
+  const current = () => wanted.get(name) === attempt;
+  let source: string;
   try {
     const response = await send("GET /api/local/ui/mods/:name/main.js", {
       params: { name },
       query: { v: hash },
     });
-    const source = await response.text();
-    if (wanted.get(name) !== hash) return;
+    source = await response.text();
+  } catch (error) {
+    // Not the mod's doing: the server was out of reach, or main.js went under the request. The next
+    // list the stream sends, as it connects again or the folder changes, loads it again.
+    console.warn(`The mod ${name} couldn't be fetched`, error);
+    if (current()) {
+      wanted.delete(name);
+      synced = null;
+      publish();
+    }
+    return;
+  }
+  const into: Running = { hash, pages: [], sections: [], stops: [] };
+  try {
+    if (!current()) return;
     const module = (await importSource(name, source)) as { readonly default?: unknown } | null;
-    if (wanted.get(name) !== hash) return;
+    if (!current()) return;
     if (typeof module?.default !== "function") {
       throw new TypeError(
         "main.js's default export isn't a function: export default function setup(app) { … }",
@@ -325,21 +363,21 @@ async function load(name: string, hash: string): Promise<void> {
     const setup = module?.default as (app: ModApp) => unknown;
     const cleanup = await setup(appFor(name, hash, into));
     if (typeof cleanup === "function") into.stops.push(cleanup as () => void);
-    if (wanted.get(name) !== hash) {
+    if (!current()) {
       if (running.get(name) === into) running.delete(name);
       stopRunning(into);
       return;
     }
-    settled.set(name, hash);
+    settled.set(name, attempt);
     publish();
   } catch (error) {
     if (running.get(name) === into) running.delete(name);
     stopRunning(into);
-    if (wanted.get(name) !== hash) {
+    if (!current()) {
       publish();
       return;
     }
-    settled.set(name, hash);
+    settled.set(name, attempt);
     publish();
     failed(name, hash, error);
   }
@@ -382,6 +420,7 @@ export function syncMods(mods: readonly UiMod[], problem: string | null, run: bo
   listed = mods;
   listProblem = problem;
   const on = run ? mods.filter((mod) => mod.on && mod.hash !== null) : [];
+  const before = order;
   order = on.map((mod) => mod.name);
   for (const [name, mod] of [...running]) {
     const now = on.find((each) => each.name === name);
@@ -396,11 +435,18 @@ export function syncMods(mods: readonly UiMod[], problem: string | null, run: bo
       settled.delete(name);
     }
   }
+  // Mods reordered while they run: their styles follow, in a sort that keeps each mod's in turn.
+  if (running.size > 1 && order.join() !== before.join()) {
+    for (const element of modStyles().sort((a, b) => rank(a.dataset.mod) - rank(b.dataset.mod))) {
+      document.head.append(element);
+    }
+  }
   for (const mod of on) {
     const hash = mod.hash as string;
-    if (wanted.get(mod.name) === hash) continue;
-    wanted.set(mod.name, hash);
-    void load(mod.name, hash);
+    if (wanted.get(mod.name)?.hash === hash) continue;
+    const attempt: Attempt = { hash };
+    wanted.set(mod.name, attempt);
+    void load(mod.name, attempt);
   }
   publish();
 }

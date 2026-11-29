@@ -12,6 +12,12 @@ export interface ThemeRule {
   readonly properties: readonly (readonly [string, string])[];
 }
 
+/**
+ * The tokens the desktop app's glass sidebar sets on itself, from its foreground, over :root's:
+ * index.css takes theme.json's own from --ui-<token> there instead, when it sets them.
+ */
+const GLASS_TOKENS: ReadonlySet<string> = new Set(["sidebar-accent", "sidebar-border"]);
+
 /** The rules that put `theme` over index.css: one per theme, the radius in both. */
 export function themeRules(theme: UiTheme): ThemeRule[] {
   const radius = theme.radius === null ? [] : [["--radius", theme.radius] as const];
@@ -23,7 +29,10 @@ export function themeRules(theme: UiTheme): ThemeRule[] {
   ).map(([selector, colors]) => ({
     selector,
     properties: [
-      ...Object.entries(colors).map(([name, value]) => [`--${name}`, value] as const),
+      ...Object.entries(colors).flatMap(([name, value]) => [
+        [`--${name}`, value] as const,
+        ...(GLASS_TOKENS.has(name) ? [[`--ui-${name}`, value] as const] : []),
+      ]),
       ...radius,
     ],
   }));

@@ -299,6 +299,19 @@ describe("mods", () => {
     ]);
   });
 
+  test("leaves a main.error it can't remove, and goes on", () => {
+    writeModSource("clock", MAIN);
+    // A folder where main.error goes: reading it says nothing, and removing it fails.
+    mkdirSync(join(modsDir(), "clock", "main.error"));
+    const ui = new UiFolder();
+    expect(ui.refresh().mods).toEqual([
+      { name: "clock", on: false, hash: hashOf(MAIN), problem: null, error: null, origin: null },
+    ]);
+    expect(logs.lines().some((line) => line.startsWith("WARNING [ui] Couldn't remove "))).toBe(
+      true,
+    );
+  });
+
   test("says where a mod someone shared came from, following its origin.json", async () => {
     writeModSource("notes", MAIN);
     const origin = parseModOrigin(

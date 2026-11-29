@@ -15,7 +15,13 @@ import {
   session,
   systemPreferences,
 } from "electron";
-import { BRIDGE, type DesktopCommand, type Language, pageAt } from "../shared/bridge.ts";
+import {
+  BRIDGE,
+  type DesktopCommand,
+  type Language,
+  pageAt,
+  safeModeUrl,
+} from "../shared/bridge.ts";
 import { dataHome } from "./attach.ts";
 import { NotificationAvatarCache } from "./avatar-cache.ts";
 import { Backend, licensesFile } from "./backend.ts";
@@ -428,9 +434,9 @@ function run(): void {
     companion: (on) => companion?.setOn(on),
     reloadWithoutMods: () => {
       openWindow();
-      // The app's page alone: a loading or failure page has no mods to leave out.
+      // The app's page alone, the one it shows: a loading or failure page has no mods to leave out.
       const url = mainWindow()?.webContents.getURL() ?? "";
-      if (pageAt(url) === "app") loadUrl(`${APP_ORIGIN}/?safe`);
+      if (pageAt(url) === "app") loadUrl(safeModeUrl(url));
     },
     quit: () => app.quit(),
   };

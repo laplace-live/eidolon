@@ -33,6 +33,17 @@ describe("themeRules", () => {
     const rules = themeRules({ light: {}, dark: { ring: "red" }, radius: null });
     expect(rules.map((rule) => rule.properties)).toEqual([[], [["--ring", "red"]]]);
   });
+
+  test("hands the glass sidebar its accent and border as --ui-*, which index.css takes there", () => {
+    const glass = { "sidebar-accent": "#fde68a", "sidebar-border": "#f59e0b" };
+    const [light] = themeRules({ light: glass, dark: {}, radius: null });
+    expect(light?.properties).toEqual([
+      ["--sidebar-accent", "#fde68a"],
+      ["--ui-sidebar-accent", "#fde68a"],
+      ["--sidebar-border", "#f59e0b"],
+      ["--ui-sidebar-border", "#f59e0b"],
+    ]);
+  });
 });
 
 describe("storedUiTheme", () => {

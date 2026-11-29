@@ -13,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { call, type UiMod, type UiModOrigin } from "@/lib/api";
 import { toastError } from "@/lib/feedback";
-import { syncMods } from "@/lib/mods";
 import { leaveSafeMode, reloadInSafeMode, safeMode } from "@/lib/safe-mode";
 
 /** The GitHub topic people share mods under, as @eidolon/config/ui-mods names it (MOD_TOPIC_URL). */
@@ -96,10 +95,11 @@ function ModRow({
 export function ModsCard() {
   const { t } = useLingui();
   const view = useMods();
+  // The switch shows what the stream says next, and never this answer: an answer that arrives
+  // after a newer line, for another switch or another window, would bring back an older list.
   const turn = useMutation({
     mutationFn: ({ name, on }: { readonly name: string; readonly on: boolean }) =>
       call("PUT /api/local/ui/mods/:name", { params: { name }, body: { on } }),
-    onSuccess: (state) => syncMods(state.mods, state.modsProblem, !safeMode()),
     onError: toastError,
   });
 

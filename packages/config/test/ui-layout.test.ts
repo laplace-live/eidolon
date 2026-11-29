@@ -204,10 +204,12 @@ describe("arrangedSidebar", () => {
 
 describe("the file", () => {
   let dir: string | undefined;
+  let root: string | undefined;
 
   afterEach(() => {
-    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+    if (root !== undefined) rmSync(root, { recursive: true, force: true });
     dir = undefined;
+    root = undefined;
   });
 
   test("holds only what it sets, each list on one line, and reads back the same", () => {
@@ -225,6 +227,8 @@ describe("the file", () => {
 
   test("is written whole, read back, and removed", () => {
     dir = join(mkdtempSync(join(tmpdir(), "eidolon-ui-")), "ui");
+    // The temporary folder whole, not only its ui folder.
+    root = join(dir, "..");
     expect(readLayout(dir)).toEqual({ value: null, problem: null });
     writeLayout(LAYOUT, dir);
     expect(readFileSync(join(dir, "layout.json"), "utf8")).toBe(layoutText(LAYOUT));
@@ -242,6 +246,7 @@ describe("the file", () => {
 
   test("over its size limit is refused unread", () => {
     dir = mkdtempSync(join(tmpdir(), "eidolon-ui-"));
+    root = dir;
     writeFileSync(join(dir, "layout.json"), " ".repeat(MAX_UI_FILE_BYTES + 1));
     expect(readLayout(dir)).toEqual({ value: null, problem: "layout.json is over 64 KiB" });
   });

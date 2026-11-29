@@ -208,7 +208,15 @@ export class UiFolder {
     for (const mod of mods) {
       // A main.error about a main.js saved since says nothing now, to the app or an agent.
       const path = join(modsDir(this.dir), mod.name, MOD_ERROR);
-      if (mod.error === null && signature(path) !== null) rmSync(path, { force: true });
+      if (mod.error === null && signature(path) !== null) {
+        // The poll's own timer runs this: a folder it can't change, or a main.error that's a
+        // folder, is the owner's to sort out, never a reason to stop the server.
+        try {
+          rmSync(path, { force: true });
+        } catch (error) {
+          logger.warning(`[ui] Couldn't remove ${path}: ${errorText(error)}`);
+        }
+      }
     }
     return mods.map(({ name, on, hash, problem, error, origin }) => ({
       name,

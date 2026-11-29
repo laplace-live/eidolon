@@ -92,6 +92,8 @@ describe("colorProblem", () => {
     "color-mix(in oklch longer hue, red, 40% blue)",
     "color-mix(in srgb, var(--primary), transparent)",
     "var(--primary)",
+    "VAR(--primary)",
+    "Color-Mix(IN OKLAB, #C2410C 30%, White)",
     "  oklch(0.5 0.1 200)  ",
   ])("takes %s", (value) => {
     expect(colorProblem(value)).toBeNull();
@@ -121,6 +123,10 @@ describe("colorProblem", () => {
     ["color-mix(in oklab, red 120%, blue)", "write color-mix() as in"],
     ["color-mix(oklab, red, blue)", "write color-mix() as in"],
     ["var(--nope)", "var(--nope) names no token"],
+    // A --name is the one part of a color whose case counts: index.css has --primary alone.
+    ["var(--PRIMARY)", "var(--PRIMARY) names no token"],
+    // A name an object has from its prototype is no function a color takes.
+    ["constructor(1 2 3)", "constructor() isn't one this file takes"],
     ["var(--primary, red)", "write var() as in var(--primary)"],
     ["var(primary)", "write var() as in"],
     ["red blue", "it holds more than one color"],
@@ -192,6 +198,13 @@ describe("parseTheme", () => {
     ]);
   });
 
+  test("names a color an object's prototype names as a problem, rather than throwing", () => {
+    const parsed = parseTheme('{"light": {"sidebar": "constructor()"}}');
+    expect("problem" in parsed && parsed.problem).toContain(
+      "constructor() isn't one this file takes",
+    );
+  });
+
   test("refuses what isn't a JSON object", () => {
     expect(parseTheme("{")).toEqual({
       problem: expect.stringMatching(/^theme\.json is not JSON: /),
@@ -216,13 +229,17 @@ describe("parseTheme", () => {
 
 describe("the file", () => {
   let dir: string;
+  let root: string | undefined;
 
   afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    if (root !== undefined) rmSync(root, { recursive: true, force: true });
+    root = undefined;
   });
 
   test("is written with only what it sets, read back, and removed", () => {
     dir = join(mkdtempSync(join(tmpdir(), "eidolon-ui-")), "ui");
+    // The temporary folder whole, not only its ui folder.
+    root = join(dir, "..");
     expect(readTheme(dir)).toEqual({ value: null, problem: null });
     const theme = { light: { sidebar: "white", primary: "#c2410c" }, dark: {}, radius: null };
     writeTheme(theme, dir);
@@ -240,6 +257,7 @@ describe("the file", () => {
 
   test("over its size limit is refused unread", () => {
     dir = mkdtempSync(join(tmpdir(), "eidolon-ui-"));
+    root = dir;
     writeFileSync(join(dir, "theme.json"), " ".repeat(MAX_UI_FILE_BYTES + 1));
     expect(readTheme(dir)).toEqual({ value: null, problem: "theme.json is over 64 KiB" });
   });

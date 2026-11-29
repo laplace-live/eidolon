@@ -17,7 +17,7 @@ read it before they let it in.
 - **`eidolon`**, on your commands' PATH. `eidolon mod add` and every other command that changes a
   mod waits for the owner's OK on the task's card, at every permission level, every time: make
   the whole mod first and install it with one command.
-- **`git`**, for a mod someone shared.
+- **`git`**, for a mod someone shared or one to share, and **`gh`** to publish one.
 
 ## Steps
 
@@ -52,9 +52,10 @@ read it before they let it in.
    - `app.api(route, { params, query, body })`: the local API, as the app calls it, such as
      `await app.api("GET /api/local/status")`; `app.toast(message)`; `app.navigate(path)`;
      `app.onStop(fn)` for anything to undo when the mod stops (a timer, a listener).
-   - An `id` is lowercase letters, digits and hyphens. The file imports nothing, and nothing
-     outside the app's own server can be fetched: the app's pages reach only it.
-3. **Install** it, naming the mod with lowercase letters, digits and hyphens:
+   - An `id`, like a mod's name, is lowercase letters, digits and hyphens, at most 40, with a
+     letter or digit at each end. The file imports nothing. `fetch` reaches only the app's own
+     server, though images and media can come from any https address.
+3. **Install** it, naming the mod the way an `id` is named:
 
    ```bash
    eidolon mod add notes ./main.js --on

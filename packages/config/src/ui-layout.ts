@@ -203,18 +203,15 @@ export function isEmptyLayout(layout: LayoutFile): boolean {
 
 /** layout.json's text for `layout`: only what it sets, each list on a line of its own. */
 export function layoutText(layout: LayoutFile): string {
-  const sidebar: Record<string, readonly string[]> = {};
-  if (layout.sidebar.order.length > 0) sidebar.order = layout.sidebar.order;
-  if (layout.sidebar.hidden.length > 0) sidebar.hidden = layout.sidebar.hidden;
-  const file: Record<string, unknown> = {};
-  if (layout.start !== null) file.start = layout.start;
-  if (Object.keys(sidebar).length > 0) file.sidebar = sidebar;
-  // A list's names hold no bracket or comma, so each list can go on one line, as a person writes it.
-  const text = JSON.stringify(file, null, 2).replace(
-    /\[\n\s*([^\]]*?)\n\s*\]/g,
-    (_, names: string) => `[${names.split(/,\n\s*/).join(", ")}]`,
-  );
-  return `${text}\n`;
+  // Each list on one line, as a person writes it.
+  const list = (names: readonly string[]) => `[${names.map((n) => JSON.stringify(n)).join(", ")}]`;
+  const sidebar: string[] = [];
+  if (layout.sidebar.order.length > 0) sidebar.push(`"order": ${list(layout.sidebar.order)}`);
+  if (layout.sidebar.hidden.length > 0) sidebar.push(`"hidden": ${list(layout.sidebar.hidden)}`);
+  const fields: string[] = [];
+  if (layout.start !== null) fields.push(`"start": ${JSON.stringify(layout.start)}`);
+  if (sidebar.length > 0) fields.push(`"sidebar": {\n    ${sidebar.join(",\n    ")}\n  }`);
+  return fields.length === 0 ? "{}\n" : `{\n  ${fields.join(",\n  ")}\n}\n`;
 }
 
 /** Replaces the folder's layout.json with `layout`, through a temporary file, so no reader sees half. */
