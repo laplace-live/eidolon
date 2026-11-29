@@ -262,7 +262,15 @@ export function viewWithBlocks(
       lastLineAt = event.at;
     }
     if (event.seq < start) continue;
-    if (note !== null) {
+    // Not inside another persona's run of lines: split, the run would count as two messages, and
+    // the blocks a log recorded before the notes would land a message early.
+    const joinsRun =
+      event.type === "message" &&
+      event.speaker.kind === "persona" &&
+      event.speaker.id !== id &&
+      others !== null &&
+      view.at(-1) === others;
+    if (note !== null && !joinsRun) {
       const message: ViewMessage = { role: "developer", content: note };
       notes.add(message);
       view.push(message);
