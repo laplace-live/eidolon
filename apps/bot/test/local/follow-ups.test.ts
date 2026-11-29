@@ -368,18 +368,27 @@ describe("the scheduler", () => {
 });
 
 describe("follow-ups.json", () => {
-  test("a write that fails fails the cancel, and the next flush writes what it missed", async () => {
+  test("a write that fails undoes a cancel or a plan and says so, but a claim still fires", async () => {
     const followUps = make();
     const hers = await planned(followUps, START + HOUR);
     await followUps.flush();
     // The folder taken by a file: neither mkdir nor the write can make follow-ups.json there.
     rmSync(root(), { recursive: true, force: true });
     writeFileSync(root(), "");
-    await expect(followUps.cancel(CHAT, hers.id)).rejects.toThrow();
+    await expect(followUps.cancel(CHAT, hers.id)).rejects.toThrow("still planned");
+    expect(await followUps.pending(CHAT)).toEqual([hers]);
+    await expect(plan(followUps, START + 2 * HOUR, "另一件")).rejects.toThrow(
+      "nothing was planned",
+    );
+    expect(await notes(followUps)).toEqual(["问问考试"]);
+    time.now = START + HOUR;
+    expect(await followUps.claim(hers, [PERSONA])).toEqual([
+      { ...hers, status: "fired", endedAt: START + HOUR },
+    ]);
+    // The disk back, the next flush writes what the failed ones left.
     rmSync(root());
     await followUps.flush();
-    expect(stored("id")).toEqual([[hers.id, "cancelled"]]);
-    expect(await make().pending(CHAT)).toEqual([]);
+    expect(stored("id")).toEqual([[hers.id, "fired"]]);
   });
 
   test("is replaced whole, 0600 in a 0700 folder, and read back by the next start", async () => {

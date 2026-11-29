@@ -154,8 +154,7 @@ export class FollowUps {
   /** Resolves once every write asked for so far is done, one that failed tried again. */
   async flush(): Promise<void> {
     await this.#writes;
-    if (!this.#dirty) return;
-    await this.#persist().catch(() => {});
+    if (this.#dirty) await this.#persist();
   }
 
   /** The follow-ups in chat `chat` still to come, `persona`'s alone when named, soonest first. */
@@ -195,7 +194,10 @@ export class FollowUps {
     if (hers.length >= MAX_PENDING_FOLLOW_UPS) return { refused: "full", pending: hers };
     const planned: FollowUp = { id: this.#newId(), ...plan, createdAt: now, status: "pending" };
     this.#records.push(planned);
-    await this.#persist();
+    if (!(await this.#persist())) {
+      this.#records = this.#records.filter((each) => each.id !== planned.id);
+      throw new Error("follow-ups.json couldn't be written, so nothing was planned");
+    }
     this.#arm();
     return planned;
   }
@@ -217,7 +219,10 @@ export class FollowUps {
     if (found === undefined) return null;
     if (found.status !== "pending") return { followUp: found, cancelled: false };
     const cancelled = this.#end(found, "cancelled");
-    await this.#persist();
+    if (!(await this.#persist())) {
+      this.#records = this.#records.map((each) => (each.id === found.id ? found : each));
+      throw new Error("follow-ups.json couldn't be written, so it is still planned");
+    }
     this.#arm();
     return { followUp: cancelled, cancelled: true };
   }
@@ -258,12 +263,13 @@ export class FollowUps {
       const ended = this.#end(each, missed ? "missed" : "fired");
       if (!missed) fired.push(ended);
     }
+    // Fired even when the write fails: saying it twice after a restart beats never saying it.
     await this.#persist();
     this.#arm();
     return fired.sort(soonestFirst);
   }
 
-  /** Puts `fired` back as planned: her turn for them never started, as shutdown began. */
+  /** Puts `fired` back as planned, due again at once: her turn for them stored no line. */
   async release(fired: readonly FollowUp[]): Promise<void> {
     const ids = new Set(fired.map((each) => each.id));
     this.#records = this.#records.map((each) => {
@@ -272,6 +278,7 @@ export class FollowUps {
       return { ...planned, status: "pending" };
     });
     await this.#persist();
+    this.#arm();
   }
 
   /** Hands the runner each follow-up due now, marks the missed ones, and sets the next look. */
@@ -391,13 +398,13 @@ export class FollowUps {
 
   /**
    * Writes the records, the ended ones kept ENDED_KEPT_MS; one write at a time, the latest last.
-   * A write that fails rejects, so a cancel isn't reported as done while the file still plans it,
-   * and the next write or flush tries again.
+   * False when the write failed: the records stay to be written by the next write or flush, and a
+   * cancel or plan the owner waits on is undone rather than reported as done.
    */
-  #persist(): Promise<void> {
+  #persist(): Promise<boolean> {
     this.#dirty = true;
     const write = this.#writes.then(async () => {
-      if (!this.#dirty || !this.#writable) return;
+      if (!this.#dirty || !this.#writable) return true;
       this.#dirty = false;
       const since = this.now() - ENDED_KEPT_MS;
       this.#records = this.#records.filter(
@@ -406,13 +413,14 @@ export class FollowUps {
       try {
         await mkdir(this.#root, { recursive: true, mode: 0o700 });
         await replaceJsonFile(this.#path, { v: 1, followUps: this.#records });
+        return true;
       } catch (error) {
         this.#dirty = true;
         logger.warning(`${this.#path} not written: ${errorText(error)}`);
-        throw error;
+        return false;
       }
     });
-    this.#writes = write.catch(() => {});
+    this.#writes = write.then(() => {});
     return write;
   }
 }

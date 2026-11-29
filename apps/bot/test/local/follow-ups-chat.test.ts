@@ -456,6 +456,39 @@ describe("one that comes due", () => {
     expect((await runner.list()).find((chat) => chat.id === id)?.unread).toBe(2);
   });
 
+  test("cut off by a newer line before she writes, comes due again once the chat is free", async () => {
+    const open = deferred<void>();
+    const mind = new ScriptedMind(
+      says("你好呀"),
+      // Her follow-up turn, still thinking when the owner's line comes and cuts it off.
+      async function* (request: MindRequest) {
+        const { signal } = request;
+        await Promise.race([
+          open.promise,
+          new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true })),
+        ]);
+        if (!signal.aborted) yield* says("考得怎么样呀？");
+      },
+      says("在呢"),
+      says("考得怎么样呀？"),
+    );
+    serve(engine(mind));
+    const id = await greeted();
+    await runner.startFollowUps();
+    await plan(id, START + HOUR);
+    await time.advance(HOUR);
+    await until(() => mind.requests.length === 2);
+    await send(id, "在吗");
+    await time.advance(0);
+    await until(() => mind.requests.length === 4);
+    await idle(id);
+    const said = (await events(id)).flatMap((event) =>
+      event.type === "message" && event.speaker.kind === "persona" ? [event.text] : [],
+    );
+    expect(said).toEqual(["你好呀", "在呢", "考得怎么样呀？"]);
+    expect(await runner.followUps.pending(id)).toEqual([]);
+  });
+
   test("waits out a call in the chat, and goes once it ends", async () => {
     const mind = new ScriptedMind(says("你好呀"), says("考得怎么样呀？"));
     serve(engine(mind));

@@ -937,6 +937,10 @@ say from the chat as it stands then. Production's endpoint and calls never have 
      <when> 来找对方：<note>。现在已经过了约好的时间，比原来晚了一些。…"; several at once make one
      turn, "…来找对方，要聊这几件：<note>；<note>。…";
   4. her line counts as unread, and the desktop app tells of it, as any line of hers.
+
+  They are put back as planned, due again at once, when no line of hers would tell them: taken as
+  shutdown began, or her turn cut off before she wrote by a newer line, a call or shutdown. A stop
+  is the owner's, and leaves them told. Shutdown waits for this before its last write.
 - **One is missed,** never told, when it could fire more than 12 hours past its time, as after the
   app was closed overnight; when follow-ups are off as it comes due; and when its persona has left
   the chat, or been deleted. One that was waiting for its chat when the server stopped stays
@@ -948,7 +952,10 @@ say from the chat as it stands then. Production's endpoint and calls never have 
   `pending`, `fired`, `missed` or `cancelled`, with `endedAt` once it ended. An ended one is kept a
   week, then dropped. One the file holds that isn't a follow-up is left out with a warning; a file
   that can't be read is left as it is, with a warning, and those planned then last until the app
-  stops.
+  stops. A write that fails keeps what it missed for the next write or the flush at shutdown; a
+  plan or a cancel it carried is undone and fails, so the owner and her tools never hear of one
+  the file doesn't hold, while a claim fires anyway, since saying it twice after a restart beats
+  never saying it.
 - **Deleting a chat** drops its follow-ups, and **removing a persona** from a chat drops hers there.
 - **A call** opens on a seed without her follow-ups' block and nudges, and a group call's opening
   takes them out of each persona's view, as it does her task context: neither offers her tools
