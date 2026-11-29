@@ -33,6 +33,7 @@ import {
   type Object3D,
   RepeatWrapping,
   Texture,
+  Vector2,
   type Wrapping,
 } from "three";
 import type { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
@@ -42,7 +43,7 @@ import {
   type GLTFLoaderPlugin,
   type GLTFParser,
 } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { interleavedGradientNoise, materialReference, screenCoordinate } from "three/tsl";
+import { float, interleavedGradientNoise, screenCoordinate, uniform } from "three/tsl";
 import type { Node, NodeMaterial } from "three/webgpu";
 import { AvatarError, avatarErrorOf, type ModelInventory } from "../model.ts";
 import { closeBitmapOnce, releaseSceneTextures } from "./gpu-textures.ts";
@@ -276,9 +277,14 @@ function ensureExpressionManager(vrm: VRM): VRMExpressionManager {
   return vrm.expressionManager!;
 }
 
+interface OutfitFadeUniform {
+  value: number;
+}
+
 interface MaterialRest {
   readonly material: Material;
   readonly isNode: boolean;
+  readonly fade: OutfitFadeUniform | null;
   readonly opacity: number;
   readonly transparent: boolean;
   readonly depthWrite: boolean;
@@ -288,24 +294,41 @@ function isNodeMaterial(mat: Material): mat is NodeMaterial {
   return "isNodeMaterial" in mat && mat.isNodeMaterial === true;
 }
 
+function outfitFadeOf(material: Material): OutfitFadeUniform | undefined {
+  return (material.userData as { __eidolonOutfitFade?: OutfitFadeUniform }).__eidolonOutfitFade;
+}
+
 class OutfitOpacityBind implements VRMExpressionBind {
   readonly #materials: readonly MaterialRest[];
 
-  constructor(materials: readonly Material[]) {
-    let noise: ReturnType<typeof interleavedGradientNoise> | null = null;
+  constructor(
+    materials: readonly Material[],
+    ditherNoise: () => ReturnType<typeof interleavedGradientNoise>,
+  ) {
     this.#materials = materials.map((material) => {
       const isNode = isNodeMaterial(material);
-      if (isNode && material.maskNode === null) {
-        // Dithered discard avoids flipping transparent + needsUpdate mid-switch (which recompiles
-        // WebGPU pipelines) while keeping NodeBuilder.isOpaque from forcing alpha back to 1.
-        noise ??= interleavedGradientNoise(screenCoordinate.xy);
-        material.maskNode = noise.lessThan(
-          materialReference("opacity", "float", material) as unknown as Node<"float">,
-        );
+      let fade: OutfitFadeUniform | null = null;
+      if (isNode && !material.transparent) {
+        const existing = outfitFadeOf(material);
+        if (existing !== undefined) {
+          fade = existing;
+        } else if (material.maskNode === null) {
+          // Dithered discard keeps non-blended MToon parts in the opaque queue without pipeline
+          // recompiles; already-transparent parts fade once through alpha blending instead.
+          const fadeNode = uniform(1);
+          fade = fadeNode;
+          (material.userData as { __eidolonOutfitFade?: OutfitFadeUniform }).__eidolonOutfitFade =
+            fadeNode;
+          material.maskNode = ditherNoise().lessThan(fadeNode as unknown as Node<"float">);
+          if (material.alphaTest > 0) {
+            material.opacityNode = float(1);
+          }
+        }
       }
       return {
         material,
         isNode,
+        fade,
         opacity: material.opacity,
         transparent: material.transparent,
         depthWrite: material.depthWrite,
@@ -316,7 +339,10 @@ class OutfitOpacityBind implements VRMExpressionBind {
   applyWeight(weight: number): void {
     if (!(weight > 0)) return;
     for (const rest of this.#materials) {
-      const { material } = rest;
+      const { material, fade } = rest;
+      if (fade !== null) {
+        fade.value = Math.min(fade.value, 1 - weight);
+      }
       const next = Math.min(material.opacity, rest.opacity * (1 - weight));
       material.opacity = next;
       if (!rest.isNode && next < 1) {
@@ -331,7 +357,10 @@ class OutfitOpacityBind implements VRMExpressionBind {
 
   clearAppliedWeight(): void {
     for (const rest of this.#materials) {
-      const { material } = rest;
+      const { material, fade } = rest;
+      if (fade !== null) {
+        fade.value = 1;
+      }
       material.opacity = rest.opacity;
       if (!rest.isNode) {
         material.depthWrite = rest.depthWrite;
@@ -345,9 +374,10 @@ class OutfitOpacityBind implements VRMExpressionBind {
 }
 
 export function isMaterialFadedOut(material: Material | undefined): boolean {
-  if (!material || material.opacity > 0.01) return false;
-  if (material.transparent) return true;
-  return "maskNode" in material && material.maskNode != null;
+  if (!material) return false;
+  const fade = outfitFadeOf(material);
+  if (fade !== undefined) return fade.value <= 0.01;
+  return material.transparent && material.opacity <= 0.01;
 }
 
 class MorphOffsetBind implements VRMExpressionBind {
@@ -467,6 +497,7 @@ function registerOutfitExpressions(
   vrm: VRM,
   rawJson: Record<string, unknown>,
   gltfNodes: readonly Object3D[],
+  ditherOffset: Vector2,
 ): void {
   const extensions = isRecord(rawJson.extensions) ? rawJson.extensions : null;
   if (!extensions || !isRecord(extensions.LAPLACE_outfit)) return;
@@ -489,6 +520,11 @@ function registerOutfitExpressions(
   };
   const cloned = new Map<Mesh, Material[]>();
   const clonesByOriginal = new Map<Material, Material[]>();
+  let sharedNoise: ReturnType<typeof interleavedGradientNoise> | null = null;
+  const ditherNoise = () => {
+    sharedNoise ??= interleavedGradientNoise(screenCoordinate.xy.add(uniform(ditherOffset)));
+    return sharedNoise;
+  };
   for (const def of readOutfitExpressions(extensions.LAPLACE_outfit)) {
     const existingMap = vrm.expressionManager?.expressionMap;
     if (existingMap && Object.hasOwn(existingMap, def.name)) continue;
@@ -497,7 +533,7 @@ function registerOutfitExpressions(
     for (const target of def.hide) {
       materials.push(...ownedMaterials(nodesByName(target), cloned, clonesByOriginal));
     }
-    if (materials.length > 0) binds.push(new OutfitOpacityBind(materials));
+    if (materials.length > 0) binds.push(new OutfitOpacityBind(materials, ditherNoise));
     for (const morph of def.morphs) {
       for (const root of nodesByName(morph.node)) {
         root.traverse((child) => {
@@ -607,6 +643,7 @@ export interface LoadedVrmScene {
   readonly partNodes: ReadonlyMap<string, Object3D>;
   readonly mouthOverrides: ReadonlySet<string>;
   readonly bitmaps: readonly ImageBitmap[];
+  readonly ditherOffset: Vector2;
 }
 
 export async function loadVrmScene(
@@ -669,8 +706,9 @@ export async function loadVrmScene(
     VRMUtils.combineSkeletons(gltf.scene);
     const rawJson = gltf.parser.json as unknown as Record<string, unknown>;
     const gltfNodes = (await gltf.parser.getDependencies("node")) as Object3D[];
+    const ditherOffset = new Vector2(0, 0);
     registerJawMorphExpression(vrm);
-    registerOutfitExpressions(vrm, rawJson, gltfNodes);
+    registerOutfitExpressions(vrm, rawJson, gltfNodes, ditherOffset);
     fadeMaterialExpressions(vrm);
 
     const mouthOverrides = new Set<string>();
@@ -699,6 +737,7 @@ export async function loadVrmScene(
       partNodes,
       mouthOverrides,
       bitmaps,
+      ditherOffset,
     };
   } catch (error) {
     disposeVrmScene(gltf?.scene ?? null, bitmaps);

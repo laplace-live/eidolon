@@ -16,6 +16,11 @@ export interface StagePlayCommand {
   readonly priority?: number;
 }
 
+export type StageTimelineOp =
+  | ({ readonly op: "play" } & StagePlayCommand)
+  | { readonly op: "step"; readonly dt: number }
+  | { readonly op: "advance"; readonly seconds: number };
+
 export interface StageAlphaRead {
   readonly id: number;
   readonly x: number;
@@ -37,15 +42,12 @@ export type MainToStageWorker =
       readonly type: "frame";
       readonly frameId: number;
       readonly expressions?: readonly string[];
-      readonly playsBefore?: readonly StagePlayCommand[];
       readonly outfit?: { readonly value: ModelOutfitLike | null };
       readonly holds?: readonly ParameterHold[];
       readonly lookStrength?: { readonly strength: number; readonly sway?: number };
       readonly mouth: number;
       readonly lookAt: readonly [number, number];
-      readonly step: number;
-      readonly advance?: number;
-      readonly playsAfter?: readonly StagePlayCommand[];
+      readonly ops?: readonly StageTimelineOp[];
       readonly pixelRatio: number;
       readonly view: View;
       readonly viewport: ViewportSize;
@@ -80,6 +82,8 @@ export type StageWorkerToMain =
   | {
       readonly type: "frameDone";
       readonly frameId: number;
+      readonly fullBounds?: Bounds | null;
+      readonly bounds?: Readonly<Record<string, Bounds | null>>;
       readonly alphas?: readonly { readonly id: number; readonly alpha: number }[];
     }
   | {

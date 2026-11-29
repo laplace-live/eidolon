@@ -835,7 +835,7 @@ describe("models and errors", () => {
     stage.dispose();
   });
 
-  test("hitTest delegates to sync hitTest or async hitTestAsync and reports failures once", async () => {
+  test("hitTest awaits sync or async model.hitTest and reports failures once", async () => {
     const onError = vi.fn();
     const stage = stageOf({ onError });
     expect(await stage.hitTest(200, 150)).toBeNull();
@@ -857,30 +857,25 @@ describe("models and errors", () => {
     );
 
     let resolveHit!: (area: string | null) => void;
-    const asyncModel = {
-      ...fakeModel(),
-      hitTestAsync: vi.fn<NonNullable<AvatarModel["hitTestAsync"]>>(
-        () =>
-          new Promise<string | null>((resolve) => {
-            resolveHit = resolve;
-          }),
-      ),
-    };
+    const asyncModel = fakeModel();
+    asyncModel.hitTest.mockImplementation(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveHit = resolve;
+        }),
+    );
     stage.show(asyncModel, SETUP);
     const hit = stage.hitTest(310, 240);
-    expect(asyncModel.hitTest).not.toHaveBeenCalled();
-    expect(asyncModel.hitTestAsync).toHaveBeenCalledWith(310, 240);
+    expect(asyncModel.hitTest).toHaveBeenCalledWith(310, 240);
     resolveHit("HitAreaHead");
     expect(await hit).toBe("HitAreaHead");
 
     const superseded = stage.hitTest(310, 240);
     const finishSuperseded = resolveHit;
-    const failingAsync = {
-      ...fakeModel(),
-      hitTestAsync: vi.fn<NonNullable<AvatarModel["hitTestAsync"]>>(() =>
-        Promise.reject(new AvatarError("trap", "worker unreachable")),
-      ),
-    };
+    const failingAsync = fakeModel();
+    failingAsync.hitTest.mockImplementation(() =>
+      Promise.reject(new AvatarError("trap", "worker unreachable")),
+    );
     stage.show(failingAsync, SETUP);
     finishSuperseded("HitAreaHead");
     expect(await superseded).toBeNull();

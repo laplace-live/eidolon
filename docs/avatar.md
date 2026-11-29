@@ -196,10 +196,10 @@ each frame the stage applies what it was given to the model, then updates and dr
 - **The model adapter**, `AvatarModel`, is what the stage asks of a model: expressions, clips on
   three layers, the mouth, gaze and how far it turns her and how strongly breathing sways her,
   advancing clips and behaviors to a starting pose, a role's parameters, parameters held over
-  the rest, an outfit, bounds, hit tests (`hitTest` and optional worker `hitTestAsync`), an alpha
-  read (`alphaAt`: `number | Promise<number>`), optional `setViewport` and `onTrap`, and update,
-  draw and dispose. `loadAvatarModel` checks the `.p2lrt` or `.vrm` magic header and runs both
-  PSD2Live and VRM off the main thread in a dedicated `OffscreenCanvas` module `Worker`
+  the rest, an outfit, bounds, a hit test (`hitTest`: `string | null | Promise<string | null>`), an
+  alpha read (`alphaAt`: `number | Promise<number>`), optional `setViewport` and `onTrap`, and
+  update, draw and dispose. `loadAvatarModel` checks the `.p2lrt` or `.vrm` magic header and runs
+  both PSD2Live and VRM off the main thread in a dedicated `OffscreenCanvas` module `Worker`
   (`worker-entry.ts` / `dist/avatar/worker-entry.js`) with single-packet frame coalescing, while
   `loadPsd2liveModel` and `loadVrmModel` accept `CanvasSurface` (`HTMLCanvasElement |
   OffscreenCanvas`), and `inspectPsd2liveRig` and `inspectVrm` read a file's inventory without a
@@ -444,12 +444,12 @@ parameters within their ranges and parts the rig has, each named once.
 - **Paused** while the page is hidden, while an IntersectionObserver says the canvas is off screen,
   and after `pause()`.
 - **Hit tests and alpha reads:** `stage.hitTest(clientX, clientY)` resolves (`Promise<string |
-  null>`) to the hit area under a point of the page (via `model.hitTestAsync` for worker-backed
-  models or `model.hitTest` directly), and `stage.alphaAt(clientX, clientY)` resolves
+  null>`) to the hit area under a point of the page (`AvatarModel.hitTest` returns `string | null |
+  Promise<string | null>`), and `stage.alphaAt(clientX, clientY)` resolves
   (`Promise<number>`) to the drawn alpha there after the next draw (`AvatarModel.alphaAt` returns
   `number | Promise<number>`). PSD2Live reads 1×1 `readPixels` right after drawing before the buffer
-  clears; VRM renders into a lazy 1×1 `RenderTarget` with `setViewOffset` and reads it back via
-  `renderer.readRenderTargetPixelsAsync`.
+  clears; VRM renders into a lazy 1×1 `RenderTarget` with `setViewOffset` (preserving the canvas
+  pixel's dither offset) and reads it back via `renderer.readRenderTargetPixelsAsync`.
 - **Errors** are `AvatarError`s: `runtime` (the runtime, worker or `OffscreenCanvas` wasn't
   available or didn't compile, as under a CSP without `'wasm-unsafe-eval'`), `rig` (the file isn't a
   rig it reads, or a texture didn't decode), `webgl` (no WebGL / WebGPU, or a shader that didn't
