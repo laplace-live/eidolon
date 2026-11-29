@@ -126,7 +126,10 @@ let host: ModHost = {
   navigate: (path) => window.location.assign(path),
   failed: () => {},
 };
-/** What this page last told the server about each mod's main.js, so it says each thing once. */
+/**
+ * What this page last told the server about each mod's main.js, so a load says each thing once. A
+ * new load forgets it: main.js may be saved back to a version that failed before.
+ */
 const reported = new Map<string, string>();
 /**
  * What syncMods last took, as JSON. The stream sends the same list again at each save of theme.json
@@ -446,6 +449,8 @@ export function syncMods(mods: readonly UiMod[], problem: string | null, run: bo
     if (wanted.get(mod.name)?.hash === hash) continue;
     const attempt: Attempt = { hash };
     wanted.set(mod.name, attempt);
+    for (const key of [...reported.keys()])
+      if (key.startsWith(`${mod.name}@`)) reported.delete(key);
     void load(mod.name, attempt);
   }
   publish();
