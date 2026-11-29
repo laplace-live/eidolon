@@ -20,6 +20,11 @@ export const MOD_MAIN = "main.js";
 export const MOD_ERROR = "main.error";
 /** The API a mod gets, as TypeScript, in the mods folder: `import("../eidolon")` from a main.js. */
 export const MOD_TYPES = "eidolon.d.ts";
+/** Where a mod someone shared came from, beside its main.js: `eidolon mod add --from` writes it. */
+export const MOD_ORIGIN = "origin.json";
+/** The GitHub topic of the repositories people share mods in, which lists them. */
+export const MOD_TOPIC = "eidolon-mod";
+export const MOD_TOPIC_URL = `https://github.com/topics/${MOD_TOPIC}`;
 /** A mod is a file a person or an agent wrote, a library bundled in at most. */
 export const MAX_MOD_BYTES = 1024 * 1024;
 /** A page's error report, as main.error keeps it: the message and the top of the stack. */
@@ -105,6 +110,76 @@ export function writeMods(mods: ModsFile, dir: string = uiDir()): void {
   else writeUiFile(dir, MODS_FILE, modsText(mods));
 }
 
+/** A shared mod's folder on GitHub at one commit, as `eidolon mod add --from` takes it. */
+export interface ModOrigin {
+  /** `https://github.com/<owner>/<repo>/tree/<commit>`, then `/<folder>` unless it's the root. */
+  readonly url: string;
+  /** `<owner>/<repo>`. */
+  readonly repo: string;
+  /** The commit, its 40 hex characters. */
+  readonly commit: string;
+  /** The folder in the repository; "" for its root. */
+  readonly path: string;
+}
+
+/** Where a mod in ui/mods came from, and whether its main.js changed here since. */
+export interface ModOriginFound extends ModOrigin {
+  readonly changed: boolean;
+}
+
+/** The shape `--from` takes, for whoever passes it another. */
+export const MOD_FROM_SHAPE = "https://github.com/<owner>/<repo>/tree/<commit>/<folder>";
+const MAX_FROM_CHARS = 1000;
+// An owner is letters, digits and hyphens; a repository letters, digits, dots, hyphens and
+// underscores; the ref and each folder anything a URL's path segment holds.
+const GITHUB_TREE =
+  /^https:\/\/github\.com\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100})\/tree\/([^/?#\s]+)((?:\/[^/?#\s]+)*)\/?$/;
+const COMMIT = /^[0-9a-f]{40}$/i;
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/**
+ * `url` as a folder on GitHub at one commit, or why it isn't one. A branch or a tag can move, so
+ * what was read before adding might not be what it names later: only a commit is taken.
+ */
+export function parseModOrigin(url: string): ModOrigin | { readonly problem: string } {
+  const match = url.length > MAX_FROM_CHARS ? null : GITHUB_TREE.exec(url);
+  const [owner = "", repo = "", ref = "", rest = ""] = match?.slice(1) ?? [];
+  const path = rest.split("/").filter((segment) => segment !== "");
+  if (match === null || [repo, ...path].some((segment) => segment === "." || segment === "..")) {
+    return {
+      problem: `--from takes a folder on GitHub at a commit, ${MOD_FROM_SHAPE}, not ${JSON.stringify(url.slice(0, 200))}`,
+    };
+  }
+  if (!COMMIT.test(ref)) {
+    return {
+      problem: `--from names ${JSON.stringify(ref)}, which can move: name the commit, ${MOD_FROM_SHAPE}, which \`git rev-parse HEAD\` prints in a clone`,
+    };
+  }
+  const commit = ref.toLowerCase();
+  const folder = path.join("/");
+  return {
+    url: `https://github.com/${owner}/${repo}/tree/${commit}${folder === "" ? "" : `/${folder}`}`,
+    repo: `${owner}/${repo}`,
+    commit,
+    path: folder,
+  };
+}
+
+/** Whether `a` and `b` name the same folder of the same repository, at whichever commits. */
+export function sameModFolder(a: ModOrigin, b: ModOrigin): boolean {
+  return a.repo.toLowerCase() === b.repo.toLowerCase() && a.path === b.path;
+}
+
+/** `owner/repo/folder at 1a2b3c4`: where a shared mod came from, as `eidolon mod` says it. */
+export function modOriginText(origin: ModOrigin): string {
+  return `${origin.repo}${origin.path === "" ? "" : `/${origin.path}`} at ${origin.commit.slice(0, 7)}`;
+}
+
+/** main.js's SHA-256, hex: of its UTF-8 bytes, which a page loads it by. */
+export function modHash(source: string | Buffer): string {
+  return createHash("sha256").update(source).digest("hex");
+}
+
 /** One folder of ui/mods, as the server finds it. */
 export interface ModFound {
   readonly name: string;
@@ -116,6 +191,8 @@ export interface ModFound {
   readonly problem: string | null;
   /** What main.error says: the last page to run this main.js found it wanting. */
   readonly error: string | null;
+  /** Where it was added from, when someone shared it; null for a mod made here. */
+  readonly origin: ModOriginFound | null;
 }
 
 /** `name`'s main.js read whole, or why it can't be served. */
@@ -132,10 +209,7 @@ export function readModSource(
       return { problem: `${name}/${MOD_MAIN} is over ${MAX_MOD_BYTES / 1024 / 1024} MiB` };
     }
     const bytes = readFileSync(path);
-    return {
-      source: bytes.toString("utf8"),
-      hash: createHash("sha256").update(bytes).digest("hex"),
-    };
+    return { source: bytes.toString("utf8"), hash: modHash(bytes) };
   } catch (error) {
     if ((error as { code?: unknown }).code === "ENOENT") {
       return { problem: `there is no ${MODS_DIR}/${name}/${MOD_MAIN}` };
@@ -184,13 +258,49 @@ export function findMods(dir: string = uiDir()): ModFound[] {
   return entries.map((name) => modFound(name, dir));
 }
 
+/**
+ * What the origin.json at `path` says, and whether the main.js `hash` names is still the one added
+ * from there; null for none, or one that doesn't check out.
+ */
+function readOrigin(path: string, hash: string | null): ModOriginFound | null {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+  const json = parseUiJson(MOD_ORIGIN, text);
+  if ("problem" in json || !isPlainObject(json.value)) return null;
+  const { from, sha256 } = json.value;
+  if (typeof from !== "string" || typeof sha256 !== "string" || !SHA256.test(sha256)) return null;
+  const origin = parseModOrigin(from);
+  return "problem" in origin ? null : { ...origin, changed: sha256 !== hash };
+}
+
 /** `name`'s folder as the server finds it, whether or not there is one. */
 export function modFound(name: string, dir: string = uiDir()): ModFound {
   const read = readModSource(name, dir);
-  const error = readError(join(modsDir(dir), name, MOD_ERROR), "hash" in read ? read.hash : null);
+  const hash = "hash" in read ? read.hash : null;
+  const folder = join(modsDir(dir), name);
+  const error = readError(join(folder, MOD_ERROR), hash);
+  const origin = readOrigin(join(folder, MOD_ORIGIN), hash);
   return "problem" in read
-    ? { name, hash: null, size: null, problem: read.problem, error }
-    : { name, hash: read.hash, size: Buffer.byteLength(read.source), problem: null, error };
+    ? { name, hash: null, size: null, problem: read.problem, error, origin }
+    : { name, hash: read.hash, size: Buffer.byteLength(read.source), problem: null, error, origin };
+}
+
+/**
+ * Writes where `name`'s main.js came from: `origin`, with the hash of the main.js it had there, so
+ * a main.js changed here since shows as changed.
+ */
+export function writeModOrigin(
+  name: string,
+  origin: ModOrigin,
+  sha256: string,
+  dir: string = uiDir(),
+): void {
+  const text = `${JSON.stringify({ from: origin.url, sha256 }, null, 2)}\n`;
+  writeUiFile(join(modsDir(dir), name), MOD_ORIGIN, text);
 }
 
 /** Writes what a page found wrong with `name`'s main.js, the one `hash` names. */
@@ -377,9 +487,50 @@ export default function setup(app) {
   of its address, which runs no mods in that window: View → Reload without Mods in the desktop app
   on macOS, its tray menu on Windows.
 
-\`eidolon mod\` (\`pnpm laplace-mod\` in a checkout) lists the mods with what each page found wrong;
-\`eidolon mod new <name>\` starts one, \`eidolon mod on <name>\` and \`off\` turn them on and off,
+\`eidolon mod\` (\`pnpm laplace-mod\` in a checkout) lists the mods with what each page found wrong
+and where each that someone shared came from; \`eidolon mod new <name>\` starts one, \`eidolon mod
+show <name>\` prints its main.js, \`eidolon mod on <name>\` and \`off\` turn them on and off,
 \`eidolon mod add <name> <file>\` copies a file in as a mod's main.js, and \`eidolon mod remove
 <name>\` deletes one.
+
+### Mods other people made
+
+People share mods on GitHub: a folder holding the mod as \`mods/<name>/main.js\`, a \`RECIPE.md\`
+(the brief to build it from scratch) and a \`preview.png\`, in a repository with the topic
+\`${MOD_TOPIC}\`, which lists them at ${MOD_TOPIC_URL}. Asked to add one, from a link to its
+folder:
+
+1. Clone the repository outside this folder and take the commit you have (\`git rev-parse HEAD\`).
+   Run nothing from it: the mod is its main.js, and nothing else in the repository.
+2. Read the recipe and the whole main.js before adding anything. Tell the person what it adds,
+   each local API route it calls and what that changes, and anything it shows from outside the
+   app. Don't add one that answers a task's card, or does what its recipe doesn't say.
+3. Add it under its folder's name, unless \`eidolon mod\` lists a mod by that name: then choose
+   another.
+
+   \`\`\`sh
+   eidolon mod add <name> <clone>/<folder>/mods/<name>/main.js --on \\
+     --from https://github.com/<owner>/<repo>/tree/<commit>/<folder>
+   \`\`\`
+
+   \`--from\` takes a commit, never a branch, and won't replace a mod made here or one added from
+   another folder.
+4. If it doesn't run on this version, or the person wants it different, write it from the recipe
+   instead.
+
+To update one, read what changed since the commit \`eidolon mod\` shows, then add it again from the
+newer commit, which replaces any change made to it here.
+
+To share one, put \`eidolon mod show <name>\`'s output in a folder as \`mods/<name>/main.js\`,
+write its \`RECIPE.md\`, add a screenshot as \`preview.png\`, push the folder to a public GitHub
+repository (one can hold several) and give the repository the topic \`${MOD_TOPIC}\`. A RECIPE.md is
+the brief another agent builds the mod from, with an empty folder:
+
+1. \`# Name\`, one paragraph of what the person sees, \`![Name](preview.png)\`.
+2. **What you see:** where it shows (a page, a section on Home), its parts, their colors and type.
+3. **How it behaves:** what each click does, what it loads and when, what it keeps.
+4. **Built from:** the \`app\` calls, each local API route and why, the components it uses.
+5. **Watch out:** what tripped the build up, its limits, what it assumes about the setup.
+6. **Done when:** checks that prove a build works.
 `;
 }

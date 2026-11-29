@@ -8,16 +8,22 @@ import {
   findMods,
   isModName,
   MAX_MOD_BYTES,
+  type ModOrigin,
   modFound,
+  modHash,
+  modOriginText,
   modScaffold,
   modsGuide,
   modsText,
   modTypes,
+  parseModOrigin,
   parseMods,
   readModSource,
   readMods,
   removeMod,
+  sameModFolder,
   writeModError,
+  writeModOrigin,
   writeModSource,
   writeMods,
 } from "../src/ui-mods.ts";
@@ -102,6 +108,7 @@ describe("the mods folder", () => {
         size: 25,
         problem: null,
         error: null,
+        origin: null,
       },
       {
         name: "empty",
@@ -109,6 +116,7 @@ describe("the mods folder", () => {
         size: null,
         problem: "there is no mods/empty/main.js",
         error: null,
+        origin: null,
       },
       {
         name: "notes",
@@ -116,6 +124,7 @@ describe("the mods folder", () => {
         size: 18,
         problem: null,
         error: "TypeError: setup is not a function",
+        origin: null,
       },
     ]);
     expect(findMods(join(dir, "nowhere"))).toEqual([]);
@@ -164,6 +173,89 @@ describe("the mods folder", () => {
   });
 });
 
+describe("where a shared mod came from", () => {
+  const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+  const FOLDER = `https://github.com/someone/eidolon-mods/tree/${COMMIT}/notes`;
+
+  test.each([
+    [FOLDER, { url: FOLDER, repo: "someone/eidolon-mods", commit: COMMIT, path: "notes" }],
+    [
+      `https://github.com/Some-One/notes.mod_2/tree/${COMMIT.toUpperCase()}/`,
+      {
+        url: `https://github.com/Some-One/notes.mod_2/tree/${COMMIT}`,
+        repo: "Some-One/notes.mod_2",
+        commit: COMMIT,
+        path: "",
+      },
+    ],
+    [
+      `https://github.com/someone/mods/tree/${COMMIT}/ui/notes`,
+      {
+        url: `https://github.com/someone/mods/tree/${COMMIT}/ui/notes`,
+        repo: "someone/mods",
+        commit: COMMIT,
+        path: "ui/notes",
+      },
+    ],
+  ])("takes the folder at a commit %s", (url, origin) => {
+    expect(parseModOrigin(url)).toEqual(origin);
+  });
+
+  test.each([
+    ["https://github.com/someone/eidolon-mods/tree/main/notes", 'names "main", which can move'],
+    [`https://github.com/someone/eidolon-mods/tree/${COMMIT.slice(0, 7)}/notes`, "which can move"],
+    [`http://github.com/someone/mods/tree/${COMMIT}`, "takes a folder on GitHub"],
+    [`https://gitlab.com/someone/mods/tree/${COMMIT}`, "takes a folder on GitHub"],
+    [`https://github.com/someone/mods/blob/${COMMIT}/notes/mods/notes/main.js`, "takes a folder"],
+    [`https://github.com/someone/mods/tree/${COMMIT}/../x`, "takes a folder on GitHub"],
+    [`https://github.com/someone/mods/tree/${COMMIT}/notes?x=1`, "takes a folder on GitHub"],
+    [`https://github.com/someone/mods/tree/${COMMIT}/${"x/".repeat(600)}`, "takes a folder"],
+    ["", "takes a folder on GitHub"],
+  ])("refuses %s", (url, problem) => {
+    const parsed = parseModOrigin(url);
+    expect("problem" in parsed && parsed.problem).toContain(problem);
+  });
+
+  test("an origin.json beside main.js says where it came from, and whether it changed since", () => {
+    writeModSource("notes", "export default 1;\n", dir);
+    const origin = parseModOrigin(FOLDER) as ModOrigin;
+    writeModOrigin("notes", origin, modHash("export default 1;\n"), dir);
+    expect(JSON.parse(readFileSync(join(dir, "mods", "notes", "origin.json"), "utf8"))).toEqual({
+      from: FOLDER,
+      sha256: hashOf("export default 1;\n"),
+    });
+    expect(modFound("notes", dir).origin).toEqual({ ...origin, changed: false });
+    writeModSource("notes", "export default 2;\n", dir);
+    expect(modFound("notes", dir).origin).toEqual({ ...origin, changed: true });
+    expect(modOriginText(origin)).toBe("someone/eidolon-mods/notes at 0123456");
+    expect(modOriginText({ ...origin, path: "" })).toBe("someone/eidolon-mods at 0123456");
+  });
+
+  test("an origin.json that doesn't check out names no origin", () => {
+    writeModSource("notes", "export default 1;\n", dir);
+    const sha = "a".repeat(64);
+    for (const text of [
+      "{",
+      "[]",
+      JSON.stringify({ from: FOLDER }),
+      JSON.stringify({ from: FOLDER, sha256: "nope" }),
+      JSON.stringify({ from: "https://github.com/someone/mods/tree/main", sha256: sha }),
+      JSON.stringify({ from: 1, sha256: sha }),
+    ]) {
+      writeFileSync(join(dir, "mods", "notes", "origin.json"), text);
+      expect(modFound("notes", dir).origin, text).toBeNull();
+    }
+  });
+
+  test("names one folder whatever the commit, and the owner's case", () => {
+    const origin = parseModOrigin(FOLDER) as ModOrigin;
+    const newer = FOLDER.replace(COMMIT, "f".repeat(40)).replace("someone", "SomeOne");
+    expect(sameModFolder(origin, parseModOrigin(newer) as ModOrigin)).toBe(true);
+    const other = FOLDER.replace("/notes", "/clock");
+    expect(sameModFolder(origin, parseModOrigin(other) as ModOrigin)).toBe(false);
+  });
+});
+
 describe("what agents read", () => {
   test("the scaffold is a mod written against the types", () => {
     const main = modScaffold("hello");
@@ -183,6 +275,11 @@ describe("what agents read", () => {
     expect(guide).toContain("`mods.json`");
     expect(guide).toContain("`eidolon mod off <name>`");
     expect(guide).toContain("`mods/<name>/main.error`");
+    // Shared mods: where they're listed, how one is added pinned, and how one goes out.
+    expect(guide).toContain("https://github.com/topics/eidolon-mod");
+    expect(guide).toContain("--from https://github.com/<owner>/<repo>/tree/<commit>/<folder>");
+    expect(guide).toContain("`eidolon mod show <name>`");
+    expect(guide).toContain("A RECIPE.md is");
   });
 
   test("a main.js written by the folder's own guide sits beside the types it names", () => {

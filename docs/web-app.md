@@ -506,6 +506,15 @@ the folder's `AGENTS.md` says how mods work; `@eidolon/config/ui-mods`
   where it doesn't); `on`, `off` (`--all` whatever `mods.json` holds) and `remove`. A task's
   command that could change a mod asks the owner at every permission level, unreviewed, and never
   for good ([assistant.md](assistant.md#approvals)).
+- **Shared mods** live on GitHub: a folder holding `mods/<name>/main.js`, a `RECIPE.md` (the
+  brief to build it from scratch) and a `preview.png`, in a repository with the topic
+  `eidolon-mod`, which lists them. `eidolon mod show <name>` prints a mod to share. Adding one is
+  an agent reading it first: the folder's `AGENTS.md` and the `ui-mod` skill have it clone the
+  repository, run nothing from it, read the recipe and main.js, and tell the owner what it does,
+  before `eidolon mod add <name> <file> --from <folder URL at a commit>`. `--from` takes a commit,
+  never a branch, writes `ui/mods/<name>/origin.json` (the folder, and the hash of the main.js
+  added from it), and won't replace a mod made here or one from another folder. `eidolon mod` and
+  Settings → Mods show where each came from, and whether its main.js changed here since.
 - **How a page runs one** (`lib/mods.ts`): `GET /api/local/ui/mods/:name/main.js` with the session's
   proof, then `import()` from a `blob:` URL, which the app's policy allows and which an import of
   the route itself couldn't send the proof to. Every open window runs a mod again as soon as its
