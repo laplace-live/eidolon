@@ -489,6 +489,36 @@ describe("one that comes due", () => {
     expect(await runner.followUps.pending(id)).toEqual([]);
   });
 
+  test("told while a newer line comes in, it isn't told again", async () => {
+    const open = deferred<void>();
+    const mind = new ScriptedMind(
+      says("你好呀"),
+      holds("考得怎么样呀？", open.promise),
+      says("在呢"),
+    );
+    serve(engine(mind));
+    const id = await greeted();
+    await runner.startFollowUps();
+    await plan(id, START + HOUR);
+    await time.advance(HOUR);
+    await until(() => mind.requests.length === 2);
+    // She has written: the newer line waits for her to finish.
+    const answering = runner.send(id, "在吗");
+    open.resolve();
+    await (await answering).ended;
+    // Time for one put back to come due again and be told, which must not happen.
+    await delay(30);
+    await time.advance(HOUR);
+    await until(() => mind.requests.length > 3, 300).catch(() => {});
+    await idle(id);
+    expect(mind.requests).toHaveLength(3);
+    expect(await runner.followUps.pending(id)).toEqual([]);
+    const said = (await events(id)).flatMap((event) =>
+      event.type === "message" && event.speaker.kind === "persona" ? [event.text] : [],
+    );
+    expect(said).toEqual(["你好呀", "考得怎么样呀？", "在呢"]);
+  });
+
   test("waits out a call in the chat, and goes once it ends", async () => {
     const mind = new ScriptedMind(says("你好呀"), says("考得怎么样呀？"));
     serve(engine(mind));

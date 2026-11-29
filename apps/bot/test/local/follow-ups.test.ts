@@ -377,6 +377,12 @@ describe("follow-ups.json", () => {
     writeFileSync(root(), "");
     await expect(followUps.cancel(CHAT, hers.id)).rejects.toThrow("still planned");
     expect(await followUps.pending(CHAT)).toEqual([hers]);
+    // Two at once: the second waits for the first to be undone, and isn't told it ended.
+    const both = await Promise.allSettled([
+      followUps.cancel(CHAT, hers.id),
+      followUps.cancel(CHAT, hers.id),
+    ]);
+    expect(both.map((each) => each.status)).toEqual(["rejected", "rejected"]);
     await expect(plan(followUps, START + 2 * HOUR, "另一件")).rejects.toThrow(
       "nothing was planned",
     );

@@ -938,9 +938,10 @@ say from the chat as it stands then. Production's endpoint and calls never have 
      turn, "…来找对方，要聊这几件：<note>；<note>。…";
   4. her line counts as unread, and the desktop app tells of it, as any line of hers.
 
-  They are put back as planned, due again at once, when no line of hers would tell them: taken as
-  shutdown began, or her turn cut off before she wrote by a newer line, a call or shutdown. A stop
-  is the owner's, and leaves them told. Shutdown waits for this before its last write.
+  They are put back as planned, due again at once, when no line of hers tells them: taken as
+  shutdown began, or her turn ended with no line of hers in the log after a newer line, a call or
+  shutdown cut in. A stop is the owner's, and leaves them told. Shutdown waits for this before its
+  last write.
 - **One is missed,** never told, when it could fire more than 12 hours past its time, as after the
   app was closed overnight; when follow-ups are off as it comes due; and when its persona has left
   the chat, or been deleted. One that was waiting for its chat when the server stopped stays

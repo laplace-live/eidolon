@@ -118,6 +118,8 @@ export class FollowUps {
   /** False once the file couldn't be read: it is left as it was, and these live in memory. */
   #writable = true;
   #writes: Promise<void> = Promise.resolve();
+  /** The changes, one at a time: none sees another's state before its write settles. */
+  #changes: Promise<unknown> = Promise.resolve();
   #dirty = false;
   #fire: ((due: FollowUp) => Promise<void>) | null = null;
   #stopped = false;
@@ -185,6 +187,15 @@ export class FollowUps {
     readonly at: number;
     readonly note: string;
   }): Promise<FollowUp | PlanRefusal> {
+    return this.#change(() => this.#schedule(plan));
+  }
+
+  async #schedule(plan: {
+    readonly chat: string;
+    readonly persona: ParticipantId;
+    readonly at: number;
+    readonly note: string;
+  }): Promise<FollowUp | PlanRefusal> {
     await this.#ready();
     const now = this.now();
     if (plan.at - now < FOLLOW_UP_MIN_LEAD_MS) return { refused: "soon" };
@@ -211,7 +222,17 @@ export class FollowUps {
     id: string,
     persona?: ParticipantId,
   ): Promise<{ readonly followUp: FollowUp; readonly cancelled: boolean } | null> {
-    await this.#ready();
+    return this.#change(async () => {
+      await this.#ready();
+      return this.#cancel(chat, id, persona);
+    });
+  }
+
+  async #cancel(
+    chat: string,
+    id: string,
+    persona: ParticipantId | undefined,
+  ): Promise<{ readonly followUp: FollowUp; readonly cancelled: boolean } | null> {
     const found = this.#records.find(
       (each) =>
         each.id === id && each.chat === chat && (persona === undefined || each.persona === persona),
@@ -221,6 +242,8 @@ export class FollowUps {
     const cancelled = this.#end(found, "cancelled");
     if (!(await this.#persist())) {
       this.#records = this.#records.map((each) => (each.id === found.id ? found : each));
+      // A look while it read as cancelled passed it over.
+      this.#arm();
       throw new Error("follow-ups.json couldn't be written, so it is still planned");
     }
     this.#arm();
@@ -229,12 +252,14 @@ export class FollowUps {
 
   /** Forgets every follow-up of chat `chat`: it was deleted. */
   async dropChat(chat: string): Promise<void> {
-    await this.#drop((each) => each.chat === chat);
+    await this.#change(() => this.#drop((each) => each.chat === chat));
   }
 
   /** Forgets those of `personas` in chat `chat`: they left it. */
   async dropPersonas(chat: string, personas: readonly ParticipantId[]): Promise<void> {
-    await this.#drop((each) => each.chat === chat && personas.includes(each.persona));
+    await this.#change(() =>
+      this.#drop((each) => each.chat === chat && personas.includes(each.persona)),
+    );
   }
 
   /**
@@ -244,13 +269,17 @@ export class FollowUps {
    * FOLLOW_UP_MISSED_AFTER_MS is marked missed instead.
    */
   async claim(due: FollowUp, participants: readonly ParticipantId[]): Promise<FollowUp[]> {
+    return this.#change(() => this.#claim(due, participants));
+  }
+
+  async #claim(due: FollowUp, participants: readonly ParticipantId[]): Promise<FollowUp[]> {
     await this.#ready();
     if (this.#stopped) return [];
     const record = this.#records.find((each) => each.id === due.id);
     if (record === undefined || record.status !== "pending") return [];
     const { chat, persona } = record;
     if (!participants.includes(persona)) {
-      await this.dropPersonas(chat, [persona]);
+      await this.#drop((each) => each.chat === chat && each.persona === persona);
       return [];
     }
     const now = this.now();
@@ -271,6 +300,10 @@ export class FollowUps {
 
   /** Puts `fired` back as planned, due again at once: her turn for them stored no line. */
   async release(fired: readonly FollowUp[]): Promise<void> {
+    await this.#change(() => this.#release(fired));
+  }
+
+  async #release(fired: readonly FollowUp[]): Promise<void> {
     const ids = new Set(fired.map((each) => each.id));
     this.#records = this.#records.map((each) => {
       if (!ids.has(each.id) || each.status !== "fired") return each;
@@ -279,6 +312,12 @@ export class FollowUps {
     });
     await this.#persist();
     this.#arm();
+  }
+
+  #change<T>(change: () => Promise<T>): Promise<T> {
+    const run = this.#changes.then(change);
+    this.#changes = run.catch(() => {});
+    return run;
   }
 
   /** Hands the runner each follow-up due now, marks the missed ones, and sets the next look. */
