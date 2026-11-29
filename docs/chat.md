@@ -130,6 +130,8 @@ call would hold for her, without the system message:
   - **They come from the events' `at` alone,** so every turn's view of a log holds the same notes.
   - **A block's recorded `position` counts no note** (`blockIndex`), so it lands before the line it
     was put before, in a log from before the notes too, and a new rule for them moves no block.
+  - **None splits another persona's run of lines,** which stays one message, as it was when a log
+    from before the notes recorded its blocks.
   - **Nothing stores or reads them as lines:** Mem0 and the gate take user and assistant messages
     alone, and pipedog's moved-on check passes over them, as over her lines.
 - **Another persona's context, tools and kickoff** are left out.

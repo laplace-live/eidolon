@@ -1048,12 +1048,18 @@ describe("viewOf, time notes", () => {
     ]);
   });
 
-  test("a note starts another persona's run afresh", () => {
-    const events = at([from("ruby", "我先走了"), NOON], [from("ken", "回来了"), NOON + 2 * HOUR]);
+  test("a gap inside another persona's run isn't noted, so the run folds, and a block lands, as before", () => {
+    const events = at(
+      [from("ruby", "我先走了"), NOON],
+      [from("ken", "回来了"), NOON + 2 * HOUR],
+      [user("都在吗"), NOON + 2 * HOUR + MINUTE],
+      // Recorded before the notes, before the viewer's question.
+      [context("milky", 1, "回忆"), NOON + 2 * HOUR + MINUTE],
+    );
     expect(noted(events, CHAT_WINDOW_MESSAGES, GROUP)).toEqual([
-      { role: "user", content: "露比：我先走了" },
-      { role: "developer", content: "（时间：11月28日 周六 14:00，距上一句2小时）" },
-      { role: "user", content: "Ken：回来了" },
+      { role: "user", content: "露比：我先走了\nKen：回来了" },
+      { role: "system", content: "回忆" },
+      { role: "user", content: "观众：都在吗" },
     ]);
   });
 
