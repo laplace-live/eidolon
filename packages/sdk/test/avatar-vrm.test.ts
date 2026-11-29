@@ -577,6 +577,8 @@ describe("VrmModel", () => {
     // on the 2048² virtual canvas without humanoid.update() wiping out raw bone keyframes.
     model.lookAt(0.5, 0.4);
     model.play("anim:0", 0, { loop: true });
+    // Prime the bounds cache at t=0 so advance() alone must invalidate #boundsDirty.
+    expect(model.bounds("HitAreaHead")).not.toBeNull();
     model.advance(0.75);
     const midHead = model.bounds("HitAreaHead")!;
     expect(midHead.y0).toBeLessThan(restHead.y0 - 2);
@@ -595,8 +597,22 @@ describe("VrmModel", () => {
     model.play("anim:0", 0, { loop: true });
     model.play("anim:0", 2, { priority: 2 });
     model.update(1.6);
+    // Prime the bounds cache at t=1.6 (near loop start y≈0.90) so update(0.75) alone must invalidate it.
+    const beforeStep = model.bounds("HitAreaHead")!;
     model.update(0.75);
+    expect(model.bounds("HitAreaHead")!.y0).toBeLessThan(beforeStep.y0 - 1.5);
     expect(model.bounds("HitAreaHead")!.y0).toBeLessThan(restHead.y0 - 2);
+
+    // wear() hiding every part invalidates #boundsDirty immediately without needing update().
+    expect(model.bounds(null)).not.toBeNull();
+    model.wear({
+      poses: [],
+      parameters: [],
+      hiddenParts: model.inventory.parts.map((p) => p.id),
+    });
+    expect(model.bounds(null)).toBeNull();
+    model.wear(null);
+    expect(model.bounds(null)).not.toBeNull();
 
     const frames: ((now: number) => void)[] = [];
     const stage = new AvatarStage(canvas, {
@@ -1590,6 +1606,7 @@ describe("VrmModel", () => {
   test("surfaces WebGPU device loss during compileAsync and sticky WebGL2 context loss on render", async () => {
     vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
     let loseDuringCompile = true;
+    let useWebGPU = true;
     const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
       this: WebGPURenderer,
     ) {
@@ -1601,7 +1618,7 @@ describe("VrmModel", () => {
       const device: GpuDeviceLike = { ...gpu.device, lost };
       Object.assign(this as unknown as Record<string, unknown>, {
         _initialized: true,
-        backend: loseDuringCompile ? { isWebGPUBackend: true, device } : {},
+        backend: useWebGPU ? { isWebGPUBackend: true, device } : {},
         __triggerLost: () => resolveLost({ reason: "unknown" }),
       });
       return this;
@@ -1633,6 +1650,7 @@ describe("VrmModel", () => {
       });
 
       loseDuringCompile = false;
+      useWebGPU = false;
       const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
       const getTargetSpy = vi
         .spyOn(WebGPURenderer.prototype, "getRenderTarget")
@@ -1674,7 +1692,7 @@ describe("VrmModel", () => {
           scene.traverse((obj) => {
             if (!(obj instanceof Mesh)) return;
             const vec = findVec2InNode((obj.material as MToonNodeMaterial).maskNode);
-            if (vec && seenDitherOffsets.length < 4) {
+            if (vec && seenDitherOffsets.length < 8) {
               seenDitherOffsets.push([vec.x, vec.y]);
             }
           });
@@ -1682,6 +1700,12 @@ describe("VrmModel", () => {
         model.draw(2, { zoom: 1, x: 0, y: 0 });
         expect(seenDitherOffsets[0]).toEqual([0, 0]);
         seenDitherOffsets.length = 0;
+
+        // Top-left corner (0, 0) lies outside the conservative character box and skips GPU readback.
+        readPixelsSpy.mockClear();
+        expect(model.alphaAt(0, 0)).toBe(0);
+        expect(readPixelsSpy).not.toHaveBeenCalled();
+
         expect(await model.alphaAt(123, 45)).toBeCloseTo(200 / 255, 5);
         // At DPR=2 (640x800 physical), CSS (123, 45) maps to physical pixel (246, 90) during the 1x1 probe.
         expect(seenDitherOffsets[0]).toEqual([246, 90]);
@@ -1694,6 +1718,33 @@ describe("VrmModel", () => {
           expect.objectContaining({ name: "AvatarError", code: "lost" }),
         );
         model.dispose();
+
+        // WebGPU surfaces compile only the main pass at load, then lazily warm the 1×1 probe once and
+        // serialize concurrent alphaAt reads so shared probe state is never clobbered.
+        useWebGPU = true;
+        compileSpy.mockClear();
+        readPixelsSpy.mockClear();
+        const canvasC = Object.assign(fakeCanvas(320, 400), {
+          width: 320,
+          height: 400,
+          style: {},
+        }) as unknown as HTMLCanvasElement;
+        const gpuModel = await loadVrmModel(canvasC, mtoonOutfitGlb());
+        expect(compileSpy).toHaveBeenCalledTimes(1);
+        gpuModel.draw(2, { zoom: 1, x: 0, y: 0 });
+        expect(gpuModel.alphaAt(0, 0)).toBe(0);
+        expect(compileSpy).toHaveBeenCalledTimes(1);
+
+        seenDitherOffsets.length = 0;
+        const [a1, a2] = await Promise.all([gpuModel.alphaAt(123, 45), gpuModel.alphaAt(150, 200)]);
+        expect(a1).toBeCloseTo(200 / 255, 5);
+        expect(a2).toBeCloseTo(200 / 255, 5);
+        expect(compileSpy).toHaveBeenCalledTimes(2);
+        expect(seenDitherOffsets).toEqual([
+          [246, 90],
+          [300, 400],
+        ]);
+        gpuModel.dispose();
       } finally {
         setSizeSpy.mockRestore();
         getTargetSpy.mockRestore();

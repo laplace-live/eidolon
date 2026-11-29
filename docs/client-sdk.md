@@ -356,8 +356,8 @@ real audio time.
   itself, and leaves out every clip (idle, talking and gestures), the stage's own nods and shakes,
   and the wandering eyes.
 - **Hit tests, alpha reads and errors:** `hitTest(clientX, clientY)` resolves
-  (`Promise<string | null>`) to the hit area under a page point (`await model.hitTest`; `null`
-  without a model), and `alphaAt(clientX, clientY)` resolves
+  (`Promise<string | null>`) to the hit area under a page point (`await model.hitTest(clientX, clientY)`;
+  `null` without a model), and `alphaAt(clientX, clientY)` resolves
   (`Promise<number>`) to the drawn alpha under a page point after the next draw. A model that
   throws, traps in its worker (`onTrap`), or loses its GPU context is disposed and reported to
   `onError` once, so the page can show her picture instead; `dispose()` also terminates any
