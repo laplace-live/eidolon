@@ -552,6 +552,31 @@ describe("one that comes due", () => {
     expect(said).toEqual(["你好呀", "考得怎么样呀？", "在呢"]);
   });
 
+  test("cut off by a call before she writes, comes due again once the call ends", async () => {
+    const mind = new ScriptedMind(
+      says("你好呀"),
+      async function* (request: MindRequest) {
+        const { signal } = request;
+        await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+      },
+      says("考得怎么样呀？"),
+    );
+    serve(engine(mind));
+    const id = await greeted();
+    await runner.startFollowUps();
+    await plan(id, START + HOUR);
+    await time.advance(HOUR);
+    await until(() => mind.requests.length === 2);
+    const call = await runner.startCall(id, PERSONA);
+    await delay(30);
+    await call.onEnded("hangup");
+    await time.advance(0);
+    await until(() => mind.requests.length === 3);
+    await idle(id);
+    expect((await events(id)).at(-1)).toMatchObject({ type: "message", text: "考得怎么样呀？" });
+    expect(await runner.followUps.pending(id)).toEqual([]);
+  });
+
   test("waits out a call in the chat, and goes once it ends", async () => {
     const mind = new ScriptedMind(says("你好呀"), says("考得怎么样呀？"));
     serve(engine(mind));

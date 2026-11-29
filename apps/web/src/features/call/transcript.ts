@@ -316,7 +316,8 @@ export function withoutDirections(runs: readonly BotRun[]): BotRun[] {
     else if (trim === "spaces") {
       const words = text.replace(SPACES, "");
       if (words === "") continue;
-      if (separator(before, words) === "") text = words;
+      // The space the words either side need, whichever run held it.
+      text = separator(before, words) + words;
     }
     // A blank run a tag cut off: the trim carries on to the words after it.
     if (text === "") continue;

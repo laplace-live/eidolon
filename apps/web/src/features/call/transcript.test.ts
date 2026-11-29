@@ -271,6 +271,7 @@ describe("withoutDirections", () => {
     expect(shown("嗯 [小声] 好吧")).toBe("嗯 好吧");
     expect(shown("嗯，[小声] 好吧")).toBe("嗯，好吧");
     expect(shown("嗯，[小声] <emphasis> 好吧</emphasis>")).toBe("嗯，<emphasis:好吧>");
+    expect(shown("Hello[softly] <emphasis>there</emphasis>")).toBe("Hello<emphasis: there>");
     expect(shown("Well,[softly] I see")).toBe("Well, I see");
     expect(shown("Well, [softly] I see")).toBe("Well, I see");
     expect(shown("Well, [softly]I see")).toBe("Well, I see");

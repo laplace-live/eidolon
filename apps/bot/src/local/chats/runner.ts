@@ -342,6 +342,8 @@ class Reply {
    * stop, a delete, a call or shutdown aborted it, so it owes nothing.
    */
   stopping: "yield" | "abort" | null = null;
+  /** A call opening in the chat cut it off, before the chat holds that call. */
+  byCall = false;
   /**
    * While a group's answer waits for the viewer to be quiet: when its first line was stored, and
    * when they were last heard from, a line or a typing signal, by performance.now(). Null once it
@@ -866,10 +868,14 @@ export class ChatRunner {
     // who is in the chat only when it runs, so behind one the call waits its turn for both.
     if (chat.changing === 0) {
       await refuse();
-      if (chat.changing === 0) chat.reply?.abort();
+      if (chat.changing === 0 && chat.reply !== null) {
+        chat.reply.byCall = true;
+        chat.reply.abort();
+      }
     }
     return this.#serial(chat, async () => {
       await refuse();
+      if (chat.reply !== null) chat.reply.byCall = true;
       await this.#interrupt(chat);
       // After the awaits: a delete that came during them has aborted the chat's tools and hearing,
       // and removes the chat next.
@@ -1398,7 +1404,7 @@ export class ChatRunner {
     const reply = this.#speak(due.chat, chat, due.persona, { nudge });
     const ended = reply.live.ended.then(async () => {
       // A stop is the owner's: those stay told.
-      if (!(reply.stopping === "yield" || this.#closed || chat.call !== null)) return;
+      if (!(reply.stopping === "yield" || reply.byCall || this.#closed)) return;
       try {
         const { events } = await this.store.read(due.chat, { afterSeq: before });
         const told = events.some(
