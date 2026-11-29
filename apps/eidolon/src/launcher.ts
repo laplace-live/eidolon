@@ -47,6 +47,7 @@ export const CLI_COMMANDS: readonly string[] = [
   "task",
   "pair",
   "subspace",
+  "theme",
 ];
 
 /** Each entry's bundle, relative to the package. */

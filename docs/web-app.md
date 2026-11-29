@@ -251,6 +251,7 @@ server log's line that holds what went wrong, and the app shows it beside the de
 | Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
 | Tasks | `GET tasks?chat=`, `GET tasks/:id`, `GET tasks/:id/events?after=`, `POST tasks/:id/approve`, `POST tasks/:id/continue`, `DELETE tasks/:id` | The app's tasks, which she starts in a chat with `start_task`, and the answers and Stop of each one's card; no route starts, steers or deletes a task ([assistant.md](assistant.md#the-routes)) |
 | Commands and MCP | `GET assistant/commands`, `DELETE assistant/commands/:id`, `GET mcp`, `PUT mcp/servers/:name` | The commands tasks run without asking, and taking one back; the MCP servers `mcp.json` gives tasks, never an `env` value or a secret, and turning one on or off or taking back a tool's Always, which only a card adds ([assistant.md](assistant.md#the-routes)) |
+| Look | `GET ui`, `GET ui/live` | `{theme, themeProblem}`: `ui/theme.json` as it last checked out, and why it doesn't now; `live` streams it as NDJSON at once and at each change ([The look](#the-look)) |
 
 The bot's own routes stay, behind the guard: `POST /api/offer` and `/api/offer/preflight` take
 the session and call as [the local viewer](#the-local-viewer-and-memory), with no quota;
@@ -413,6 +414,52 @@ beside a full-height sidebar on macOS ([In the desktop app](#in-the-desktop-app)
   shows everywhere else (each stage view keeps its own error boundary so a WebGL throw never hits
   `AppShell` and drops the call). Actions that would break or be refused during a call (setup
   links, restart, persona switch, model import) wait while a call is up.
+
+## The look
+
+The app's colors and corner radius are `index.css`'s tokens (`--background`, `--sidebar`,
+`--primary`, `--radius` and the rest), and `<data home>/ui/theme.json` sets any of them over it,
+for the light theme, the dark one or both:
+
+```json
+{ "light": { "sidebar": "oklch(0.96 0.02 75)" }, "dark": { "sidebar": "oklch(0.24 0.02 60)" } }
+```
+
+- **Who writes it:** the owner, any agent they point at the folder, or her, in a task, through the
+  built-in `customize-ui` skill ([assistant.md](assistant.md#the-built-in-skills)), which runs
+  `eidolon theme` behind the task's card. `pnpm laplace-theme` (`eidolon theme`) prints every token
+  with what it colors, its defaults and what the file sets; `set` checks each
+  `light.<token>=<color>`, `dark.<token>=<color>` or `radius=<length>` before it writes any, `unset`
+  puts values back to their defaults, and `reset` removes the file. At each start the server writes
+  `ui/AGENTS.md`, the file's rules and every token's defaults for an agent working in the folder,
+  and a `CLAUDE.md` that imports it. The tokens, their defaults and the check are
+  `@eidolon/config/ui-theme` (`packages/config/src/ui-theme.ts`), whose `UI_TOKENS` its test holds
+  to `index.css`.
+- **What it takes:** colors alone, each read whole as CSS writes it: `oklch()`, `oklab()`,
+  `lch()`, `lab()`, `rgb()`, `hsl()`, `hwb()`, `color()`, `color-mix()`, a hex color, a color name,
+  or `var(--token)` for another token's color. No `url()`, `env()`, `attr()` or other value that
+  could make the page load something, and no `var()` chain that leads back to its token, through a
+  default too. `radius` is a length in `rem`, `px` or `em`. Every reason a file doesn't check out is
+  named, one to a line.
+- **Live:** the server stats `theme.json` every 300 ms (`UiFolder`, `apps/bot/src/local/ui.ts`),
+  reads it 80 ms after it changes, and `GET /api/local/ui/live` streams each new state as an NDJSON
+  line to every page that follows it. It polls because macOS's folder watch hands it a save late:
+  some 200 ms when idle, and past 20 s on a loaded test run. A page follows while it shows and lets
+  the stream go while its tab is hidden, since a browser keeps six connections per server across
+  all its tabs; it reconnects as it shows again, and after a restart (`hooks/use-ui-theme.ts`,
+  `lib/ui-theme.ts`).
+- **Applied** as a style element after `index.css`, with a rule for `:root:not(.dark)` and one for
+  `:root.dark`, so each theme's values follow the theme switch; each declaration is set through the
+  CSSOM, where a value can't close its rule. The last theme applied is kept in `localStorage`
+  (`eidolon.uiTheme`) and applied at boot, before the first paint.
+- **A file that doesn't check out** changes nothing: the server keeps the last theme that did,
+  writes why to `ui/theme.error` and deletes it once the file checks out, and the page says so once
+  in a toast. `eidolon theme` names the same reasons and exits 1.
+- **This computer's own:** `/api/local/ui` and `ui/live` answer locally while Subspace points the
+  app at another server, and refuse a remote peer ([subspace.md](subspace.md#local-proxy--desktop-isolation)).
+- **Not covered:** fonts, spacing and layout. The desktop window's frame, and its ground before the
+  page paints, keep their light or dark colors, and under macOS vibrancy or Windows Mica the
+  expanded sidebar mixes its own `sidebar-accent` and `sidebar-border` from `sidebar-foreground`.
 
 ## In the desktop app
 

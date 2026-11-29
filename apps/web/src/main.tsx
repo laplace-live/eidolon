@@ -9,12 +9,14 @@ import { connectDesktop, subscribeWindowShows, windowShows } from "@/lib/desktop
 import { createQueryClient } from "@/lib/query";
 import { exchangeLinkCode, takeLinkCode } from "@/lib/session";
 import { initTheme } from "@/lib/theme";
+import { initUiTheme } from "@/lib/ui-theme";
 import { checkForUpdates } from "@/lib/update-check";
 import { dynamicActivate, initialLang } from "@/locales/i18n";
 import { createRouter } from "@/router";
 import "@/index.css";
 
 initTheme();
+initUiTheme();
 
 // Before the router reads the address bar, so the code never enters its history.
 const code = takeLinkCode(window.location, window.history);

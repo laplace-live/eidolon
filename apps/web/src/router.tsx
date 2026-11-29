@@ -22,6 +22,7 @@ import { WindowDragStrip } from "@/components/window-drag-strip";
 import { CompanionError, Nothing } from "@/features/companion/quiet";
 import { firstRunRedirect } from "@/features/setup/first-run";
 import { useSubspaceHostEpoch, useSubspaceHostSync } from "@/features/subspace/queries";
+import { useUiTheme } from "@/hooks/use-ui-theme";
 import { ApiError, call, type Status } from "@/lib/api";
 import {
   createBrowserHistory,
@@ -184,6 +185,7 @@ export function SessionGate({
 
 export function AppRoutes() {
   useSubspaceHostSync();
+  useUiTheme();
   const hostEpoch = useSubspaceHostEpoch();
   return (
     <Switch>

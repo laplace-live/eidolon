@@ -63,6 +63,8 @@ server at a time ([desktop.md](desktop.md#attaching-to-a-server-already-on-the-d
   mcp.json              the MCP servers tasks may call; mcp/ (0700) is where one with no cwd runs
   mem0/history.db       Mem0's change log (the TypeScript bot's default)
   subspace/             Subspace host identity, paired servers, grants and relay login (0700; subspace.md)
+  ui/theme.json         the app's colors and corner radius over its own, which its pages apply as it
+                        is saved; ui/AGENTS.md, written at each start, says how (web-app.md)
 ```
 
 ## A persona's sources

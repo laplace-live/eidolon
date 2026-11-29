@@ -28,6 +28,7 @@ import {
   runCli,
   subspaceMain,
   taskMain,
+  themeMain,
   transcribeMain,
 } from "../src/index.ts";
 import { type MessageHost, relayStopMessages, STOP_MESSAGE } from "../src/job.ts";
@@ -60,6 +61,7 @@ const NEW_COMMANDS = {
   task: taskMain,
   pair: pairMain,
   subspace: subspaceMain,
+  theme: themeMain,
 };
 
 test("one command per Python CLI, laplace-discover and laplace-task, each run by its own module", () => {
@@ -91,6 +93,7 @@ test("Ctrl-C quits a command that never reads its signal at once; the others get
     "generate-image",
     "gate-decisions",
     "prepare-batch",
+    "theme",
   ];
   for (const name of ignoring) {
     expect(cleanupLimitMs([name, "--help"]), name).toBe(0);
