@@ -385,6 +385,20 @@ describe("openChatWindow", () => {
     expect(await eventsOf(await open(malformed))).toEqual([]);
   });
 
+  test("a settings event keeps the reply mode and chain limit alone: the local app's fields never reach a turn", async () => {
+    const events: unknown[] = [
+      { seq: 1, at: 1001, type: "settings", chainLimit: 1, waitWhileTyping: false },
+      { seq: 2, at: 1002, type: "settings", waitWhileTyping: "sometimes" },
+      { seq: 3, at: 1003, type: "settings", replyMode: "text", display: "verbose" },
+    ];
+    expect(await eventsOf(await open(events))).toEqual([
+      { seq: 1, at: 1001, type: "settings", chainLimit: 1 },
+      { seq: 2, at: 1002, type: "settings" },
+      { seq: 3, at: 1003, type: "settings", replyMode: "text" },
+    ]);
+    expect(logs.lines()).toEqual([]);
+  });
+
   test("a window cut to its newest events numbers on from the newest, and logs the cut", async () => {
     const events = Array.from({ length: 125 }, (_, i) => user(i + 1, "嗯"));
     const store = await open(events);

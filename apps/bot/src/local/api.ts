@@ -81,6 +81,7 @@ export const LOCAL_ROUTES = [
   "POST /api/local/chats/:id/voice",
   "GET /api/local/chats/:id/live",
   "POST /api/local/chats/:id/stop",
+  "POST /api/local/chats/:id/typing",
   "POST /api/local/chats/:id/read",
   "POST /api/local/chats/:id/participants",
   "GET /api/local/chats/:id/files/:name",
@@ -1285,6 +1286,11 @@ export interface LocalApi {
   "GET /api/local/chats/:id/live": Endpoint<undefined, Raw<"ndjson">>;
   /** A 204 with no body, once the turn has stopped and what it said is stored. */
   "POST /api/local/chats/:id/stop": Endpoint<undefined, undefined>;
+  /**
+   * A 204 with no body. The viewer is typing: a group's answer waiting for them to be quiet waits
+   * on; nothing else changes.
+   */
+  "POST /api/local/chats/:id/typing": Endpoint<undefined, undefined>;
   "POST /api/local/chats/:id/read": Endpoint<ChatReadRequest, Ok>;
   "POST /api/local/chats/:id/participants": Endpoint<ChatParticipantsRequest, Ok>;
   /** Audio answers Range requests, so a player can seek. */
@@ -1378,7 +1384,10 @@ export interface LocalApi {
 export interface LocalChatSummary extends ChatSummary {
   /** Items of hers stored after the viewer's last read seq. */
   readonly unread: number;
-  /** A reply, a voice message being heard, a late tool or a call is on in the chat. */
+  /**
+   * A reply, one waiting for the viewer to stop typing included, a voice message being heard, a
+   * late tool or a call is on in the chat.
+   */
   readonly active: boolean;
 }
 
@@ -1491,8 +1500,10 @@ export interface ChatFileQuery {
  * POST chats/:id/messages: up to 4000 characters, and up to 8 files sent to POST files first,
  * one at least, answered with ChatStreamLines: the viewer's line, then for each line the director
  * answers, its `decision` and every chosen persona's turn. A reply still running is stopped first,
- * with the hops queued after it, and what it said is stored as interrupted. 409 chat-in-call during
- * a call, as for POST voice.
+ * with the hops queued after it, and what it said is stored as interrupted. In a group that waits
+ * while the viewer types, the answer starts once they have been quiet; a line sent before then
+ * joins it, and its stream is that answer's, from its first line. 409 chat-in-call during a call,
+ * as for POST voice.
  */
 export interface ChatMessageRequest {
   readonly text?: string;
@@ -1520,16 +1531,17 @@ export interface ChatVoiceQuery {
 /**
  * PATCH chats/:id, one field at a time: a `title` of 1 to 80 characters on one line, the
  * `chainLimit` of persona-to-persona hops after each viewer line, 0 to 100, the `replyMode` that
- * overrides every persona's own, the `display` of her tasks there, focus, normal or verbose, or the
- * `permissions` her tasks there act under, ask, auto or full; each setting is kept as a `settings`
- * event.
+ * overrides every persona's own, the `display` of her tasks there, focus, normal or verbose, the
+ * `permissions` her tasks there act under, ask, auto or full, or `waitWhileTyping`, whether a
+ * group's answer waits until the viewer stops typing; each setting is kept as a `settings` event.
  */
 export type ChatUpdateRequest =
   | { readonly title: string }
   | { readonly chainLimit: number }
   | { readonly replyMode: ReplyMode }
   | { readonly display: ChatDisplay }
-  | { readonly permissions: PermissionLevel };
+  | { readonly permissions: PermissionLevel }
+  | { readonly waitWhileTyping: boolean };
 
 /**
  * POST chats/:id/participants: personas to add, who aren't in the chat, and to remove, who are,

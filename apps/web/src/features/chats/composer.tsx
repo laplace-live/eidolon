@@ -47,6 +47,7 @@ import {
 import { COMMAND_HELP, RECORDER_PROBLEMS } from "./labels";
 import { type ChatPersona, shortNameOf } from "./persona";
 import type { VoiceClip } from "./stream";
+import { TypingSignal } from "./typing";
 import type { DraftFiles } from "./use-draft-files";
 import { useRecorder } from "./use-recorder";
 import { showsMic } from "./voice";
@@ -163,7 +164,8 @@ function SuggestionList<T>({
  * the microphone takes the send button's place, and a take replaces the text while it records.
  * During a call it is disabled, keeping any draft, and it takes the focus back when the call ends.
  * In another chat during a call, the microphone is hidden.
- * A command goes to `onCommand`, never to her; one it can't run keeps the draft.
+ * A command goes to `onCommand`, never to her; one it can't run keeps the draft. While the draft
+ * holds words, each change to it goes to `onTyping`, at most once a second.
  */
 export function Composer({
   placeholder,
@@ -179,6 +181,7 @@ export function Composer({
   onSendVoice,
   onStop,
   onCommand,
+  onTyping,
 }: {
   readonly placeholder: string;
   readonly participants: readonly ChatPersona[];
@@ -197,6 +200,8 @@ export function Composer({
   readonly onSendVoice: (clip: VoiceClip) => void;
   readonly onStop: () => void;
   readonly onCommand: (command: ChatCommand) => void;
+  /** Tells the server the viewer is typing; absent where no answer waits on it. */
+  readonly onTyping?: () => void;
 }) {
   const { t } = useLingui();
   const recorder = useRecorder({
@@ -211,6 +216,7 @@ export function Composer({
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [highlight, setHighlight] = useState(0);
   const [focused, setFocused] = useState(false);
+  const [typing] = useState(() => new TypingSignal());
   const ref = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const placeCaret = useRef<number | null>(null);
@@ -236,6 +242,8 @@ export function Composer({
     if (callOn) stop(false);
   }, [callOn, stop]);
 
+  useEffect(() => () => typing.cancel(), [typing]);
+
   // A picked name moves the caret past it once React has put the new text in the box.
   useLayoutEffect(() => {
     if (placeCaret.current === null) return;
@@ -246,6 +254,7 @@ export function Composer({
   function edit(next: string, position: number) {
     setDraft(retyped(draft, next, position));
     setHighlight(0);
+    typing.typed(next, onTyping);
   }
 
   function pick(at: Trigger, name: string) {
@@ -253,6 +262,7 @@ export function Composer({
     placeCaret.current = next.caret;
     setDraft(next);
     setHighlight(0);
+    typing.typed(next.text, onTyping);
   }
 
   function run(command: ChatCommand) {

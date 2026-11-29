@@ -1,9 +1,10 @@
 // The local app's chats: one JSONL store in the data home, and per chat one reply at a time: a
 // greeting, the answer to a viewer's line, typed or spoken, which may chain persona to persona, or
 // her word on a task she started. A reply runs to its end whether or not anyone still reads it; only
-// stop, delete, a call, shutdown and a newer viewer line stop one. A call takes the chat over while
-// it is on: it opens on her view, and stores its lines and her task starts; her tasks' ends and
-// pauses reach her on it, and in a verbose chat their plans' progress.
+// stop, delete, a call, shutdown and a newer viewer line stop one. In a group, an answer may first
+// wait for the viewer to stop typing. A call takes the chat over while it is on: it opens on her
+// view, and stores its lines and her task starts; her tasks' ends and pauses reach her on it, and in
+// a verbose chat their plans' progress.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isLive } from "@eidolon/assistant";
@@ -23,6 +24,7 @@ import {
   stampEvents,
   summarize,
   type ViewMessage,
+  waitWhileTypingOf,
 } from "@eidolon/chat";
 import { JsonlChatStore } from "@eidolon/chat/jsonl";
 import {
@@ -191,12 +193,22 @@ export interface ChatRunnerOptions {
   >;
   /** ms since the epoch, which spaces a call's milestones. Default: Date.now. */
   readonly now?: () => number;
+  /** How long a group's answer waits for the viewer to be quiet; 0 doesn't wait. Default: HOLD_MS. */
+  readonly holdMs?: number;
 }
 
 type Tasks = NonNullable<ChatRunnerOptions["tasks"]>;
 
 /** How long shutdown waits for aborted replies to store what they said. */
 const STOP_WAIT_MS = 2000;
+
+/**
+ * How long a group's answer waits for the viewer to be quiet: no new line and no typing signal.
+ * MaiBot's group chats wait 1 s (fast) or 2.5 s (natural) after each line.
+ */
+export const HOLD_MS = 1500;
+/** The longest it waits, from its first line, so a typing signal that never stops can't hold it. */
+export const MAX_HOLD_MS = 8000;
 
 const engineTurn: ChatTurn = (request, files) => runTurn(request, defaultEngineDeps(files));
 
@@ -302,8 +314,11 @@ interface Running {
 /** A running reply, and what it has done of the viewer lines it answers. */
 class Reply {
   readonly live = new LiveTurn();
-  /** Oldest first: the lines it was given as owed, then its own; none for a greeting. */
-  readonly lines: readonly OwedLine[];
+  /**
+   * Oldest first: the lines it was given as owed, then its own, the newest one a held answer took
+   * in; none for a greeting.
+   */
+  lines: readonly OwedLine[];
   /** Who each decision chose, by the line it was about. */
   readonly decided = new Map<number, readonly DirectorReply[]>();
   /** Each persona who completed a turn: it reached its end with the reply not aborted. */
@@ -317,6 +332,12 @@ class Reply {
    * stop, a delete, a call or shutdown aborted it, so it owes nothing.
    */
   stopping: "yield" | "abort" | null = null;
+  /**
+   * While a group's answer waits for the viewer to be quiet: when its first line was stored, and
+   * when they were last heard from, a line or a typing signal, by performance.now(). Null once it
+   * starts or is aborted, and on every other reply.
+   */
+  hold: { readonly since: number; heard: number } | null = null;
 
   constructor(lines: readonly OwedLine[]) {
     this.lines = lines;
@@ -351,6 +372,7 @@ export class ChatRunner {
   readonly #hear: ChatHear;
   readonly #tasks: ChatRunnerOptions["tasks"];
   readonly #now: () => number;
+  readonly #holdMs: number;
   readonly #chats = new Map<string, Chat>();
   /**
    * Each chat's own permission level for her tasks, as its log last read or this runner last
@@ -372,6 +394,7 @@ export class ChatRunner {
     this.#hear = options.hear ?? engineHear;
     this.#tasks = options.tasks;
     this.#now = options.now ?? Date.now;
+    this.#holdMs = options.holdMs ?? HOLD_MS;
   }
 
   async list(): Promise<LocalChatSummary[]> {
@@ -869,6 +892,17 @@ export class ChatRunner {
     });
   }
 
+  /**
+   * The viewer is typing in chat `id`: an answer waiting there for them to be quiet waits on.
+   * Nothing else changes, an answer already under way included.
+   */
+  async typing(id: string): Promise<void> {
+    const hold = this.#chats.get(id)?.reply?.hold ?? null;
+    if (hold !== null) hold.heard = performance.now();
+    // Only to answer 404 for a chat that isn't there.
+    else await this.store.summary(id);
+  }
+
   /** Aborts chat `id`'s running reply, owing nothing, resolving once what it said is stored. */
   async stop(id: string): Promise<void> {
     const chat = this.#chats.get(id);
@@ -885,8 +919,9 @@ export class ChatRunner {
   }
 
   /**
-   * The chat's chain limit, reply mode, display or permission level, as a `settings` event. A level
-   * reaches her tasks there at their next question, and her next turn's texts.
+   * The chat's chain limit, reply mode, display, permission level or whether a group's answer waits
+   * while the viewer types, as a `settings` event. A level reaches her tasks there at their next
+   * question, and her next turn's texts.
    */
   async changeSettings(
     id: string,
@@ -1176,19 +1211,37 @@ export class ChatRunner {
 
   /**
    * Stores the viewer's `message` and starts the answer to it and to the lines the chat owes: the
-   * director's decisions and the turns they choose. Its stream starts with the message.
+   * director's decisions and the turns they choose. Its stream starts with the message. In a group
+   * that waits while the viewer types, the answer waits for them to be quiet, and a line stored
+   * meanwhile joins it as the line it answers; that line's stream is the answer's, from its start.
    */
   async #answerLine(id: string, chat: Chat, message: MessageDraft): Promise<LiveTurn> {
     const stored = await this.#append(id, chat, [message]);
     const after = (stored[0] as ChatEvent).seq;
+    const held = chat.reply;
+    if (held?.hold) {
+      held.lines = [...held.lines.slice(0, -1), { line: after }];
+      held.hold.heard = performance.now();
+      held.live.push({ type: "events", events: stored });
+      return held.live;
+    }
     const owed = chat.owed;
     chat.owed = [];
     const reply = new Reply([...owed, { line: after }]);
+    if (await this.#holds(id)) {
+      const now = performance.now();
+      reply.hold = { since: now, heard: now };
+    }
     chat.reply = reply;
     const { live } = reply;
     live.push({ type: "events", events: stored });
     const { signal } = live.controller;
     void this.#run(id, chat, reply, null, async (late, files) => {
+      if (reply.hold !== null) {
+        await this.#quiet(chat, reply);
+        // Stopped before anyone was asked.
+        if (signal.aborted) return (async function* () {})();
+      }
       const log = await this.store.read(id);
       this.#noteLevel(id, log.events);
       const { participants } = summarize(log.header, log.events);
@@ -1199,7 +1252,8 @@ export class ChatRunner {
         chat: log,
         read: () => this.store.read(id),
         viewer: localViewer(),
-        after,
+        // A held answer is to the newest line it took in.
+        after: (reply.lines.at(-1) as OwedLine).line,
         ...(owed.length > 0 ? { owed } : {}),
         signal,
         late,
@@ -1208,6 +1262,57 @@ export class ChatRunner {
       return this.#answer(request, files);
     });
     return live;
+  }
+
+  /**
+   * Whether the answer to a line just stored in chat `id` waits for the viewer to be quiet: in a
+   * group, unless its settings say not to.
+   */
+  async #holds(id: string): Promise<boolean> {
+    if (this.#holdMs <= 0) return false;
+    try {
+      if ((await this.store.summary(id)).participants.length < 2) return false;
+      return waitWhileTypingOf((await this.store.read(id)).events);
+    } catch {
+      // The answer reads the log too, and reports what fails there.
+      return false;
+    }
+  }
+
+  /**
+   * Resolves once `reply`'s held answer may start, as the chat's queue finds it, so a line already
+   * on its way joins first: the viewer has been quiet `holdMs`, or MAX_HOLD_MS has passed since its
+   * first line. At once when it is aborted.
+   */
+  #quiet(chat: Chat, reply: Reply): Promise<void> {
+    const { signal } = reply.live.controller;
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        reply.hold = null;
+        resolve();
+      };
+      const wait = (ms: number) => {
+        timer = setTimeout(() => {
+          void this.#serial(chat, async () => {
+            const { hold } = reply;
+            if (hold === null) return;
+            const due = Math.min(hold.heard + this.#holdMs, hold.since + MAX_HOLD_MS);
+            const left = due - performance.now();
+            if (left > 0) wait(left);
+            else done();
+          });
+        }, ms);
+      };
+      if (signal.aborted) {
+        done();
+        return;
+      }
+      signal.addEventListener("abort", done, { once: true });
+      wait(this.#holdMs);
+    });
   }
 
   /**
@@ -1461,11 +1566,12 @@ export class ChatRunner {
 
   /**
    * Stops the running reply for a newer viewer line: once its running turn ends if she has written,
-   * else at once. Resolves once what it said is stored, the chat owing what it left unanswered.
+   * else at once. Resolves once what it said is stored, the chat owing what it left unanswered. An
+   * answer still waiting for the viewer to be quiet takes the line in instead.
    */
   async #yield(chat: Chat): Promise<void> {
     const reply = chat.reply;
-    if (reply === null) return;
+    if (reply === null || reply.hold !== null) return;
     reply.stopping ??= "yield";
     if (!reply.writing) reply.live.controller.abort();
     await reply.live.ended;

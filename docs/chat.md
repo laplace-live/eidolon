@@ -59,7 +59,7 @@ isn't stored, she never saw.
 | `decision` | the engine (`runChat`) | Who answers the line at seq `after`, and how: `source: "single"` in a chat of one persona, else `mention`, `model` or `fallback`, with the director's `scores` when it asked, and each reply's `mode`, `text` or `voice`. Every reply follows one, and one may choose no one. In a chat of one in `auto`, it lands just before her reply, after her turn's other events |
 | `title` | `PATCH` | The chat's title; the last one wins. Until there is one, the page names the chat by who is in it now |
 | `participants` | `POST participants` | Personas added or removed |
-| `settings` | `PATCH` | The chat's `chainLimit`, `replyMode`, `display` or `permissions`; the last event that sets each wins. `display` and `permissions` are the local app's alone: how much of her tasks the chat shows ([assistant.md](assistant.md#display)), and what they may do without the owner's answer ([assistant.md](assistant.md#permission-levels)), which production's window drops |
+| `settings` | `PATCH` | The chat's `chainLimit`, `replyMode`, `display`, `permissions` or `waitWhileTyping`; the last event that sets each wins. `display`, `permissions` and `waitWhileTyping` are the local app's alone: how much of her tasks the chat shows ([assistant.md](assistant.md#display)), what they may do without the owner's answer ([assistant.md](assistant.md#permission-levels)), and whether a group's answer waits until the viewer stops typing, true unless one says `false` ([The chain](#the-chain)), which production's window drops |
 | `call-started`, `call-ended` | the runner; in production, the browser | A call in the chat ([Calls](#calls)): `call-started` names the `call`, a UUIDv7, and the `persona` called, with `group: true` when every persona in the chat was on it; `call-ended` names the same `call` and its `reason`, `hangup`, `error` or `shutdown`, and in the local app `told`, the ids of her `start_task` calls whose ends she told on the call, when there are any ([assistant.md](assistant.md#calls)) |
 
 **`ChatSummary`** is what the chat list shows: the title, the participants, `createdAt`,
@@ -459,6 +459,22 @@ first:
 - **A chat of one** ignores owed lines: her one turn answers every line.
 
 Production's endpoint and calls pass no owed lines.
+
+**In the local app, a group waits while the viewer types,** as MaiBot's group chats do, so a burst
+of short lines gets one answer rather than one to its first line. A chat whose last
+`waitWhileTyping` is `false` doesn't, nor does a chat of one: each answers every line as it lands.
+- **The wait:** the line is stored, and shows, at once; the answer, its decision and its turns,
+  starts once the viewer has been quiet 1.5 s (`HOLD_MS`): no new line and no typing signal from
+  the composer (`POST typing`, [The local API](#the-local-api)). It starts 8 s after its first line
+  at most (`MAX_HOLD_MS`), so a signal that never stops can't hold it.
+- **Lines sent meanwhile,** typed or spoken, are stored and join it: the director decides once, on
+  the newest, the earlier ones among its `earlier_lines`. None is answered alone or owed, and only
+  the newest line's @-mentions count as mentions.
+- **While it waits,** it is the chat's running reply: `GET live` streams it from its first line,
+  `active` is true, and stop, `DELETE`, a call starting and shutdown cancel it, asking no one and
+  owing nothing.
+- **Once it starts,** a typing signal changes nothing, and a newer line stops it as above, then
+  waits in turn.
 
 ### What each persona sees
 
@@ -893,6 +909,9 @@ The runner (`apps/bot/src/local/chats/runner.ts`) keeps one `JsonlChatStore` at
      then streamed.
 
   The answer streams from the viewer's line on, so the viewer can step into a chain at any time.
+- **A group's answer waiting while the viewer types** ([The chain](#the-chain)) takes in each line
+  stored before it starts, instead of being stopped by it: that line's stream is the answer's,
+  from its first line. A typing signal (`POST typing`) holds it back as a line does.
 - **New voice message:** as a new message, except that once the reply has stopped it hears the
   clip (`hearVoiceMessage`), and only then stores it with its transcript. One that can't be heard
   stores nothing, and leaves the owed lines to the next line.
@@ -946,12 +965,13 @@ The runner (`apps/bot/src/local/chats/runner.ts`) keeps one `JsonlChatStore` at
 | `POST chats` | `{ participants: [id] }`, 1 to 6 personas, each once | `201 { id }`; one persona's greeting then runs |
 | `GET chats/:id?afterSeq=n` | | `{ header, events, lateTools, hearingRefusal, missingCallKeys, call, groupCall, defaultDisplay, defaultPermissions }`: the events after `afterSeq`; the tools interrupted turns left running; why a voice message can't be heard now, in `POST voice`'s words, or null; while no persona in it can be called for want of a key, the accounts their calls lack one for, as Settings names them, else none; the call on in the chat, `{ id, persona, group? }`, or null; whether its personas can be called together now; and the app's `chats.display` and `assistant.permissions` as the read was made, which the chat follows until a `settings` event of its own sets a `display` or `permissions` |
 | `POST chats/:id/files?filename=` | A file the viewer sends with a line, as it is: a text file as any `text/*` type, UTF-8, at most 1 MB, named by `filename`, or as any other type an image, a PNG, JPEG, WebP or GIF by its bytes, at most 50 MB and 64 megapixels | `201` with its attachment, kept in `files/` by its hash, an image as `normalizeImage` made it, and in no event until a line names it ([The viewer's files](#the-viewers-files)). `415` for bytes that aren't one, `413` past the size, `400` for an empty body |
-| `POST chats/:id/messages` | `{ text?, attachments? }`: up to 4000 characters, and up to 8 `{ name, filename? }` sent to `POST files` first, each once; one of the two at least | NDJSON `ChatStreamLine`s from the viewer's line on: each decision as an `events` line, and each turn from `started` to `ended`. `400` for a file not in the chat or of a kind a line doesn't carry; `409 chat-in-call` during a call |
+| `POST chats/:id/messages` | `{ text?, attachments? }`: up to 4000 characters, and up to 8 `{ name, filename? }` sent to `POST files` first, each once; one of the two at least | NDJSON `ChatStreamLine`s from the viewer's line on, or from the first line of the group's answer it joins: each decision as an `events` line, and each turn from `started` to `ended`. `400` for a file not in the chat or of a kind a line doesn't carry; `409 chat-in-call` during a call |
 | `POST chats/:id/voice?durationMs=n` | The recorded audio: `audio/webm`, `audio/ogg`, `audio/mp4` or `audio/mpeg`, codecs allowed, at most 10 MB; `durationMs` is the recorder's clock, 1 to 120000 | As `POST messages`, its first `events` line holding the stored voice message with its transcript. `415` for another type, `400` without `durationMs` or with an empty body, `413` past 2 minutes or 10 MB, `409 missing-key` while the hearing role can't hear, `409 chat-in-call` during a call, `502 upstream-failed` when hearing fails |
 | `GET chats/:id/live` | | NDJSON of the running reply from its start; during a call, each event the chat stores, from `call-started` until the stream ends after `call-ended`; or `204` while neither runs |
 | `POST chats/:id/stop` | | `204` once the stopped reply's words are stored |
+| `POST chats/:id/typing` | | `204`; the viewer is typing, so a group's answer waiting for them to be quiet waits on ([The chain](#the-chain)); nothing else changes |
 | `POST chats/:id/read` | `{ seq }`, a whole number from 0 | `200 { ok }` and stores the chat's read watermark in `read.json` without changing `updatedAt` |
-| `PATCH chats/:id` | `{ title }`, 1 to 80 characters on one line, `{ chainLimit }`, a whole number from 0 to 100, `{ replyMode }`, `auto`, `text` or `voice`, `{ display }`, `focus`, `normal` or `verbose`, or `{ permissions }`, `ask`, `auto` or `full`; one per request | Appends a `title`, or a `settings` that applies from the next viewer line; a `display` applies at once, during a call too, whose feed carries it, and starts no turn; `permissions` reaches her tasks there at their next question, and her texts at her next turn, a call's included, and starts no turn |
+| `PATCH chats/:id` | `{ title }`, 1 to 80 characters on one line, `{ chainLimit }`, a whole number from 0 to 100, `{ waitWhileTyping }`, `true` or `false`, `{ replyMode }`, `auto`, `text` or `voice`, `{ display }`, `focus`, `normal` or `verbose`, or `{ permissions }`, `ask`, `auto` or `full`; one per request | Appends a `title`, or a `settings` that applies from the next viewer line; a `display` applies at once, during a call too, whose feed carries it, and starts no turn; `permissions` reaches her tasks there at their next question, and her texts at her next turn, a call's included, and starts no turn |
 | `POST chats/:id/participants` | `{ add?: [id], remove?: [id] }`, at least one persona, none in both | `200 { ok }` and a `participants` event; `400` when it adds one already there, removes one who isn't, or leaves fewer than 1 or more than 6 |
 | `DELETE chats/:id` | | Stops any reply and cancels a voice message being heard, whose `POST voice` answers `502`; stops the chat's live tasks, after any `start_task` still being answered; then removes `chats/<id>/` and nothing else, leaving the tasks' records. `409 chat-in-call` during a call, stopping and cancelling nothing; a call still opening when it comes is refused `404 unknown-chat` |
 | `GET chats/:id/files/:name` | | The attachment: its type, a text file's with `charset=utf-8`, `nosniff`, a sandbox CSP and `Cache-Control: private, max-age=31536000, immutable`; an `<img>` or `<audio>` reads it with the cookie alone. It answers a single `Range` with a `206` and an unsatisfiable one with a `416` (`ranges.ts`), and always sends `Accept-Ranges: bytes`, with a `Content-Length` on a `200` or `206`, since Safari plays audio only from a server that takes ranges |

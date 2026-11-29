@@ -248,7 +248,7 @@ server log's line that holds what went wrong, and the app shows it beside the de
 | Jobs | `POST jobs`, `GET jobs`, `GET jobs/:id`, `…/events?after=`, `…/log`, `DELETE jobs/:id`, `POST jobs/:id/resume` | [Jobs](#jobs) |
 | Memories | `GET`, `DELETE memories?persona=` | One persona's memories of you |
 | Usage | `GET usage?from=&to=&persona=` | The usage ledger's spend summed by day, persona, provider, task and model, every persona and provider it knows, and whether it records at all ([providers.md](providers.md#usage-and-cost)) |
-| Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
+| Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `POST chats/:id/typing`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
 | Tasks | `GET tasks?chat=`, `GET tasks/:id`, `GET tasks/:id/events?after=`, `POST tasks/:id/approve`, `POST tasks/:id/continue`, `DELETE tasks/:id` | The app's tasks, which she starts in a chat with `start_task`, and the answers and Stop of each one's card; no route starts, steers or deletes a task ([assistant.md](assistant.md#the-routes)) |
 | Commands and MCP | `GET assistant/commands`, `DELETE assistant/commands/:id`, `GET mcp`, `PUT mcp/servers/:name` | The commands tasks run without asking, and taking one back; the MCP servers `mcp.json` gives tasks, never an `env` value or a secret, and turning one on or off or taking back a tool's Always, which only a card adds ([assistant.md](assistant.md#the-routes)) |
 | Look | `GET ui`, `GET ui/live`, `GET ui/mods/:name/main.js`, `PUT ui/mods/:name`, `PUT ui/mods/:name/error` | `{theme, themeProblem, layout, layoutProblem, mods, modsProblem}`: `ui/theme.json` and `ui/layout.json` as each last checked out, every mod, and why a file doesn't check out now; `live` streams it as NDJSON at once and at each change; a mod's main.js, turning one on or off, and what a page found wrong with one ([The look](#the-look), [Mods](#mods)) |
@@ -752,9 +752,10 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
     of her tasks the chat shows ([Tasks](#tasks)), which until it is chosen names the display
     Settings gives it; **Task Permissions** (Ask for Approval, Approve for Me or Full Access), what
     her tasks there may do without asking ([Tasks](#tasks)), which until it is chosen names the
-    level Settings gives it; and **Replies between Personas**, 0, 1, 5, 10 or 100 (keeping an older
-    custom value visible until changed), the chain limit. Task Display shows in every chat, and is
-    the one way to change it during a call.
+    level Settings gives it; in a group, **Wait While I Type**, a switch, on until it is turned
+    off ([chat.md](chat.md#the-chain)); and **Replies between Personas**, 0, 1, 5, 10 or 100
+    (keeping an older custom value visible until changed), the chain limit. Task Display shows in
+    every chat, and is the one way to change it during a call.
 - **Commands:** the composer runs `/focus`, `/normal`, `/verbose` and `/stop` typed alone, in any
   case, after `/` or `／` ([Tasks](#tasks)). A command is never sent to her: a display command
   stores the chat's display, with a toast, and starts no reply, and one for the display the chat
@@ -782,6 +783,10 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
     a quiet line in the box names whom the message mentions.
   - **Stop** and the thinking dots stay up across the whole chain, while the director decides
     between turns.
+  - **While you type:** with Wait While I Type on, each change to a draft that holds words tells
+    the server you are typing (`POST chats/:id/typing`), at once and then at most once a second,
+    a key pressed since the last going out at the end of that second (`features/chats/typing.ts`).
+    An answer waiting for you to be quiet waits on, with the thinking dots and **Stop** up.
   - A chain that ends with no one answering shows nothing more.
 - **Why She Answered:** a quiet info button beside each reply the director chose opens
   **Why <name> Answered**, its decision: the source (mention, model or fallback), whose line she answered, and each persona's
