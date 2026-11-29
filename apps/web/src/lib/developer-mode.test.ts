@@ -64,6 +64,19 @@ test("still switches in this tab when the browser refuses its storage", () => {
   expect(developerMode()).toBe(true);
 });
 
+test("a switch the storage refused to keep holds when a view opens again", async () => {
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: () => {
+      throw new Error("QuotaExceededError");
+    },
+    removeItem: () => {},
+  });
+  setDeveloperMode(true);
+  mounted = await mountFakeDom(views());
+  expect(shown()).toBe("chat:on call:on ");
+});
+
 test("every open view renders again as it switches", async () => {
   mounted = await mountFakeDom(views());
   expect(shown()).toBe("chat:off call:off ");

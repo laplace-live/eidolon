@@ -170,6 +170,7 @@ export {
   layeredValue,
   loadSettings,
   MCP_SECRETS_KEY,
+  outsidePersona,
   type PersonaIdentity,
   type PersonaSettings,
   personaFolders,

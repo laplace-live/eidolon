@@ -45,6 +45,7 @@ const PERSONAS: Record<string, string> = {
   callie: "identity:\n  name: 卡莉\n",
   cora: "identity:\n  name: 珂拉\nchat:\n  replyMode: auto\n",
   dana: "identity:\n  name: 丹娜\n",
+  tomo: "identity:\n  name: 朋\n  timezone: Asia/Tokyo\n",
 };
 const HEADER: ChatHeader = {
   format: CHAT_FORMAT,
@@ -949,6 +950,18 @@ describe("callSeed", () => {
       { role: "user", content: "算了" },
       { role: "assistant", content: "等等" },
     ]);
+  });
+
+  test("a call's seed notes the time on her clock, whoever's scope builds it", () => {
+    const events = stampEvents([user("在吗"), user("还在吗")], 0, 1000).map((event, i) => ({
+      ...event,
+      at: Date.UTC(2026, 10, 28, 4, 0) + i * 3 * 3_600_000,
+    }));
+    const seed = callSeed({ header: { ...HEADER, participants: ["tomo"] }, events }, "tomo", "Ken");
+    expect(seed).toContainEqual({
+      role: "developer",
+      content: "（时间：11月28日 周六 16:00，距上一句3小时）",
+    });
   });
 
   test("never holds a background tool's final, whatever followed it", () => {

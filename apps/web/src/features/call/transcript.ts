@@ -310,11 +310,13 @@ export function withoutDirections(runs: readonly BotRun[]): BotRun[] {
       continue;
     }
     let text = run.text;
-    if (trim === "opening") text = text.replace(OPENING_BLANKS, "");
+    // Before anything shows, blanks are dropped, those before her opening direction too.
+    if (!shows || trim === "opening") text = text.replace(OPENING_BLANKS, "");
     else if (trim === "line") text = text.replace(LINE_BREAK, "");
     else if (trim === "spaces") {
       const words = text.replace(SPACES, "");
-      if (words !== "" && separator(before, words) === "") text = words;
+      if (words === "") continue;
+      if (separator(before, words) === "") text = words;
     }
     // A blank run a tag cut off: the trim carries on to the words after it.
     if (text === "") continue;

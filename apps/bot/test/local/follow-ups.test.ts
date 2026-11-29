@@ -329,6 +329,26 @@ describe("the scheduler", () => {
     expect(stored()).toEqual([["elsewhere", "pending"]]);
   });
 
+  test("once stopped, a claim takes none, and one taken as it stopped can be put back", async () => {
+    const followUps = make();
+    const first = await planned(followUps, START + 10 * MINUTE, "第一件");
+    await planned(followUps, START + 20 * MINUTE, "第二件");
+    const third = await planned(followUps, START + 40 * MINUTE, "第三件");
+    time.now = START + 30 * MINUTE;
+    const taken = await followUps.claim(first, [PERSONA]);
+    expect(taken.map((each) => each.note)).toEqual(["第一件", "第二件"]);
+    followUps.stop();
+    time.now = START + 50 * MINUTE;
+    expect(await followUps.claim(third, [PERSONA])).toEqual([]);
+    await followUps.release(taken);
+    await followUps.flush();
+    expect(stored()).toEqual([
+      ["第一件", "pending"],
+      ["第二件", "pending"],
+      ["第三件", "pending"],
+    ]);
+  });
+
   test("a runner that fails one has it missed, and the rest go on", async () => {
     const followUps = make();
     await started(followUps, [PERSONA], async (due) => {
@@ -348,6 +368,20 @@ describe("the scheduler", () => {
 });
 
 describe("follow-ups.json", () => {
+  test("a write that fails fails the cancel, and the next flush writes what it missed", async () => {
+    const followUps = make();
+    const hers = await planned(followUps, START + HOUR);
+    await followUps.flush();
+    // The folder taken by a file: neither mkdir nor the write can make follow-ups.json there.
+    rmSync(root(), { recursive: true, force: true });
+    writeFileSync(root(), "");
+    await expect(followUps.cancel(CHAT, hers.id)).rejects.toThrow();
+    rmSync(root());
+    await followUps.flush();
+    expect(stored("id")).toEqual([[hers.id, "cancelled"]]);
+    expect(await make().pending(CHAT)).toEqual([]);
+  });
+
   test("is replaced whole, 0600 in a 0700 folder, and read back by the next start", async () => {
     const followUps = make();
     const hers = await planned(followUps, START + HOUR);

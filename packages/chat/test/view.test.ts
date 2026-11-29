@@ -1057,17 +1057,26 @@ describe("viewOf, time notes", () => {
     ]);
   });
 
-  test("a block recorded after a note splices in where it was put", () => {
+  test("a block's position counts no note, so it lands where it was put, in a log from before the notes too", () => {
     const events = at(
       [user("在吗"), NOON],
-      [from("milky", "在"), NOON + MINUTE],
+      [from("milky", "在"), NOON + 2 * HOUR],
       [user("还记得我吗"), NOON + 5 * HOUR],
-      [context("milky", 3, "回忆"), NOON + 5 * HOUR],
+      // Put in before the viewer's last line: its third message, the notes uncounted.
+      [context("milky", 2, "回忆"), NOON + 5 * HOUR],
     );
     expect(noted(events).map((message) => message.content)).toEqual([
       "在吗",
+      "（时间：11月28日 周六 14:00，距上一句2小时）",
       "在",
-      "（时间：11月28日 周六 17:00，距上一句5小时）",
+      "（时间：11月28日 周六 17:00，距上一句3小时）",
+      "回忆",
+      "还记得我吗",
+    ]);
+    // Without notes, as such a log was recorded, the block sits at the same place among lines.
+    expect(view(events).map((message) => message.content)).toEqual([
+      "在吗",
+      "在",
       "回忆",
       "还记得我吗",
     ]);

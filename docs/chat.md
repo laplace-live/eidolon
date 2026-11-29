@@ -127,8 +127,9 @@ call would hold for her, without the system message:
   and the gap: `（时间：11月29日 周日 22:01，距上一句1天10小时）`, with the year when it changed
   (`timeNote`, `time_note.ts`). Without them a chat taken up days later read to her as one sitting
   ([measured](benchmarks/2026-11-29-natural-chat/README.md#results-time-notes)).
-  - **They come from the events' `at` alone,** so every turn's view of a log holds the same notes,
-    and a block recorded among them keeps its place.
+  - **They come from the events' `at` alone,** so every turn's view of a log holds the same notes.
+  - **A block's recorded `position` counts no note** (`blockIndex`), so it lands before the line it
+    was put before, in a log from before the notes too, and a new rule for them moves no block.
   - **Nothing stores or reads them as lines:** Mem0 and the gate take user and assistant messages
     alone, and pipedog's moved-on check passes over them, as over her lines.
 - **Another persona's context, tools and kickoff** are left out.
@@ -221,7 +222,7 @@ aborts the turn. The engine never rejects for the turn's own failures.
      line naming the others ([below](#what-each-persona-sees)).
 3. **Her view** is `viewOf` the log as stored. A greeting turn adds `buildGreetingKickoff` over her
    memories of the viewer, recorded as a `kickoff`. A turn's `nudge` (a task's report turn has
-   one, and so do her follow-up's turn, [Follow-ups](#follow-ups), and maybe a reply on a call,
+   one, and so do her follow-up turns, [Follow-ups](#follow-ups), and maybe a reply on a call,
    [voice-engine.md](voice-engine.md#tools-and-async-results)) is a `developer` message at the
    view's end, recorded as her `context` block. Outside a call,
    with no kickoff to go before it, it is recorded first, before step 2's parts and step 5's mind

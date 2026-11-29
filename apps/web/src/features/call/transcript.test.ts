@@ -263,11 +263,14 @@ describe("withoutDirections", () => {
     expect(shown("[懒洋洋的，带点笑意]\n\n嗯，你来啦")).toBe("嗯，你来啦");
     expect(shown("[懒洋洋的] [chuckling] 嘿嘿")).toBe("😄 嘿嘿");
     expect(shown("[懒洋洋的] <whisper> 晚安</whisper>")).toBe("<whisper:晚安>");
+    expect(shown("\n[温柔地] 嗯，你来啦")).toBe("嗯，你来啦");
+    expect(runsOf("\n[温柔地] ")).toEqual([]);
   });
 
   test("leaves the space the words either side need, and no empty line", () => {
     expect(shown("嗯 [小声] 好吧")).toBe("嗯 好吧");
     expect(shown("嗯，[小声] 好吧")).toBe("嗯，好吧");
+    expect(shown("嗯，[小声] <emphasis> 好吧</emphasis>")).toBe("嗯，<emphasis:好吧>");
     expect(shown("Well,[softly] I see")).toBe("Well, I see");
     expect(shown("Well, [softly] I see")).toBe("Well, I see");
     expect(shown("Well, [softly]I see")).toBe("Well, I see");
