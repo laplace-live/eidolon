@@ -1,13 +1,33 @@
-// The app's look and layout on this computer, <data home>/ui: the guide agents read there, written
-// at each start, and theme.json and layout.json as the app's pages apply them, read again whenever
-// one is saved.
-import { rmSync, statSync } from "node:fs";
+// The app's look and layout on this computer, <data home>/ui: the guide agents read there and the
+// types mods are written against, both written at each start; theme.json, layout.json and the
+// mods mods.json turns on, as the app's pages apply and run them, read again whenever one is saved;
+// and what the pages found wrong with a mod.
+import { readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { errorText, logger } from "@eidolon/config";
 import { uiDir } from "@eidolon/config/ui";
 import { LAYOUT_ERROR_FILE, LAYOUT_FILE, layoutGuide, readLayout } from "@eidolon/config/ui-layout";
+import {
+  findMods,
+  MAX_MOD_ERROR_CHARS,
+  MOD_ERROR,
+  MOD_MAIN,
+  MOD_TYPES,
+  MODS_ERROR_FILE,
+  MODS_FILE,
+  type ModsFile,
+  modErrorText,
+  modFound,
+  modsDir,
+  modsGuide,
+  modsText,
+  modTypes,
+  readModSource,
+  readMods,
+} from "@eidolon/config/ui-mods";
 import { readTheme, THEME_ERROR_FILE, THEME_FILE, themeGuide } from "@eidolon/config/ui-theme";
-import type { UiLayout, UiState, UiTheme } from "./api.ts";
+import manifest from "../../package.json" with { type: "json" };
+import type { UiLayout, UiMod, UiState, UiTheme } from "./api.ts";
 import { writeDataFile } from "./write.ts";
 
 // Polled, not watched: macOS's FSEvents hands a folder watch a save some 200 ms late when idle, and
@@ -20,17 +40,19 @@ const SETTLE_MS = 80;
 export function uiGuide(): string {
   return `# The app's look and layout
 
-LAPLACE Eidolon's app, in its window or a browser tab, takes its colors from \`theme.json\` here
-and its layout from \`layout.json\`. Eidolon writes this file and \`CLAUDE.md\` again each time it
-starts: change \`theme.json\` and \`layout.json\`, never these two.
+LAPLACE Eidolon's app, in its window or a browser tab, takes its colors from \`theme.json\` here,
+its layout from \`layout.json\`, and runs the mods in \`mods/\` that \`mods.json\` turns on. Eidolon
+writes this file, \`CLAUDE.md\` and \`mods/eidolon.d.ts\` again each time it starts: change the
+others, never these three.
 
-Every window of the app open on this computer applies either file as soon as it is saved, and
-keeps it across restarts. A file that doesn't check out changes nothing: the app keeps what it had
-and writes why to \`theme.error\` or \`layout.error\` here, which it deletes once the file checks
-out again.
+Every window of the app open on this computer applies a file as soon as it is saved, and keeps it
+across restarts. A file that doesn't check out changes nothing: the app keeps what it had and
+writes why to \`theme.error\`, \`layout.error\` or \`mods.error\` here, which it deletes once the
+file checks out again.
 
 ${themeGuide()}
-${layoutGuide()}`;
+${layoutGuide()}
+${modsGuide()}`;
 }
 
 /** What changes whenever `path` is saved, replaced or removed. */
@@ -82,11 +104,24 @@ class UiFile<T> {
   }
 }
 
+/** Why a change to mods.json was refused. */
+export type ModChangeRefusal = "invalid-mods" | "unknown-mod";
+
 export class UiFolder {
   readonly dir: string;
   readonly #theme: UiFile<UiTheme>;
   readonly #layout: UiFile<UiLayout>;
-  #state: UiState = { theme: null, themeProblem: null, layout: null, layoutProblem: null };
+  readonly #mods: UiFile<ModsFile>;
+  #state: UiState = {
+    theme: null,
+    themeProblem: null,
+    layout: null,
+    layoutProblem: null,
+    mods: [],
+    modsProblem: null,
+  };
+  /** mods.json as it last checked out. */
+  #on: ModsFile | null = null;
   /** The files' signatures as the last read found them. */
   #read: string | undefined;
   readonly #listeners = new Set<(state: UiState) => void>();
@@ -103,13 +138,18 @@ export class UiFolder {
       const read = readLayout(dir);
       return { value: read.layout, problem: read.problem };
     });
+    this.#mods = new UiFile(dir, MODS_FILE, MODS_ERROR_FILE, () => {
+      const read = readMods(dir);
+      return { value: read.mods, problem: read.problem };
+    });
   }
 
-  /** Writes the folder's guide for this version, reads its files and follows their saves. */
+  /** Writes the folder's guide and mods' types for this version, reads its files, follows them. */
   start(): void {
     try {
       writeDataFile(join(this.dir, "AGENTS.md"), uiGuide());
       writeDataFile(join(this.dir, "CLAUDE.md"), "@AGENTS.md\n");
+      writeDataFile(join(modsDir(this.dir), MOD_TYPES), modTypes(manifest.version));
     } catch (error) {
       logger.warning(`[ui] Couldn't write the guide in ${this.dir}: ${errorText(error)}`);
     }
@@ -129,7 +169,21 @@ export class UiFolder {
   }
 
   #signature(): string {
-    return `${signature(this.#theme.path)}|${signature(this.#layout.path)}`;
+    const mods = modsDir(this.dir);
+    let names: string[] = [];
+    try {
+      names = readdirSync(mods).sort();
+    } catch {
+      // No mods folder: nothing in it to follow.
+    }
+    const each = names.map(
+      (name) =>
+        `${name}:${signature(join(mods, name, MOD_MAIN))}:${signature(join(mods, name, MOD_ERROR))}`,
+    );
+    return [this.#theme.path, this.#layout.path, this.#mods.path]
+      .map(signature)
+      .concat(each)
+      .join("|");
   }
 
   /**
@@ -141,17 +195,79 @@ export class UiFolder {
     this.#read = this.#signature();
     const theme = this.#theme.refresh(this.#state.theme);
     const layout = this.#layout.refresh(this.#state.layout);
+    const mods = this.#mods.refresh(this.#on);
+    this.#on = mods.value;
     const next: UiState = {
       theme: theme.value,
       themeProblem: theme.problem,
       layout: layout.value,
       layoutProblem: layout.problem,
+      mods: this.#modList(mods.value?.on ?? []),
+      modsProblem: mods.problem,
     };
     if (JSON.stringify(next) !== JSON.stringify(this.#state)) {
       this.#state = next;
       for (const listener of this.#listeners) listener(next);
     }
     return this.#state;
+  }
+
+  /** Every mod: those `on` names first, in its order, then the rest of the folder's by name. */
+  #modList(on: readonly string[]): UiMod[] {
+    const found = findMods(this.dir);
+    for (const mod of found) {
+      // A main.error about a main.js saved since says nothing now, to the app or an agent.
+      const path = join(modsDir(this.dir), mod.name, MOD_ERROR);
+      if (mod.error === null && signature(path) !== null) rmSync(path, { force: true });
+    }
+    const wire = (mod: ReturnType<typeof modFound>, isOn: boolean): UiMod => ({
+      name: mod.name,
+      on: isOn,
+      hash: mod.hash,
+      problem: mod.problem,
+      error: mod.error,
+    });
+    return [
+      ...on.map((name) =>
+        wire(found.find((mod) => mod.name === name) ?? modFound(name, this.dir), true),
+      ),
+      ...found.filter((mod) => !on.includes(mod.name)).map((mod) => wire(mod, false)),
+    ];
+  }
+
+  /** `name`'s main.js as a page loads it, or null without one it can. */
+  modSource(name: string): { readonly source: string; readonly hash: string } | null {
+    const read = readModSource(name, this.dir);
+    return "problem" in read ? null : read;
+  }
+
+  /**
+   * Keeps what a page found wrong with `name`'s main.js in its main.error, with the hash of the
+   * main.js it is about, so saving it again starts it over. A report about a main.js since saved
+   * again changes nothing.
+   */
+  reportModError(name: string, hash: string, message: string): UiState {
+    const mod = modFound(name, this.dir);
+    const text = message.trim().slice(0, MAX_MOD_ERROR_CHARS);
+    if (mod.hash === null || mod.hash !== hash || text === "" || mod.error === text) {
+      return this.#state;
+    }
+    writeDataFile(join(modsDir(this.dir), name, MOD_ERROR), modErrorText(text, hash));
+    return this.refresh();
+  }
+
+  /** Turns `name` on, at the end of mods.json's list, or off. */
+  setModOn(name: string, on: boolean): UiState | ModChangeRefusal {
+    const read = readMods(this.dir);
+    if (read.problem !== null) return "invalid-mods";
+    if (on && !findMods(this.dir).some((mod) => mod.name === name)) return "unknown-mod";
+    const list = read.mods?.on ?? [];
+    if (list.includes(name) !== on) {
+      const next = on ? [...list, name] : list.filter((each) => each !== name);
+      if (next.length === 0) rmSync(this.#mods.path, { force: true });
+      else writeDataFile(this.#mods.path, modsText({ on: next }));
+    }
+    return this.refresh();
   }
 
   /** The state now, then each change, a line of JSON each, until the page goes. */

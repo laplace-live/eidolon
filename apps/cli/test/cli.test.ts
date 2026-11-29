@@ -21,6 +21,7 @@ import {
   ingestStreamsMain,
   jobArgv,
   layoutMain,
+  modMain,
   pairMain,
   personaArg,
   pipelineMain,
@@ -64,6 +65,7 @@ const NEW_COMMANDS = {
   subspace: subspaceMain,
   theme: themeMain,
   layout: layoutMain,
+  mod: modMain,
 };
 
 test("one command per Python CLI, laplace-discover and laplace-task, each run by its own module", () => {
@@ -97,6 +99,7 @@ test("Ctrl-C quits a command that never reads its signal at once; the others get
     "prepare-batch",
     "theme",
     "layout",
+    "mod",
   ];
   for (const name of ignoring) {
     expect(cleanupLimitMs([name, "--help"]), name).toBe(0);

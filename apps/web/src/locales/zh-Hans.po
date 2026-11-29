@@ -622,6 +622,10 @@ msgstr "链接在 10 分钟内有效。"
 msgid "A message holds up to {count} files"
 msgstr "一条消息最多附带 {count} 个文件"
 
+#: src/features/settings/mods-card.tsx
+msgid "A mod adds a page, a section on Home or styles to the app."
+msgstr "模组可以为应用添加页面、主页上的区块或样式。"
+
 #: src/features/studio/model-list.tsx
 msgid "A model can be up to {max}."
 msgstr "模型最大为 {max}。"
@@ -1698,6 +1702,10 @@ msgstr "关闭"
 #: src/components/settings-form/labels.ts
 msgid "Cloudflare TURN Key ID"
 msgstr "Cloudflare TURN 密钥 ID"
+
+#: src/features/settings/mods-card.tsx
+msgid "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder."
+msgstr "Eidolon 数据目录里 ui/mods 文件夹中的代码。模组开启时，应用的每个窗口都会运行它，每次保存后还会重新运行。模组能做你在应用里能做的一切，包括批准任务的命令：只开启你信任的模组。可以请她帮你做一个，也可以让代理参考 ui 文件夹里的 AGENTS.md。"
 
 #: src/components/settings-form/labels.ts
 msgid "Code, web pages and small programs."
@@ -3040,6 +3048,10 @@ msgctxt "gesture"
 msgid "Idle"
 msgstr "待机"
 
+#: src/features/settings/mods-card.tsx
+msgid "If a mod breaks a window, Reload without Mods opens it in safe mode, which runs none."
+msgstr "如果某个模组弄坏了窗口，「重新载入，不运行模组」会以安全模式打开它，不运行任何模组。"
+
 #: src/components/locked-screen.tsx
 msgid "If it happens again, Show Logs in the Help menu has the details."
 msgstr "如果再次出现，详情请在「帮助」菜单的「显示日志」中查看。"
@@ -3253,6 +3265,10 @@ msgstr "它不能从网上获取任何内容，每次调用 MCP 服务器也都�
 msgid "It can't search or fetch from the web, and each call to an MCP server asks you first."
 msgstr "它不能搜索网页，也不能从网上获取内容，每次调用 MCP 服务器也都会先问你。"
 
+#: src/features/tasks/cards.tsx
+msgid "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level. Run Once runs it this time only; Deny tells it it can't."
+msgstr "它可能会改动应用的模组：模组是应用每个窗口都会运行的代码，拥有应用的全部权限。所以无论这个聊天的权限级别如何，它每次都会询问。「运行一次」只运行这一次；「拒绝」会告诉它不能运行。"
+
 #: src/features/jobs/detail.tsx
 msgid "It ended before reporting a result. The end of its technical log usually says why."
 msgstr "它在报告结果之前就结束了。技术日志的末尾通常会说明原因。"
@@ -3312,6 +3328,10 @@ msgstr "它会替换环境变量 <0>{replacing}</0> 设置的同名风格。"
 #: src/features/tasks/cards.tsx
 msgid "It runs in this folder:"
 msgstr "它在这个文件夹里运行："
+
+#: src/features/settings/mods-card.tsx
+msgid "It runs no mods, whatever is turned on below."
+msgstr "无论下面开启了哪些模组，这个窗口都不会运行。"
 
 #: src/features/tasks/cards.tsx
 msgid "It sends no arguments."
@@ -3927,6 +3947,23 @@ msgstr "模型"
 msgid "Models by Kind"
 msgstr "按类型选模型"
 
+#: src/features/settings/mods-card.tsx
+#: src/features/settings/route.tsx
+msgid "Mods"
+msgstr "模组"
+
+#: src/features/settings/mods-card.tsx
+msgid "mods.json doesn't check out"
+msgstr "mods.json 有问题"
+
+#: src/lib/labels.ts
+msgid "mods.json doesn't check out, so no mod can be turned on or off until it's fixed."
+msgstr "mods.json 有问题，修好之前无法开启或关闭任何模组。"
+
+#: src/hooks/use-ui.ts
+msgid "mods.json has a problem, so the app keeps the mods it had on."
+msgstr "mods.json 有问题，应用保持原来开启的模组。"
+
 #: src/features/usage/spend-chart.tsx
 msgid "Month"
 msgstr "月份"
@@ -4134,6 +4171,10 @@ msgstr "没有这个名字的模型。"
 #: src/features/studio/model-list.tsx
 msgid "No models yet"
 msgstr "还没有模型"
+
+#: src/features/settings/mods-card.tsx
+msgid "No mods yet"
+msgstr "还没有模组"
 
 #: src/features/studio/model-controls.tsx
 msgid "No mood found, so her face stays neutral."
@@ -4418,6 +4459,10 @@ msgstr "关闭：使用三个模型"
 msgid "Off: voice calls and voice messages are disabled."
 msgstr "关闭：已禁用语音通话和语音消息。"
 
+#: src/features/settings/mods-card.tsx
+msgid "Off."
+msgstr "已关闭。"
+
 #: src/features/subspace/servers-card.tsx
 msgid "Offline"
 msgstr "离线"
@@ -4434,6 +4479,14 @@ msgstr "开"
 #: src/components/settings-form/labels.ts
 msgid "On, a task may ask to run commands on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good. Off, no task starts one. On Windows, commands need Git Bash, or Cygwin's or MSYS2's bash on your PATH."
 msgstr "开启后，任务可以请求在这台电脑上运行命令，每条都要你在任务卡片上同意，除非你在它的文件夹里始终允许过这条命令。关闭后，任务不会再开始运行命令。在 Windows 上，运行命令需要 Git Bash，或者 PATH 中有 Cygwin 或 MSYS2 的 bash。"
+
+#: src/features/settings/mods-card.tsx
+msgid "On, and failed in a window:"
+msgstr "已开启，但在某个窗口中出错："
+
+#: src/features/settings/mods-card.tsx
+msgid "On, but not in this window, which is in safe mode."
+msgstr "已开启，但这个窗口处于安全模式，不会运行它。"
 
 #: src/components/settings-form/labels.ts
 msgid "On, each persona remembers what she learns about you across calls and chats. Default on."
@@ -5150,6 +5203,10 @@ msgstr "中继回落不可用：{error}"
 msgid "Relay sign-in failed."
 msgstr "中继账号登录失败。"
 
+#: src/features/settings/mods-card.tsx
+msgid "Reload without Mods"
+msgstr "重新载入，不运行模组"
+
 #: src/features/settings/commands-card.tsx
 #: src/features/settings/desktop-card.tsx
 #: src/features/setup/avatar-picker.tsx
@@ -5440,6 +5497,10 @@ msgstr "行数"
 msgid "Run"
 msgstr "运行"
 
+#: src/features/settings/mods-card.tsx
+msgid "Run {name}"
+msgstr "运行 {name}"
+
 #: src/features/settings/desktop-card.tsx
 msgid "Run <0>{usage}</0> in a terminal, such as <1>{example}</1>. With no arguments, it opens LAPLACE Eidolon."
 msgstr "在终端里运行 <0>{usage}</0>，例如 <1>{example}</1>。不带参数时，它会打开 LAPLACE Eidolon。"
@@ -5471,6 +5532,10 @@ msgctxt "tool call"
 msgid "Running"
 msgstr "运行中"
 
+#: src/features/settings/mods-card.tsx
+msgid "Running in every open window."
+msgstr "正在每个打开的窗口中运行。"
+
 #: src/components/settings-form/labels.ts
 msgid "s1 (Retires 2026-12-31)"
 msgstr "s1（2026-12-31 停用）"
@@ -5483,6 +5548,10 @@ msgstr "s2.1-pro-free（免费，限合理使用）"
 msgctxt "mood"
 msgid "Sad"
 msgstr "难过"
+
+#: src/components/mods.tsx
+msgid "Safe mode: this window runs no mods."
+msgstr "安全模式：这个窗口不运行任何模组。"
 
 #: src/components/settings-form/field.tsx
 msgid "Same as {role} ({value})"
@@ -6236,6 +6305,7 @@ msgid "Starting direct listener…"
 msgstr "正在启动直连监听…"
 
 #: src/features/jobs/detail.tsx
+#: src/features/settings/mods-card.tsx
 msgid "Starting…"
 msgstr "正在启动…"
 
@@ -6911,6 +6981,18 @@ msgstr "MCP 服务仍在使用启动时的设置。"
 msgid "The microphone isn't available here"
 msgstr "此处无法使用麦克风"
 
+#: src/components/mods.tsx
+msgid "The mod {mod} failed here."
+msgstr "模组 {mod} 在这里出错了。"
+
+#: src/components/mods.tsx
+msgid "The mod {mod} isn't on, failed to start, or has no page called {page}. Settings → Mods lists your mods."
+msgstr "模组 {mod} 没有开启、启动失败，或者没有名为 {page} 的页面。在「设置」→「模组」中可以查看你的模组。"
+
+#: src/hooks/use-ui.ts
+msgid "The mod {name} failed."
+msgstr "模组 {name} 出错了。"
+
 #: src/features/studio/models-section.tsx
 msgid "The model and voice {name} talks with. Her speech recognition, chat and voice settings don't apply while it's on."
 msgstr "{name}通话所用的模型和声音。开启后，她的语音识别、对话和声音设置都不再生效。"
@@ -7093,6 +7175,10 @@ msgid "There is no such job."
 msgstr "没有这个作业。"
 
 #: src/lib/labels.ts
+msgid "There is no such mod anymore."
+msgstr "这个模组已经不存在了。"
+
+#: src/lib/labels.ts
 msgid "There is no such task."
 msgstr "没有这个任务。"
 
@@ -7206,6 +7292,10 @@ msgstr "这个作业没有报告进度。"
 msgid "This job stopped without finishing"
 msgstr "作业没有完成就停止了"
 
+#: src/components/mods.tsx
+msgid "This mod's page isn't here"
+msgstr "找不到这个模组页面"
+
 #: src/features/studio/model-controls.tsx
 msgid "This model has no clips."
 msgstr "这个模型没有动画。"
@@ -7283,6 +7373,10 @@ msgstr "这个任务不使用 MCP 服务器：{error}"
 msgid "This video has no upload date, so it can't be placed among the streams."
 msgstr "该视频没有上传日期，无法归入直播记录。"
 
+#: src/features/settings/mods-card.tsx
+msgid "This window is in safe mode"
+msgstr "这个窗口处于安全模式"
+
 #: src/components/locked-screen.tsx
 msgid "This window isn't signed in"
 msgstr "这个窗口尚未登录"
@@ -7291,6 +7385,10 @@ msgstr "这个窗口尚未登录"
 #: src/lib/labels.ts
 msgid "This window isn't signed in. Quit Eidolon and open it again."
 msgstr "这个窗口尚未登录，请退出 Eidolon 再重新打开。"
+
+#: src/components/mods.tsx
+msgid "This window runs no mods: it's in safe mode."
+msgstr "这个窗口处于安全模式，不运行任何模组。"
 
 #: src/features/studio/models-section.tsx
 msgid "Three models take turns to hear you, think and speak for {name}. A realtime model does all three in one session, and can answer sooner."
@@ -7419,6 +7517,11 @@ msgstr "试试她的表现，为通话取景，选好她转头的幅度、每种
 #: src/components/settings-form/labels.ts
 msgid "TURN Credential Lifetime"
 msgstr "TURN 凭据有效期"
+
+#: src/components/mods.tsx
+#: src/features/settings/mods-card.tsx
+msgid "Turn Mods Back On"
+msgstr "重新开启模组"
 
 #: src/features/settings/assistant.tsx
 #: src/features/setup/memory-step.tsx

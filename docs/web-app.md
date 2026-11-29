@@ -251,7 +251,7 @@ server log's line that holds what went wrong, and the app shows it beside the de
 | Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
 | Tasks | `GET tasks?chat=`, `GET tasks/:id`, `GET tasks/:id/events?after=`, `POST tasks/:id/approve`, `POST tasks/:id/continue`, `DELETE tasks/:id` | The app's tasks, which she starts in a chat with `start_task`, and the answers and Stop of each one's card; no route starts, steers or deletes a task ([assistant.md](assistant.md#the-routes)) |
 | Commands and MCP | `GET assistant/commands`, `DELETE assistant/commands/:id`, `GET mcp`, `PUT mcp/servers/:name` | The commands tasks run without asking, and taking one back; the MCP servers `mcp.json` gives tasks, never an `env` value or a secret, and turning one on or off or taking back a tool's Always, which only a card adds ([assistant.md](assistant.md#the-routes)) |
-| Look | `GET ui`, `GET ui/live` | `{theme, themeProblem, layout, layoutProblem}`: `ui/theme.json` and `ui/layout.json` as each last checked out, and why each doesn't now; `live` streams it as NDJSON at once and at each change ([The look](#the-look)) |
+| Look | `GET ui`, `GET ui/live`, `GET ui/mods/:name/main.js`, `PUT ui/mods/:name`, `PUT ui/mods/:name/error` | `{theme, themeProblem, layout, layoutProblem, mods, modsProblem}`: `ui/theme.json` and `ui/layout.json` as each last checked out, every mod, and why a file doesn't check out now; `live` streams it as NDJSON at once and at each change; a mod's main.js, turning one on or off, and what a page found wrong with one ([The look](#the-look), [Mods](#mods)) |
 
 The bot's own routes stay, behind the guard: `POST /api/offer` and `/api/offer/preflight` take
 the session and call as [the local viewer](#the-local-viewer-and-memory), with no quota;
@@ -385,9 +385,9 @@ beside a full-height sidebar on macOS ([In the desktop app](#in-the-desktop-app)
 
 - **The sidebar**, top to bottom: the logo, which leads home, and the button that collapses it;
   the persona calls reach, whose menu switches her and has **New Persona** and **Open the
-  Studio**; **New Chat**; Home, Call, Studio, Tasks ([Tasks](#tasks)), Jobs and Usage; the chats
-  ([Chats](#chats)), under a heading that leads to `/chats`; and at its foot Settings, the language
-  and the theme.
+  Studio**; **New Chat**; Home, Call, Studio, Tasks ([Tasks](#tasks)), Jobs and Usage, then the
+  pages mods add ([Mods](#mods)); the chats ([Chats](#chats)), under a heading that leads to
+  `/chats`; and at its foot Settings, the language and the theme.
 - **`<data home>/ui/layout.json` arranges it**, through the folder and stream that carry
   `theme.json` ([The look](#the-look)):
 
@@ -484,6 +484,52 @@ for the light theme, the dark one or both:
   window's frame, and its ground before the
   page paints, keep their light or dark colors, and under macOS vibrancy or Windows Mica the
   expanded sidebar mixes its own `sidebar-accent` and `sidebar-border` from `sidebar-foreground`.
+
+## Mods
+
+A mod is code the app runs, for what [theme.json and layout.json](#the-look) can't do: a page of
+its own, a section at the foot of Home, CSS beyond the colors. Each is
+`<data home>/ui/mods/<name>/main.js` (lowercase letters, digits and hyphens), an ES module whose
+default export gets the app's API: `page`, `section`, `style`, `toast`, `navigate`, `api` (the
+local API with the page's session), `onStop`, the app's `React` and some of its components
+(`app.ui`). The server writes the API as TypeScript to `ui/mods/eidolon.d.ts` at each start, and
+the folder's `AGENTS.md` says how mods work; `@eidolon/config/ui-mods`
+(`packages/config/src/ui-mods.ts`) holds both and the folder's rules.
+
+- **On only while `ui/mods.json` turns it on** (`{"on": ["notes"]}`, in the order mods load). A
+  `mods.json` that doesn't check out keeps the mods it last turned on, with `ui/mods.error`, as
+  the other files do.
+- **Who writes them:** the owner, any agent they point at the folder, or her through the built-in
+  `ui-mod` skill ([assistant.md](assistant.md#the-built-in-skills)). `pnpm laplace-mod`
+  (`eidolon mod`) lists them with what a page found wrong; `new` writes a first main.js; `add
+  <name> <file>` copies one in after Node checks it parses as a module (`node --check`, saying
+  where it doesn't); `on`, `off` (`--all` whatever `mods.json` holds) and `remove`. A task's
+  command that could change a mod asks the owner at every permission level, unreviewed, and never
+  for good ([assistant.md](assistant.md#approvals)).
+- **How a page runs one** (`lib/mods.ts`): `GET /api/local/ui/mods/:name/main.js` with the session's
+  proof, then `import()` from a `blob:` URL, which the app's policy allows and which an import of
+  the route itself couldn't send the proof to. Every open window runs a mod again as soon as its
+  `main.js` is saved, after stopping the last version: what it added goes, and what it handed
+  `onStop` runs. Its pages are at `/mods/<name>/<id>`, on the sidebar after the app's pages, which
+  `layout.json` doesn't move or leave out.
+- **What goes wrong** stays in that mod: a failed import or setup leaves it off in that window,
+  and each page and section renders inside its own boundary. The page shows the error once in a
+  toast and sends it to `PUT ui/mods/:name/error`, which keeps it in `ui/mods/<name>/main.error`
+  with the hash of the `main.js` it is about, the mod's own stack frames alone; a `main.js` saved
+  since starts with none. Settings → Mods lists every mod with its switch, which writes
+  `mods.json` (`PUT ui/mods/:name`), and its error.
+- **Safe mode:** `?safe` in the app's address (any page) runs no mods in that tab, through its
+  reloads, until **Turn Mods Back On** on the bar it shows (`lib/safe-mode.ts`); Settings → Mods
+  has **Reload without Mods**, and the desktop app has it in the View menu on macOS and the tray's
+  menu on Windows, which work while a mod has the page frozen.
+- **Trusted, not sandboxed:** a mod runs on the app's origin with all of its power, so it can do
+  anything the owner can in the app, answering a task's card included. `connect-src 'self'` keeps
+  it from fetching anywhere but the app's own server. The routes are this computer's under
+  Subspace and refuse a remote peer, as the look's are.
+- **Not covered:** a mod that hangs the page's thread freezes that window until it is reloaded
+  without mods; a task under Full Access writing a mod by a way the gate doesn't recognize, which
+  a command run as the owner can; Tailwind classes the app's own pages don't use, which a mod
+  styles with `app.style()`.
 
 ## In the desktop app
 

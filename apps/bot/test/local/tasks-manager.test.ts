@@ -3356,6 +3356,32 @@ describe("permission levels", () => {
     expect(types(id).filter((type) => type === "pause")).toHaveLength(1);
   });
 
+  test("a command that could change a mod asks at every level, unreviewed, and Always runs it once", async () => {
+    level = "full";
+    settings = { ...settings, folders: [work] };
+    minds.review = () => allow;
+    const add = "eidolon mod add clock ./clock.js --on";
+    minds.script("Mod", [calls([bash("b1", add)]), calls([bash("b2", add)]), says("Done.")]);
+    const tasks = await leveled();
+    const { id } = await tasks.start({ goal: "Mod", folder: join(work, "mod") }, ORIGIN);
+    const paused = await reach(tasks, id, "paused");
+    expect(paused.pending).toEqual({
+      kind: "command",
+      call: "b1",
+      command: add,
+      timeout: 120,
+      mods: true,
+    });
+    await tasks.approve(id, { answer: "always", pending: paused.pending });
+    const again = await reach(tasks, id, "paused");
+    expect(again.pending).toMatchObject({ kind: "command", call: "b2", mods: true });
+    expect(await tasks.allowedCommands()).toEqual([]);
+    level = "auto";
+    await tasks.approve(id, { answer: "once", pending: again.pending });
+    await reach(tasks, id, "succeeded");
+    expect(minds.reviewed).toEqual([]);
+  });
+
   test("Full Access lets a fetch from any site through, but never one the owner refused", async () => {
     settings = { ...settings, folders: [work] };
     minds.script("Sites", [

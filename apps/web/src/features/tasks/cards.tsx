@@ -325,7 +325,11 @@ function ApprovalPrompt({
     command: t`Always in This Folder`,
     mcp: t`Always Allow This Tool`,
   }[pending.kind];
-  const always = pending.kind !== "path" || pathGrant(pending).always !== null;
+  // A command that could change a mod asks every time: there's no Always to give it.
+  const always =
+    pending.kind === "path"
+      ? pathGrant(pending).always !== null
+      : !(pending.kind === "command" && pending.mods === true);
   const actions = (
     <>
       {button("deny", t`Deny`, "outline")}
@@ -438,7 +442,13 @@ function ApprovalPrompt({
             <span>{t`Commands run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, and reach the network.`}</span>
           </p>
           <StopsAt seconds={pending.timeout} />
-          <p className="wrap-anywhere text-xs">{t`Run Once runs it this time only. Always in This Folder also runs exactly this command in this folder from now on without asking, whatever the folder's files then say, in later tasks too; Settings lists it, where you can remove it. Deny tells it it can't.`}</p>
+          {pending.mods === true ? (
+            <p className="wrap-anywhere text-xs" data-mods>
+              {t`It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level. Run Once runs it this time only; Deny tells it it can't.`}
+            </p>
+          ) : (
+            <p className="wrap-anywhere text-xs">{t`Run Once runs it this time only. Always in This Folder also runs exactly this command in this folder from now on without asking, whatever the folder's files then say, in later tasks too; Settings lists it, where you can remove it. Deny tells it it can't.`}</p>
+          )}
           {pending.granted && (
             <p className="text-muted-foreground text-xs" data-granted>
               {t`You allowed this command for good in this folder, but this task has read the web or an MCP server, so it asks again.`}

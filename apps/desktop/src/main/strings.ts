@@ -53,6 +53,8 @@ export interface Strings {
     readonly zoomIn: string;
     readonly zoomOut: string;
     readonly toggleFullScreen: string;
+    /** Loads the window again in safe mode, which runs none of the data home's ui/mods. */
+    readonly reloadWithoutMods: string;
     /** Unpackaged builds only. */
     readonly toggleDevTools: string;
     readonly windowMenu: string;
@@ -222,6 +224,7 @@ const en: Strings = {
     zoomIn: "Zoom In",
     zoomOut: "Zoom Out",
     toggleFullScreen: "Toggle Full Screen",
+    reloadWithoutMods: "Reload without Mods",
     toggleDevTools: "Toggle Developer Tools",
     windowMenu: "Window",
     minimize: "Minimize",
@@ -376,6 +379,7 @@ const zhHans: Strings = {
     zoomIn: "放大",
     zoomOut: "缩小",
     toggleFullScreen: "切换全屏",
+    reloadWithoutMods: "重新载入，不运行模组",
     toggleDevTools: "切换开发者工具",
     windowMenu: "窗口",
     minimize: "最小化",

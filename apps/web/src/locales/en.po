@@ -622,6 +622,10 @@ msgstr "A link works for 10 minutes."
 msgid "A message holds up to {count} files"
 msgstr "A message holds up to {count} files"
 
+#: src/features/settings/mods-card.tsx
+msgid "A mod adds a page, a section on Home or styles to the app."
+msgstr "A mod adds a page, a section on Home or styles to the app."
+
 #: src/features/studio/model-list.tsx
 msgid "A model can be up to {max}."
 msgstr "A model can be up to {max}."
@@ -1698,6 +1702,10 @@ msgstr "Close"
 #: src/components/settings-form/labels.ts
 msgid "Cloudflare TURN Key ID"
 msgstr "Cloudflare TURN Key ID"
+
+#: src/features/settings/mods-card.tsx
+msgid "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder."
+msgstr "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder."
 
 #: src/components/settings-form/labels.ts
 msgid "Code, web pages and small programs."
@@ -3040,6 +3048,10 @@ msgctxt "gesture"
 msgid "Idle"
 msgstr "Idle"
 
+#: src/features/settings/mods-card.tsx
+msgid "If a mod breaks a window, Reload without Mods opens it in safe mode, which runs none."
+msgstr "If a mod breaks a window, Reload without Mods opens it in safe mode, which runs none."
+
 #: src/components/locked-screen.tsx
 msgid "If it happens again, Show Logs in the Help menu has the details."
 msgstr "If it happens again, Show Logs in the Help menu has the details."
@@ -3253,6 +3265,10 @@ msgstr "It can't fetch anything from the web, and each call to an MCP server ask
 msgid "It can't search or fetch from the web, and each call to an MCP server asks you first."
 msgstr "It can't search or fetch from the web, and each call to an MCP server asks you first."
 
+#: src/features/tasks/cards.tsx
+msgid "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level. Run Once runs it this time only; Deny tells it it can't."
+msgstr "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level. Run Once runs it this time only; Deny tells it it can't."
+
 #: src/features/jobs/detail.tsx
 msgid "It ended before reporting a result. The end of its technical log usually says why."
 msgstr "It ended before reporting a result. The end of its technical log usually says why."
@@ -3312,6 +3328,10 @@ msgstr "It replaces the environment's style by this name, which <0>{replacing}</
 #: src/features/tasks/cards.tsx
 msgid "It runs in this folder:"
 msgstr "It runs in this folder:"
+
+#: src/features/settings/mods-card.tsx
+msgid "It runs no mods, whatever is turned on below."
+msgstr "It runs no mods, whatever is turned on below."
 
 #: src/features/tasks/cards.tsx
 msgid "It sends no arguments."
@@ -3927,6 +3947,23 @@ msgstr "Models"
 msgid "Models by Kind"
 msgstr "Models by Kind"
 
+#: src/features/settings/mods-card.tsx
+#: src/features/settings/route.tsx
+msgid "Mods"
+msgstr "Mods"
+
+#: src/features/settings/mods-card.tsx
+msgid "mods.json doesn't check out"
+msgstr "mods.json doesn't check out"
+
+#: src/lib/labels.ts
+msgid "mods.json doesn't check out, so no mod can be turned on or off until it's fixed."
+msgstr "mods.json doesn't check out, so no mod can be turned on or off until it's fixed."
+
+#: src/hooks/use-ui.ts
+msgid "mods.json has a problem, so the app keeps the mods it had on."
+msgstr "mods.json has a problem, so the app keeps the mods it had on."
+
 #: src/features/usage/spend-chart.tsx
 msgid "Month"
 msgstr "Month"
@@ -4134,6 +4171,10 @@ msgstr "No model by that name."
 #: src/features/studio/model-list.tsx
 msgid "No models yet"
 msgstr "No models yet"
+
+#: src/features/settings/mods-card.tsx
+msgid "No mods yet"
+msgstr "No mods yet"
 
 #: src/features/studio/model-controls.tsx
 msgid "No mood found, so her face stays neutral."
@@ -4418,6 +4459,10 @@ msgstr "Off: Three Models"
 msgid "Off: voice calls and voice messages are disabled."
 msgstr "Off: voice calls and voice messages are disabled."
 
+#: src/features/settings/mods-card.tsx
+msgid "Off."
+msgstr "Off."
+
 #: src/features/subspace/servers-card.tsx
 msgid "Offline"
 msgstr "Offline"
@@ -4434,6 +4479,14 @@ msgstr "On"
 #: src/components/settings-form/labels.ts
 msgid "On, a task may ask to run commands on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good. Off, no task starts one. On Windows, commands need Git Bash, or Cygwin's or MSYS2's bash on your PATH."
 msgstr "On, a task may ask to run commands on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good. Off, no task starts one. On Windows, commands need Git Bash, or Cygwin's or MSYS2's bash on your PATH."
+
+#: src/features/settings/mods-card.tsx
+msgid "On, and failed in a window:"
+msgstr "On, and failed in a window:"
+
+#: src/features/settings/mods-card.tsx
+msgid "On, but not in this window, which is in safe mode."
+msgstr "On, but not in this window, which is in safe mode."
 
 #: src/components/settings-form/labels.ts
 msgid "On, each persona remembers what she learns about you across calls and chats. Default on."
@@ -5150,6 +5203,10 @@ msgstr "Relay fallback unavailable: {error}"
 msgid "Relay sign-in failed."
 msgstr "Relay sign-in failed."
 
+#: src/features/settings/mods-card.tsx
+msgid "Reload without Mods"
+msgstr "Reload without Mods"
+
 #: src/features/settings/commands-card.tsx
 #: src/features/settings/desktop-card.tsx
 #: src/features/setup/avatar-picker.tsx
@@ -5440,6 +5497,10 @@ msgstr "Rows"
 msgid "Run"
 msgstr "Run"
 
+#: src/features/settings/mods-card.tsx
+msgid "Run {name}"
+msgstr "Run {name}"
+
 #: src/features/settings/desktop-card.tsx
 msgid "Run <0>{usage}</0> in a terminal, such as <1>{example}</1>. With no arguments, it opens LAPLACE Eidolon."
 msgstr "Run <0>{usage}</0> in a terminal, such as <1>{example}</1>. With no arguments, it opens LAPLACE Eidolon."
@@ -5471,6 +5532,10 @@ msgctxt "tool call"
 msgid "Running"
 msgstr "Running"
 
+#: src/features/settings/mods-card.tsx
+msgid "Running in every open window."
+msgstr "Running in every open window."
+
 #: src/components/settings-form/labels.ts
 msgid "s1 (Retires 2026-12-31)"
 msgstr "s1 (Retires 2026-12-31)"
@@ -5483,6 +5548,10 @@ msgstr "s2.1-pro-free (Free, under Fair Use)"
 msgctxt "mood"
 msgid "Sad"
 msgstr "Sad"
+
+#: src/components/mods.tsx
+msgid "Safe mode: this window runs no mods."
+msgstr "Safe mode: this window runs no mods."
 
 #: src/components/settings-form/field.tsx
 msgid "Same as {role} ({value})"
@@ -6236,6 +6305,7 @@ msgid "Starting direct listener…"
 msgstr "Starting direct listener…"
 
 #: src/features/jobs/detail.tsx
+#: src/features/settings/mods-card.tsx
 msgid "Starting…"
 msgstr "Starting…"
 
@@ -6911,6 +6981,18 @@ msgstr "The MCP server still serves the settings it started with."
 msgid "The microphone isn't available here"
 msgstr "The microphone isn't available here"
 
+#: src/components/mods.tsx
+msgid "The mod {mod} failed here."
+msgstr "The mod {mod} failed here."
+
+#: src/components/mods.tsx
+msgid "The mod {mod} isn't on, failed to start, or has no page called {page}. Settings → Mods lists your mods."
+msgstr "The mod {mod} isn't on, failed to start, or has no page called {page}. Settings → Mods lists your mods."
+
+#: src/hooks/use-ui.ts
+msgid "The mod {name} failed."
+msgstr "The mod {name} failed."
+
 #: src/features/studio/models-section.tsx
 msgid "The model and voice {name} talks with. Her speech recognition, chat and voice settings don't apply while it's on."
 msgstr "The model and voice {name} talks with. Her speech recognition, chat and voice settings don't apply while it's on."
@@ -7093,6 +7175,10 @@ msgid "There is no such job."
 msgstr "There is no such job."
 
 #: src/lib/labels.ts
+msgid "There is no such mod anymore."
+msgstr "There is no such mod anymore."
+
+#: src/lib/labels.ts
 msgid "There is no such task."
 msgstr "There is no such task."
 
@@ -7206,6 +7292,10 @@ msgstr "This job reported no progress."
 msgid "This job stopped without finishing"
 msgstr "This job stopped without finishing"
 
+#: src/components/mods.tsx
+msgid "This mod's page isn't here"
+msgstr "This mod's page isn't here"
+
 #: src/features/studio/model-controls.tsx
 msgid "This model has no clips."
 msgstr "This model has no clips."
@@ -7283,6 +7373,10 @@ msgstr "This task works without MCP servers: {error}"
 msgid "This video has no upload date, so it can't be placed among the streams."
 msgstr "This video has no upload date, so it can't be placed among the streams."
 
+#: src/features/settings/mods-card.tsx
+msgid "This window is in safe mode"
+msgstr "This window is in safe mode"
+
 #: src/components/locked-screen.tsx
 msgid "This window isn't signed in"
 msgstr "This window isn't signed in"
@@ -7291,6 +7385,10 @@ msgstr "This window isn't signed in"
 #: src/lib/labels.ts
 msgid "This window isn't signed in. Quit Eidolon and open it again."
 msgstr "This window isn't signed in. Quit Eidolon and open it again."
+
+#: src/components/mods.tsx
+msgid "This window runs no mods: it's in safe mode."
+msgstr "This window runs no mods: it's in safe mode."
 
 #: src/features/studio/models-section.tsx
 msgid "Three models take turns to hear you, think and speak for {name}. A realtime model does all three in one session, and can answer sooner."
@@ -7419,6 +7517,11 @@ msgstr "Try her out, frame her for calls, and choose how far she turns, how she 
 #: src/components/settings-form/labels.ts
 msgid "TURN Credential Lifetime"
 msgstr "TURN Credential Lifetime"
+
+#: src/components/mods.tsx
+#: src/features/settings/mods-card.tsx
+msgid "Turn Mods Back On"
+msgstr "Turn Mods Back On"
 
 #: src/features/settings/assistant.tsx
 #: src/features/setup/memory-step.tsx

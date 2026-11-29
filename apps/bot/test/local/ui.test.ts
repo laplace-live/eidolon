@@ -2,11 +2,13 @@
 // layout.json as they check out, what each last set kept with its error file beside one that
 // doesn't, and ui/live, which streams each save the folder's poll sees.
 import "../../../../packages/config/test/isolated-guard.ts";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataHome } from "@eidolon/config";
 import { uiDir } from "@eidolon/config/ui";
 import { type LayoutFile, writeLayout } from "@eidolon/config/ui-layout";
+import { modsDir, writeModSource } from "@eidolon/config/ui-mods";
 import { type ThemeFile, writeTheme } from "@eidolon/config/ui-theme";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { UiState } from "../../src/local/api.ts";
@@ -28,7 +30,14 @@ const LAYOUT: LayoutFile = {
   start: "chats",
   sidebar: { order: ["call", "tasks"], hidden: ["new-chat", "usage"] },
 };
-const NOTHING: UiState = { theme: null, themeProblem: null, layout: null, layoutProblem: null };
+const NOTHING: UiState = {
+  theme: null,
+  themeProblem: null,
+  layout: null,
+  layoutProblem: null,
+  mods: [],
+  modsProblem: null,
+};
 
 let logs: CapturedLogs;
 const folders: UiFolder[] = [];
@@ -47,13 +56,19 @@ afterEach(async () => {
 });
 
 /** The ui routes over `ui`, as the local router serves them to a Bearer caller. */
-async function serve(ui: UiFolder): Promise<(path: string) => Promise<Response>> {
+async function serve(
+  ui: UiFolder,
+): Promise<(path: string, init?: RequestInit) => Promise<Response>> {
   const router = createLocalRouter(uiRoutes(ui), (request) =>
     request.headers.get("authorization") === AUTH ? "bearer" : null,
   );
   const server = await serveRoutes({ "/api/local/*": router });
   servers.push(server);
-  return (path) => fetch(`${server.url}${path}`, { headers: { authorization: AUTH } });
+  return (path, init = {}) =>
+    fetch(`${server.url}${path}`, {
+      ...init,
+      headers: { ...(init.headers as Record<string, string>), authorization: AUTH },
+    });
 }
 
 /** A started folder, which the test stops. */
@@ -191,6 +206,8 @@ describe("GET ui", () => {
       layout: LAYOUT,
       layoutProblem:
         'layout.json holds an object: {"start": …, "sidebar": {"order": […], "hidden": […]}}',
+      mods: [],
+      modsProblem: null,
     });
     rmSync(join(uiDir(), "theme.json"));
     rmSync(join(uiDir(), "layout.json"));
@@ -222,14 +239,153 @@ describe("the folder", () => {
     expect(state.layoutProblem).toMatch(/^layout\.json can't be read: /);
   });
 
-  test("the guide covers both files, each with everything it takes", () => {
+  test("the guide covers each file, with everything it takes", () => {
     const guide = uiGuide();
     expect(guide).toMatch(/^# The app's look and layout\n/);
     expect(guide).toContain("\n## theme.json\n");
     expect(guide).toContain("| `sidebar-primary` |");
     expect(guide).toContain("\n## layout.json\n");
     expect(guide).toContain("| `new-chat` | New Chat, which starts a chat | `sidebar.hidden` |");
-    expect(guide.endsWith("|\n")).toBe(true);
+    expect(guide).toContain("\n## mods\n");
+    expect(guide).toContain("`mods/eidolon.d.ts`");
+  });
+});
+
+describe("mods", () => {
+  const MAIN = 'export default function setup(app) { app.toast("hi"); }\n';
+  const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
+  const put = (
+    request: (path: string, init?: RequestInit) => Promise<Response>,
+    path: string,
+    body: unknown,
+  ) =>
+    request(path, {
+      method: "PUT",
+      body: JSON.stringify(body),
+      headers: { "content-type": "application/json" },
+    });
+
+  test("lists each mod, the ones mods.json turns on first, with what a page found wrong", async () => {
+    writeModSource("zeta", MAIN);
+    writeModSource("alpha", "export default 1;\n");
+    mkdirSync(join(modsDir(), "Not-A-Name"), { recursive: true });
+    writeFileSync(join(uiDir(), "mods.json"), JSON.stringify({ on: ["zeta", "gone"] }));
+    writeFileSync(join(modsDir(), "alpha", "main.error"), "TypeError: nope\n");
+    const ui = new UiFolder();
+    expect(ui.refresh().mods).toEqual([
+      { name: "zeta", on: true, hash: hashOf(MAIN), problem: null, error: null },
+      { name: "gone", on: true, hash: null, problem: "there is no mods/gone/main.js", error: null },
+      {
+        name: "alpha",
+        on: false,
+        hash: hashOf("export default 1;\n"),
+        problem: null,
+        error: "TypeError: nope",
+      },
+    ]);
+  });
+
+  test("a mods.json that doesn't check out keeps the mods it last turned on, with mods.error", async () => {
+    writeModSource("clock", MAIN);
+    writeFileSync(join(uiDir(), "mods.json"), JSON.stringify({ on: ["clock"] }));
+    const live = follow(await (await serve(started()))("/api/local/ui/live"));
+    expect((await live.next()).mods.map((mod) => [mod.name, mod.on])).toEqual([["clock", true]]);
+    writeFileSync(join(uiDir(), "mods.json"), JSON.stringify({ on: ["Clock"] }));
+    const broken = await live.until((state) => state.modsProblem !== null);
+    expect(broken.mods.map((mod) => [mod.name, mod.on])).toEqual([["clock", true]]);
+    expect(broken.modsProblem).toMatch(/^on: "Clock" can't name a mod/);
+    expect(readFileSync(join(uiDir(), "mods.error"), "utf8")).toBe(`${broken.modsProblem}\n`);
+    // A save to a mod's main.js reaches every page too.
+    writeModSource("clock", "export default () => {};\n");
+    const saved = await live.until(
+      (state) => state.mods[0]?.hash === hashOf("export default () => {};\n"),
+    );
+    expect(saved.modsProblem).not.toBeNull();
+    await live.cancel();
+  });
+
+  test("serves a mod's main.js as JavaScript, never one it can't name", async () => {
+    writeModSource("clock", MAIN);
+    const request = await serve(new UiFolder());
+    const response = await request("/api/local/ui/mods/clock/main.js?v=1");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await response.text()).toBe(MAIN);
+    for (const path of ["missing", "..", "%2e%2e", "Clock", "a%2Fb"]) {
+      const refused = await request(`/api/local/ui/mods/${path}/main.js`);
+      expect([400, 404], path).toContain(refused.status);
+    }
+    writeFileSync(join(modsDir(), "clock", "main.js"), " ".repeat(1024 * 1024 + 1));
+    expect((await request("/api/local/ui/mods/clock/main.js")).status).toBe(404);
+  });
+
+  test("turns a mod on and off in mods.json, and refuses one there's no folder for", async () => {
+    writeModSource("clock", MAIN);
+    writeModSource("notes", MAIN);
+    const request = await serve(new UiFolder());
+    const on = await put(request, "/api/local/ui/mods/notes", { on: true });
+    expect(on.status).toBe(200);
+    expect(((await on.json()) as UiState).mods.map((mod) => [mod.name, mod.on])).toEqual([
+      ["notes", true],
+      ["clock", false],
+    ]);
+    await put(request, "/api/local/ui/mods/clock", { on: true });
+    expect(JSON.parse(readFileSync(join(uiDir(), "mods.json"), "utf8"))).toEqual({
+      on: ["notes", "clock"],
+    });
+    await put(request, "/api/local/ui/mods/notes", { on: false });
+    await put(request, "/api/local/ui/mods/clock", { on: false });
+    expect(existsSync(join(uiDir(), "mods.json"))).toBe(false);
+    expect((await put(request, "/api/local/ui/mods/nope", { on: true })).status).toBe(404);
+    expect((await put(request, "/api/local/ui/mods/clock", { on: "yes" })).status).toBe(400);
+    writeFileSync(join(uiDir(), "mods.json"), "{");
+    const refused = await put(request, "/api/local/ui/mods/clock", { on: true });
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: { code: string } }).error.code).toBe(
+      "invalid-mods-config",
+    );
+    expect(readFileSync(join(uiDir(), "mods.json"), "utf8")).toBe("{");
+  });
+
+  test("keeps what a page found wrong with the main.js it ran, until main.js is saved again", async () => {
+    writeModSource("clock", MAIN);
+    const request = await serve(new UiFolder());
+    const report = async (hash: string, message: string) =>
+      (await (
+        await put(request, "/api/local/ui/mods/clock/error", { hash, message })
+      ).json()) as UiState;
+    expect((await report(hashOf(MAIN), "SyntaxError: Unexpected token")).mods[0]?.error).toBe(
+      "SyntaxError: Unexpected token",
+    );
+    expect(readFileSync(join(modsDir(), "clock", "main.error"), "utf8")).toBe(
+      `SyntaxError: Unexpected token\nmain.js sha256:${hashOf(MAIN)}\n`,
+    );
+    // About a main.js saved again since: nothing changes.
+    expect((await report(hashOf("other"), "old news")).mods[0]?.error).toBe(
+      "SyntaxError: Unexpected token",
+    );
+    const long = await report(hashOf(MAIN), "x".repeat(10_000));
+    expect(long.mods[0]?.error).toHaveLength(4000);
+    // Saved again: the error was about the last one.
+    writeFileSync(join(modsDir(), "clock", "main.js"), "export default () => {};\n");
+    const read = (await (await request("/api/local/ui")).json()) as UiState;
+    expect(read.mods[0]).toMatchObject({ hash: hashOf("export default () => {};\n"), error: null });
+    expect(existsSync(join(modsDir(), "clock", "main.error"))).toBe(false);
+    for (const body of [
+      { hash: "abc", message: "x" },
+      { hash: hashOf(MAIN), message: null },
+    ]) {
+      expect((await put(request, "/api/local/ui/mods/clock/error", body)).status).toBe(400);
+    }
+  });
+
+  test("writes the types mods are written against at each start", () => {
+    started();
+    const types = readFileSync(join(modsDir(), "eidolon.d.ts"), "utf8");
+    expect(types).toMatch(/^\/\/ The API a mod gets from LAPLACE Eidolon \d+\.\d+\.\d+/);
+    expect(types).toContain("export type Setup = (app: EidolonApp)");
   });
 });
 

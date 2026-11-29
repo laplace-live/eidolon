@@ -93,6 +93,8 @@ export type TaskPending = (
       readonly timeout: number;
       /** Always in This Folder allows it, but not in a task that has read outside content. */
       readonly granted?: true;
+      /** It could change the app's mods: it asks at every level, and Always runs it once. */
+      readonly mods?: true;
     }
   | {
       readonly kind: "mcp";
@@ -246,7 +248,8 @@ function isPending(value: unknown): boolean {
         isString(value.call) &&
         isString(value.command) &&
         isNumber(value.timeout) &&
-        (value.granted === undefined || value.granted === true)
+        (value.granted === undefined || value.granted === true) &&
+        (value.mods === undefined || value.mods === true)
       );
     case "mcp":
       return (

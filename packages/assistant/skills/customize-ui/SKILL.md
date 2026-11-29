@@ -9,7 +9,8 @@ Eidolon's app, in its window or a browser tab, takes its colors and corner radiu
 `theme.json` in Eidolon's data home, over its default palette, and its layout from `layout.json`
 beside it. `eidolon theme` and `eidolon layout` read and write those files: each checks every
 value before it writes one, and each open window of the app applies the change as soon as it is
-saved. The change is the deliverable; nothing goes into the task's folder.
+saved. The change is the deliverable; nothing goes into the task's folder. A page of its own, a
+section on Home or CSS beyond the colors is a mod's: the ui-mod skill.
 
 ## What you need
 

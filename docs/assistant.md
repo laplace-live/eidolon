@@ -327,7 +327,8 @@ call that started it. Each command waits for the owner's OK first ([Approvals](#
   `EIDOLON_HOME` to the app's data home, `ELECTRON_RUN_AS_NODE` inside Electron, and the npm
   launcher's `EIDOLON_APP_ROOT` and `EIDOLON_NO_DOTENV` when the app has them. `eidolon discover`
   is the [persona-update](#the-built-in-skills) skill's step and `eidolon theme` and
-  `eidolon layout` the [customize-ui](#the-built-in-skills) skill's; `eidolon pipeline` and the rest run too,
+  `eidolon layout` the [customize-ui](#the-built-in-skills) skill's, `eidolon mod` the
+  [ui-mod](#the-built-in-skills) skill's; `eidolon pipeline` and the rest run too,
   each behind the card like any other command, but a task's command dies at 30 minutes, so the
   paid stages stay Studio's. An app task's commands also get
   `EIDOLON_TASK_PERSONA` (`BashJobs`' `variables`), its chat's persona; a skill names it as
@@ -477,6 +478,13 @@ enum, so every task offers `skill`. Production never loads them: it has no assis
   each value first; every open window of the app applies it at once
   ([web-app.md](web-app.md#the-look)). It reports how to undo it, with `unset` or `reset`. Without
   `bash` it stops.
+- **`ui-mod`** writes a mod, a `main.js` every open window of the app runs
+  ([web-app.md](web-app.md#mods)), for what a theme or the layout can't do: a page of its own, a
+  section on Home, more CSS. It writes the file in the task's folder against the API the skill
+  lists, installs it with one `eidolon mod add <name> ./main.js --on`, which asks the owner at
+  every permission level and refuses a file that doesn't parse, then runs `eidolon mod` again for
+  what a window found wrong with it. It reports what the mod adds, that it runs with the app's
+  power, and how to turn it off. Without `bash` it stops.
 
 ### MCP servers
 
@@ -1011,8 +1019,9 @@ until the owner answers it. A level that can't be read asks.
   owner's Denies in the task (`bash.denied`, `mcp.denied`, `web.denied`, and `paths.denied`, where
   a grant that holds or lies in a refused path asks again, unreviewed), No Web, which leaves out
   `web_fetch` and `web_search` and whose MCP calls always ask, and the spend, stall and unpriced
-  pauses. The owner's grants still let their calls through unreviewed: a command allowed for good,
-  a tool always allowed, a site allowed, each as [Approvals](#approvals) says.
+  pauses, and a command that could change the app's mods, which always asks, unreviewed. The
+  owner's grants still let their calls through unreviewed: a command allowed for good, a tool
+  always allowed, a site allowed, each as [Approvals](#approvals) says.
 - **A refused path the level allows never pauses the task.** The manager's `pauseOnRefused` grants
   what Allow Once would (the path's folder, or the path alone), replaces the run's policy
   (`RunGuard`), and queues a line the worker's next request carries: `Read-write access to <folder>
@@ -1106,11 +1115,18 @@ and so is one from a view that showed another folder for the same path.
   3. a command denied in this task (`bash.denied`) is refused: `The owner refused to run this
      command in this task; don't run it again.`;
   4. a Run Once for this call and command runs it;
-  5. a command allowed for good in the task's folder runs, unless the task has read outside
+  5. a command that could change the app's mods, code every window of the app runs
+     ([web-app.md](web-app.md#mods)), asks at every level, unreviewed, the question carrying
+     `mods`: `changesMods` (`tasks/commands.ts`) takes `eidolon mod` (or `laplace-mod`, or
+     `main.ts mod`) with `new`, `add`, `on`, `off` or `remove` before the command's next
+     separator, and any command naming `ui/mods` or `mods.json`. Its card offers no Always in
+     This Folder, and an Always runs it once. One that writes there another way, a script or a
+     path it builds, isn't caught: under Full Access a command can do anything the owner can;
+  6. a command allowed for good in the task's folder runs, unless the task has read outside
      content (`external`); then the question carries `granted`, and the card says why it asks;
-  6. under Full Access it runs, and under Approve for Me the review decides, its ask carried as
+  7. under Full Access it runs, and under Approve for Me the review decides, its ask carried as
      `review`;
-  7. otherwise the task pauses, the question carrying the call, the command whole and its timeout,
+  8. otherwise the task pauses, the question carrying the call, the command whole and its timeout,
      for the card's "Stops at".
 
   Run Once runs that call alone: it is kept in memory, never in `task.json`, and dropped when the

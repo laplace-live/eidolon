@@ -426,6 +426,12 @@ function run(): void {
     licenses: () => open(licensesFile(paths)),
     about: () => native.aboutPanel(aboutOptions()),
     companion: (on) => companion?.setOn(on),
+    reloadWithoutMods: () => {
+      openWindow();
+      // The app's page alone: a loading or failure page has no mods to leave out.
+      const url = mainWindow()?.webContents.getURL() ?? "";
+      if (pageAt(url) === "app") loadUrl(`${APP_ORIGIN}/?safe`);
+    },
     quit: () => app.quit(),
   };
   /** The desktop companion's flow, from the moment Electron is ready. */

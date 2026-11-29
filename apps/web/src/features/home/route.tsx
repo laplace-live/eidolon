@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { ErrorAlert } from "@/components/error-alert";
+import { ModSections } from "@/components/mods";
 import { SectionCardSkeleton } from "@/components/section-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCallPresence } from "@/features/call/call-context";
@@ -87,6 +88,8 @@ export function Component() {
       </HomeSection>
 
       <MemoryPanel key={persona.id} persona={persona} memory={status.data.memory} calling={up} />
+
+      <ModSections />
 
       <p className="text-muted-foreground text-xs">
         {app === null

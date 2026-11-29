@@ -99,6 +99,9 @@ export const LOCAL_ROUTES = [
   "PUT /api/local/skills/:name",
   "GET /api/local/ui",
   "GET /api/local/ui/live",
+  "GET /api/local/ui/mods/:name/main.js",
+  "PUT /api/local/ui/mods/:name",
+  "PUT /api/local/ui/mods/:name/error",
   "GET /api/local/subspace",
   "POST /api/local/subspace/active",
   "POST /api/local/subspace/servers",
@@ -170,6 +173,8 @@ export const ERROR_CODES = [
   "unknown-mcp-server",
   "invalid-mcp-config",
   "linked-mcp-config",
+  "unknown-mod",
+  "invalid-mods-config",
   "unknown-skill",
   "skill-exists",
   "invalid-model",
@@ -1343,6 +1348,9 @@ export interface LocalApi {
   "PUT /api/local/skills/:name": Endpoint<SkillChange, SkillsResponse>;
   "GET /api/local/ui": Endpoint<undefined, UiState>;
   "GET /api/local/ui/live": Endpoint<undefined, Raw<"ndjson">>;
+  "GET /api/local/ui/mods/:name/main.js": Endpoint<undefined, Raw<"text">, { readonly v?: string }>;
+  "PUT /api/local/ui/mods/:name": Endpoint<UiModChange, UiState>;
+  "PUT /api/local/ui/mods/:name/error": Endpoint<UiModError, UiState>;
   "GET /api/local/subspace": Endpoint<undefined, SubspaceStateResponse>;
   "POST /api/local/subspace/active": Endpoint<SubspaceActiveRequest, SubspaceStateResponse>;
   "POST /api/local/subspace/servers": Endpoint<SubspacePairRequest, SubspacePairResponse>;
@@ -1682,6 +1690,11 @@ export type TaskPending = (
        * asks anyway.
        */
       readonly granted?: true;
+      /**
+       * It could change the app's mods, code every window of the app runs: it asks at every level,
+       * unreviewed, and an Always runs it once without allowing it for good.
+       */
+      readonly mods?: true;
     }
   | {
       readonly kind: "mcp";
@@ -2144,6 +2157,38 @@ export interface UiState {
   readonly layout: UiLayout | null;
   /** Why layout.json doesn't check out now, one reason to a line; null when it does or is missing. */
   readonly layoutProblem: string | null;
+  /** Every mod: those mods.json turns on first, in the order they load, then the rest by name. */
+  readonly mods: readonly UiMod[];
+  /** Why mods.json doesn't check out now, which keeps the mods it last turned on. */
+  readonly modsProblem: string | null;
+}
+
+/** One of the data home's ui/mods: code the app's pages run while mods.json turns it on. */
+export interface UiMod {
+  /** Its folder's name: lowercase letters, digits and hyphens. */
+  readonly name: string;
+  /** Whether mods.json turns it on, which is when the page runs it. */
+  readonly on: boolean;
+  /** main.js's SHA-256, which a page loads it by; null without a main.js it can load. */
+  readonly hash: string | null;
+  /** Why there's no main.js to load: none, one too big, or one that can't be read. */
+  readonly problem: string | null;
+  /** What a page found wrong with this main.js, as its main.error keeps it; null for nothing yet. */
+  readonly error: string | null;
+}
+
+/** PUT ui/mods/:name: turns a mod on or off in mods.json. */
+export interface UiModChange {
+  readonly on: boolean;
+}
+
+/**
+ * PUT ui/mods/:name/error: what a page found wrong with the main.js `hash` names, which its
+ * main.error keeps until main.js is saved again. A report about another version changes nothing.
+ */
+export interface UiModError {
+  readonly hash: string;
+  readonly message: string;
 }
 
 /** PUT skills/:name. */

@@ -86,9 +86,15 @@ export function refuse(run: UiRun, prog: string, problems: readonly string[]): n
 }
 
 /** Says why the file at `path` can't be changed as it stands, and exits 1. */
-export function leftAsItIs(run: UiRun, prog: string, path: string, problem: string): number {
+export function leftAsItIs(
+  run: UiRun,
+  prog: string,
+  path: string,
+  problem: string,
+  startOver = `eidolon ${prog.replace(/^laplace-/, "")} reset`,
+): number {
   run.err(`${prog}: ${path} doesn't check out, so it was left as it is:`);
   for (const line of problem.split("\n")) run.err(`  ${line}`);
-  run.err(`Fix it, or start over with \`eidolon ${prog.replace(/^laplace-/, "")} reset\`.`);
+  run.err(`Fix it, or start over with \`${startOver}\`.`);
   return 1;
 }
