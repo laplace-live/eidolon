@@ -134,7 +134,7 @@ import {
   type TasksQuery,
 } from "../api.ts";
 import { followLines } from "../jobs/events.ts";
-import { ALLOWED_COMMANDS_FILE, AllowedCommands } from "./commands.ts";
+import { ALLOWED_COMMANDS_FILE, AllowedCommands, changesMods } from "./commands.ts";
 import { MCP_FOLDER, McpFile, mcpServersView } from "./mcp.ts";
 import { doneOf } from "./milestones.ts";
 import { insideAny, placeOf } from "./places.ts";
@@ -1488,14 +1488,15 @@ export class TaskManager {
    */
   async #answerCommand(
     task: Task,
-    { call, command }: Extract<TaskPending, { readonly kind: "command" }>,
+    { call, command, mods }: Extract<TaskPending, { readonly kind: "command" }>,
     answer: Answer,
   ): Promise<Changes> {
     if (answer === "deny") {
       const denied = task.snapshot.bash?.denied ?? [];
       return { bash: { denied: denied.includes(command) ? denied : [...denied, command] } };
     }
-    if (answer === "always") {
+    // A command that could change a mod asks every time: its Always runs it once.
+    if (answer === "always" && mods !== true) {
       const folder = await placeOf(task.snapshot.brief.folder);
       await this.#allowed.add(folder, command, task.snapshot.id);
     }
@@ -1926,6 +1927,12 @@ export class TaskManager {
     const { snapshot } = task;
     if (snapshot.bash?.denied.includes(command)) return { block: COMMAND_DENIED };
     if (task.once.some((each) => each.call === call.id && each.command === command)) return null;
+    const timeout = bashTimeoutSeconds(call.arguments);
+    // Code every window of the app runs: whatever the level or a grant says, the owner sees it.
+    if (changesMods(command)) {
+      run.asked = { kind: "command", call: call.id, command, timeout, mods: true };
+      return { pause: "run a command" };
+    }
     const granted = await this.#allowed.allows(await placeOf(snapshot.brief.folder), command);
     if (granted && snapshot.external !== true) return null;
     const action: ReviewedAction = { kind: "command", command, folder: snapshot.brief.folder };
@@ -1937,7 +1944,7 @@ export class TaskManager {
       kind: "command",
       call: call.id,
       command,
-      timeout: bashTimeoutSeconds(call.arguments),
+      timeout,
       ...(granted ? { granted: true } : {}),
       ...why,
     };

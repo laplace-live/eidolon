@@ -7,17 +7,32 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { connectDesktop, subscribeWindowShows, windowShows } from "@/lib/desktop";
 import { createQueryClient } from "@/lib/query";
+import { takeSafeMode } from "@/lib/safe-mode";
 import { exchangeLinkCode, takeLinkCode } from "@/lib/session";
 import { initTheme } from "@/lib/theme";
+import { initUiLayout } from "@/lib/ui-layout";
+import { initUiTheme } from "@/lib/ui-theme";
 import { checkForUpdates } from "@/lib/update-check";
 import { dynamicActivate, initialLang } from "@/locales/i18n";
 import { createRouter } from "@/router";
 import "@/index.css";
 
 initTheme();
+initUiTheme();
+initUiLayout();
+
+/** The tab's session storage, which a browser can refuse a page. */
+function sessionStorageOrNull(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
 
 // Before the router reads the address bar, so the code never enters its history.
 const code = takeLinkCode(window.location, window.history);
+takeSafeMode(window.location, window.history, sessionStorageOrNull());
 const exchanged = code ? exchangeLinkCode(code) : Promise.resolve(null);
 
 let router: ReturnType<typeof createRouter> | undefined;

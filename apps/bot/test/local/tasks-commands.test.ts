@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { newId } from "@eidolon/config";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { AllowedCommands } from "../../src/local/tasks/commands.ts";
+import { AllowedCommands, changesMods } from "../../src/local/tasks/commands.ts";
 import { placeOf } from "../../src/local/tasks/places.ts";
 import { type CapturedLogs, captureLogs } from "../fakes.ts";
 
@@ -159,5 +159,35 @@ describe("allowed commands", () => {
     ]);
     const kept = (await store().list()).map((each) => each.command).sort();
     expect(kept).toEqual(["keep", "one", "three", "two"]);
+  });
+});
+
+describe("changesMods", () => {
+  test.each([
+    "eidolon mod add clock ./clock.js --on",
+    "eidolon mod --json on clock",
+    "cd x && eidolon mod remove clock",
+    "pnpm laplace-mod new clock",
+    "node apps/cli/src/main.ts mod off --all",
+    "eidolon mod add notes shared/notes/mods/notes/main.js --on --from https://github.com/a/b/tree/0123456789abcdef0123456789abcdef01234567/notes",
+    "cp main.js ~/.laplace/eidolon/ui/mods/clock/main.js",
+    String.raw`copy main.js C:\Users\me\.laplace\eidolon\ui\mods\clock`,
+    "echo '{\"on\":[]}' > ~/.laplace/eidolon/ui/mods.json",
+  ])("asks for %j", (command) => {
+    expect(changesMods(command)).toBe(true);
+  });
+
+  test.each([
+    "eidolon mod",
+    "eidolon mod list --json",
+    "eidolon mod | grep on",
+    "eidolon mod show notes > share/mods/notes/main.js",
+    "eidolon theme set 'light.primary=#c2410c'",
+    "eidolon layout set start=chats",
+    "git log --oneline",
+    "cat notes/modsjson.txt",
+    "npm run add -- module",
+  ])("leaves %j to the level", (command) => {
+    expect(changesMods(command)).toBe(false);
   });
 });

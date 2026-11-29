@@ -410,15 +410,17 @@ app's second, with rules of its own.
   `backgroundMaterial: "mica"` on Windows 11 22H2+.
 - **Menus and the tray.** macOS's menu bar is declared in full, since a custom menu replaces
   Electron's: LAPLACE Eidolon (About, Check for Updates…, Settings…, Services, Hide, Hide Others, Show All,
-  Quit), Edit (its roles, without which copy and paste break), View (zoom, full screen, and Toggle
-  Developer Tools only unpackaged), Window (⌘W hides, and Desktop Companion, a checkbox that turns
+  Quit), Edit (its roles, without which copy and paste break), View (zoom, full screen, Reload
+  without Mods, which loads the app's page again with `?safe` so it runs none of the data home's
+  [mods](web-app.md#mods), even while one has the page frozen, and Toggle Developer Tools only
+  unpackaged), Window (⌘W hides, and Desktop Companion, a checkbox that turns
   the [desktop companion](#the-desktop-companion) on and off) and Help (Show Logs, Open Data Folder,
   Licenses). Windows has no menu bar: main sets a menu of View's zoom roles alone, since Electron
   would otherwise install its default one, whose accelerators act even under a hidden title bar. The
   tray's icon stays for the whole run, Windows' in the notification area and macOS's in the menu bar
   (`trayTemplate.png`, the logo's petals as a template image the menu bar tints), and its menu holds
-  Open LAPLACE Eidolon, Desktop Companion, the same checkbox, Settings…, Check for Updates…, Show Logs, Open
-  Data Folder, Licenses, About LAPLACE Eidolon and Quit LAPLACE Eidolon. On Windows a click on it opens the window;
+  Open LAPLACE Eidolon, Desktop Companion, the same checkbox, Settings…, Check for Updates…, Reload
+  without Mods, Show Logs, Open Data Folder, Licenses, About LAPLACE Eidolon and Quit LAPLACE Eidolon. On Windows a click on it opens the window;
   on macOS it opens the menu, as menu bar icons do. Check for Updates… is there whenever the app
   [updates itself](#updates) or runs from a read-only volume, opening the window and sending
   `check-updates` to the page. Both get a context menu, since Electron has none: cut, copy, paste and select
