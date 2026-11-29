@@ -92,6 +92,10 @@ describe("the cards", () => {
     expect(lines).toContainEqual(["embeddings.provider", "embeddings.model"]);
     expect(lines).toContainEqual(["sources.cookiesFromBrowser", "sources.cookiesFile"]);
   });
+
+  test("General's Chats card holds follow-ups, which run whether or not Assistant Mode is on", () => {
+    expect(CARDS.general.find((card) => card.id === "chats")?.paths).toEqual(["chats.followUps"]);
+  });
 });
 
 describe("?tab=", () => {

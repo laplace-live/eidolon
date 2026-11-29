@@ -1,0 +1,212 @@
+{
+  "label": "ds-baseline-flat",
+  "at": "2026-11-29T19:21:39.116Z",
+  "persona": "milky-green",
+  "prompt": "baseline.md",
+  "flat": true,
+  "profile": null,
+  "samples": 3,
+  "models": [
+    "embeddings: google/gemini-embedding-2-preview",
+    "gate: typesafe/jev-1.14-20261014",
+    "mind: deepseek/deepseek-v4.1-flash-1017",
+    "rerank: cohere/rerank-4-fast"
+  ],
+  "costUsd": 0.0209,
+  "unpriced": 0,
+  "dataHome": "scratch",
+  "replies": [
+    {
+      "id": "gap-birthday",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "我生日过完啦",
+      "text": "[温柔，带着笑意] 过完了啊，那就当是新的一岁开始了。许愿了吗，这一天过得还算开心吧。",
+      "ms": 2955
+    },
+    {
+      "id": "gap-birthday",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "我生日过完啦",
+      "text": "[懒洋洋地，带点笑意] 哦，过完了呀。那生日过得怎么样，有没有吃到什么好吃的，嗯。",
+      "ms": 2826
+    },
+    {
+      "id": "gap-birthday",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "我生日过完啦",
+      "text": "[带着笑，有点意外] 哎，这么快就过完了啊？我还在那儿记着下周三呢，你这生日跑得比我还快，嗯。",
+      "ms": 2751
+    },
+    {
+      "id": "gap-dinner",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "吃完了",
+      "text": "[懒洋洋的] 吃完了啊，那挺快的。做的啥，好吃吗。",
+      "ms": 1606
+    },
+    {
+      "id": "gap-dinner",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "吃完了",
+      "text": "[懒洋洋的] 这么快，我还以为能赶上呢。做的什么呀？",
+      "ms": 1780
+    },
+    {
+      "id": "gap-dinner",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "吃完了",
+      "text": "[懒洋洋的] 这么快，我还以为你会说一下做的啥呢。",
+      "ms": 1724
+    },
+    {
+      "id": "gap-flight",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "到了",
+      "text": "[带点笑，像刚松了口气] 到了就好，我还惦记着呢，怕你在机场把登机口走错。累不累啊",
+      "ms": 1837
+    },
+    {
+      "id": "gap-flight",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "到了",
+      "text": "[温柔] 到了就好，坐那么久飞机累了吧。",
+      "ms": 2957
+    },
+    {
+      "id": "gap-flight",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "到了",
+      "text": "[温柔] 到啦，路上还顺利吧，先别急着赶，慢慢来，嗯。",
+      "ms": 2025
+    },
+    {
+      "id": "gap-interview",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "面试完了",
+      "text": "[带点关切] 哎，这么快就结束了。怎么样，进去之后脑子还转得动吗。",
+      "ms": 2422
+    },
+    {
+      "id": "gap-interview",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "面试完了",
+      "text": "[轻轻松了口气] 哦，结束了就好。感觉怎么样，聊得还行吗？",
+      "ms": 2310
+    },
+    {
+      "id": "gap-interview",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "面试完了",
+      "text": "[温柔，放轻声音] 面完啦，感觉怎么样？",
+      "ms": 2293
+    },
+    {
+      "id": "gap-morning",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "早",
+      "text": "[懒洋洋，带着笑意] 早……不过现在才三点多，你这是睡了个啥啊小明。",
+      "ms": 1947
+    },
+    {
+      "id": "gap-morning",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "早",
+      "text": "[懒洋洋的] 早……这才几点啊，你这个\"早\"说得我有点心虚，嗯。",
+      "ms": 1745
+    },
+    {
+      "id": "gap-morning",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "早",
+      "text": "[懒洋洋的] 早啊……这才三点多，你这是没睡还是刚醒，嗯。",
+      "ms": 1605
+    },
+    {
+      "id": "gap-same-question",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "你最喜欢什么游戏",
+      "text": "[懒洋洋的] 我刚说了呀，空洞骑士，银河城类的我都吃这套。嗯，生化危机4也算一个，就看当天心情。",
+      "ms": 6351
+    },
+    {
+      "id": "gap-same-question",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "你最喜欢什么游戏",
+      "text": "[懒懒的] 刚不是说了嘛，空洞骑士。硬要挑一个的话，生化危机4我也真的很爱，嗯。",
+      "ms": 6293
+    },
+    {
+      "id": "gap-same-question",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "你最喜欢什么游戏",
+      "text": "[带点笑意] 刚说完呢，空洞骑士。不过你这问了两遍，是想让我改口吗，嗯？",
+      "ms": 6664
+    },
+    {
+      "id": "gap-shower",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "我回来了",
+      "text": "[懒洋洋地] 回来啦，洗得还挺快。我还以为你要泡到水凉呢。",
+      "ms": 2487
+    },
+    {
+      "id": "gap-shower",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "我回来了",
+      "text": "[懒洋洋的，带点笑] 回来了啊，洗这么久<emphasis>我都快睡着了</emphasis>，嗯。",
+      "ms": 2364
+    },
+    {
+      "id": "gap-shower",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "我回来了",
+      "text": "[懒洋洋，带点笑意] 洗完了啊，洗了挺久的，我都快以为你要在浴室里住下了。",
+      "ms": 2533
+    },
+    {
+      "id": "gap-topic-switch",
+      "kind": "gap",
+      "sample": 0,
+      "viewer": "我想吃火锅",
+      "text": "[嘴馋了，语气轻快] 火锅好啊，点个鸳鸯锅，清汤那边下点五花肉，辣的那边随便烫。就是别给我上香菜和海鲜啊，那个我遭不住，嗯。",
+      "ms": 2399
+    },
+    {
+      "id": "gap-topic-switch",
+      "kind": "gap",
+      "sample": 1,
+      "viewer": "我想吃火锅",
+      "text": "[嘴馋地] 火锅啊……行啊，我吃，就是锅底别给我整那些乱七八糟的，香菜蒜泥一律不要。嗯",
+      "ms": 2348
+    },
+    {
+      "id": "gap-topic-switch",
+      "kind": "gap",
+      "sample": 2,
+      "viewer": "我想吃火锅",
+      "text": "[带点笑意] 那请假理由现成的啊——家里有事，事就是吃火锅。",
+      "ms": 2432
+    }
+  ]
+}

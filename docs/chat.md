@@ -19,6 +19,8 @@ on a call that opens on the chat and is stored in it ([Calls](#calls)).
 @eidolon/providers/speech-batch   synthesize and transcribe: a whole voice message per request
 @eidolon/runtime      CallBinding: a call run as a chat's persona, opened on it, reporting its lines
 apps/bot/src/local/chats/, routes/chats.ts   the runner, a chat's calls and /api/local/chats
+apps/bot/src/local/chats/follow-ups.ts, follow-up-tools.ts, routes/follow-ups.ts
+                                             her follow-ups: the scheduler, her tools, block and nudge
 apps/bot/src/local/tasks/                    her task tools, status block and tasks (assistant.md)
 apps/web/src/features/chats/                 the Chats page (web-app.md)
 apps/bot/src/chat/                           production's endpoint: /api/chat/*, signing, a call's binding
@@ -51,15 +53,15 @@ isn't stored, she never saw.
 | Event | Written by | What it holds |
 | --- | --- | --- |
 | `message` | the runner for the viewer and for a call's lines, the engine for her | `speaker`, `text`, and `attachments` (her selfies, or the images and text files the viewer sent with a line, [The viewer's files](#the-viewers-files); `text` is empty on a message of photos or files alone); `modality: "voice"` on a voice message, whose first attachment is its audio and whose `text` is its transcript; `modality: "call"` on a line said on a call, the viewer's or hers, its transcript in `text`; `interrupted` when she was cut off, keeping what she had said; `cutOff` when her provider stopped her short: `length` at its token limit, `refusal` when it refused or filtered her |
-| `context` | the engine | A block a context provider put into her view: `role`, `content` and its `position` there; never shown. In the local app, the status block of her tasks (`后台的活：`) is one, replaced each turn ([assistant.md](assistant.md#the-status-block)) |
-| `context-removed` | the engine; the runner as a group call opens | Her earlier `context` blocks, by seq, that a provider took back out; the stream archive replaces its blocks when they change or move, and the status block when it changes or moves. In the local app, a group call's opening takes each persona's stored status blocks and task nudges out, one under the call's id per persona (`staleTaskContext`, [Calls](#calls)) |
+| `context` | the engine | A block a context provider put into her view: `role`, `content` and its `position` there; never shown. In the local app, the status block of her tasks (`后台的活：`) is one, replaced each turn ([assistant.md](assistant.md#the-status-block)), and so is the list of her follow-ups (`约好再找对方的事：`, [Follow-ups](#follow-ups)) |
+| `context-removed` | the engine; the runner as a group call opens | Her earlier `context` blocks, by seq, that a provider took back out; the stream archive replaces its blocks when they change or move, and the status block when it changes or moves. In the local app, a group call's opening takes each persona's stored status blocks and task nudges out, and her follow-ups' blocks and nudges, one under the call's id per persona (`staleTaskContext`, [Calls](#calls)) |
 | `tool-call`, `tool-result` | the engine | Her call and what it returned; a call cut off has no result, and one that ran on past an interruption returns further down the log. In a text turn, the first call a round records carries `said`, the words she wrote before it in that round (none for whitespace alone), which her `message` doesn't repeat; a call's turns never store it, and logs from before it have none. An async tool's results carry `stage`: `started` while it runs, then `final` or `cancelled`. pipedog's async tools (`take_selfie` on a call) store `{}` as `started`; a background tool stores what it started (`start_task`'s `{ task, status }`), never `{}`. Nothing else tells the two apart: only a `{}` start's `final` follows pipedog's rule ([Her view](#her-view-viewof)), so a future async tool that stores a value would settle as a background tool's does. `start_task`'s `final` is stored by the runner when the task ends ([The local API](#the-local-api)), and so are its `tool-call` and `started` result when she started it on a call ([assistant.md](assistant.md#calls)) |
 | `kickoff` | the engine | The greeting prompt she answered |
 | `turn-failed` | the engine, or the runner when a turn throws | The failure, through `errorText`; the chat stays usable. `code: "voice-failed"` when her reply, stored just before it, was meant as a voice message but stayed text |
 | `decision` | the engine (`runChat`) | Who answers the line at seq `after`, and how: `source: "single"` in a chat of one persona, else `mention`, `model` or `fallback`, with the director's `scores` when it asked, and each reply's `mode`, `text` or `voice`. Every reply follows one, and one may choose no one. In a chat of one in `auto`, it lands just before her reply, after her turn's other events |
 | `title` | `PATCH` | The chat's title; the last one wins. Until there is one, the page names the chat by who is in it now |
 | `participants` | `POST participants` | Personas added or removed |
-| `settings` | `PATCH` | The chat's `chainLimit`, `replyMode`, `display` or `permissions`; the last event that sets each wins. `display` and `permissions` are the local app's alone: how much of her tasks the chat shows ([assistant.md](assistant.md#display)), and what they may do without the owner's answer ([assistant.md](assistant.md#permission-levels)), which production's window drops |
+| `settings` | `PATCH` | The chat's `chainLimit`, `replyMode`, `display`, `permissions` or `waitWhileTyping`; the last event that sets each wins. `display`, `permissions` and `waitWhileTyping` are the local app's alone: how much of her tasks the chat shows ([assistant.md](assistant.md#display)), what they may do without the owner's answer ([assistant.md](assistant.md#permission-levels)), and whether a group's answer waits until the viewer stops typing, true unless one says `false` ([The chain](#the-chain)), which production's window drops |
 | `call-started`, `call-ended` | the runner; in production, the browser | A call in the chat ([Calls](#calls)): `call-started` names the `call`, a UUIDv7, and the `persona` called, with `group: true` when every persona in the chat was on it; `call-ended` names the same `call` and its `reason`, `hangup`, `error` or `shutdown`, and in the local app `told`, the ids of her `start_task` calls whose ends she told on the call, when there are any ([assistant.md](assistant.md#calls)) |
 
 **`ChatSummary`** is what the chat list shows: the title, the participants, `createdAt`,
@@ -120,6 +122,18 @@ call would hold for her, without the system message:
 - **Her `context` blocks** are spliced in at their `position` in seq order, so they accumulate as a
   call's do. A `context-removed` takes the named blocks out again.
 - **Her `kickoff`** is a `user` message.
+- **Time notes:** a line that comes an hour or more after the line before it (anyone's, the line
+  before the window included) follows a `developer` note of when it was said, in her time zone,
+  and the gap: `（时间：11月29日 周日 22:01，距上一句1天10小时）`, with the year when it changed
+  (`timeNote`, `time_note.ts`). Without them a chat taken up days later read to her as one sitting
+  ([measured](benchmarks/2026-11-29-natural-chat/README.md#results-time-notes)).
+  - **They come from the events' `at` alone,** so every turn's view of a log holds the same notes.
+  - **A block's recorded `position` counts no note** (`blockIndex`), so it lands before the line it
+    was put before, in a log from before the notes too, and a new rule for them moves no block.
+  - **None splits another persona's run of lines,** which stays one message, as it was when a log
+    from before the notes recorded its blocks.
+  - **Nothing stores or reads them as lines:** Mem0 and the gate take user and assistant messages
+    alone, and pipedog's moved-on check passes over them, as over her lines.
 - **Another persona's context, tools and kickoff** are left out.
 - **The window** is the last `CHAT_WINDOW_MESSAGES` (60) lines: messages, and her kickoffs. It
   opens on a line that isn't hers, as a call's context does, and keeps the context and tool events
@@ -210,8 +224,9 @@ aborts the turn. The engine never rejects for the turn's own failures.
      line naming the others ([below](#what-each-persona-sees)).
 3. **Her view** is `viewOf` the log as stored. A greeting turn adds `buildGreetingKickoff` over her
    memories of the viewer, recorded as a `kickoff`. A turn's `nudge` (a task's report turn has
-   one, and so may a reply on a call, [voice-engine.md](voice-engine.md#tools-and-async-results))
-   is a `developer` message at the view's end, recorded as her `context` block. Outside a call,
+   one, and so do her follow-up turns, [Follow-ups](#follow-ups), and maybe a reply on a call,
+   [voice-engine.md](voice-engine.md#tools-and-async-results)) is a `developer` message at the
+   view's end, recorded as her `context` block. Outside a call,
    with no kickoff to go before it, it is recorded first, before step 2's parts and step 5's mind
    are made, so a turn that fails or is cut there still shows what it was asked. A call's waits
    for both: the Floor hands the nudge of a reply cut before its turn records it to her next one.
@@ -310,7 +325,8 @@ aborts the turn. The engine never rejects for the turn's own failures.
 10. **What a caller hands a turn** beyond her own parts (`TurnExtras`: `background`, `tools` and
     `providers`), for that turn alone. `ChatRequest` hands all three to each turn it runs, and a
     group call's `CallChatRequest` takes none. Assistant Mode's tasks are what the local app hands
-    ([assistant.md](assistant.md#her-side)).
+    ([assistant.md](assistant.md#her-side)), and in text her follow-ups
+    ([Follow-ups](#follow-ups)).
     - **Background tools** (`{ tools, hint }`), whose work goes on outside the turn, are offered
       after her own tools, and `hint` joins her persona prefix after the selfie hint. A tool's
       `run` also gets the mind's `callId`. A result is stored as her `tool-result` with
@@ -451,6 +467,22 @@ first:
 - **A chat of one** ignores owed lines: her one turn answers every line.
 
 Production's endpoint and calls pass no owed lines.
+
+**In the local app, a group waits while the viewer types,** as MaiBot's group chats do, so a burst
+of short lines gets one answer rather than one to its first line. A chat whose last
+`waitWhileTyping` is `false` doesn't, nor does a chat of one: each answers every line as it lands.
+- **The wait:** the line is stored, and shows, at once; the answer, its decision and its turns,
+  starts once the viewer has been quiet 1.5 s (`HOLD_MS`): no new line and no typing signal from
+  the composer (`POST typing`, [The local API](#the-local-api)). It starts 8 s after its first line
+  at most (`MAX_HOLD_MS`), so a signal that never stops can't hold it.
+- **Lines sent meanwhile,** typed or spoken, are stored and join it: the director decides once, on
+  the newest, the earlier ones among its `earlier_lines`. None is answered alone or owed, and only
+  the newest line's @-mentions count as mentions.
+- **While it waits,** it is the chat's running reply: `GET live` streams it from its first line,
+  `active` is true, and stop, `DELETE`, a call starting and shutdown cancel it, asking no one and
+  owing nothing.
+- **Once it starts,** a typing signal changes nothing, and a newer line stops it as above, then
+  waits in turn.
 
 ### What each persona sees
 
@@ -794,9 +826,10 @@ that chat; without a `chatId`, it is the standalone call, unbound.
    3. seeds the call with her `viewOf` of the chat, the window her next text turn would read, a
       viewer's voice message heard as nothing reading `（听不清）`, less her tool calls and their
       results (the call may offer none, and Anthropic refuses a `tool_use` block then), and less
-      the status block of her tasks and her task nudges, which are stale by the call
-      (`withoutTaskContext`). A call's `said` joins her next line into one when no other line
-      comes between, and is her line before the viewer's next one otherwise (`callSeed`);
+      the status block of her tasks and her task nudges, and her follow-ups' block and nudges,
+      which are stale by the call (`withoutTaskContext`). A call's `said` joins her next line
+      into one when no other line comes between, and is her line before the viewer's next one
+      otherwise (`callSeed`);
    4. with Assistant Mode's tasks, hands the binding `extras`, each reply's status block, and for a
       reply to the viewer's line `start_task` and her task tools as a text answer gets them, and
       `outside`, her tasks' ends and pauses, and in a verbose chat her plans' progress
@@ -844,8 +877,9 @@ voice once the one before her has played out ([voice-engine.md](voice-engine.md#
   taken now, and the page offers **Everyone** in its Call menu only then, the chat's first persona
   hosting.
 - **What it stores:** `call-started { call, persona, group: true }`; a `context-removed`, under the
-  call's id, for each persona's status block and task nudges the chat holds, which are stale by the
-  call and which nothing on it refreshes (`staleTaskContext`, [assistant.md](assistant.md#calls));
+  call's id, for each persona's status block and task nudges the chat holds, and her follow-ups'
+  block and nudges, which are stale by the call and which nothing on it refreshes
+  (`staleTaskContext`, [assistant.md](assistant.md#calls));
   each line as a `call` message of whoever said it, each photo as hers, and each `decision`,
   against the line it answers as the chat numbers it; then `call-ended`. The call opens on the chat
   itself, not a seed, so each persona's view of it is her group view, and it doesn't greet.
@@ -858,6 +892,81 @@ voice once the one before her has played out ([voice-engine.md](voice-engine.md#
 ([A call inside a chat](#a-call-inside-a-chat)), whose window comes signed from the browser. With
 `EIDOLON_CHAT_SECRET` unset, `main.ts`'s offer route passes no binding, whatever the request's
 data says, and `production.test.ts` and `apps/bot/test/chat/call.test.ts` pin it.
+
+## Follow-ups
+
+In the local app, a persona can plan to come back to something the owner mentions ahead of time,
+an exam tomorrow or a trip next week, and message first when it's due. As MaiBot's `schedule` tool
+does, a follow-up that comes due wakes the chat with what she wrote, and her mind decides what to
+say from the chat as it stands then. Production's endpoint and calls never have them, and
+`chats.followUps` (default on, [personas.md](personas.md#settingsyaml)) turns them off.
+
+- **Her tools** (`follow-up-tools.ts`) are request tools ([step 10](#a-turn-runturn)) in her
+  answers to the owner's lines in text, typed or voice messages, in a chat of one or a group,
+  whether or not Assistant Mode is on. A call never offers them, and neither do her greeting, her
+  report turns and her follow-up turns, which answer no line of the owner's: a page a task quotes
+  mustn't set her messaging the owner, nor one follow-up plan the next. Both run on past an
+  interruption, so what they did is stored. Their descriptions are Chinese, in her register, and
+  live API surface; what a refusal tells her is English.
+  - `schedule_follow_up({ when, note })`: `when` is a date and time on her persona's clock
+    (`identity.timezone`, which her system instruction's 现在是 line reads), `YYYY-MM-DD HH:MM`, a
+    `T` or seconds taken too; `note` is what she means to bring up, written for herself, on one
+    line, at most 200 characters. It is 5 minutes to 30 days ahead, and she holds at most 3 still
+    to come in a chat. Each refusal says what to change, with her clock's time now. It answers
+    `{ id, when, status: "scheduled" }`, the id 8 hex digits and `when` as her clock reads it.
+  - `cancel_follow_up({ id })` calls off one of hers in the chat still to come, for when the owner
+    says never mind: `{ id, status: "cancelled" }`, else that she has none by that id, or how it
+    ended.
+- **Her block,** `约好再找对方的事：`, lists hers in the chat still to come, soonest first: each
+  one's id, its day, weekday and time on her clock, and her note. Every text turn of hers there
+  gets it while follow-ups are on (`followUpsProvider`), just before her view's last `user`
+  message, as the status block is, which stays nearest the line; it is replaced when it changes
+  or moves, and taken out once none is left or they are off. Its last line names
+  `cancel_follow_up` only on a turn offered it, for when the owner says never mind or they have
+  talked it over already.
+- **When one comes due** on the wall clock, which the scheduler (`follow-ups.ts`) looks at a minute
+  apart at most, since Node's timers stop while the computer sleeps:
+  1. the runner waits until no reply runs in the chat, as a report does, and until a call there
+     has ended;
+  2. then, in one turn of the chat's queue, it takes as fired every one of hers due there by then,
+     writes that, and starts her turn as a report turn starts ([The local API](#the-local-api)):
+     no viewer line, streamed by `GET live`, in text unless the chat's reply mode is voice, with
+     her block and her tasks' status block, and no tool of Assistant Mode's or hers to plan
+     another. In a group she alone speaks, with no director call;
+  3. her turn answers `followUpNudge`, stored as her developer `context` block:
+     "你之前约好这个时候来找对方：<note>。像平时聊天一样自然地开口，不要说这是提醒或者定时的。"
+     Fired 15 minutes or more past its time, it names that time and says she's late: "你之前约好在
+     <when> 来找对方：<note>。现在已经过了约好的时间，比原来晚了一些。…"; several at once make one
+     turn, "…来找对方，要聊这几件：<note>；<note>。…";
+  4. her line counts as unread, and the desktop app tells of it, as any line of hers.
+
+  They are put back as planned, due again at once, when no line of hers tells them: taken as
+  shutdown began, or her turn cut off by a newer line, a call or shutdown with no line of hers
+  stored since they were taken. A stop is the owner's, and leaves them told. Shutdown waits for
+  this before its last write.
+- **One is missed,** never told, when it could fire more than 12 hours past its time, as after the
+  app was closed overnight; when follow-ups are off as it comes due; and when its persona has left
+  the chat, or been deleted. One that was waiting for its chat when the server stopped stays
+  planned: each start fires those that came due while the app was closed, and marks older ones
+  missed.
+- **The file,** `<data home>/chats/follow-ups.json`, is written by the server that holds the lock,
+  replaced whole through a temporary file and a rename, 0600 in the chats' 0700 folder: `{ v: 1,
+  followUps }`, each `{ id, chat, persona, at, note, createdAt, status }`, `status` being
+  `pending`, `fired`, `missed` or `cancelled`, with `endedAt` once it ended. An ended one is kept a
+  week, then dropped. One the file holds that isn't a follow-up is left out with a warning; a file
+  that can't be read is left as it is, with a warning, and those planned then last until the app
+  stops. A write that fails keeps what it missed for the next write or the flush at shutdown; a
+  plan or a cancel it carried is undone and fails, so the owner and her tools never hear of one
+  the file doesn't hold, while a claim fires anyway, since saying it twice after a restart beats
+  never saying it.
+- **Deleting a chat** drops its follow-ups, and **removing a persona** from a chat drops hers there.
+- **A call** opens on a seed without her follow-ups' block and nudges, and a group call's opening
+  takes them out of each persona's view, as it does her task context: neither offers her tools
+  ([Calls](#calls)).
+- **The page** shows a quiet clock in the chat's header while any is still to come, and lists each
+  one's time, whose it is in a group, and the note, with Cancel ([web-app.md](web-app.md#chats)).
+- **What one costs:** her turn, as a report turn's: her mind, her recall and Mem0's store, and a
+  synthesis when the chat's reply mode is voice.
 
 ## The local API
 
@@ -885,6 +994,9 @@ The runner (`apps/bot/src/local/chats/runner.ts`) keeps one `JsonlChatStore` at
      then streamed.
 
   The answer streams from the viewer's line on, so the viewer can step into a chain at any time.
+- **A group's answer waiting while the viewer types** ([The chain](#the-chain)) takes in each line
+  stored before it starts, instead of being stopped by it: that line's stream is the answer's,
+  from its first line. A typing signal (`POST typing`) holds it back as a line does.
 - **New voice message:** as a new message, except that once the reply has stopped it hears the
   clip (`hearVoiceMessage`), and only then stores it with its transcript. One that can't be heard
   stores nothing, and leaves the owed lines to the next line.
@@ -913,6 +1025,9 @@ The runner (`apps/bot/src/local/chats/runner.ts`) keeps one `JsonlChatStore` at
   `progress` hook: during a call that takes her tasks, in a verbose chat alone, she tells the owner
   how far the plan has got, at most once every 30 s ([assistant.md](assistant.md#display));
   otherwise nothing happens, since the card shows the plan.
+- **Her follow-ups** come due through `startFollowUps()`, which the server calls once it listens,
+  after the task manager boots: each waits until no reply or call runs in its chat, then starts her
+  turn as a report does ([Follow-ups](#follow-ups)).
 - **A dropped connection** never stops a reply. It finishes and is stored, and `GET live` replays
   it. Only stop, a new message, a call, `DELETE` and the server's shutdown stop one
   ([The chain](#the-chain)). Shutdown waits up to 2 s for what was said to be stored.
@@ -938,14 +1053,17 @@ The runner (`apps/bot/src/local/chats/runner.ts`) keeps one `JsonlChatStore` at
 | `POST chats` | `{ participants: [id] }`, 1 to 6 personas, each once | `201 { id }`; one persona's greeting then runs |
 | `GET chats/:id?afterSeq=n` | | `{ header, events, lateTools, hearingRefusal, missingCallKeys, call, groupCall, defaultDisplay, defaultPermissions }`: the events after `afterSeq`; the tools interrupted turns left running; why a voice message can't be heard now, in `POST voice`'s words, or null; while no persona in it can be called for want of a key, the accounts their calls lack one for, as Settings names them, else none; the call on in the chat, `{ id, persona, group? }`, or null; whether its personas can be called together now; and the app's `chats.display` and `assistant.permissions` as the read was made, which the chat follows until a `settings` event of its own sets a `display` or `permissions` |
 | `POST chats/:id/files?filename=` | A file the viewer sends with a line, as it is: a text file as any `text/*` type, UTF-8, at most 1 MB, named by `filename`, or as any other type an image, a PNG, JPEG, WebP or GIF by its bytes, at most 50 MB and 64 megapixels | `201` with its attachment, kept in `files/` by its hash, an image as `normalizeImage` made it, and in no event until a line names it ([The viewer's files](#the-viewers-files)). `415` for bytes that aren't one, `413` past the size, `400` for an empty body |
-| `POST chats/:id/messages` | `{ text?, attachments? }`: up to 4000 characters, and up to 8 `{ name, filename? }` sent to `POST files` first, each once; one of the two at least | NDJSON `ChatStreamLine`s from the viewer's line on: each decision as an `events` line, and each turn from `started` to `ended`. `400` for a file not in the chat or of a kind a line doesn't carry; `409 chat-in-call` during a call |
+| `POST chats/:id/messages` | `{ text?, attachments? }`: up to 4000 characters, and up to 8 `{ name, filename? }` sent to `POST files` first, each once; one of the two at least | NDJSON `ChatStreamLine`s from the viewer's line on, or from the first line of the group's answer it joins: each decision as an `events` line, and each turn from `started` to `ended`. `400` for a file not in the chat or of a kind a line doesn't carry; `409 chat-in-call` during a call |
 | `POST chats/:id/voice?durationMs=n` | The recorded audio: `audio/webm`, `audio/ogg`, `audio/mp4` or `audio/mpeg`, codecs allowed, at most 10 MB; `durationMs` is the recorder's clock, 1 to 120000 | As `POST messages`, its first `events` line holding the stored voice message with its transcript. `415` for another type, `400` without `durationMs` or with an empty body, `413` past 2 minutes or 10 MB, `409 missing-key` while the hearing role can't hear, `409 chat-in-call` during a call, `502 upstream-failed` when hearing fails |
 | `GET chats/:id/live` | | NDJSON of the running reply from its start; during a call, each event the chat stores, from `call-started` until the stream ends after `call-ended`; or `204` while neither runs |
 | `POST chats/:id/stop` | | `204` once the stopped reply's words are stored |
+| `POST chats/:id/typing` | | `204`; the viewer is typing, so a group's answer waiting for them to be quiet waits on ([The chain](#the-chain)); nothing else changes |
 | `POST chats/:id/read` | `{ seq }`, a whole number from 0 | `200 { ok }` and stores the chat's read watermark in `read.json` without changing `updatedAt` |
-| `PATCH chats/:id` | `{ title }`, 1 to 80 characters on one line, `{ chainLimit }`, a whole number from 0 to 100, `{ replyMode }`, `auto`, `text` or `voice`, `{ display }`, `focus`, `normal` or `verbose`, or `{ permissions }`, `ask`, `auto` or `full`; one per request | Appends a `title`, or a `settings` that applies from the next viewer line; a `display` applies at once, during a call too, whose feed carries it, and starts no turn; `permissions` reaches her tasks there at their next question, and her texts at her next turn, a call's included, and starts no turn |
-| `POST chats/:id/participants` | `{ add?: [id], remove?: [id] }`, at least one persona, none in both | `200 { ok }` and a `participants` event; `400` when it adds one already there, removes one who isn't, or leaves fewer than 1 or more than 6 |
-| `DELETE chats/:id` | | Stops any reply and cancels a voice message being heard, whose `POST voice` answers `502`; stops the chat's live tasks, after any `start_task` still being answered; then removes `chats/<id>/` and nothing else, leaving the tasks' records. `409 chat-in-call` during a call, stopping and cancelling nothing; a call still opening when it comes is refused `404 unknown-chat` |
+| `PATCH chats/:id` | `{ title }`, 1 to 80 characters on one line, `{ chainLimit }`, a whole number from 0 to 100, `{ waitWhileTyping }`, `true` or `false`, `{ replyMode }`, `auto`, `text` or `voice`, `{ display }`, `focus`, `normal` or `verbose`, or `{ permissions }`, `ask`, `auto` or `full`; one per request | Appends a `title`, or a `settings` that applies from the next viewer line; a `display` applies at once, during a call too, whose feed carries it, and starts no turn; `permissions` reaches her tasks there at their next question, and her texts at her next turn, a call's included, and starts no turn |
+| `POST chats/:id/participants` | `{ add?: [id], remove?: [id] }`, at least one persona, none in both | `200 { ok }` and a `participants` event, dropping the follow-ups of those removed; `400` when it adds one already there, removes one who isn't, or leaves fewer than 1 or more than 6 |
+| `DELETE chats/:id` | | Stops any reply and cancels a voice message being heard, whose `POST voice` answers `502`; stops the chat's live tasks, after any `start_task` still being answered; then removes `chats/<id>/` and the chat's follow-ups, and nothing else, leaving the tasks' records. `409 chat-in-call` during a call, stopping and cancelling nothing; a call still opening when it comes is refused `404 unknown-chat` |
+| `GET chats/:id/follow-ups` | | `{ followUps, enabled }`: the follow-ups planned in the chat still to come, soonest first, each `{ id, persona, at, note, createdAt }`, `at` in ms; and the app's `chats.followUps`, while which is off none is sent ([Follow-ups](#follow-ups)). `404 unknown-chat` |
+| `DELETE chats/:id/follow-ups/:followUp` | | Cancels one still to come, answering as `GET` does. `400` for an id that isn't one, `404 unknown-chat`, and `404 unknown-follow-up` when none still to come in the chat has it |
 | `GET chats/:id/files/:name` | | The attachment: its type, a text file's with `charset=utf-8`, `nosniff`, a sandbox CSP and `Cache-Control: private, max-age=31536000, immutable`; an `<img>` or `<audio>` reads it with the cookie alone. It answers a single `Range` with a `206` and an unsatisfiable one with a `416` (`ranges.ts`), and always sends `Accept-Ranges: bytes`, with a `Content-Length` on a `200` or `206`, since Safari plays audio only from a server that takes ranges |
 
 - **Text** is trimmed. A message may hold tabs and line breaks, but no other control character.
@@ -1020,6 +1138,11 @@ The runner (`apps/bot/src/local/chats/runner.ts`) keeps one `JsonlChatStore` at
   refer to something typed earlier, her lines and yours must land in the chat as call lines, and a
   reply you cut off must keep only what she said. Then call a persona who isn't the active one:
   her own voice must answer.
+- **By hand, billed:** her follow-ups, in a chat with milky-green on OpenRouter. Say
+  我明天上午考高数: she calls `schedule_follow_up` for a time after the exam, with a note naming
+  the day, and the header's clock lists it. 今天天气不错 plans nothing. 算了，不用问了 calls
+  `cancel_follow_up`, and the clock goes. Then 十分钟后提醒我喝水, and wait: past ten minutes she
+  writes first, in her own words, never calling it a reminder, and the chat list counts it unread.
 - **By hand, billed:** with Assistant Mode on a model you pick, ask milky-green on OpenRouter for a
   page in a new folder. She must call `start_task` with a brief the worker can follow alone, say
   the card asks to start it, and, once you allow the start, retell the result in her own voice.

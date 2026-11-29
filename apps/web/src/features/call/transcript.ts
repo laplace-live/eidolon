@@ -276,11 +276,69 @@ export function userText(entry: UserEntry): { readonly said: string; readonly he
 /** A piece of a reply, pending while the bot has yet to say it. */
 export type BotRun = MarkupToken & { readonly pending: boolean };
 
+/** Whether her directions show, as they do in Developer Mode, or are left out. */
+export type Directions = "keep" | "drop";
+
+const OPENING_BLANKS = /^\s+/;
+const LINE_BREAK = /^[ \t\u3000]*\n?/;
+const SPACES = /^[ \t\u3000]+/;
+
+/**
+ * `runs` without her directions, nor the whitespace one would leave behind: at her reply's start
+ * every blank before her words, where one starts a line the line break ending it, and elsewhere
+ * the spaces after it, unless the words either side need one (`separator`). parseMarkup's
+ * `directions: "drop"` takes those spaces whatever stands around them, joining `a,[d] b` into
+ * `a,b`, and keeps the line break after a direction alone on its line.
+ */
+export function withoutDirections(runs: readonly BotRun[]): BotRun[] {
+  const kept: BotRun[] = [];
+  let shows = false;
+  let lineShows = false;
+  // The words, or a cue's emoji, shown last.
+  let before = "";
+  let trim: "opening" | "line" | "spaces" | null = null;
+  for (const run of runs) {
+    if (run.kind === "direction") {
+      trim = !shows ? "opening" : !lineShows ? "line" : "spaces";
+      continue;
+    }
+    if (run.kind === "cue") {
+      kept.push(run);
+      shows = lineShows = true;
+      before = run.emoji;
+      trim = null;
+      continue;
+    }
+    let text = run.text;
+    // Before anything shows, blanks are dropped, those before her opening direction too.
+    if (!shows || trim === "opening") text = text.replace(OPENING_BLANKS, "");
+    else if (trim === "line") text = text.replace(LINE_BREAK, "");
+    else if (trim === "spaces") {
+      const words = text.replace(SPACES, "");
+      if (words === "") continue;
+      // The space the words either side need, whichever run held it.
+      text = separator(before, words) + words;
+    }
+    // A blank run a tag cut off: the trim carries on to the words after it.
+    if (text === "") continue;
+    kept.push(
+      text === run.text ? run : { ...run, start: run.start + run.text.length - text.length, text },
+    );
+    shows ||= /\S/.test(text);
+    lineShows = text.includes("\n")
+      ? /\S/.test(text.slice(text.lastIndexOf("\n") + 1))
+      : lineShows || /\S/.test(text);
+    before = text;
+    trim = null;
+  }
+  return kept;
+}
+
 /**
  * A reply as markup runs. Its sentences are parsed as one text, so a tag pair the sentence
  * splitter cut in two still pairs up.
  */
-export function botRuns(entry: BotEntry): BotRun[] {
+export function botRuns(entry: BotEntry, directions: Directions = "keep"): BotRun[] {
   let source = "";
   const pending: (readonly [number, number])[] = [];
   for (const segment of entry.segments) {
@@ -307,5 +365,5 @@ export function botRuns(entry: BotEntry): BotRun[] {
       from = to;
     }
   }
-  return runs;
+  return directions === "keep" ? runs : withoutDirections(runs);
 }

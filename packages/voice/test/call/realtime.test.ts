@@ -504,7 +504,8 @@ describe("runRealtimeCall", () => {
         { type: "tool-result", persona: HOST, turn: "t", callId: "c0", result: { ok: true } },
       ],
       0,
-      1,
+      // Said moments ago: from long before, her greeting would follow a time note.
+      Date.now(),
     );
     const call = await startRealtime({ greet: true, chat, blocks: ["上次聊了花"] });
     await call.ready();

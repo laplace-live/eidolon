@@ -203,6 +203,11 @@ export type ChatEvent =
       readonly display?: ChatDisplay;
       /** Only the local app writes it, from the owner's picker, and only it reads it. */
       readonly permissions?: PermissionLevel;
+      /**
+       * A group's answer waits until the viewer stops typing; absent is true. Only the local app
+       * writes it, and only it reads it.
+       */
+      readonly waitWhileTyping?: boolean;
     })
   | (EventBase & {
       readonly type: "call-started";

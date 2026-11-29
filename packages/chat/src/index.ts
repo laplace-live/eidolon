@@ -52,7 +52,14 @@ export { joinSegments, separator } from "./join.ts";
 export { MemoryChatStore } from "./memory.ts";
 export { type MentionTarget, parseMentions } from "./mentions.ts";
 export { canonicalForSig } from "./sig.ts";
-export { chainLimitOf, displayOf, permissionsOf, replyModeOf, summarize } from "./summary.ts";
+export {
+  chainLimitOf,
+  displayOf,
+  permissionsOf,
+  replyModeOf,
+  summarize,
+  waitWhileTypingOf,
+} from "./summary.ts";
 export {
   CHAT_WINDOW_MESSAGES,
   sentFiles,

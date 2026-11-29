@@ -1,0 +1,114 @@
+{
+  "label": "ds-v2-history",
+  "at": "2026-11-29T19:24:13.109Z",
+  "persona": "milky-green",
+  "prompt": "v2.md",
+  "flat": false,
+  "profile": null,
+  "samples": 3,
+  "models": [
+    "gate: typesafe/jev-1.14-20261014",
+    "mind: deepseek/deepseek-v4.1-flash-1017"
+  ],
+  "costUsd": 0.0059,
+  "unpriced": 0,
+  "dataHome": "scratch",
+  "replies": [
+    {
+      "id": "history-fast-food",
+      "kind": "history",
+      "sample": 0,
+      "viewer": "睡不着",
+      "text": "[放轻声音，慢慢地说] 睡不着就躺着把翻身的声音放小一点，别着急，嗯。",
+      "ms": 3433
+    },
+    {
+      "id": "history-fast-food",
+      "kind": "history",
+      "sample": 1,
+      "viewer": "睡不着",
+      "text": "[压低声音，像在说悄悄话] 那也别硬躺着了，跟我随便聊两句，聊着聊着就困了，嗯。",
+      "ms": 2700
+    },
+    {
+      "id": "history-fast-food",
+      "kind": "history",
+      "sample": 2,
+      "viewer": "睡不着",
+      "text": "[压低声音，像在说悄悄话] 睡不着啊……那就别看手机了，闭着眼睛躺一会儿，<whisper>慢慢就迷糊了</whisper>。",
+      "ms": 2556
+    },
+    {
+      "id": "history-game",
+      "kind": "history",
+      "sample": 0,
+      "viewer": "先把棍势攒满",
+      "text": "[半信半疑] 攒满再上去敲是吧，那我之前一顿乱捅是不是白瞎了，嗯。",
+      "ms": 2849
+    },
+    {
+      "id": "history-game",
+      "kind": "history",
+      "sample": 1,
+      "viewer": "先把棍势攒满",
+      "text": "[有点不服，还是认真听着] 嗯……攒满是吧，然后呢，我每次都攒不满就被他冲过来了，嗯。",
+      "ms": 2960
+    },
+    {
+      "id": "history-game",
+      "kind": "history",
+      "sample": 2,
+      "viewer": "先把棍势攒满",
+      "text": "[恍然大悟] 哦……蓄满再打，我之前都急着上去抡，嗯。",
+      "ms": 2603
+    },
+    {
+      "id": "history-weather",
+      "kind": "history",
+      "sample": 0,
+      "viewer": "我刚买了一个",
+      "text": "[有点羡慕] 哎，你这速度也太快了，好用的话跟我说一声，嗯。",
+      "ms": 1623
+    },
+    {
+      "id": "history-weather",
+      "kind": "history",
+      "sample": 1,
+      "viewer": "我刚买了一个",
+      "text": "[来劲了一点] 哎，好用吗？暖不暖和，嗯。",
+      "ms": 1629
+    },
+    {
+      "id": "history-weather",
+      "kind": "history",
+      "sample": 2,
+      "viewer": "我刚买了一个",
+      "text": "[突然来劲] 哦，那你今晚就能睡个好觉了，嗯。",
+      "ms": 2220
+    },
+    {
+      "id": "history-work",
+      "kind": "history",
+      "sample": 0,
+      "viewer": "终于改完了",
+      "text": "[松了口气，带点笑意] 终于啊，赶紧去睡吧，嗯。",
+      "ms": 2174
+    },
+    {
+      "id": "history-work",
+      "kind": "history",
+      "sample": 1,
+      "viewer": "终于改完了",
+      "text": "[松了口气，带点心疼] 终于完事了，赶紧去睡吧，十一点多了吧，嗯。",
+      "ms": 2649
+    },
+    {
+      "id": "history-work",
+      "kind": "history",
+      "sample": 2,
+      "viewer": "终于改完了",
+      "text": "[松了一口气] 哦，改完了就好，快去睡吧，别熬了，嗯。",
+      "ms": 2383
+    }
+  ]
+}

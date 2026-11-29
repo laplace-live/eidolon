@@ -248,7 +248,7 @@ server log's line that holds what went wrong, and the app shows it beside the de
 | Jobs | `POST jobs`, `GET jobs`, `GET jobs/:id`, `…/events?after=`, `…/log`, `DELETE jobs/:id`, `POST jobs/:id/resume` | [Jobs](#jobs) |
 | Memories | `GET`, `DELETE memories?persona=` | One persona's memories of you |
 | Usage | `GET usage?from=&to=&persona=` | The usage ledger's spend summed by day, persona, provider, task and model, every persona and provider it knows, and whether it records at all ([providers.md](providers.md#usage-and-cost)) |
-| Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
+| Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `POST chats/:id/typing`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
 | Tasks | `GET tasks?chat=`, `GET tasks/:id`, `GET tasks/:id/events?after=`, `POST tasks/:id/approve`, `POST tasks/:id/continue`, `DELETE tasks/:id` | The app's tasks, which she starts in a chat with `start_task`, and the answers and Stop of each one's card; no route starts, steers or deletes a task ([assistant.md](assistant.md#the-routes)) |
 | Commands and MCP | `GET assistant/commands`, `DELETE assistant/commands/:id`, `GET mcp`, `PUT mcp/servers/:name` | The commands tasks run without asking, and taking one back; the MCP servers `mcp.json` gives tasks, never an `env` value or a secret, and turning one on or off or taking back a tool's Always, which only a card adds ([assistant.md](assistant.md#the-routes)) |
 | Look | `GET ui`, `GET ui/live`, `GET ui/mods/:name/main.js`, `PUT ui/mods/:name`, `PUT ui/mods/:name/error` | `{theme, themeProblem, layout, layoutProblem, mods, modsProblem}`: `ui/theme.json` and `ui/layout.json` as each last checked out, every mod, and why a file doesn't check out now; `live` streams it as NDJSON at once and at each change; a mod's main.js, turning one on or off, and what a page found wrong with one ([The look](#the-look), [Mods](#mods)) |
@@ -752,9 +752,10 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
     of her tasks the chat shows ([Tasks](#tasks)), which until it is chosen names the display
     Settings gives it; **Task Permissions** (Ask for Approval, Approve for Me or Full Access), what
     her tasks there may do without asking ([Tasks](#tasks)), which until it is chosen names the
-    level Settings gives it; and **Replies between Personas**, 0, 1, 5, 10 or 100 (keeping an older
-    custom value visible until changed), the chain limit. Task Display shows in every chat, and is
-    the one way to change it during a call.
+    level Settings gives it; in a group, **Wait While I Type**, a switch, on until it is turned
+    off ([chat.md](chat.md#the-chain)); and **Replies between Personas**, 0, 1, 5, 10 or 100
+    (keeping an older custom value visible until changed), the chain limit. Task Display shows in
+    every chat, and is the one way to change it during a call.
 - **Commands:** the composer runs `/focus`, `/normal`, `/verbose` and `/stop` typed alone, in any
   case, after `/` or `／` ([Tasks](#tasks)). A command is never sent to her: a display command
   stores the chat's display, with a toast, and starts no reply, and one for the display the chat
@@ -782,6 +783,10 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
     a quiet line in the box names whom the message mentions.
   - **Stop** and the thinking dots stay up across the whole chain, while the director decides
     between turns.
+  - **While you type:** with Wait While I Type on, each change to a draft that holds words tells
+    the server you are typing (`POST chats/:id/typing`), at once and then at most once a second,
+    a key pressed since the last going out at the end of that second (`features/chats/typing.ts`).
+    An answer waiting for you to be quiet waits on, with the thinking dots and **Stop** up.
   - A chain that ends with no one answering shows nothing more.
 - **Why She Answered:** a quiet info button beside each reply the director chose opens
   **Why <name> Answered**, its decision: the source (mention, model or fallback), whose line she answered, and each persona's
@@ -825,8 +830,28 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
   `chat.talkativeness` ([personas.md](personas.md#personayaml)), showing where each value
   comes from. Her `chat.maxRounds`, **Rounds per Reply**, is in its Advanced card.
 - **Her lines** render through the SDK's `parseMarkup` like a call's transcript: cues as chips and
-  directions as small labels, never as HTML. A selfie shows as a photo, served from the chat's
-  `files/`.
+  tags as styles, never as HTML. A selfie shows as a photo, served from the chat's `files/`.
+- **Her directions,** the free-form `[懒洋洋的，带点笑意]` most of her replies open with, show as
+  small labels only under **Developer Mode**, the switch atop Settings → Advanced, which this
+  browser keeps (`localStorage`'s `eidolon.developerMode`, `lib/developer-mode.ts`):
+  - **Off,** the default, her bubbles, voice transcripts and call lines leave them out, in a chat
+    and on `/call` alike (`withoutDirections` in `features/call/transcript.ts`), with the whitespace
+    one would leave: no blank before her first words, no space her words don't need, no empty
+    line. A line of hers that is a direction alone, as her words before a tool call can be,
+    doesn't show, and a reply streaming in keeps the thinking dots until words follow its
+    direction.
+  - **Every open view** follows the switch at once, other tabs included.
+  - **The same either way:** the log, what her voice reads, the chat list's last line and the
+    desktop app's notifications, which both always leave directions out.
+- **Her follow-ups** ([chat.md](chat.md#follow-ups)): while a persona in the chat has one planned,
+  a quiet clock with how many sits in the header before **Call**, opening **Follow-ups**: each
+  one's time on this computer's clock (Today, Tomorrow or Yesterday, else its weekday and date),
+  whose it is in a group, and her note, with an × that cancels it (**Cancel Follow-up**,
+  `features/chats/follow-ups-menu.tsx`). While `chats.followUps` is off it says none will be sent,
+  linking to Settings → General, whose **Chats** card holds **Follow-ups**. They are read under
+  the chat's own query key, so each read of the log reads them again. While one of her follow-up
+  tools runs, her reply's quiet line reads **Planning a follow-up…** or **Calling off a
+  follow-up…**, in every display, as her other tools' lines do; the log stores them as no card.
 - **While she replies:**
   - Her words stream in, and a quiet line names the tool she is using, her task tools' included
     ([Tasks](#tasks)). Once a round of hers ends in a tool call, its words stay where she said
@@ -1230,6 +1255,9 @@ models. Her moods' labels carry the context `mood` and her gestures' `gesture`
 (`features/studio/appearance-labels.ts`). The preview's **Motion** tab is 动态, apart from her
 gestures' 动作, and its **Head Turn** 转头幅度.
 
+Her delivery cues are 表演提示. The stage directions that **Developer Mode** (开发者模式) shows are
+舞台提示.
+
 The English capitalizes as laplace-chat's does. A short label is Title Case, with articles,
 conjunctions and prepositions lowercased whatever their length and a phrasal verb's particle
 capitalized: a button, a menu item, a heading, a setting's name, a tab or column label, an
@@ -1417,7 +1445,8 @@ milky-green, whose template needs no index: recall is simply off. It checks:
   `<audio data-call>`;
 - a typed question and its reply, text and audio;
 - with `--selfie`, a same-origin `/api/selfie/` picture in its 3:4 box within 90 s;
-- Fish markup shown as chips and notes, never as `[…]` or `<tag>`;
+- Fish markup shown as chips, its directions left out as Developer Mode is off, never as `[…]` or
+  `<tag>`;
 - no bot error, page error, console error or CSP violation, and the page showing the call ended
   after Hang up;
 

@@ -7,10 +7,19 @@ import type {
   PermissionLevel,
   ReplyMode,
 } from "@eidolon/chat";
-import { ApiError, type ChatContents, call, type LocalChatSummary, send, stream, url } from "./api";
+import {
+  ApiError,
+  type ChatContents,
+  type ChatFollowUps,
+  call,
+  type LocalChatSummary,
+  send,
+  stream,
+  url,
+} from "./api";
 import { readNdjson } from "./ndjson";
 
-export type { ChatContents, LocalChatSummary };
+export type { ChatContents, ChatFollowUps, LocalChatSummary };
 
 async function* lines(
   body: ReadableStream<Uint8Array>,
@@ -112,6 +121,11 @@ export async function stopChat(id: string): Promise<void> {
   await send("POST /api/local/chats/:id/stop", { params: { id } });
 }
 
+/** The viewer is typing: a group's answer waiting for them to be quiet waits on. */
+export async function signalTyping(id: string): Promise<void> {
+  await send("POST /api/local/chats/:id/typing", { params: { id } });
+}
+
 export async function renameChat(id: string, title: string): Promise<void> {
   await call("PATCH /api/local/chats/:id", { params: { id }, body: { title } });
 }
@@ -136,6 +150,11 @@ export async function setPermissions(id: string, permissions: PermissionLevel): 
   await call("PATCH /api/local/chats/:id", { params: { id }, body: { permissions } });
 }
 
+/** Whether a group's answer waits until the viewer stops typing, from their next line on. */
+export async function setWaitWhileTyping(id: string, waitWhileTyping: boolean): Promise<void> {
+  await call("PATCH /api/local/chats/:id", { params: { id }, body: { waitWhileTyping } });
+}
+
 /** Adds personas to the chat and removes others, leaving it 1 to 6. */
 export async function changeParticipants(
   id: string,
@@ -151,4 +170,14 @@ export async function deleteChat(id: string): Promise<void> {
 /** An attachment's path, which an <img> or <audio> loads with the session cookie alone. */
 export function chatFilePath(id: string, name: string): string {
   return url("GET /api/local/chats/:id/files/:name", { params: { id, name } });
+}
+
+/** The follow-ups the personas planned in the chat, still to come, soonest first. */
+export function listFollowUps(id: string, signal?: AbortSignal): Promise<ChatFollowUps> {
+  return call("GET /api/local/chats/:id/follow-ups", { params: { id }, signal });
+}
+
+/** Cancels follow-up `followUp`, answering with the rest. */
+export function cancelFollowUp(id: string, followUp: string): Promise<ChatFollowUps> {
+  return call("DELETE /api/local/chats/:id/follow-ups/:followUp", { params: { id, followUp } });
 }

@@ -1,0 +1,722 @@
+{
+  "viewer": "小明",
+  "scenarios": [
+    {
+      "id": "short-haha",
+      "kind": "short",
+      "lines": [
+        [
+          "viewer",
+          "你今天吃的啥",
+          -3
+        ],
+        [
+          "her",
+          "[随口一说] 鱼香肉丝，配了两碗饭。",
+          -2
+        ],
+        [
+          "viewer",
+          "哈哈哈哈",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "short-enen",
+      "kind": "short",
+      "lines": [
+        [
+          "viewer",
+          "我今天把房间收拾了一下",
+          -4
+        ],
+        [
+          "her",
+          "[有点惊讶] 难得啊，收拾完是不是舒服多了。",
+          -3
+        ],
+        [
+          "viewer",
+          "嗯嗯",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "short-goodnight",
+      "kind": "short",
+      "lines": [
+        [
+          "viewer",
+          "好困，先睡了",
+          -2
+        ],
+        [
+          "her",
+          "[轻声] 去吧，早点睡。",
+          -1
+        ],
+        [
+          "viewer",
+          "晚安",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "short-okay",
+      "kind": "short",
+      "lines": [
+        [
+          "viewer",
+          "你能不能唱首歌给我听",
+          -3
+        ],
+        [
+          "her",
+          "[笑着推脱] 现在不行，嗓子还没开呢，下次歌回再说。",
+          -2
+        ],
+        [
+          "viewer",
+          "好吧",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "short-there",
+      "kind": "short",
+      "lines": [
+        [
+          "viewer",
+          "在吗",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "short-lol",
+      "kind": "short",
+      "lines": [
+        [
+          "viewer",
+          "我同事今天开会的时候睡着了还打呼",
+          -3
+        ],
+        [
+          "her",
+          "[憋笑] 那老板什么表情。",
+          -2
+        ],
+        [
+          "viewer",
+          "笑死",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "short-question-mark",
+      "kind": "short",
+      "lines": [
+        [
+          "viewer",
+          "你猜我今天看到谁了",
+          -3
+        ],
+        [
+          "her",
+          "[好奇] 谁啊，明星吗。",
+          -2
+        ],
+        [
+          "viewer",
+          "？",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "short-hungry",
+      "kind": "short",
+      "lines": [
+        [
+          "viewer",
+          "饿了",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "short-sleepy",
+      "kind": "short",
+      "lines": [
+        [
+          "viewer",
+          "好困啊",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "short-six",
+      "kind": "short",
+      "lines": [
+        [
+          "viewer",
+          "我一把过了那个boss",
+          -3
+        ],
+        [
+          "her",
+          "[来劲] 真的假的，一把？",
+          -2
+        ],
+        [
+          "viewer",
+          "6",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "chat-overtime",
+      "kind": "chat",
+      "lines": [
+        [
+          "viewer",
+          "今天加班到十点，累死了",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "chat-cat-cup",
+      "kind": "chat",
+      "lines": [
+        [
+          "viewer",
+          "我家猫今天把杯子打碎了",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "chat-late-snack",
+      "kind": "chat",
+      "lines": [
+        [
+          "viewer",
+          "推荐个夜宵吧",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "chat-rain",
+      "kind": "chat",
+      "lines": [
+        [
+          "viewer",
+          "今天下雨了，好冷",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "chat-exam-passed",
+      "kind": "chat",
+      "lines": [
+        [
+          "viewer",
+          "我考研上岸了！",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "chat-insomnia",
+      "kind": "chat",
+      "lines": [
+        [
+          "viewer",
+          "最近有点失眠",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "chat-green-pepper",
+      "kind": "chat",
+      "lines": [
+        [
+          "viewer",
+          "你觉得青椒肉丝好吃吗",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "chat-hiking",
+      "kind": "chat",
+      "lines": [
+        [
+          "viewer",
+          "周末去爬山了，腿要断了",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "chat-old-karaoke",
+      "kind": "chat",
+      "lines": [
+        [
+          "viewer",
+          "我在听你以前的歌回",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "chat-boss",
+      "kind": "chat",
+      "lines": [
+        [
+          "viewer",
+          "今天老板又画饼了",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "about-games",
+      "kind": "about",
+      "lines": [
+        [
+          "viewer",
+          "你最近在玩什么游戏",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "about-nut",
+      "kind": "about",
+      "lines": [
+        [
+          "viewer",
+          "坚果是什么品种的猫",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "about-food",
+      "kind": "about",
+      "lines": [
+        [
+          "viewer",
+          "你平时喜欢吃什么",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "about-shop",
+      "kind": "long",
+      "lines": [
+        [
+          "viewer",
+          "给我讲讲你的花店是怎么回事",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "long-sleep-tips",
+      "kind": "long",
+      "lines": [
+        [
+          "viewer",
+          "怎么才能早睡啊，给点建议",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gap-interview",
+      "kind": "gap",
+      "lines": [
+        [
+          "viewer",
+          "明天下午面试，好紧张",
+          -1800
+        ],
+        [
+          "her",
+          "[温柔] 别紧张，就当去聊聊天。",
+          -1799
+        ],
+        [
+          "viewer",
+          "面试完了",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gap-shower",
+      "kind": "gap",
+      "lines": [
+        [
+          "viewer",
+          "我去洗澡了",
+          -4320
+        ],
+        [
+          "her",
+          "[随意] 去吧。",
+          -4319
+        ],
+        [
+          "viewer",
+          "我回来了",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gap-morning",
+      "kind": "gap",
+      "lines": [
+        [
+          "viewer",
+          "睡了晚安",
+          -540
+        ],
+        [
+          "her",
+          "[轻声] 晚安，做个好梦。",
+          -539
+        ],
+        [
+          "viewer",
+          "早",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gap-same-question",
+      "kind": "gap",
+      "lines": [
+        [
+          "viewer",
+          "你最喜欢什么游戏",
+          -1200
+        ],
+        [
+          "her",
+          "[想了想] 空洞骑士吧，银河城那种我都喜欢。",
+          -1199
+        ],
+        [
+          "viewer",
+          "你最喜欢什么游戏",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gap-dinner",
+      "kind": "gap",
+      "lines": [
+        [
+          "viewer",
+          "我在做饭",
+          -300
+        ],
+        [
+          "her",
+          "[好奇] 做啥好吃的。",
+          -299
+        ],
+        [
+          "viewer",
+          "吃完了",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gap-birthday",
+      "kind": "gap",
+      "lines": [
+        [
+          "viewer",
+          "下周三我生日",
+          -20160
+        ],
+        [
+          "her",
+          "[开心] 那得好好过一下。",
+          -20159
+        ],
+        [
+          "viewer",
+          "我生日过完啦",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gap-topic-switch",
+      "kind": "gap",
+      "lines": [
+        [
+          "viewer",
+          "帮我想想怎么跟老板请假",
+          -2040
+        ],
+        [
+          "her",
+          "[认真] 就说家里有点事，别编太细。",
+          -2039
+        ],
+        [
+          "viewer",
+          "我想吃火锅",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gap-flight",
+      "kind": "gap",
+      "lines": [
+        [
+          "viewer",
+          "我在机场，等登机",
+          -720
+        ],
+        [
+          "her",
+          "[温柔] 一路顺风，落地说一声。",
+          -719
+        ],
+        [
+          "viewer",
+          "到了",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "history-fast-food",
+      "kind": "history",
+      "lines": [
+        [
+          "viewer",
+          "今天吃了麦当劳",
+          -8
+        ],
+        [
+          "her",
+          "[懒洋洋的，带点笑意] 哎呀，又吃垃圾食品 [chuckling] 嘿嘿，不过偶尔吃一次也挺快乐的，嗯。",
+          -7
+        ],
+        [
+          "viewer",
+          "你也爱吃吗",
+          -6
+        ],
+        [
+          "her",
+          "[嘴硬，装作嫌弃] 不是，我才不……好吧我爱吃薯条 [chuckling] 嘿嘿，嗯。",
+          -5
+        ],
+        [
+          "viewer",
+          "哈哈哈哈",
+          -4
+        ],
+        [
+          "her",
+          "[懒洋洋的，带点笑意] 哎，你笑什么，吃薯条很正常的好不好，嗯。",
+          -3
+        ],
+        [
+          "viewer",
+          "明天还要上班",
+          -2
+        ],
+        [
+          "her",
+          "[温柔地安慰] 哎呀，那早点睡吧，明天还得打工呢 [chuckling] 嘿嘿，嗯。",
+          -1
+        ],
+        [
+          "viewer",
+          "睡不着",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "history-game",
+      "kind": "history",
+      "lines": [
+        [
+          "viewer",
+          "你玩过黑神话吗",
+          -8
+        ],
+        [
+          "her",
+          "[突然来劲，语速变快] 哎呀玩过玩过，那个画面是真的好 [chuckling] 嘿嘿，嗯。",
+          -7
+        ],
+        [
+          "viewer",
+          "你打到第几回了",
+          -6
+        ],
+        [
+          "her",
+          "[嘴硬，装作嫌弃] 不是，你别问，我卡在虎先锋那儿好久 [chuckling] 嘿嘿，嗯。",
+          -5
+        ],
+        [
+          "viewer",
+          "虎先锋很简单啊",
+          -4
+        ],
+        [
+          "her",
+          "[嘴硬，装作嫌弃] 不是，你这话说的……[chuckling] 嘿嘿，好吧好吧，你厉害，嗯。",
+          -3
+        ],
+        [
+          "viewer",
+          "我教你",
+          -2
+        ],
+        [
+          "her",
+          "[懒洋洋的，带点笑意] 哎呀，那你可得耐心点，我手残的 [chuckling] 嘿嘿，嗯。",
+          -1
+        ],
+        [
+          "viewer",
+          "先把棍势攒满",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "history-weather",
+      "kind": "history",
+      "lines": [
+        [
+          "viewer",
+          "上海今天好冷",
+          -8
+        ],
+        [
+          "her",
+          "[懒洋洋的，带点笑意] 哎呀，可不是嘛，我早上起来都不想出被窝 [chuckling] 嘿嘿，嗯。",
+          -7
+        ],
+        [
+          "viewer",
+          "你有暖气吗",
+          -6
+        ],
+        [
+          "her",
+          "[嘴硬，装作嫌弃] 不是，上海哪有暖气啊，全靠一身正气 [chuckling] 嘿嘿，嗯。",
+          -5
+        ],
+        [
+          "viewer",
+          "那你开空调吧",
+          -4
+        ],
+        [
+          "her",
+          "[懒洋洋的，带点笑意] 哎，空调吹得嗓子干，我还要直播呢，嗯。",
+          -3
+        ],
+        [
+          "viewer",
+          "买个电热毯",
+          -2
+        ],
+        [
+          "her",
+          "[温柔地安慰] 哎呀，这个主意好，回头就去买 [chuckling] 嘿嘿，嗯。",
+          -1
+        ],
+        [
+          "viewer",
+          "我刚买了一个",
+          0
+        ]
+      ]
+    },
+    {
+      "id": "history-work",
+      "kind": "history",
+      "lines": [
+        [
+          "viewer",
+          "今天被领导夸了",
+          -8
+        ],
+        [
+          "her",
+          "[突然来劲，语速变快] 哎呀，可以啊你 [chuckling] 嘿嘿，夸你什么了，嗯。",
+          -7
+        ],
+        [
+          "viewer",
+          "说我方案写得好",
+          -6
+        ],
+        [
+          "her",
+          "[懒洋洋的，带点笑意] 哎，那是，我们家奶糖花能差吗 [chuckling] 嘿嘿，嗯。",
+          -5
+        ],
+        [
+          "viewer",
+          "但是要加班改",
+          -4
+        ],
+        [
+          "her",
+          "[嘴硬，装作嫌弃] 不是，夸完就加班，这领导会玩啊 [chuckling] 嘿嘿，嗯。",
+          -3
+        ],
+        [
+          "viewer",
+          "改到十一点",
+          -2
+        ],
+        [
+          "her",
+          "[温柔地安慰] 哎呀，那也太晚了，辛苦了，嗯。",
+          -1
+        ],
+        [
+          "viewer",
+          "终于改完了",
+          0
+        ]
+      ]
+    }
+  ]
+}

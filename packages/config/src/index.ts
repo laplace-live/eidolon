@@ -19,6 +19,7 @@ export {
 export { daysInMonth, isLeap, ordinalToYmd, ymdToOrdinal } from "./calendar.ts";
 export {
   chatDisplay,
+  chatFollowUps,
   chatInterests,
   chatMaxRounds,
   chatReplyMode,
@@ -169,6 +170,7 @@ export {
   layeredValue,
   loadSettings,
   MCP_SECRETS_KEY,
+  outsidePersona,
   type PersonaIdentity,
   type PersonaSettings,
   personaFolders,

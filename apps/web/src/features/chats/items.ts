@@ -12,6 +12,7 @@ import {
   sentFiles,
 } from "@eidolon/chat";
 import { parseMarkup, trimTrailingPartialCue } from "@laplace.live/eidolon-sdk";
+import { type BotRun, type Directions, withoutDirections } from "@/features/call/transcript";
 import { type TaskCall, taskCalls } from "@/features/tasks/calls";
 import { type ReplyReason, reasonOf } from "./group";
 
@@ -241,14 +242,51 @@ export function itemKey(item: ChatItem): string {
   return `${item.kind}-${item.seq}`;
 }
 
-/** What a chat in `display` shows: focus leaves out task cards, but for those `revealed`. */
+/**
+ * What shows of her words in `text`, null for nothing: an unclosed cue at the end of words still
+ * streaming in is left out, so it never flashes raw, and so are her directions, unless kept.
+ */
+export function herRuns(text: string, directions: Directions): BotRun[] | null {
+  const shown = trimTrailingPartialCue(text);
+  if (shown === "") return null;
+  const runs = parseMarkup(shown).map((token) => ({ ...token, pending: false }));
+  if (directions === "keep") return runs;
+  const kept = withoutDirections(runs);
+  return kept.length === 0 ? null : kept;
+}
+
+/**
+ * Her line shows nothing once her directions are left out: a direction alone, as she may write
+ * before a tool call.
+ */
+function blank(item: ChatItem): boolean {
+  return (
+    item.kind === "persona" &&
+    item.voice === null &&
+    item.images.length === 0 &&
+    !item.sentAsText &&
+    !item.interrupted &&
+    item.cutOff === null &&
+    herRuns(item.text, "drop") === null
+  );
+}
+
+/**
+ * What a chat in `display` shows: focus leaves out task cards, but for those `revealed`, and with
+ * her directions left out, her lines that are nothing else.
+ */
 export function displayedItems(
   items: readonly ChatItem[],
   display: ChatDisplay | null,
   revealed: ReadonlySet<string>,
+  directions: Directions = "keep",
 ): readonly ChatItem[] {
-  if (display !== "focus") return items;
-  return items.filter((item) => item.kind !== "task" || revealed.has(item.task));
+  if (display !== "focus" && directions === "keep") return items;
+  return items.filter(
+    (item) =>
+      (display !== "focus" || item.kind !== "task" || revealed.has(item.task)) &&
+      (directions === "keep" || !blank(item)),
+  );
 }
 
 /**

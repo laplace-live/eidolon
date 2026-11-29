@@ -7,6 +7,7 @@ import {
   permissionsOf,
   replyModeOf,
   summarize,
+  waitWhileTypingOf,
 } from "@eidolon/chat";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -33,6 +34,8 @@ import { StopPicker } from "@/features/tasks/stop-picker";
 import { useChatTasks } from "@/features/tasks/use-chat-tasks";
 import { WaitingBar } from "@/features/tasks/waiting-bar";
 import { ApiError, type ErrorCode, type TaskSnapshot } from "@/lib/api";
+import { signalTyping } from "@/lib/chats";
+import { useDeveloperMode } from "@/lib/developer-mode";
 import { toastError } from "@/lib/feedback";
 import { listOf } from "@/lib/labels";
 import { statusQuery } from "@/lib/query";
@@ -45,6 +48,7 @@ import { ChatMenu } from "./chat-menu";
 import { ChatSettingsSheet } from "./chat-settings";
 import type { ChatCommand } from "./commands";
 import { Composer } from "./composer";
+import { FollowUpsMenu } from "./follow-ups-menu";
 import { chatName, shortDate } from "./format";
 import { nextUp } from "./group";
 import { chatItems, displayedItems, retryLine } from "./items";
@@ -205,9 +209,10 @@ export function ChatView({ id }: { readonly id: string }) {
     () => (focus === null ? revealed.tasks : new Set([...revealed.tasks, focus])),
     [focus, revealed.tasks],
   );
+  const directions = useDeveloperMode() ? "keep" : "drop";
   const shownItems = useMemo(
-    () => displayedItems(items, display, visible),
-    [items, display, visible],
+    () => displayedItems(items, display, visible, directions),
+    [items, display, visible, directions],
   );
   const header = chat.data?.header;
   const summary = useMemo(
@@ -227,6 +232,11 @@ export function ChatView({ id }: { readonly id: string }) {
   );
   const chainLimit = useMemo(() => chainLimitOf(events ?? []), [events]);
   const replyMode = useMemo(() => replyModeOf(events ?? []), [events]);
+  const waitWhileTyping = useMemo(() => waitWhileTypingOf(events ?? []), [events]);
+  // A lost signal only lets the answer start sooner.
+  const typing = useCallback(() => {
+    signalTyping(id).catch(() => {});
+  }, [id]);
   // She is asked for a skill by name only in a chat of hers alone, while her tasks can start.
   const assistant = status?.assistant;
   const named = personas.length === 1 && assistant?.enabled === true && assistant.ready;
@@ -338,6 +348,7 @@ export function ChatView({ id }: { readonly id: string }) {
             {title === null ? shortDate(createdAt, lang, now) : names}
           </p>
         </div>
+        <FollowUpsMenu chatId={id} group={personas.length > 1} personaOf={personaOf} />
         <CallButton
           personas={personas}
           groupCall={chat.data.groupCall}
@@ -413,6 +424,7 @@ export function ChatView({ id }: { readonly id: string }) {
                 onSendVoice={turns.sendVoice}
                 onStop={turns.stop}
                 onCommand={runCommand}
+                onTyping={solo === null && waitWhileTyping ? typing : undefined}
               />
             </>
           }
@@ -430,8 +442,10 @@ export function ChatView({ id }: { readonly id: string }) {
       </div>
       <ChatSettingsSheet
         id={id}
+        group={solo === null}
         chainLimit={chainLimit}
         replyMode={replyMode}
+        waitWhileTyping={waitWhileTyping}
         display={ownDisplay}
         defaultDisplay={chat.data.defaultDisplay}
         permissions={ownPermissions}

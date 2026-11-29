@@ -44,6 +44,38 @@ afterEach(() => {
 });
 
 describe("TurnConversation", () => {
+  test("records a block's position without the time notes before it", () => {
+    const events = stampEvents([user("早"), milky("早呀"), user("昨天播了什么")], 0, 1000).map(
+      (event, i) => ({ ...event, at: i === 2 ? 1000 + 3 * 3_600_000 : 1000 }),
+    );
+    const { messages, blocks, notes } = viewWithBlocks(HEADER, events, "milky", {
+      windowMessages: 60,
+      nameOf: (id) => id,
+      timeZone: "Asia/Shanghai",
+    });
+    expect(notes.size).toBe(1);
+    const conversation = new TurnConversation(messages, {
+      persona: "milky",
+      turn: "t1",
+      blocks,
+      notes,
+    });
+    const next = conversation.getMessages();
+    // Right before the viewer's last line, after its note: the third message, the note uncounted.
+    next.splice(3, 0, { role: "system", content: "直播片段 A" });
+    conversation.setMessages(next);
+    expect(conversation.takeRecorded()).toEqual([
+      {
+        type: "context",
+        persona: "milky",
+        turn: "t1",
+        position: 2,
+        role: "system",
+        content: "直播片段 A",
+      },
+    ]);
+  });
+
   test("records each inserted message at the position it went in", () => {
     const log = [user("早"), milky("早呀"), user("昨天播了什么")];
     const conversation = new TurnConversation(view(log), { persona: "milky", turn: "t1" });

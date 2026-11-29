@@ -73,6 +73,17 @@ export function permissionsOf(events: readonly ChatEvent[]): PermissionLevel | n
   return isPermissionLevel(set.permissions) ? set.permissions : "ask";
 }
 
+/**
+ * Whether a group chat's answer waits until the viewer stops typing: the last `settings` event that
+ * sets it, else true.
+ */
+export function waitWhileTypingOf(events: readonly ChatEvent[]): boolean {
+  const set = events.findLast(
+    (event) => event.type === "settings" && event.waitWhileTyping !== undefined,
+  );
+  return set?.type !== "settings" || set.waitWhileTyping !== false;
+}
+
 export function summarize(header: ChatHeader, events: readonly ChatEvent[]): ChatSummary {
   const empty: ChatSummary = {
     id: header.id,
