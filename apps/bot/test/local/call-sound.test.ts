@@ -1,7 +1,7 @@
 // /api/local/personas/:id/call-sound: what her calls play while they ring. Her call.sound picks a
 // bundled sound, none, or her own file, which an upload writes as call-sound.<ext> by its bytes.
 import "../../../../packages/config/test/isolated-guard.ts";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { personaHomeDir } from "@eidolon/config";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -122,6 +122,16 @@ describe("her calling sound", () => {
     expect((await upload(WAV)).body.file.name).toBe("call-sound.wav");
     expect(readdirSync(personaHomeDir(MILKY)).sort()).toEqual(["call-sound.wav", "persona.yaml"]);
     expect((await setSound("own")).status).toBe(200);
+  });
+
+  test("a persona.yaml that doesn't read refuses an upload before her file changes", async () => {
+    await upload(MP3);
+    const folder = personaHomeDir(MILKY);
+    writeFileSync(join(folder, "persona.yaml"), "call: [\n");
+    const refused = await upload(WAV);
+    expect([refused.status, refused.body.error.code]).toEqual([409, "conflict"]);
+    expect(readdirSync(folder).sort()).toEqual(["call-sound.mp3", "persona.yaml"]);
+    expect(readFileSync(join(folder, "call-sound.mp3"))).toEqual(Buffer.from(MP3));
   });
 
   test("refuses what isn't audio and past 5 MB, keeping what she has", async () => {

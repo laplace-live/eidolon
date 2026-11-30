@@ -61,7 +61,14 @@ export class CallRing {
     gain.gain.setValueAtTime(gain.gain.value, now);
     gain.gain.linearRampToValueAtTime(0, now + FADE_OUT_S);
     source.stop(now + FADE_OUT_S);
-    // The call's end suspends the context, which would keep a fade it cut short for the next call.
-    setTimeout(() => gain.disconnect(), FADE_OUT_S * 1000 + 50);
+    // A call that ends while it rings suspends the context at once, holding the fade and the stop
+    // until the next call resumes it.
+    setTimeout(
+      () => {
+        source.stop();
+        gain.disconnect();
+      },
+      FADE_OUT_S * 1000 + 50,
+    );
   }
 }

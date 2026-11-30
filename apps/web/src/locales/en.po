@@ -1026,8 +1026,8 @@ msgid "An MCP server is a program on this computer. Eidolon starts it with the c
 msgstr "An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions and outside the task's folders. Each call asks you first, unless you chose Always for that tool. Every task reads how it describes its tools, and unlike a web page, that doesn't make what you allowed for good ask again."
 
 #: src/features/studio/call-sound-card.tsx
-msgid "An MP3, M4A, Ogg, WAV or FLAC file of up to {max}, played as it is."
-msgstr "An MP3, M4A, Ogg, WAV or FLAC file of up to {max}, played as it is."
+msgid "An MP3, AAC, M4A, Ogg, WAV, FLAC or WebM file of up to {max}, played as it is."
+msgstr "An MP3, AAC, M4A, Ogg, WAV, FLAC or WebM file of up to {max}, played as it is."
 
 #: src/features/studio/model-outfits.tsx
 msgid "An outfit hides parts of her, holds parameters at a value, or shows another pose. The one you edit shows on the preview."
@@ -1504,6 +1504,10 @@ msgstr "Calls go on without memory meanwhile."
 #: src/features/studio/call-sound-card.tsx
 msgid "Calls with {name} now connect in silence."
 msgstr "Calls with {name} now connect in silence."
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calls with {name} now ring with the environment's sound."
+msgstr "Calls with {name} now ring with the environment's sound."
 
 #: src/features/jobs/detail.tsx
 msgid "Can't be stopped from here"
@@ -7876,6 +7880,10 @@ msgstr "Use lowercase letters, digits and single hyphens, 64 at most."
 #: src/features/studio/model-controls.tsx
 msgid "Use Microphone"
 msgstr "Use Microphone"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Use the Environment's Sound"
+msgstr "Use the Environment's Sound"
 
 #: src/features/studio/voice-section.tsx
 msgid "Use the Environment's Voice"

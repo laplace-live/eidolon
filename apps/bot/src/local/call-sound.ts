@@ -1,11 +1,8 @@
 // A persona's calling sound, which the app plays while her calls ring: her `call.sound` names one of
 // the sounds the app bundles, `none`, or `own`, the call-sound.<ext> at the root of her folder that
 // Studio uploads, the user's copy first.
-import { statSync } from "node:fs";
-import { join } from "node:path";
-import { personaHomeDir, personaTemplateDir } from "@eidolon/config";
 import { CALL_SOUNDS, type CallSound, type CallSoundState, type ReferenceImage } from "./api.ts";
-import { personaSetting } from "./personas.ts";
+import { findRootFile, personaSetting, startsWith } from "./personas.ts";
 
 export const CALL_SOUND_STEM = "call-sound";
 
@@ -26,9 +23,6 @@ const WEBM: SniffedAudio = { type: "audio/webm", extension: ".webm" };
 export const AUDIO_EXTENSIONS = [MP3, AAC, M4A, OGG, WAV, FLAC, WEBM].map(
   (audio) => audio.extension,
 );
-
-const startsWith = (bytes: Uint8Array, prefix: readonly number[], at = 0): boolean =>
-  prefix.every((byte, i) => bytes[at + i] === byte);
 
 /** MP3, AAC, M4A, Ogg, WAV, FLAC or WebM by magic bytes, whatever the name says; null otherwise. */
 export function sniffAudio(bytes: Uint8Array): SniffedAudio | null {
@@ -55,23 +49,7 @@ export function sniffAudio(bytes: Uint8Array): SniffedAudio | null {
 
 /** Her own calling sound, the user's copy first; null without one. */
 export function findCallSound(id: string): (ReferenceImage & { readonly path: string }) | null {
-  const layers = [
-    [personaHomeDir(id), "own"],
-    [personaTemplateDir(id), "template"],
-  ] as const;
-  for (const [root, source] of layers) {
-    for (const extension of AUDIO_EXTENSIONS) {
-      const name = `${CALL_SOUND_STEM}${extension}`;
-      const path = join(root, name);
-      try {
-        const stat = statSync(path);
-        if (stat.isFile()) return { name, source, size: stat.size, path };
-      } catch {
-        // Not this one.
-      }
-    }
-  }
-  return null;
+  return findRootFile(id, CALL_SOUND_STEM, AUDIO_EXTENSIONS);
 }
 
 /** A value `call.sound` takes, in any case; null for any other. */
