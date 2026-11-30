@@ -508,15 +508,18 @@ describe("edit tool fuzzy matching", () => {
     const line =
       "今天直播唱了三首歌，分别是《晴天》、《稻香》和《七里香》！观众说：“太好听了（真的）。”\n";
     const body = line.repeat(Math.floor((10 * 1024 * 1024) / Buffer.byteLength(line)));
+    // CPU time of this process, which runs no other test file: with 2.5 busy processes per core,
+    // the wall-time ratio (3 alone) ran to 15, and it passed 8 on CI, while the CPU-time ratio
+    // stayed under 4.1.
     const took = (work: () => void) => {
-      const started = performance.now();
+      const started = process.cpuUsage();
       work();
-      return performance.now() - started;
+      const { user, system } = process.cpuUsage(started);
+      return user + system;
     };
     const oldTexts = ["最后一行：结束", "最后一行:结束"];
     let nfkc = Number.POSITIVE_INFINITY;
     const elapsed = oldTexts.map(() => Number.POSITIVE_INFINITY);
-    // Taken in turns, so the other test files' load weighs on both sides alike.
     for (let run = 0; run < 3; run++) {
       nfkc = Math.min(
         nfkc,
