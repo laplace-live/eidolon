@@ -418,10 +418,11 @@ describe("what her turns are handed", () => {
 describe("one that comes due", () => {
   test("waits for the reply running in the chat, then starts her turn as a report's: her nudge, streamed through GET live, no tool", async () => {
     const replying = deferred<void>();
+    const asking = deferred<void>();
     const mind = new ScriptedMind(
       says("你好呀"),
       holds("在的", replying.promise),
-      holds("考得怎么样呀？", new Promise((resolve) => setTimeout(resolve, 20))),
+      holds("考得怎么样呀？", asking.promise),
     );
     serve(engine(mind));
     const id = await greeted();
@@ -437,6 +438,7 @@ describe("one that comes due", () => {
     await until(() => mind.requests.length === 3);
     const live = runner.live(id);
     expect(live).not.toBeNull();
+    asking.resolve();
     expect(await new Response(live?.stream()).text()).toContain('"text":"考得怎么样呀？"');
     await idle(id);
 
