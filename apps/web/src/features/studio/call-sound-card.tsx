@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { ListCard, ListRow } from "@/components/list";
 import { QuietBadge } from "@/components/quiet-badge";
 import { SectionCard, SectionCardSkeleton } from "@/components/section-card";
-import { refreshSettings } from "@/components/settings-form/queries";
+import { refreshSettings, settingsQuery } from "@/components/settings-form/queries";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -43,10 +43,12 @@ import { formatBytes } from "@/lib/format";
 import { useLang } from "@/locales/i18n";
 import { LoadError } from "./parts";
 import { personaQueries } from "./queries";
+import { CARD_PATHS } from "./sections";
 
 type Audible = Exclude<CallSound, "none">;
 
 const BUNDLED = Object.keys(BUNDLED_SOUNDS) as BundledCallSound[];
+const [CALL_SOUND_PATH] = CARD_PATHS.callSound;
 
 /** One sound at a time, played once, on an AudioContext the first Play makes. */
 function usePreview(persona: string) {
@@ -201,6 +203,10 @@ export function CallSoundCard({ persona }: { readonly persona: PersonaSummary })
   const queryClient = useQueryClient();
   const query = personaQueries(persona.id).callSound;
   const state = useQuery(query);
+  const settings = useQuery(settingsQuery(persona.id));
+  const row = settings.data?.settings.find((entry) => entry.path === CALL_SOUND_PATH);
+  // Hers overrides the environment's CALL_SOUND until she takes it out again.
+  const overrides = row !== undefined && row.value !== null && row.envValue !== null;
   const preview = usePreview(persona.id);
   const input = useRef<HTMLInputElement>(null);
   const name = shortNameOf(persona);
@@ -213,15 +219,17 @@ export function CallSoundCard({ persona }: { readonly persona: PersonaSummary })
     await queryClient.invalidateQueries({ queryKey: ["settings"] });
   };
   const choose = useMutation({
-    mutationFn: (sound: CallSound) =>
+    mutationFn: (sound: CallSound | null) =>
       call("PUT /api/local/settings", {
         body: { scope: "persona", persona: persona.id, values: { "call.sound": sound } },
       }),
     onSuccess: async (response, sound) => {
       toast.success(
-        sound === "none"
-          ? t`Calls with ${ph({ name })} now connect in silence.`
-          : t`Calling sound set to ${ph({ sound: nameOf(sound) })}.`,
+        sound === null
+          ? t`Calls with ${ph({ name })} now ring with the environment's sound.`
+          : sound === "none"
+            ? t`Calls with ${ph({ name })} now connect in silence.`
+            : t`Calling sound set to ${ph({ sound: nameOf(sound) })}.`,
       );
       await Promise.all([
         refreshSettings(queryClient, persona.id, response),
@@ -276,7 +284,7 @@ export function CallSoundCard({ persona }: { readonly persona: PersonaSummary })
     );
   }
   const { sound, file } = state.data;
-  const pick = (next: CallSound) => () => choose.mutate(next);
+  const pick = (next: CallSound | null) => () => choose.mutate(next);
   const uploadButton = (label: string) => (
     <Button
       type="button"
@@ -295,6 +303,13 @@ export function CallSoundCard({ persona }: { readonly persona: PersonaSummary })
       title={title}
       description={t`What a call with ${ph({ name })} plays while it rings, from Calling… until she answers. Listen to each, and choose one.`}
       note={t`Choosing a sound saves it for ${ph({ name })}.`}
+      actions={
+        overrides ? (
+          <Button type="button" variant="outline" disabled={busy} onClick={pick(null)}>
+            {t`Use the Environment's Sound`}
+          </Button>
+        ) : undefined
+      }
     >
       <input ref={input} type="file" accept={SOUND_ACCEPT} className="hidden" onChange={picked} />
       <ListCard label={t`Calling Sounds`}>
@@ -330,7 +345,7 @@ export function CallSoundCard({ persona }: { readonly persona: PersonaSummary })
               </Glyph>
             }
             title={t`Her Own Sound`}
-            description={t`An MP3, M4A, Ogg, WAV or FLAC file of up to ${ph({ max })}, played as it is.`}
+            description={t`An MP3, AAC, M4A, Ogg, WAV, FLAC or WebM file of up to ${ph({ max })}, played as it is.`}
             trailing={uploadButton(t`Upload a Sound…`)}
           />
         ) : (
@@ -353,7 +368,13 @@ export function CallSoundCard({ persona }: { readonly persona: PersonaSummary })
               <>
                 {uploadButton(t`Replace…`)}
                 {file.source === "own" && (
-                  <RemoveSound disabled={busy} onRemove={() => remove.mutate()} />
+                  <RemoveSound
+                    disabled={busy}
+                    onRemove={() => {
+                      if (preview.playing === "own") preview.stop();
+                      remove.mutate();
+                    }}
+                  />
                 )}
                 <ChooseButton chosen={sound === "own"} disabled={busy} onChoose={pick("own")} />
               </>

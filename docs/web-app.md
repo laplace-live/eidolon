@@ -440,8 +440,9 @@ beside a full-height sidebar on macOS ([In the desktop app](#in-the-desktop-app)
   `AudioContext`, which the Call click makes or resumes, so the browser plays it without another
   click; it fades out as she answers and stops as the call ends (`features/call/ring.ts`). The
   click reads her `call.sound` ([personas.md](personas.md#personayaml)), the host's on a group
-  call, which rings only while it connects, and decodes it; a sound that fails to load leaves the
-  call silent. Studio's Voice section picks it, plays each sound once, and uploads her own.
+  call, which rings only while it connects, and decodes it. Her own file the browser can't decode
+  rings with the default, and a sound that fails to load leaves the call silent. Studio's Voice
+  section picks it, plays each sound once, and uploads her own.
 
 ## The look
 

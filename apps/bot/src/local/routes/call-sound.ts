@@ -87,6 +87,9 @@ export function callSoundRoutes(app: LocalApp): LocalRouteSpec[] {
             "Upload an MP3, AAC, M4A, Ogg, WAV, FLAC or WebM sound",
           );
         }
+        // The setting first: a persona.yaml that doesn't read refuses the upload, file and all.
+        const refused = setSound(id, "own");
+        if (refused !== null) return refused;
         const folder = personaHomeDir(id);
         const name = `${CALL_SOUND_STEM}${audio.extension}`;
         try {
@@ -96,7 +99,7 @@ export function callSoundRoutes(app: LocalApp): LocalRouteSpec[] {
         }
         // Exactly one: the new file replaces any of another type.
         removeFiles(folder, name);
-        return setSound(id, "own") ?? localJson(200, callSoundState(id));
+        return localJson(200, callSoundState(id));
       }),
     },
     {

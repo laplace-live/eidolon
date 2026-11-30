@@ -43,12 +43,13 @@ class FakeSource extends FakeNode {
   buffer: unknown = null;
   loop = false;
   started: number | null = null;
-  stopped: number | null = null;
+  /** Each stop's time; undefined for one that stops now. */
+  readonly stops: (number | undefined)[] = [];
   start(at: number) {
     this.started = at;
   }
-  stop(at: number) {
-    this.stopped = at;
+  stop(at?: number) {
+    this.stops.push(at);
   }
 }
 
@@ -122,10 +123,12 @@ test("stop fades it out and lets go of it, even if the context stops mid-fade", 
   ring.stop();
   const [source] = context.sources as [FakeSource];
   const [gain] = context.gains as [FakeGain];
-  expect(source.stopped).toBe(9.12);
+  expect(source.stops).toEqual([9.12]);
   expect(gain.gain.events.slice(2)).toEqual(["cancel @9", "set 1 @9", "ramp 0 @9.12"]);
   expect(gain.disconnected).toBe(false);
+  // A context suspended mid-fade holds both: the source stops as soon as it runs again, unheard.
   vi.advanceTimersByTime(200);
+  expect(source.stops).toEqual([9.12, undefined]);
   expect(gain.disconnected).toBe(true);
   // Stopped twice, as an effect's cleanup may: nothing more happens.
   ring.stop();

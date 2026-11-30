@@ -1249,7 +1249,10 @@ export interface LocalApi {
    * MAX_CALL_SOUND_BYTES, 415 for anything but MP3, AAC, M4A, Ogg, WAV, FLAC or WebM.
    */
   "PUT /api/local/personas/:id/call-sound/file": Endpoint<Raw<"audio">, CallSoundState>;
-  /** Removes her own file, and `call.sound: own` from her persona.yaml with it. */
+  /**
+   * Removes her own file, and her persona.yaml's `call.sound: own` with it unless a template's
+   * file is left; 404 not-found without a file, 409 template-file for a template's.
+   */
   "DELETE /api/local/personas/:id/call-sound/file": Endpoint<undefined, CallSoundState>;
   /**
    * Her character models, which live only in her folder in the data home. Every

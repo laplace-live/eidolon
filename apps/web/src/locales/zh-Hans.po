@@ -1026,8 +1026,8 @@ msgid "An MCP server is a program on this computer. Eidolon starts it with the c
 msgstr "MCP 服务器是这台电脑上的程序。每当有任务开始，Eidolon 就用 mcp.json 里的命令启动它，它以你的权限运行，不受任务文件夹的限制。每次调用都会先问你，除非你为那个工具选了「始终允许这个工具」。每个任务都会读到它对自己工具的描述；和网页不同，读过这些描述不会让你始终允许的命令和工具重新询问。"
 
 #: src/features/studio/call-sound-card.tsx
-msgid "An MP3, M4A, Ogg, WAV or FLAC file of up to {max}, played as it is."
-msgstr "MP3、M4A、Ogg、WAV 或 FLAC 文件，最大 {max}，按原样播放。"
+msgid "An MP3, AAC, M4A, Ogg, WAV, FLAC or WebM file of up to {max}, played as it is."
+msgstr "MP3、AAC、M4A、Ogg、WAV、FLAC 或 WebM 文件，最大 {max}，按原样播放。"
 
 #: src/features/studio/model-outfits.tsx
 msgid "An outfit hides parts of her, holds parameters at a value, or shows another pose. The one you edit shows on the preview."
@@ -1504,6 +1504,10 @@ msgstr "在此期间通话照常进行，只是没有记忆。"
 #: src/features/studio/call-sound-card.tsx
 msgid "Calls with {name} now connect in silence."
 msgstr "现在呼叫{name}时不再播放铃声。"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calls with {name} now ring with the environment's sound."
+msgstr "现在呼叫{name}时改用环境变量里的铃声。"
 
 #: src/features/jobs/detail.tsx
 msgid "Can't be stopped from here"
@@ -7876,6 +7880,10 @@ msgstr "只能用小写字母、数字和单个连字符，最多 64 个字符�
 #: src/features/studio/model-controls.tsx
 msgid "Use Microphone"
 msgstr "使用麦克风"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Use the Environment's Sound"
+msgstr "改用环境变量里的铃声"
 
 #: src/features/studio/voice-section.tsx
 msgid "Use the Environment's Voice"
