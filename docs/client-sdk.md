@@ -259,7 +259,8 @@ call's turns. The local app's Studio previews a persona's models with it.
   `Worker` or `transferControlToOffscreen` is unavailable). Its main-thread proxy coalesces a
   frame's state updates, draw, and `alphaAt` reads into a single packet and reuses the canvas's
   worker across model swaps until `AvatarStage.dispose()` (or `terminateCanvasWorker(canvas)`)
-  terminates it.
+  terminates it. Its `bounds()` returns the worker's last snapshot (the load's, at first), and a
+  read asks the next frame for a fresh one.
 - **`loadPsd2liveModel(canvas, bytes, {runtime?, seed?})`** accepts `CanvasSurface`
   (`HTMLCanvasElement | OffscreenCanvas`), loads a rig checking every chunk's CRC,
   seeds its blink timing so rigs in separate runtime instances don't blink together, uploads its
@@ -270,10 +271,12 @@ call's turns. The local app's Studio previews a persona's models with it.
   `WebGPURenderer` (`three/webgpu`, with automatic WebGL 2 fallback and `forceWebGL` as an escape
   hatch) and `MToonNodeMaterial` (`@pixiv/three-vrm/nodes`), warms shaders with
   `renderer.compileAsync`, decodes embedded PNG/JPEG/WebP textures from their GLB `bufferView`s
-  without `blob:` URLs and uploads them in ≤2 MiB WebGPU strip chunks (`gpu-textures.ts`) that close
-  each `ImageBitmap` immediately, fades `LAPLACE_outfit` parts through a dithered `maskNode`, reads
-  `alphaAt` through a lazy 1×1 `RenderTarget` + `readRenderTargetPixelsAsync`, loads Draco/Meshopt
-  decoders on demand when used, and frames onto the 2048² virtual canvas (`VRM_CANVAS`).
+  without `blob:` URLs and uploads them in ≤2 MiB WebGPU strips (`gpu-textures.ts`), 16 in flight,
+  closing each `ImageBitmap` once its strips land, while the shaders compile, fades
+  `LAPLACE_outfit` parts through a dithered `maskNode`, reads `alphaAt` from the drawn canvas
+  texture on WebGPU (on WebGL 2, through a lazy 1×1 `RenderTarget` and
+  `readRenderTargetPixelsAsync`), loads Draco/Meshopt decoders on demand when used, and frames onto
+  the 2048² virtual canvas (`VRM_CANVAS`).
 - **`inspectPsd2liveRig(bytes, {runtime?})`** and **`inspectVrm(bytes)`** read a `.p2lrt` or `.vrm`
   without WebGL into a `ModelInventory`: the runtime's version (`p2l_version()` or `VRM_RUNTIME`),
   the generator, the canvas, the clips (id, name, group, duration, looping), expressions, hit areas,

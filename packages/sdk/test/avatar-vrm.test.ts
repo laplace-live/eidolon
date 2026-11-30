@@ -43,8 +43,10 @@ import {
   gpuDeviceOf,
   isWebGPUBackend,
   mipLevelsOf,
+  readCanvasAlpha,
   releaseSceneTextures,
   UPLOAD_STRIP_BYTES,
+  UPLOAD_WINDOW,
   UploadedTexture,
   uploadStrips,
 } from "../src/avatar/vrm/gpu-textures.ts";
@@ -269,7 +271,9 @@ function syntheticVrm0(): Uint8Array {
 }
 
 function fakeCanvas(width = 400, height = 500): HTMLCanvasElement {
+  const webgpu = { getCurrentTexture: () => ({ kind: "canvas texture" }) };
   return Object.assign(new EventTarget(), {
+    getContext: (type: string) => (type === "webgpu" ? webgpu : null),
     clientWidth: width,
     clientHeight: height,
     getBoundingClientRect: () => ({
@@ -1603,10 +1607,65 @@ describe("VrmModel", () => {
     }
   });
 
+  test("compiles shaders against the GPU textures while their pixels are still copying in", async () => {
+    vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
+    const gpu = fakeGpuDevice({ manualWorkDone: true });
+    vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
+      this: WebGPURenderer,
+    ) {
+      Object.assign(this as unknown as Record<string, unknown>, {
+        _initialized: true,
+        backend: { isWebGPUBackend: true, device: gpu.device },
+      });
+      return this;
+    });
+    vi.spyOn(WebGPURenderer.prototype, "setClearColor").mockImplementation(() => {});
+    vi.spyOn(WebGPURenderer.prototype, "dispose").mockImplementation(async () => {});
+    const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+    let atCompile: { readonly copying: number; readonly sampled: unknown[] } | null = null;
+    vi.spyOn(WebGPURenderer.prototype, "compileAsync").mockImplementation(async (scene) => {
+      await flush();
+      const sampled: unknown[] = [];
+      scene.traverse((node) => {
+        if (node instanceof Mesh && (node.material as MToonNodeMaterial).map) {
+          sampled.push((node.material as MToonNodeMaterial).map);
+        }
+      });
+      atCompile = { copying: gpu.workWaiters.length, sampled };
+      return {} as never;
+    });
+    try {
+      let loaded = false;
+      const loading = loadVrmModel(fakeCanvas(), TEST_VRM).finally(() => {
+        loaded = true;
+      });
+      // No copy lands until compileAsync has started.
+      await vi.waitFor(
+        () => {
+          expect(atCompile).not.toBeNull();
+        },
+        { timeout: 5000, interval: 1 },
+      );
+      expect(atCompile!.copying).toBeGreaterThan(0);
+      while (!loaded) {
+        while (gpu.workWaiters.length > 0) gpu.workWaiters.shift()!();
+        await flush();
+      }
+      const model = await loading;
+      expect(atCompile!.sampled.length).toBeGreaterThan(0);
+      expect(atCompile!.sampled.every((map) => map instanceof UploadedTexture)).toBe(true);
+      model.dispose();
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("surfaces WebGPU device loss during compileAsync and sticky WebGL2 context loss on render", async () => {
     vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
     let loseDuringCompile = true;
     let useWebGPU = true;
+    let gpu = fakeGpuDevice();
     const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
       this: WebGPURenderer,
     ) {
@@ -1614,7 +1673,7 @@ describe("VrmModel", () => {
       const lost = new Promise<{ reason?: string }>((r) => {
         resolveLost = r;
       });
-      const gpu = fakeGpuDevice();
+      gpu = fakeGpuDevice({ pixelAlpha: 200 });
       const device: GpuDeviceLike = { ...gpu.device, lost };
       Object.assign(this as unknown as Record<string, unknown>, {
         _initialized: true,
@@ -1652,8 +1711,6 @@ describe("VrmModel", () => {
       loseDuringCompile = false;
       useWebGPU = false;
       let activeTarget: unknown = null;
-      let holdProbeCompile = false;
-      let resolveProbeCompile: (() => void) | null = null;
       const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
       const getTargetSpy = vi
         .spyOn(WebGPURenderer.prototype, "getRenderTarget")
@@ -1672,20 +1729,6 @@ describe("VrmModel", () => {
       const readPixelsSpy = vi
         .spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync")
         .mockResolvedValue(new Uint8Array([0, 0, 0, 200]));
-      compileSpy.mockImplementation(async function (this: WebGPURenderer) {
-        if (loseDuringCompile) {
-          (this as unknown as { __triggerLost(): void }).__triggerLost();
-          await Promise.resolve();
-        }
-        if (holdProbeCompile) {
-          // Verify target is set when compileAsync starts, then wait while main-thread draw() runs.
-          expect(activeTarget).not.toBeNull();
-          await new Promise<void>((r) => {
-            resolveProbeCompile = r;
-          });
-        }
-        return {} as never;
-      });
       try {
         const canvasB = Object.assign(fakeCanvas(320, 400), {
           width: 320,
@@ -1727,9 +1770,20 @@ describe("VrmModel", () => {
         expect(model.alphaAt(0, 0)).toBe(0);
         expect(readPixelsSpy).not.toHaveBeenCalled();
 
-        expect(await model.alphaAt(140, 120)).toBeCloseTo(200 / 255, 5);
-        // At DPR=2 (640x800 physical), CSS (140, 120) maps to physical pixel (280, 240) during the 1x1 probe.
-        expect(seenDitherOffsets[0]).toEqual([280, 240]);
+        // WebGL 2 draws each read's pixel into the 1×1 target before alphaAt returns, so the next
+        // frame can't change it: at DPR=2 (640x800), CSS (140, 120) is pixel (280, 240), dither and all.
+        seenRenderTargets.length = 0;
+        const w1 = model.alphaAt(140, 120);
+        const w2 = model.alphaAt(150, 200);
+        expect(seenDitherOffsets).toEqual([
+          [280, 240],
+          [300, 400],
+        ]);
+        expect(seenRenderTargets).toHaveLength(2);
+        expect(seenRenderTargets.every((t) => t !== null)).toBe(true);
+        expect(activeTarget).toBeNull();
+        expect(await w1).toBeCloseTo(200 / 255, 5);
+        expect(await w2).toBeCloseTo(200 / 255, 5);
         seenDitherOffsets.length = 0;
         model.draw(2, { zoom: 1, x: 0, y: 0 });
         expect(seenDitherOffsets[0]).toEqual([0, 0]);
@@ -1740,8 +1794,8 @@ describe("VrmModel", () => {
         );
         model.dispose();
 
-        // WebGPU surfaces compile only the main pass at load, restore the canvas render target
-        // synchronously before awaiting lazy 1×1 probe compileAsync, and serialize concurrent probes.
+        // WebGPU copies each read's pixel out of the canvas texture this task drew, before alphaAt
+        // returns: no second pass and no second set of pipelines to compile.
         useWebGPU = true;
         compileSpy.mockClear();
         readPixelsSpy.mockClear();
@@ -1752,38 +1806,22 @@ describe("VrmModel", () => {
         }) as unknown as HTMLCanvasElement;
         const gpuModel = await loadVrmModel(canvasC, mtoonOutfitGlb());
         expect(compileSpy).toHaveBeenCalledTimes(1);
+        seenRenderTargets.length = 0;
         gpuModel.draw(2, { zoom: 1, x: 0, y: 0 });
         expect(gpuModel.alphaAt(0, 0)).toBe(0);
-        expect(compileSpy).toHaveBeenCalledTimes(1);
-
-        holdProbeCompile = true;
-        seenDitherOffsets.length = 0;
-        seenRenderTargets.length = 0;
         const p1 = gpuModel.alphaAt(140, 120);
         const p2 = gpuModel.alphaAt(150, 200);
-        await Promise.resolve();
-        expect(compileSpy).toHaveBeenCalledTimes(2);
-        // While probe compileAsync is still pending, renderer target is already restored to null so
-        // main-thread draw() renders to the canvas rather than the 1×1 probe RenderTarget.
-        expect(activeTarget).toBeNull();
-        gpuModel.draw(2, { zoom: 1, x: 0, y: 0 });
-        expect(seenRenderTargets).toEqual([null]);
-        seenDitherOffsets.length = 0;
-        seenRenderTargets.length = 0;
-
-        holdProbeCompile = false;
-        resolveProbeCompile!();
+        expect(gpu.pixelReads).toEqual([
+          { texture: { kind: "canvas texture" }, x: 280, y: 240, bytesPerRow: 256 },
+          { texture: { kind: "canvas texture" }, x: 300, y: 400, bytesPerRow: 256 },
+        ]);
         const [a1, a2] = await Promise.all([p1, p2]);
         expect(a1).toBeCloseTo(200 / 255, 5);
         expect(a2).toBeCloseTo(200 / 255, 5);
-        expect(compileSpy).toHaveBeenCalledTimes(2);
-        expect(seenRenderTargets).toHaveLength(2);
-        expect(seenRenderTargets.every((t) => t !== null)).toBe(true);
-        expect(activeTarget).toBeNull();
-        expect(seenDitherOffsets).toEqual([
-          [280, 240],
-          [300, 400],
-        ]);
+        expect(seenRenderTargets).toEqual([null]);
+        expect(readPixelsSpy).not.toHaveBeenCalled();
+        expect(compileSpy).toHaveBeenCalledTimes(1);
+        expect(gpu.buffers.map((b) => b.destroyed)).toEqual([true, true]);
         gpuModel.dispose();
       } finally {
         setSizeSpy.mockRestore();
@@ -2383,8 +2421,12 @@ function fakeBitmap(width: number, height: number): FakeBitmap {
   } as FakeBitmap;
 }
 
-function fakeGpuDevice(options: { manualWorkDone?: boolean; failOnCopy?: number } = {}) {
+function fakeGpuDevice(
+  options: { manualWorkDone?: boolean; failOnCopy?: number; pixelAlpha?: number } = {},
+) {
   const textures: (GpuTextureLike & { destroyed: boolean; usage: number })[] = [];
+  const pixelReads: { texture: unknown; x: number; y: number; bytesPerRow: number }[] = [];
+  const buffers: { usage: number; destroyed: boolean }[] = [];
   const copies: {
     originY: number;
     dstOriginY: number;
@@ -2437,8 +2479,31 @@ function fakeGpuDevice(options: { manualWorkDone?: boolean; failOnCopy?: number 
       const resource = viewEntry?.resource as { baseMipLevel: number } | undefined;
       return { sourceMip: resource?.baseMipLevel ?? -1 };
     },
+    createBuffer(desc) {
+      const data = new ArrayBuffer(desc.size);
+      const buffer = {
+        usage: desc.usage,
+        destroyed: false,
+        mapAsync: async () => {},
+        getMappedRange: () => data,
+        destroy() {
+          this.destroyed = true;
+        },
+      };
+      buffers.push(buffer);
+      return buffer;
+    },
     createCommandEncoder() {
       return {
+        copyTextureToBuffer(src, dst) {
+          pixelReads.push({
+            texture: src.texture,
+            x: src.origin.x,
+            y: src.origin.y,
+            bytesPerRow: dst.bytesPerRow,
+          });
+          new Uint8Array(dst.buffer.getMappedRange())[3] = options.pixelAlpha ?? 0;
+        },
         beginRenderPass(desc) {
           const targetMip = (desc.colorAttachments[0].view as { baseMipLevel: number })
             .baseMipLevel;
@@ -2495,6 +2560,8 @@ function fakeGpuDevice(options: { manualWorkDone?: boolean; failOnCopy?: number 
     pipelines,
     passes,
     workWaiters,
+    pixelReads,
+    buffers,
     get submissions() {
       return submissions;
     },
@@ -2521,66 +2588,81 @@ describe("gpu-textures", () => {
     ]);
   });
 
-  test("streams 2 MiB strips sequentially, closes ImageBitmaps once, and renders WGSL mipmaps", async () => {
+  test("keeps a window of strips copying across textures, closes each bitmap once its strips land, and renders WGSL mipmaps", async () => {
     const gpu = fakeGpuDevice({ manualWorkDone: true });
     const uploader = createGpuTextures(gpu.device);
-    const bitmap = fakeBitmap(2048, 600);
+    const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+    const strips = UPLOAD_WINDOW + 2;
+    const atlas = fakeBitmap(2048, 256 * strips);
+    const small = fakeBitmap(2048, 600);
 
-    const pending = uploader.upload(bitmap, {
+    const a = uploader.upload(atlas, {
       srgb: true,
       premultiplied: false,
       mipmaps: true,
       label: "BodyAtlas",
     });
+    const b = uploader.upload(small, { srgb: false, premultiplied: true, mipmaps: false });
+    // Both textures exist at once, for materials to bind while their pixels copy in.
+    expect(a.texture).toMatchObject({
+      width: 2048,
+      height: 256 * strips,
+      format: "rgba8unorm-srgb",
+      mipLevelCount: 13,
+      label: "BodyAtlas",
+    });
+    expect(b.texture).toMatchObject({ format: "rgba8unorm", mipLevelCount: 1 });
 
-    await Promise.resolve();
-    expect(gpu.copies).toEqual([
-      { originY: 0, dstOriginY: 0, premultipliedAlpha: false, width: 2048, rows: 256 },
-    ]);
-    expect(bitmap.closed).toBe(0);
-
+    await flush();
+    expect(gpu.copies.map((c) => c.originY)).toEqual(
+      Array.from({ length: UPLOAD_WINDOW }, (_, i) => i * 256),
+    );
+    // Once the window is full, each strip waits for the oldest one in flight to land.
     gpu.workWaiters.shift()!();
-    await Promise.resolve();
-    expect(gpu.copies).toHaveLength(2);
-    expect(gpu.copies[1]).toEqual({
-      originY: 256,
-      dstOriginY: 256,
+    await flush();
+    expect(gpu.copies).toHaveLength(UPLOAD_WINDOW + 1);
+    gpu.workWaiters.shift()!();
+    await flush();
+    // The atlas's last strip and its mips are queued; the next texture waits for a slot.
+    expect(gpu.copies).toHaveLength(strips);
+    expect(gpu.copies.at(-1)).toEqual({
+      originY: 256 * (strips - 1),
+      dstOriginY: 256 * (strips - 1),
       premultipliedAlpha: false,
       width: 2048,
       rows: 256,
     });
-    expect(bitmap.closed).toBe(0);
-
+    expect(gpu.passes).toHaveLength(12);
+    expect(atlas.closed).toBe(0);
     gpu.workWaiters.shift()!();
-    await Promise.resolve();
-    expect(gpu.copies).toHaveLength(3);
-    expect(gpu.copies[2]).toEqual({
-      originY: 512,
-      dstOriginY: 512,
-      premultipliedAlpha: false,
+    await flush();
+    expect(gpu.copies).toHaveLength(strips + 1);
+    expect(gpu.copies.at(-1)).toEqual({
+      originY: 0,
+      dstOriginY: 0,
+      premultipliedAlpha: true,
       width: 2048,
-      rows: 88,
+      rows: 256,
     });
-    expect(bitmap.closed).toBe(0);
 
-    gpu.workWaiters.shift()!();
-    const tex = await pending;
-    expect(bitmap.closed).toBe(1);
-    closeBitmapOnce(bitmap);
-    expect(bitmap.closed).toBe(1);
+    while (gpu.workWaiters.length > 0) {
+      gpu.workWaiters.shift()!();
+      await flush();
+    }
+    await a.done;
+    await b.done;
+    expect(gpu.copies).toHaveLength(strips + 3);
+    expect(gpu.copies.at(-1)).toMatchObject({ originY: 512, rows: 88 });
+    expect(atlas.closed).toBe(1);
+    expect(small.closed).toBe(1);
+    closeBitmapOnce(atlas);
+    expect(atlas.closed).toBe(1);
 
-    expect(tex).toMatchObject({
-      width: 2048,
-      height: 600,
-      format: "rgba8unorm-srgb",
-      mipLevelCount: 12,
-      label: "BodyAtlas",
-    });
     expect(gpu.shaderModules).toHaveLength(1);
     expect(gpu.shaderModules[0]).toContain("textureSample");
     expect(gpu.pipelines).toEqual(["rgba8unorm-srgb"]);
     expect(gpu.passes).toEqual(
-      Array.from({ length: 11 }, (_, i) => ({
+      Array.from({ length: 12 }, (_, i) => ({
         targetMip: i + 1,
         sourceMip: i,
         vertices: 3,
@@ -2588,15 +2670,25 @@ describe("gpu-textures", () => {
     );
     expect(gpu.submissions).toBe(1);
 
-    // Reuses the sRGB mip pipeline on subsequent uploads and destroys failed uploads cleanly.
+    // A failed copy destroys its texture, closes its bitmap, and rejects its upload.
     const failing = fakeGpuDevice({ failOnCopy: 1 });
     const failUploader = createGpuTextures(failing.device);
     const badBitmap = fakeBitmap(2048, 400);
     await expect(
-      failUploader.upload(badBitmap, { srgb: false, premultiplied: true, mipmaps: false }),
+      failUploader.upload(badBitmap, { srgb: false, premultiplied: true, mipmaps: false }).done,
     ).rejects.toThrow("GPU copy failed");
     expect(failing.textures[0]?.destroyed).toBe(true);
     expect(badBitmap.closed).toBe(1);
+  });
+
+  test("reads a canvas pixel's alpha through a copy queued before it returns", async () => {
+    const gpu = fakeGpuDevice({ pixelAlpha: 51 });
+    const frame = { kind: "current texture" };
+    const read = readCanvasAlpha(gpu.device, { getCurrentTexture: () => frame }, 7, 9);
+    expect(gpu.pixelReads).toEqual([{ texture: frame, x: 7, y: 9, bytesPerRow: 256 }]);
+    expect(gpu.submissions).toBe(1);
+    expect(await read).toBeCloseTo(0.2, 5);
+    expect(gpu.buffers.map((buffer) => [buffer.usage, buffer.destroyed])).toEqual([[0x09, true]]);
   });
 
   test("deduplicates shared scene texture sources, preserves per-slot transforms, and releases GPU textures", async () => {

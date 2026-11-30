@@ -4,12 +4,7 @@ import { AvatarError, type AvatarModel, avatarErrorOf, isPsd2liveHeader } from "
 import { instantiatePsd2liveModel } from "./psd2live/model.ts";
 import { serialQueue } from "./serial.ts";
 import { isVrmHeader } from "./vrm/inspect.ts";
-import type {
-  MainToStageWorker,
-  StageAlpha,
-  StageAlphaRead,
-  StageWorkerToMain,
-} from "./worker-protocol.ts";
+import type { MainToStageWorker, StageAlphaRead, StageWorkerToMain } from "./worker-protocol.ts";
 
 const PSD2LIVE_ROLES = [
   "AngleX",
@@ -22,10 +17,6 @@ const PSD2LIVE_ROLES = [
   "EyeBallY",
   "LipSync",
 ] as const;
-
-function zeroAlphas(reads: readonly StageAlphaRead[] | undefined): StageAlpha[] | undefined {
-  return reads?.map((r) => ({ id: r.id, alpha: 0 }));
-}
 
 function snapshotBounds(current: AvatarModel): {
   readonly fullBounds: Bounds | null;
@@ -55,7 +46,7 @@ const post = (message: StageWorkerToMain): void => {
 let canvas: OffscreenCanvas | null = null;
 let model: AvatarModel | null = null;
 let loadSeq = 0;
-// Serializes loads, frame draws, async WebGPU alpha readbacks, hit tests, and model teardown.
+// Serializes loads, frame draws, hit tests, and model teardown.
 const enqueue = serialQueue();
 
 function disposeQuietly(target: AvatarModel): void {
@@ -162,14 +153,17 @@ function handleLoad(seq: number, msg: Extract<MainToStageWorker, { type: "load" 
   });
 }
 
-async function applyFrame(
+/**
+ * Draws a frame, then snapshots bounds if asked and starts its alpha reads: right after the draw,
+ * before the canvas swaps buffers at the task's end.
+ */
+function applyFrame(
   current: AvatarModel,
   msg: Extract<MainToStageWorker, { type: "frame" }>,
-): Promise<{
-  readonly fullBounds: Bounds | null;
-  readonly bounds: Record<string, Bounds | null>;
-  readonly alphas: StageAlpha[] | undefined;
-}> {
+): {
+  readonly snapshot: ReturnType<typeof snapshotBounds> | undefined;
+  readonly reads: readonly Promise<number>[];
+} {
   current.setViewport?.(msg.viewport.width, msg.viewport.height);
   if (msg.outfit !== undefined) current.wear(msg.outfit.value);
   if (msg.lookStrength !== undefined) {
@@ -199,15 +193,25 @@ async function applyFrame(
   }
   if (!stepped) current.update(0);
   current.draw(msg.pixelRatio, msg.view);
-  const { fullBounds, bounds } = snapshotBounds(current);
-  if (msg.alphaReads === undefined || msg.alphaReads.length === 0) {
-    return { fullBounds, bounds, alphas: undefined };
+  const snapshot = msg.wantBounds ? snapshotBounds(current) : undefined;
+  // A read that throws fails with the others, as one rejection.
+  const reads = (msg.alphaReads ?? []).map(async (r) => current.alphaAt(r.x, r.y));
+  return { snapshot, reads };
+}
+
+async function postAlphas(
+  current: AvatarModel,
+  requested: readonly StageAlphaRead[],
+  reads: readonly Promise<number>[],
+): Promise<void> {
+  let alphas: readonly number[];
+  try {
+    alphas = await Promise.all(reads);
+  } catch (error) {
+    trap(current, error);
+    alphas = [];
   }
-  const alphas: StageAlpha[] = [];
-  for (const r of msg.alphaReads) {
-    alphas.push({ id: r.id, alpha: await current.alphaAt(r.x, r.y) });
-  }
-  return { fullBounds, bounds, alphas };
+  post({ type: "alphas", alphas: requested.map((r, i) => ({ id: r.id, alpha: alphas[i] ?? 0 })) });
 }
 
 scope.addEventListener("message", (event: MessageEvent<MainToStageWorker>) => {
@@ -224,19 +228,27 @@ scope.addEventListener("message", (event: MessageEvent<MainToStageWorker>) => {
       break;
     }
     case "frame": {
-      void enqueue(async () => {
+      void enqueue(() => {
+        const requested = msg.alphaReads ?? [];
         if (model === null) {
-          post({ type: "frameDone", frameId: msg.frameId, alphas: zeroAlphas(msg.alphaReads) });
+          post({ type: "frameDone", frameId: msg.frameId });
+          if (requested.length > 0) {
+            post({ type: "alphas", alphas: requested.map((r) => ({ id: r.id, alpha: 0 })) });
+          }
           return;
         }
         const current = model;
+        let frame: ReturnType<typeof applyFrame>;
         try {
-          const { fullBounds, bounds, alphas } = await applyFrame(current, msg);
-          post({ type: "frameDone", frameId: msg.frameId, fullBounds, bounds, alphas });
+          frame = applyFrame(current, msg);
         } catch (error) {
           trap(current, error);
-          post({ type: "frameDone", frameId: msg.frameId, alphas: zeroAlphas(msg.alphaReads) });
+          post({ type: "frameDone", frameId: msg.frameId });
+          return;
         }
+        post({ type: "frameDone", frameId: msg.frameId, ...frame.snapshot });
+        // Outside the queue: the next frame draws while these read back.
+        if (requested.length > 0) void postAlphas(current, requested, frame.reads);
       });
       break;
     }

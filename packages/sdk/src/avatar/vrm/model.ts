@@ -46,8 +46,14 @@ import {
   type ViewportSize,
   viewportOf,
 } from "../model.ts";
-import { serialQueue } from "../serial.ts";
-import { adoptSceneTextures, createGpuTextures, gpuDeviceOf } from "./gpu-textures.ts";
+import {
+  adoptSceneTextures,
+  createGpuTextures,
+  type GpuCanvasContextLike,
+  type GpuDeviceLike,
+  gpuDeviceOf,
+  readCanvasAlpha,
+} from "./gpu-textures.ts";
 import { EXPRESSION_FADE_MS, nextBlinkSeed, rampToward, specAxisSign, VrmIdle } from "./idle.ts";
 import { VRM_CANVAS } from "./inspect.ts";
 import {
@@ -128,11 +134,10 @@ class WebgpuVrmSurface implements VrmSurface {
   readonly #scene: Scene;
   readonly #camera: PerspectiveCamera;
   readonly #ditherOffset: Vector2;
+  // WebGPU reads the canvas itself; WebGL 2 draws the pixel again into the 1×1 target.
+  readonly #gpu: { readonly device: GpuDeviceLike; readonly context: GpuCanvasContextLike } | null;
   #probeTarget: RenderTarget | null = null;
   #probeCamera: PerspectiveCamera | null = null;
-  #probeWarmed = false;
-  readonly #probes = serialQueue();
-  readonly #isWebGPU: boolean;
   #lostHandler: (() => void) | null = null;
   #cleanupLost: (() => void) | null = null;
   #width = 0;
@@ -145,13 +150,13 @@ class WebgpuVrmSurface implements VrmSurface {
     scene: Scene,
     camera: PerspectiveCamera,
     ditherOffset: Vector2,
-    isWebGPU: boolean,
+    gpu: { readonly device: GpuDeviceLike; readonly context: GpuCanvasContextLike } | null,
   ) {
     this.#renderer = renderer;
     this.#scene = scene;
     this.#camera = camera;
     this.#ditherOffset = ditherOffset;
-    this.#isWebGPU = isWebGPU;
+    this.#gpu = gpu;
   }
 
   static async create(
@@ -178,10 +183,21 @@ class WebgpuVrmSurface implements VrmSurface {
       renderer.setClearColor(0x000000, 0);
 
       const device = gpuDeviceOf(renderer);
-      surface = new WebgpuVrmSurface(renderer, scene, camera, loaded.ditherOffset, device !== null);
+      const gpu =
+        device === null
+          ? null
+          : {
+              device,
+              // The context the renderer configured on this canvas.
+              context: (canvas as OffscreenCanvas).getContext(
+                "webgpu",
+              ) as unknown as GpuCanvasContextLike,
+            };
+      surface = new WebgpuVrmSurface(renderer, scene, camera, loaded.ditherOffset, gpu);
       const created = surface;
+      let uploads: Promise<void> = Promise.resolve();
       if (device !== null) {
-        await adoptSceneTextures(createGpuTextures(device), loaded.vrm.scene);
+        uploads = adoptSceneTextures(createGpuTextures(device), loaded.vrm.scene);
         device.lost?.then((info) => {
           if (!created.#disposed && info.reason !== "destroyed") {
             created.#lost = true;
@@ -204,7 +220,8 @@ class WebgpuVrmSurface implements VrmSurface {
       }
 
       scene.updateMatrixWorld(true);
-      await renderer.compileAsync(loaded.vrm.scene, camera, scene);
+      // Shaders compile while the textures' pixels copy in.
+      await Promise.all([uploads, renderer.compileAsync(loaded.vrm.scene, camera, scene)]);
       if (surface.#lost) {
         throw new AvatarError("lost", "The GPU context was lost");
       }
@@ -250,6 +267,24 @@ class WebgpuVrmSurface implements VrmSurface {
     ) {
       return 0;
     }
+    const physX = Math.min(
+      this.#width - 1,
+      Math.max(0, Math.floor((px / size.width) * this.#width)),
+    );
+    const physY = Math.min(
+      this.#height - 1,
+      Math.max(0, Math.floor((py / size.height) * this.#height)),
+    );
+    // Both start their read before returning, so the next frame's draw can't change what they read.
+    const alpha =
+      this.#gpu === null
+        ? this.#probeAlpha(physX, physY)
+        : readCanvasAlpha(this.#gpu.device, this.#gpu.context, physX, physY);
+    return alpha.then((value) => (this.#disposed ? 0 : value));
+  }
+
+  /** WebGL 2's read: that one pixel drawn again into the 1×1 target, keeping its dither. */
+  #probeAlpha(physX: number, physY: number): Promise<number> {
     this.#probeTarget ??= new RenderTarget(1, 1);
     this.#probeCamera ??= new PerspectiveCamera();
     const view = this.#camera.view;
@@ -259,64 +294,35 @@ class WebgpuVrmSurface implements VrmSurface {
     const offsetY = view?.enabled ? view.offsetY : 0;
     const width = view?.enabled ? view.width : fullWidth;
     const height = view?.enabled ? view.height : fullHeight;
-    const physX = Math.min(
-      this.#width - 1,
-      Math.max(0, Math.floor((px / size.width) * this.#width)),
-    );
-    const physY = Math.min(
-      this.#height - 1,
-      Math.max(0, Math.floor((py / size.height) * this.#height)),
-    );
-    const viewX = offsetX + (physX / this.#width) * width;
-    const viewY = offsetY + (physY / this.#height) * height;
-    const viewW = width / this.#width;
-    const viewH = height / this.#height;
     const target = this.#probeTarget;
     const probeCam = this.#probeCamera;
-    const aim = (): void => {
-      probeCam.copy(this.#camera);
-      probeCam.setViewOffset(fullWidth, fullHeight, viewX, viewY, viewW, viewH);
-      probeCam.updateMatrixWorld();
-    };
-    return this.#probes(async (): Promise<number> => {
-      if (this.#disposed || this.#lost) return 0;
-      aim();
-      if (this.#isWebGPU && !this.#probeWarmed) {
-        await this.#warmProbe(target, probeCam);
-        if (this.#disposed || this.#lost) return 0;
-        aim();
-      }
-      const prev = this.#renderer.getRenderTarget();
-      this.#renderer.setRenderTarget(target);
-      this.#ditherOffset.set(physX, physY);
-      try {
-        this.#renderer.clear();
-        this.#renderer.render(this.#scene, probeCam);
-      } finally {
-        this.#ditherOffset.set(0, 0);
-        this.#renderer.setRenderTarget(prev);
-      }
-      const data = await this.#renderer.readRenderTargetPixelsAsync(target, 0, 0, 1, 1);
-      if (this.#disposed) return 0;
-      return data instanceof Uint8Array || data instanceof Uint8ClampedArray
-        ? (data[3] ?? 0) / 255
-        : MathUtils.clamp(Number(data[3] ?? 0), 0, 1);
-    });
-  }
-
-  // The 1×1 target's pipelines aren't the canvas's, so they compile once before its first probe.
-  async #warmProbe(target: RenderTarget, camera: PerspectiveCamera): Promise<void> {
+    probeCam.copy(this.#camera);
+    probeCam.setViewOffset(
+      fullWidth,
+      fullHeight,
+      offsetX + (physX / this.#width) * width,
+      offsetY + (physY / this.#height) * height,
+      width / this.#width,
+      height / this.#height,
+    );
+    probeCam.updateMatrixWorld();
     const prev = this.#renderer.getRenderTarget();
     this.#renderer.setRenderTarget(target);
-    let warm: Promise<unknown>;
+    this.#ditherOffset.set(physX, physY);
     try {
-      // compileAsync captures the active render target synchronously before its first await.
-      warm = this.#renderer.compileAsync(this.#scene, camera, this.#scene);
+      this.#renderer.clear();
+      this.#renderer.render(this.#scene, probeCam);
     } finally {
+      this.#ditherOffset.set(0, 0);
       this.#renderer.setRenderTarget(prev);
     }
-    await warm;
-    this.#probeWarmed = true;
+    return this.#renderer
+      .readRenderTargetPixelsAsync(target, 0, 0, 1, 1)
+      .then((data) =>
+        data instanceof Uint8Array || data instanceof Uint8ClampedArray
+          ? (data[3] ?? 0) / 255
+          : MathUtils.clamp(Number(data[3] ?? 0), 0, 1),
+      );
   }
 
   onLost(handler: () => void): void {
