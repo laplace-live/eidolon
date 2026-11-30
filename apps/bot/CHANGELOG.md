@@ -1,5 +1,22 @@
 # laplace-eidolon
 
+## 0.27.0
+
+### Minor Changes
+
+- 2ea765d: Add mods, code the app runs from ui/mods, with eidolon mod and safe mode
+- dc8a03c: Group chats wait until you stop typing before anyone answers
+- 828297c: She notices how long it has been since the last line in a chat
+- 7802ca9: She can plan a follow-up and message you first when it's due
+- f477b9c: Reorder or hide sidebar pages and pick the start page from layout.json
+- 58b38d0: Share mods on GitHub, and add others' pinned to a commit with eidolon mod
+- 3e13ac9: Recolor the app live from theme.json, eidolon theme, or by asking her
+- a3a25a0: Hide her stage directions in chats and calls unless Developer Mode is on
+
+### Patch Changes
+
+- 9c325c4: 奶绿 copies fewer example cues and tics, and answers short lines briefly
+
 ## 0.26.0
 
 ### Minor Changes
