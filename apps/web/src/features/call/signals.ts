@@ -100,6 +100,11 @@ export class CallSignals {
     else void this.#context.resume().catch(() => {});
   }
 
+  /** The shell's AudioContext once a click woke it, which the calling sound plays on too. */
+  get context(): AudioContext | null {
+    return this.#context;
+  }
+
   /** Taps `track` with a MouthMeter on that context (never on the destination); null closes it. */
   listen(track: MediaStreamTrack | null): void {
     if (track !== null && track.id === this.#track?.id) return;

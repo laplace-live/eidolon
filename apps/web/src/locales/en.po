@@ -235,6 +235,10 @@ msgstr "{done} of {total} files"
 msgid "{done} of {total} rows"
 msgstr "{done} of {total} rows"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "{file}, built in. Upload one to use your own instead."
+msgstr "{file}, built in. Upload one to use your own instead."
+
 #: src/features/chats/use-draft-files.ts
 msgid "{filename} can't be sent"
 msgstr "{filename} can't be sent"
@@ -589,6 +593,10 @@ msgstr "A call needs one: pick her voice below."
 #: src/features/studio/appearance-section.tsx
 msgid "A call with {name} is in progress: changes here show from her next call."
 msgstr "A call with {name} is in progress: changes here show from her next call."
+
+#: src/features/studio/call-sound-card.tsx
+msgid "A calling sound can be up to {max}."
+msgstr "A calling sound can be up to {max}."
 
 #: src/features/setup/persona-step.tsx
 msgid "A Chinese VTuber who runs a little flower shop with her cat. She comes with her prompt and outfits, ready to call."
@@ -1017,6 +1025,10 @@ msgstr "An image goes up to 50 MB, a text file up to 1 MB."
 msgid "An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions and outside the task's folders. Each call asks you first, unless you chose Always for that tool. Every task reads how it describes its tools, and unlike a web page, that doesn't make what you allowed for good ask again."
 msgstr "An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions and outside the task's folders. Each call asks you first, unless you chose Always for that tool. Every task reads how it describes its tools, and unlike a web page, that doesn't make what you allowed for good ask again."
 
+#: src/features/studio/call-sound-card.tsx
+msgid "An MP3, M4A, Ogg, WAV or FLAC file of up to {max}, played as it is."
+msgstr "An MP3, M4A, Ogg, WAV or FLAC file of up to {max}, played as it is."
+
 #: src/features/studio/model-outfits.tsx
 msgid "An outfit hides parts of her, holds parameters at a value, or shows another pose. The one you edit shows on the preview."
 msgstr "An outfit hides parts of her, holds parameters at a value, or shows another pose. The one you edit shows on the preview."
@@ -1428,6 +1440,27 @@ msgstr "Call with {name} · {duration}"
 msgid "Calling off a follow-up…"
 msgstr "Calling off a follow-up…"
 
+#: src/components/settings-form/labels.ts
+#: src/features/studio/call-sound-card.tsx
+msgid "Calling Sound"
+msgstr "Calling Sound"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calling sound removed."
+msgstr "Calling sound removed."
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calling sound saved."
+msgstr "Calling sound saved."
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calling sound set to {sound}."
+msgstr "Calling sound set to {sound}."
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calling Sounds"
+msgstr "Calling Sounds"
+
 #: src/features/call/call-state.tsx
 msgid "Calling…"
 msgstr "Calling…"
@@ -1452,6 +1485,10 @@ msgstr "Calls can't start until this setting is fixed."
 msgid "Calls can't start yet"
 msgstr "Calls can't start yet"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "Calls connect in silence."
+msgstr "Calls connect in silence."
+
 #: src/features/setup/keys-step.tsx
 msgid "Calls fail with a key the provider refuses. Fix the keys marked above, or continue and fix them later in Settings."
 msgstr "Calls fail with a key the provider refuses. Fix the keys marked above, or continue and fix them later in Settings."
@@ -1463,6 +1500,10 @@ msgstr "Calls frame her head and shoulders until you frame her yourself."
 #: src/features/home/memory-panel.tsx
 msgid "Calls go on without memory meanwhile."
 msgstr "Calls go on without memory meanwhile."
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calls with {name} now connect in silence."
+msgstr "Calls with {name} now connect in silence."
 
 #: src/features/jobs/detail.tsx
 msgid "Can't be stopped from here"
@@ -1665,6 +1706,7 @@ msgid "Chinese"
 msgstr "Chinese"
 
 #: src/components/voice-picker/parts.tsx
+#: src/features/studio/call-sound-card.tsx
 msgid "Choose"
 msgstr "Choose"
 
@@ -1680,13 +1722,22 @@ msgstr "Choose the account and model tasks run on here, and add a key for that a
 msgid "Choose the account and model tasks run on in Settings, and add a key for that account."
 msgstr "Choose the account and model tasks run on in Settings, and add a key for that account."
 
+#: src/features/studio/call-sound-card.tsx
+msgid "Choosing a sound saves it for {name}."
+msgstr "Choosing a sound saves it for {name}."
+
 #: src/features/studio/voice-section.tsx
 msgid "Choosing a voice saves it for {name}."
 msgstr "Choosing a voice saves it for {name}."
 
 #: src/components/voice-picker/parts.tsx
+#: src/features/studio/call-sound-card.tsx
 msgid "Chosen"
 msgstr "Chosen"
+
+#: src/features/call/sounds.ts
+msgid "Classic"
+msgstr "Classic"
 
 #: src/features/jobs/labels.ts
 msgid "Cleans up her transcripts with the refine model."
@@ -1888,6 +1939,10 @@ msgstr "Couldn't load the tasks"
 msgid "Couldn't load this"
 msgstr "Couldn't load this"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "Couldn't play this sound."
+msgstr "Couldn't play this sound."
+
 #: src/components/settings-form/check-labels.ts
 msgid "Couldn't reach the provider."
 msgstr "Couldn't reach the provider."
@@ -1963,6 +2018,7 @@ msgstr "Decision Models"
 #: src/components/settings-form/field.tsx
 #: src/components/settings-form/labels.ts
 #: src/components/settings-form/model-picker.tsx
+#: src/features/studio/call-sound-card.tsx
 #: src/features/studio/identity-section.tsx
 #: src/features/studio/model-moods.tsx
 msgid "Default"
@@ -2896,6 +2952,14 @@ msgstr "Her newest running task's card also shows its steps as they happen. On a
 msgid "Her own name, prompt and voice."
 msgstr "Her own name, prompt and voice."
 
+#: src/features/studio/call-sound-card.tsx
+msgid "her own sound"
+msgstr "her own sound"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Her Own Sound"
+msgstr "Her Own Sound"
+
 #: src/features/studio/voice-section.tsx
 msgid "Her own voice"
 msgstr "Her own voice"
@@ -3485,6 +3549,7 @@ msgstr "Keep her on your desktop, above your other windows. Right-click her for 
 msgid "Keep Hers"
 msgstr "Keep Hers"
 
+#: src/features/studio/call-sound-card.tsx
 #: src/features/studio/facts-editor.tsx
 #: src/features/studio/identity-section.tsx
 #: src/features/studio/model-list.tsx
@@ -3566,6 +3631,10 @@ msgstr "LAN"
 #: src/components/preferences.tsx
 msgid "Language"
 msgstr "Language"
+
+#: src/features/call/sounds.ts
+msgid "LAPLACE"
+msgstr "LAPLACE"
 
 #: src/features/home/route.tsx
 msgid "LAPLACE Eidolon {version} · server {server}"
@@ -3660,6 +3729,10 @@ msgstr "Let it write outside its folders?"
 #: src/features/settings/skills-card.tsx
 msgid "Let Tasks Use {name}"
 msgstr "Let Tasks Use {name}"
+
+#: src/features/call/sounds.ts
+msgid "Librem 5"
+msgstr "Librem 5"
 
 #: src/components/preferences.tsx
 msgid "Light"
@@ -3939,6 +4012,10 @@ msgstr "Microphone and Pointer"
 #: src/features/studio/route.tsx
 msgid "Mind"
 msgstr "Mind"
+
+#: src/features/call/sounds.ts
+msgid "Minimal"
+msgstr "Minimal"
 
 #: src/features/home/readiness-labels.ts
 msgid "Missing for calls: {names}. Text chats work without them."
@@ -4356,6 +4433,7 @@ msgid "Nod"
 msgstr "Nod"
 
 #: src/components/settings-form/labels.ts
+#: src/features/studio/call-sound-card.tsx
 #: src/features/studio/model-moods.tsx
 msgid "None"
 msgstr "None"
@@ -4462,6 +4540,10 @@ msgstr "Nothing yet."
 #: src/features/settings/permissions-notes.ts
 msgid "Notifications"
 msgstr "Notifications"
+
+#: src/features/call/sounds.ts
+msgid "Ocean"
+msgstr "Ocean"
 
 #: src/components/settings-form/field.tsx
 #: src/components/settings-form/labels.ts
@@ -4900,6 +4982,10 @@ msgstr "Personas"
 msgid "Personas speak Mandarin, and the videos you build one from should be Mandarin streams."
 msgstr "Personas speak Mandarin, and the videos you build one from should be Mandarin streams."
 
+#: src/features/call/sounds.ts
+msgid "Phobos"
+msgstr "Phobos"
+
 #: src/features/studio/model-list.tsx
 msgid "Pick a .p2lrt file from PSD2Live, a .vrm 3D model, or a folder or zip holding one."
 msgstr "Pick a .p2lrt file from PSD2Live, a .vrm 3D model, or a folder or zip holding one."
@@ -4987,6 +5073,7 @@ msgstr "Planning a follow-up…"
 msgid "Play"
 msgstr "Play"
 
+#: src/features/studio/call-sound-card.tsx
 #: src/features/studio/model-moods.tsx
 msgid "Play {name}"
 msgstr "Play {name}"
@@ -5256,6 +5343,7 @@ msgstr "Reload without Mods"
 #: src/features/settings/commands-card.tsx
 #: src/features/settings/desktop-card.tsx
 #: src/features/setup/avatar-picker.tsx
+#: src/features/studio/call-sound-card.tsx
 #: src/features/studio/identity-section.tsx
 #: src/features/studio/voice-styles-card.tsx
 #: src/features/subspace/servers-card.tsx
@@ -5297,6 +5385,10 @@ msgstr "Remove Attachment"
 #: src/features/studio/identity-section.tsx
 msgid "Remove her avatar?"
 msgstr "Remove her avatar?"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Remove her calling sound?"
+msgstr "Remove her calling sound?"
 
 #: src/features/settings/account-dialog.tsx
 msgid "Remove Key"
@@ -5342,6 +5434,10 @@ msgstr "Replace File"
 #: src/features/studio/identity-section.tsx
 msgid "Replace Her Avatar"
 msgstr "Replace Her Avatar"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Replace…"
+msgstr "Replace…"
 
 #: src/features/studio/voice-styles-card.tsx
 msgid "Replaces <0>{variable}</0> in the environment."
@@ -5530,6 +5626,10 @@ msgstr "Revert"
 #: src/features/subspace/share-card.tsx
 msgid "Revoke"
 msgstr "Revoke"
+
+#: src/features/call/sounds.ts
+msgid "Ringback"
+msgstr "Ringback"
 
 #: src/components/settings-form/labels.ts
 msgid "Rounds per Reply"
@@ -6393,6 +6493,10 @@ msgstr "Still waiting for {name}. If nothing comes, say it again."
 msgid "Stop"
 msgstr "Stop"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "Stop {name}"
+msgstr "Stop {name}"
+
 #: src/features/chats/labels.ts
 msgid "Stop a task in this chat"
 msgstr "Stop a task in this chat"
@@ -6933,6 +7037,10 @@ msgstr "The environment's voice"
 #: src/features/studio/voice-styles-card.tsx
 msgid "The environment's voice styles go with its voice, which she doesn't use, so these don't apply to her: {names}."
 msgstr "The environment's voice styles go with its voice, which she doesn't use, so these don't apply to her: {names}."
+
+#: src/features/studio/call-sound-card.tsx
+msgid "The file is deleted from her folder. If her calls play it, they ring with {fallback} instead."
+msgstr "The file is deleted from her folder. If her calls play it, they ring with {fallback} instead."
 
 #: src/features/studio/facts-editor.tsx
 msgid "The file is removed from your data home. Facts already indexed stay until you index again."
@@ -7697,6 +7805,10 @@ msgstr "Update the display name or direct network endpoint for this server."
 msgid "Upload"
 msgstr "Upload"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "Upload a Sound…"
+msgstr "Upload a Sound…"
+
 #: src/features/studio/identity-section.tsx
 msgid "Upload an Avatar"
 msgstr "Upload an Avatar"
@@ -8055,6 +8167,10 @@ msgstr "What {name} Remembers"
 #: src/features/home/memory-panel.tsx
 msgid "What {name} Remembers about You"
 msgstr "What {name} Remembers about You"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "What a call with {name} plays while it rings, from Calling… until she answers. Listen to each, and choose one."
+msgstr "What a call with {name} plays while it rings, from Calling… until she answers. Listen to each, and choose one."
 
 #: src/features/home/route.tsx
 msgid "What calls and builds need, and how to fix what's missing."

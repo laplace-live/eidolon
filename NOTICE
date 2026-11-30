@@ -634,3 +634,51 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+Calling sounds
+==============
+
+Six of the sounds the web app plays while a call rings, in apps/web/src/assets/sounds/ (web/assets/
+in the npm package, each name followed by its hash). Each was mixed down to mono, matched in
+loudness to -18 LUFS and encoded as MP3, and is shared under its own license below; laplace.mp3 is
+LAPLACE's own.
+
+librem-5.mp3: "Librem 5 phone call" by Feandesign, from Purism's sound-theme-librem5, dedicated to
+the public domain under CC0 1.0 Universal. https://source.puri.sm/Librem5/sound-theme-librem5
+https://creativecommons.org/publicdomain/zero/1.0/
+
+ocean.mp3: phone-incoming-call from KDE's Ocean sound theme, adapted as above and shared, as the
+original is, under the Creative Commons Attribution-ShareAlike 4.0 International License.
+Copyright 2023 Guilherme Marçal Silva <guimarcalsilva@gmail.com>
+https://invent.kde.org/plasma/ocean-sound-theme
+https://creativecommons.org/licenses/by-sa/4.0/
+
+minimal.mp3: the first of ringtone_minimal's four cells, from Google's Material Design sound
+resources, under the Creative Commons Attribution 4.0 International License.
+https://creativecommons.org/licenses/by/4.0/
+
+ringback.mp3: sounds/outgoingRinging.wav from Jitsi Meet, with 10 ms fades added at the tone's
+edges. Copyright 8x8, Inc. and Jitsi contributors. https://github.com/jitsi/jitsi-meet
+
+classic.mp3 and phobos.mp3: Ring_Classic_05.ogg and ringtones/material/ogg/Phobos.ogg from the
+Android Open Source Project's frameworks/base/data/sounds.
+https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/data/sounds/
+
+Android Code
+Copyright 2005-2008 The Android Open Source Project
+
+This product includes software developed as part of
+The Android Open Source Project (http://source.android.com).
+
+ringback.mp3, classic.mp3 and phobos.mp3 are licensed under the Apache License, Version 2.0 (the
+"License"); you may not use these files except in compliance with the License. You may obtain a
+copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.

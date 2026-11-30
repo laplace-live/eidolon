@@ -34,6 +34,7 @@ import {
 import { DEFAULT_STYLE, STYLE_HINTS } from "@eidolon/tools";
 import type { EnvironmentVoiceStyle, SettingRow, SettingsResponse, VoiceStyles } from "../api.ts";
 import { readModel } from "../appearance.ts";
+import { callSoundValue, findCallSound } from "../call-sound.ts";
 import {
   editPersonaYaml,
   editSettingsYaml,
@@ -232,6 +233,14 @@ export function checkValue(field: SettingField, value: unknown, persona: string)
         readModel(persona, checked.value as string) === null
       ) {
         return invalid("Not one of her models");
+      }
+      if (field.env === "CALL_SOUND") {
+        const sound = callSoundValue(checked.value as string);
+        if (sound === null) return invalid("Not a calling sound Eidolon has");
+        if (sound === "own" && findCallSound(persona) === null) {
+          return invalid("She has no calling sound of her own");
+        }
+        return { ok: true, value: sound };
       }
       const role = ROLES.find((entry) => entry.providerEnv === field.env);
       if (role !== undefined) {
