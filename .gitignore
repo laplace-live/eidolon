@@ -232,6 +232,8 @@ __marimo__/
 *.flac
 # But for the second-long tones the voice routes' recording parser is tested on.
 !packages/providers/test/speech/batch/fixtures/*
+# And the calling sounds the web app bundles, which NOTICE credits.
+!apps/web/src/assets/sounds/*.mp3
 
 # Default output of laplace-generate-image.
 data/generated/

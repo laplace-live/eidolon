@@ -36,6 +36,7 @@ const TYPES: Readonly<Record<string, string>> = {
   ".png": "image/png",
   ".woff2": "font/woff2",
   ".wasm": "application/wasm",
+  ".mp3": "audio/mpeg",
 };
 
 export class MissingDist extends Error {

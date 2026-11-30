@@ -171,6 +171,7 @@ export const LIVE_READ: readonly string[] = [
   "CHAT_REPLY_MODE",
   "CHAT_MAX_ROUNDS",
   "APPEARANCE_MODEL",
+  "CALL_SOUND",
   "REFINE_API_KEY",
   ...LIVE_PROVIDER_KEYS,
 ];

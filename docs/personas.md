@@ -11,6 +11,7 @@ personas/<id>/
   prompt.md             the system prompt — identity and hard rules, no code
   glossary.toml         Soniox transcription vocabulary (Soniox's StructuredContext)
   avatar.{png,jpg,webp} the avatar the web app shows; never a selfie reference
+  call-sound.<ext>      her own calling sound, which `call.sound: own` plays (below)
   models/<model>/       her character models, in the data home's copy alone: each a model.json
                         and its model.p2lrt or model.vrm, which the studio's Appearance imports;
                         appearance.model picks one (avatar.md)
@@ -280,6 +281,7 @@ is unset, and the other providers use `transcription.language`, else `zh`.
 | `chat.replyMode` | `CHAT_REPLY_MODE` | string | Chat reply mode |
 | `chat.maxRounds` | `CHAT_MAX_ROUNDS` | int | Chat reply rounds |
 | `appearance.model` | `APPEARANCE_MODEL` | string | Character model |
+| `call.sound` | `CALL_SOUND` | string | Calling sound |
 
 `knowledge.facts.files` lists name patterns for the fact files in `sources/<id>/facts/` (default
 `*.txt`). A pattern matches a file name as Python's pathlib glob does: `*`, `?`, `[…]` and `[!…]`,
@@ -322,6 +324,16 @@ folder in her `models/`, which the studio's Appearance section imports and picks
 naming a model she doesn't have, she shows her avatar picture. The environment's
 `APPEARANCE_MODEL` is the default for every persona that sets none, so it suits only an id each of
 them has.
+
+`call.sound` is what a call with her plays in the local app while it rings, looped from
+**Calling…** until she first speaks; a group call rings with its host's while it connects. It is
+one of the sounds the app bundles (`librem-5`, the default, `ocean`, `classic`, `phobos`,
+`ringback`, `minimal` and `laplace`, which `NOTICE` credits), `none`, or `own`: the
+`call-sound.<ext>` in her folder, an MP3, AAC, M4A, Ogg, WAV, FLAC or WebM file of up to 5 MB that
+Studio's Voice section uploads, played as it is. An upload sets `own`, and deleting the file there
+takes it out again. A value unset or unknown, or `own` without a file, rings with `librem-5`, and
+a file the browser can't decode does too. The environment's `CALL_SOUND` is the default for every
+persona that sets none.
 
 ## settings.yaml
 

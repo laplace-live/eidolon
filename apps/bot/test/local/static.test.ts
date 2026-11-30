@@ -130,6 +130,7 @@ describe("files", () => {
         "F.JS",
         "g.txt",
         "h.wasm",
+        "i.mp3",
       ];
       for (const name of names) writeFileSync(join(build, name), "x");
       const site = loadStaticSite(build);
@@ -149,6 +150,7 @@ describe("files", () => {
         "F.JS": "text/javascript;charset=utf-8",
         "g.txt": "application/octet-stream",
         "h.wasm": "application/wasm",
+        "i.mp3": "audio/mpeg",
       });
     } finally {
       rmSync(build, { recursive: true, force: true });

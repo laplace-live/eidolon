@@ -26,9 +26,19 @@ import {
   ShellCallContext,
 } from "./call-context";
 import { loadCastModel } from "./cast";
+import { CallRing, ringing } from "./ring";
 import { CallSignals } from "./signals";
+import { ringOf } from "./sounds";
 import { CallStages } from "./stages";
-import { type CallLayout, type CallTarget, isUp, offerData, opensVideo, outlived } from "./target";
+import {
+  type CallLayout,
+  type CallTarget,
+  hostOf,
+  isUp,
+  offerData,
+  opensVideo,
+  outlived,
+} from "./target";
 import { useCall } from "./use-call";
 
 const activeOf = (status: Status) => status.persona.id;
@@ -38,6 +48,7 @@ export function CallProvider({ children }: { readonly children: ReactNode }): Re
   const revalidate = useRevalidate();
   const [signals] = useState(() => new CallSignals());
   const [stages] = useState(() => new CallStages(signals));
+  const [ring] = useState(() => new CallRing());
   const engine = useCall(signals);
   const { audioRef, start: dial, ...handle } = engine;
   const { phase } = engine;
@@ -75,6 +86,9 @@ export function CallProvider({ children }: { readonly children: ReactNode }): Re
       pausePlayback();
       // The AudioContext her mouth reads from runs only if it is made or resumed in the click.
       signals.wake();
+      const context = signals.context;
+      // A group call rings with its host's sound.
+      if (context !== null) ring.prepare(() => ringOf(context, hostOf(next).id));
       signals.begin();
       stages.dispose();
       if (opensVideo(next)) {
@@ -84,8 +98,16 @@ export function CallProvider({ children }: { readonly children: ReactNode }): Re
         });
       }
     },
-    [dial, signals, stages, queryClient, reduced],
+    [dial, signals, stages, ring, queryClient, reduced],
   );
+
+  const rings = ringing(phase);
+  useEffect(() => {
+    const context = signals.context;
+    if (!rings || context === null) return;
+    ring.start(context);
+    return () => ring.stop();
+  }, [rings, ring, signals]);
 
   const close = useCallback(() => {
     if (up) return;

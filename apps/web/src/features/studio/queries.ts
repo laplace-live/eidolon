@@ -21,6 +21,10 @@ export function personaQueries(id: string) {
       queryKey: ["personas", id, "references"],
       queryFn: ({ signal }) => call("GET /api/local/personas/:id/references", { params, signal }),
     }),
+    callSound: queryOptions({
+      queryKey: ["personas", id, "call-sound"],
+      queryFn: ({ signal }) => call("GET /api/local/personas/:id/call-sound", { params, signal }),
+    }),
     facts: queryOptions({
       queryKey: ["personas", id, "facts"],
       queryFn: ({ signal }) => call("GET /api/local/personas/:id/facts", { params, signal }),

@@ -235,6 +235,10 @@ msgstr "{done} / {total} 个文件"
 msgid "{done} of {total} rows"
 msgstr "{done} / {total} 行"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "{file}, built in. Upload one to use your own instead."
+msgstr "{file}，为内置铃声。上传一个即可换成你自己的。"
+
 #: src/features/chats/use-draft-files.ts
 msgid "{filename} can't be sent"
 msgstr "{filename} 无法发送"
@@ -589,6 +593,10 @@ msgstr "通话需要声音：请在下面为她选一个。"
 #: src/features/studio/appearance-section.tsx
 msgid "A call with {name} is in progress: changes here show from her next call."
 msgstr "正在和{name}通话：这里的改动从下次通话起生效。"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "A calling sound can be up to {max}."
+msgstr "呼叫铃声最大 {max}。"
 
 #: src/features/setup/persona-step.tsx
 msgid "A Chinese VTuber who runs a little flower shop with her cat. She comes with her prompt and outfits, ready to call."
@@ -1017,6 +1025,10 @@ msgstr "图片最大 50 MB，文本文件最大 1 MB。"
 msgid "An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions and outside the task's folders. Each call asks you first, unless you chose Always for that tool. Every task reads how it describes its tools, and unlike a web page, that doesn't make what you allowed for good ask again."
 msgstr "MCP 服务器是这台电脑上的程序。每当有任务开始，Eidolon 就用 mcp.json 里的命令启动它，它以你的权限运行，不受任务文件夹的限制。每次调用都会先问你，除非你为那个工具选了「始终允许这个工具」。每个任务都会读到它对自己工具的描述；和网页不同，读过这些描述不会让你始终允许的命令和工具重新询问。"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "An MP3, AAC, M4A, Ogg, WAV, FLAC or WebM file of up to {max}, played as it is."
+msgstr "MP3、AAC、M4A、Ogg、WAV、FLAC 或 WebM 文件，最大 {max}，按原样播放。"
+
 #: src/features/studio/model-outfits.tsx
 msgid "An outfit hides parts of her, holds parameters at a value, or shows another pose. The one you edit shows on the preview."
 msgstr "服装可以隐藏她的部件、把参数固定在某个值，或换一个姿势。正在编辑的服装会显示在预览里。"
@@ -1428,6 +1440,27 @@ msgstr "与{name}通话 · {duration}"
 msgid "Calling off a follow-up…"
 msgstr "正在取消约好的再聊…"
 
+#: src/components/settings-form/labels.ts
+#: src/features/studio/call-sound-card.tsx
+msgid "Calling Sound"
+msgstr "呼叫铃声"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calling sound removed."
+msgstr "呼叫铃声已移除。"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calling sound saved."
+msgstr "呼叫铃声已保存。"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calling sound set to {sound}."
+msgstr "呼叫铃声已设为{sound}。"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calling Sounds"
+msgstr "呼叫铃声"
+
 #: src/features/call/call-state.tsx
 msgid "Calling…"
 msgstr "正在呼叫…"
@@ -1452,6 +1485,10 @@ msgstr "修正这项设置之前无法开始通话。"
 msgid "Calls can't start yet"
 msgstr "还无法通话"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "Calls connect in silence."
+msgstr "呼叫时不播放声音。"
+
 #: src/features/setup/keys-step.tsx
 msgid "Calls fail with a key the provider refuses. Fix the keys marked above, or continue and fix them later in Settings."
 msgstr "服务商拒绝的密钥会导致通话失败。请修正上面标出的密钥，或先继续，稍后在设置中修改。"
@@ -1463,6 +1500,14 @@ msgstr "在你自己取景之前，通话画面默认框住她的头和肩膀。
 #: src/features/home/memory-panel.tsx
 msgid "Calls go on without memory meanwhile."
 msgstr "在此期间通话照常进行，只是没有记忆。"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calls with {name} now connect in silence."
+msgstr "现在呼叫{name}时不再播放铃声。"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Calls with {name} now ring with the environment's sound."
+msgstr "现在呼叫{name}时改用环境变量里的铃声。"
 
 #: src/features/jobs/detail.tsx
 msgid "Can't be stopped from here"
@@ -1665,6 +1710,7 @@ msgid "Chinese"
 msgstr "中文"
 
 #: src/components/voice-picker/parts.tsx
+#: src/features/studio/call-sound-card.tsx
 msgid "Choose"
 msgstr "选择"
 
@@ -1680,13 +1726,22 @@ msgstr "请在这里选择任务使用的账号和模型，并在「服务商」
 msgid "Choose the account and model tasks run on in Settings, and add a key for that account."
 msgstr "请在设置中选择任务使用的账号和模型，并为该账号添加密钥。"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "Choosing a sound saves it for {name}."
+msgstr "选中的铃声会立即保存到{name}的设置中。"
+
 #: src/features/studio/voice-section.tsx
 msgid "Choosing a voice saves it for {name}."
 msgstr "选中的声音会立即保存到{name}的设置中。"
 
 #: src/components/voice-picker/parts.tsx
+#: src/features/studio/call-sound-card.tsx
 msgid "Chosen"
 msgstr "已选择"
+
+#: src/features/call/sounds.ts
+msgid "Classic"
+msgstr "经典"
 
 #: src/features/jobs/labels.ts
 msgid "Cleans up her transcripts with the refine model."
@@ -1888,6 +1943,10 @@ msgstr "无法加载任务"
 msgid "Couldn't load this"
 msgstr "加载失败"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "Couldn't play this sound."
+msgstr "无法播放这个声音。"
+
 #: src/components/settings-form/check-labels.ts
 msgid "Couldn't reach the provider."
 msgstr "无法连接到服务商。"
@@ -1963,6 +2022,7 @@ msgstr "决策模型"
 #: src/components/settings-form/field.tsx
 #: src/components/settings-form/labels.ts
 #: src/components/settings-form/model-picker.tsx
+#: src/features/studio/call-sound-card.tsx
 #: src/features/studio/identity-section.tsx
 #: src/features/studio/model-moods.tsx
 msgid "Default"
@@ -2896,6 +2956,14 @@ msgstr "她最新在做的任务，卡片上还会实时显示每一步。通话
 msgid "Her own name, prompt and voice."
 msgstr "全新的名字、提示词和声音。"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "her own sound"
+msgstr "她自己的铃声"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Her Own Sound"
+msgstr "她自己的铃声"
+
 #: src/features/studio/voice-section.tsx
 msgid "Her own voice"
 msgstr "她自己的声音"
@@ -3485,6 +3553,7 @@ msgstr "让她待在桌面上，浮在其他窗口之上。右键点她可以打
 msgid "Keep Hers"
 msgstr "保留她的"
 
+#: src/features/studio/call-sound-card.tsx
 #: src/features/studio/facts-editor.tsx
 #: src/features/studio/identity-section.tsx
 #: src/features/studio/model-list.tsx
@@ -3566,6 +3635,10 @@ msgstr "局域网"
 #: src/components/preferences.tsx
 msgid "Language"
 msgstr "语言"
+
+#: src/features/call/sounds.ts
+msgid "LAPLACE"
+msgstr "LAPLACE"
 
 #: src/features/home/route.tsx
 msgid "LAPLACE Eidolon {version} · server {server}"
@@ -3660,6 +3733,10 @@ msgstr "让它写入文件夹以外的位置？"
 #: src/features/settings/skills-card.tsx
 msgid "Let Tasks Use {name}"
 msgstr "让任务使用 {name}"
+
+#: src/features/call/sounds.ts
+msgid "Librem 5"
+msgstr "Librem 5"
 
 #: src/components/preferences.tsx
 msgid "Light"
@@ -3939,6 +4016,10 @@ msgstr "麦克风和指针"
 #: src/features/studio/route.tsx
 msgid "Mind"
 msgstr "思维"
+
+#: src/features/call/sounds.ts
+msgid "Minimal"
+msgstr "极简"
 
 #: src/features/home/readiness-labels.ts
 msgid "Missing for calls: {names}. Text chats work without them."
@@ -4356,6 +4437,7 @@ msgid "Nod"
 msgstr "点头"
 
 #: src/components/settings-form/labels.ts
+#: src/features/studio/call-sound-card.tsx
 #: src/features/studio/model-moods.tsx
 msgid "None"
 msgstr "不使用"
@@ -4462,6 +4544,10 @@ msgstr "暂无内容。"
 #: src/features/settings/permissions-notes.ts
 msgid "Notifications"
 msgstr "通知"
+
+#: src/features/call/sounds.ts
+msgid "Ocean"
+msgstr "海洋"
 
 #: src/components/settings-form/field.tsx
 #: src/components/settings-form/labels.ts
@@ -4900,6 +4986,10 @@ msgstr "人设"
 msgid "Personas speak Mandarin, and the videos you build one from should be Mandarin streams."
 msgstr "人设使用普通话交流，用来构建人设的视频也应当是普通话直播。"
 
+#: src/features/call/sounds.ts
+msgid "Phobos"
+msgstr "Phobos"
+
 #: src/features/studio/model-list.tsx
 msgid "Pick a .p2lrt file from PSD2Live, a .vrm 3D model, or a folder or zip holding one."
 msgstr "请选择 PSD2Live 导出的 .p2lrt 文件、.vrm 3D 模型，或包含模型的文件夹与 zip。"
@@ -4987,6 +5077,7 @@ msgstr "正在约好下次再聊…"
 msgid "Play"
 msgstr "播放"
 
+#: src/features/studio/call-sound-card.tsx
 #: src/features/studio/model-moods.tsx
 msgid "Play {name}"
 msgstr "播放{name}"
@@ -5256,6 +5347,7 @@ msgstr "重新载入，不运行模组"
 #: src/features/settings/commands-card.tsx
 #: src/features/settings/desktop-card.tsx
 #: src/features/setup/avatar-picker.tsx
+#: src/features/studio/call-sound-card.tsx
 #: src/features/studio/identity-section.tsx
 #: src/features/studio/voice-styles-card.tsx
 #: src/features/subspace/servers-card.tsx
@@ -5297,6 +5389,10 @@ msgstr "移除附件"
 #: src/features/studio/identity-section.tsx
 msgid "Remove her avatar?"
 msgstr "移除她的头像？"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Remove her calling sound?"
+msgstr "移除她的呼叫铃声？"
 
 #: src/features/settings/account-dialog.tsx
 msgid "Remove Key"
@@ -5342,6 +5438,10 @@ msgstr "替换文件"
 #: src/features/studio/identity-section.tsx
 msgid "Replace Her Avatar"
 msgstr "更换她的头像"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Replace…"
+msgstr "更换…"
 
 #: src/features/studio/voice-styles-card.tsx
 msgid "Replaces <0>{variable}</0> in the environment."
@@ -5530,6 +5630,10 @@ msgstr "还原"
 #: src/features/subspace/share-card.tsx
 msgid "Revoke"
 msgstr "撤销"
+
+#: src/features/call/sounds.ts
+msgid "Ringback"
+msgstr "回铃音"
 
 #: src/components/settings-form/labels.ts
 msgid "Rounds per Reply"
@@ -6393,6 +6497,10 @@ msgstr "还在等{name}回应。如果一直没有回应，请再说一遍。"
 msgid "Stop"
 msgstr "停止"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "Stop {name}"
+msgstr "停止{name}"
+
 #: src/features/chats/labels.ts
 msgid "Stop a task in this chat"
 msgstr "停止这个聊天里的任务"
@@ -6933,6 +7041,10 @@ msgstr "环境变量里的声音"
 #: src/features/studio/voice-styles-card.tsx
 msgid "The environment's voice styles go with its voice, which she doesn't use, so these don't apply to her: {names}."
 msgstr "环境变量里的声线风格跟随环境变量的声音，而她不用那个声音，所以这些对她不生效：{names}。"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "The file is deleted from her folder. If her calls play it, they ring with {fallback} instead."
+msgstr "文件会从她的文件夹中删除。如果她的通话正在使用它，之后改为播放{fallback}。"
 
 #: src/features/studio/facts-editor.tsx
 msgid "The file is removed from your data home. Facts already indexed stay until you index again."
@@ -7697,6 +7809,10 @@ msgstr "更新此服务器的显示名称或直连网络地址。"
 msgid "Upload"
 msgstr "上传"
 
+#: src/features/studio/call-sound-card.tsx
+msgid "Upload a Sound…"
+msgstr "上传铃声…"
+
 #: src/features/studio/identity-section.tsx
 msgid "Upload an Avatar"
 msgstr "上传头像"
@@ -7764,6 +7880,10 @@ msgstr "只能用小写字母、数字和单个连字符，最多 64 个字符�
 #: src/features/studio/model-controls.tsx
 msgid "Use Microphone"
 msgstr "使用麦克风"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "Use the Environment's Sound"
+msgstr "改用环境变量里的铃声"
 
 #: src/features/studio/voice-section.tsx
 msgid "Use the Environment's Voice"
@@ -8055,6 +8175,10 @@ msgstr "{name}的记忆"
 #: src/features/home/memory-panel.tsx
 msgid "What {name} Remembers about You"
 msgstr "{name}记得的关于你的事"
+
+#: src/features/studio/call-sound-card.tsx
+msgid "What a call with {name} plays while it rings, from Calling… until she answers. Listen to each, and choose one."
+msgstr "呼叫{name}时，从“正在呼叫…”到她接听前播放的声音。逐个试听，然后选一个。"
 
 #: src/features/home/route.tsx
 msgid "What calls and builds need, and how to fix what's missing."
