@@ -294,7 +294,7 @@ describe("CallStages", () => {
   });
 
   test("is blank once every stage made found no model or failed", async () => {
-    const { parts } = fakeParts();
+    const { parts, stages } = fakeParts();
     const cast = new CallStages(fakeSignals(), parts);
     expect(cast.blank).toBe(false);
 
@@ -305,10 +305,12 @@ describe("CallStages", () => {
     two.pending.get("milky-green")?.resolve(null);
     await settle();
     expect(cast.get("milky-green")?.state).toBe("none");
+    expect(stages[0]?.disposed).toBe(1);
     expect(cast.blank).toBe(false);
     two.pending.get("hazel")?.reject(new Error("no WebGL"));
     await settle();
     expect(cast.get("hazel")?.state).toBe("failed");
+    expect(stages[1]?.disposed).toBe(1);
     expect(cast.blank).toBe(true);
 
     const three = loads();
@@ -396,6 +398,9 @@ describe("CallStages", () => {
     expect(cast.get("milky-green")?.state).toBe("ready");
     stages[0]?.options.onError?.(new Error("lost") as never);
     expect(cast.get("milky-green")?.state).toBe("failed");
+    expect(stages[0]?.disposed).toBe(1);
     expect(cast.blank).toBe(true);
+    cast.dispose();
+    expect(stages[0]?.disposed).toBe(1);
   });
 });

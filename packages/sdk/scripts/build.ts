@@ -112,6 +112,15 @@ function walkFiles(dir: string, suffix: string): string[] {
   return globSync(`**/*${suffix}`, { cwd: dir }).map((file) => join(dir, file));
 }
 
+/** Replaces `pattern` in every `suffix` file under `dir`, writing back only files that change. */
+function rewriteFiles(dir: string, suffix: string, pattern: RegExp, replacement: string): void {
+  for (const file of walkFiles(dir, suffix)) {
+    const text = readFileSync(file, "utf8");
+    const rewritten = text.replace(pattern, replacement);
+    if (rewritten !== text) writeFileSync(file, rewritten);
+  }
+}
+
 /** Whether `id` is among `externals`: a package's name, or a `name/*` that takes its subpaths. */
 function isExternal(id: string, externals: readonly string[]): boolean {
   return externals.some((name) =>
@@ -186,10 +195,14 @@ type BundleTarget =
       readonly outDir: string;
     };
 
+const WORKER_ENTRY_TS_URL =
+  /new\s+URL\(\s*(["'])\.\/worker-entry\.ts\1\s*,\s*import\.meta\.url\s*\)/g;
+
 /**
  * Bundles `.` and `./react` for browsers and Node ESM, and code-splits `./avatar` into `index.js`,
- * `shared.js`, and a lazy `vrm.js` chunk so PSD2Live-only consumers never load Three.js while both
- * avatar chunks share one `AvatarError` constructor. Rejects any third-party package inlined by mistake.
+ * `worker-entry.js`, `shared.js`, and a lazy `vrm.js` chunk so PSD2Live-only consumers never load
+ * Three.js while the avatar chunks share one `AvatarError` constructor. Rejects any third-party
+ * package inlined by mistake.
  */
 async function bundle(root: string): Promise<void> {
   const targets: readonly BundleTarget[] = [
@@ -225,6 +238,7 @@ async function bundle(root: string): Promise<void> {
       kind: "avatar",
       entries: {
         index: join(HERE, "src/avatar/index.ts"),
+        "worker-entry": join(HERE, "src/avatar/worker-entry.ts"),
         vrm: join(HERE, "src/avatar/vrm/model.ts"),
       },
       outDir: join(root, "dist/avatar"),
@@ -277,6 +291,14 @@ async function bundle(root: string): Promise<void> {
       } finally {
         await build.close();
       }
+      if (target.kind === "avatar") {
+        rewriteFiles(
+          target.outDir,
+          ".js",
+          WORKER_ENTRY_TS_URL,
+          'new URL("./worker-entry.js", import.meta.url)',
+        );
+      }
       const inlined = moduleIds
         .map((id) => owningPackage(id))
         .filter((pkg): pkg is string => pkg !== null);
@@ -303,11 +325,7 @@ function emitTypes(root: string): void {
     stdio: "inherit",
   });
   if (proc.status !== 0) throw new Error(`tsc exited ${proc.status}`);
-  for (const file of walkFiles(outDir, ".d.ts")) {
-    const text = readFileSync(file, "utf8");
-    const rewritten = text.replace(RELATIVE_TS_SPECIFIER, "$1.js$3");
-    if (rewritten !== text) writeFileSync(file, rewritten);
-  }
+  rewriteFiles(outDir, ".d.ts", RELATIVE_TS_SPECIFIER, "$1.js$3");
 }
 
 /** Every specifier a module imports or re-exports, statically or through import(). */

@@ -12,7 +12,7 @@ export type Psd2liveRuntimeSource = URL | string | BufferSource | WebAssembly.Mo
 /** The vendored runtime, beside this module in the source and in the npm package's dist/avatar/. */
 export function psd2liveRuntimeUrl(): URL {
   // Browser code: bundlers resolve this literal and emit the file it names, and the SDK's build
-  // copies wasm/ beside dist/avatar/index.js. The server reads the same file through psd2liveDir().
+  // copies wasm/ beside the dist/avatar/ bundles. The server reads the same file through psd2liveDir().
   return new URL("./wasm/p2l_runtime.wasm", import.meta.url);
 }
 

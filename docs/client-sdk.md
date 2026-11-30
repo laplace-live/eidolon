@@ -17,13 +17,13 @@ Three entries ship in the npm package, licensed under `AGPL-3.0-only`:
   `useEidolonMediaTrack`, `useEidolonNetworkInfo`, `useEidolonWatchdog`, `useEidolonConversation`,
   `useEidolonAudioLevel`, and `useEidolonMicDevices`.
 - **`@laplace.live/eidolon-sdk/avatar`** (`./avatar`): `AvatarStage`, `stageMotions`,
-  `loadAvatarModel`, `loadPsd2liveModel`, `inspectPsd2liveRig`, `loadVrmModel`, `inspectVrm`,
-  `resolveSetup`, the direction reducer (`direct`, `directionOf`, `directionState`), the mood table
-  (`moodTags`, `soundCueEffect`, `DEFAULT_MOOD_EXPRESSIONS`), the mouth (`MouthMeter`, `mouthCurve`),
-  framing (`bustBox`, `companionBox`, `viewFor`, `panBox`, `zoomBox`) and the PSD2Live runtime
-  loader (`compilePsd2liveRuntime`, `psd2liveRuntimeUrl`). It includes PSD2Live's web player,
-  ported, ships its runtime, and renders VRM 0.x/1.0 models through `@pixiv/three-vrm` and `three`
-  ([Avatars](#avatars-eidolon-sdkavatar)).
+  `loadAvatarModel`, `terminateCanvasWorker`, `loadPsd2liveModel`, `inspectPsd2liveRig`,
+  `loadVrmModel`, `inspectVrm`, `resolveSetup`, the direction reducer (`direct`, `directionOf`,
+  `directionState`), the mood table (`moodTags`, `soundCueEffect`, `DEFAULT_MOOD_EXPRESSIONS`), the
+  mouth (`MouthMeter`, `mouthCurve`), framing (`bustBox`, `companionBox`, `viewFor`, `panBox`,
+  `zoomBox`) and the PSD2Live runtime loader (`compilePsd2liveRuntime`, `psd2liveRuntimeUrl`). It
+  includes PSD2Live's web player, ported, ships its runtime, and renders VRM 0.x/1.0 models through
+  `@pixiv/three-vrm` and `three` ([Avatars](#avatars-eidolon-sdkavatar)).
 
 The SDK sits on top of `@pipecat-ai/client-js` and `@pipecat-ai/small-webrtc-transport` (exact
 versions in `packages/sdk/package.json`) and hides their transport quirks so downstream apps import
@@ -48,9 +48,9 @@ zero `@pipecat-ai/*` packages directly.
   generated logs through `buildWindow` and the server's `windowOf`, which must keep the same
   events.
 - **The avatar entry stands alone.** `src/avatar/index.ts` is its only barrel, and nothing under
-  `src/index.ts` or `src/react/` imports it: each entry is bundled whole, so an avatar module
-  reached from another would carry the runtime's `new URL(…, import.meta.url)` into a folder with
-  no runtime beside it. It has no React bindings of its own.
+  `src/index.ts` or `src/react/` imports it: `.` and `./react` are bundled whole, so an avatar
+  module reached from another would carry its `new URL(…, import.meta.url)` calls into a folder with
+  no worker or runtime beside it. It has no React bindings of its own.
 - **The local web app is a consumer.** `apps/web` calls through `EidolonClient` and takes the cue
   markup, the turn `Watchdog` and server-message parsing from the SDK, with no `@pipecat-ai/*`
   package of its own. Its call transcript, call phases and chat items stay in `apps/web`: they
@@ -227,7 +227,8 @@ is stored. Its store keeps the events as received, so the words come back once i
 ## Avatars (`eidolon-sdk/avatar`)
 
 The entry draws a persona's 2D PSD2Live model (`.p2lrt`, WebGL 1) or 3D VRM 0.x/1.0 model (`.vrm`,
-WebGL 2 via `@pixiv/three-vrm` and `three`), and moves it with
+WebGPU with automatic WebGL 2 fallback via `three/webgpu` and `@pixiv/three-vrm/nodes`) off the main
+thread in a dedicated `OffscreenCanvas` worker, and moves it with
 a call: her mood from the cues she writes, her mouth from her voice, her gaze and gestures from the
 call's turns. The local app's Studio previews a persona's models with it.
 
@@ -244,22 +245,35 @@ call's turns. The local app's Studio previews a persona's models with it.
   `WebAssembly.Module` instead; Node's `fetch` refuses `file:` URLs, so code on Node passes bytes.
 - **One instance per model.** Each model gets a runtime instance of its own, so a trap ends only
   that model. An instance whose ABI isn't 1.2 or a later 1.x is refused (`AvatarError` `runtime`).
-- **The page's CSP** must allow `'wasm-unsafe-eval'` in `script-src`, which permits compiling
-  WebAssembly and nothing else; without it the load fails as `runtime`. The page runs no
-  JavaScript that came with a model.
+- **The page's CSP** must allow `'wasm-unsafe-eval'` in `script-src` (which permits compiling
+  WebAssembly and nothing else) and `'self'` in `worker-src` (plus `blob:` for Draco-compressed VRM
+  meshes) so the stage worker and decoders can run; without them the load fails as `runtime`. The
+  page runs no JavaScript that came with a model.
 
 ### Models
 
-- **`loadAvatarModel(canvas, bytes, {runtime?, seed?, vrmSurface?})`** dispatches by magic bytes to
-  `loadPsd2liveModel` (`.p2lrt`) or `loadVrmModel` (`.vrm`).
-- **`loadPsd2liveModel(canvas, bytes, {runtime?, seed?})`** loads a rig, checking every chunk's CRC,
+- **`loadAvatarModel(canvas, bytes, {runtime?, seed?, forceWebGL?})`** checks the `.p2lrt` or `.vrm`
+  magic header first, transfers `canvas` (`HTMLCanvasElement`) via `transferControlToOffscreen()` to
+  a dedicated module `Worker` (`worker-entry.ts` / `dist/avatar/worker-entry.js`), and runs PSD2Live
+  or VRM off the main thread with no main-thread fallback (throwing `AvatarError` `runtime` when
+  `Worker` or `transferControlToOffscreen` is unavailable). Its main-thread proxy coalesces a
+  frame's state updates, draw, and `alphaAt` reads into a single packet and reuses the canvas's
+  worker across model swaps until `AvatarStage.dispose()` (or `terminateCanvasWorker(canvas)`)
+  terminates it.
+- **`loadPsd2liveModel(canvas, bytes, {runtime?, seed?})`** accepts `CanvasSurface`
+  (`HTMLCanvasElement | OffscreenCanvas`), loads a rig checking every chunk's CRC,
   seeds its blink timing so rigs in separate runtime instances don't blink together, uploads its
   texture pages and resolves to a `Psd2liveModel`, the stage's `AvatarModel`.
   `model.rig` reaches what the stage doesn't drive: poses, parameters and part opacity.
-- **`loadVrmModel(canvas, bytes, {seed?, surface?})`** validates and loads a VRM 0.x/1.0 `.vrm`
-  onto a WebGL 2 canvas (`VrmModel`), decoding embedded PNG/JPEG/WebP textures directly from their
-  GLB `bufferView`s without `blob:` URLs, loading Draco/Meshopt decoders on demand when used, and
-  framing onto the 2048² virtual canvas (`VRM_CANVAS`).
+- **`loadVrmModel(canvas, bytes, {seed?, forceWebGL?, surface?})`** accepts `CanvasSurface`
+  (`HTMLCanvasElement | OffscreenCanvas`), validates and loads a VRM 0.x/1.0 `.vrm` onto Three.js
+  `WebGPURenderer` (`three/webgpu`, with automatic WebGL 2 fallback and `forceWebGL` as an escape
+  hatch) and `MToonNodeMaterial` (`@pixiv/three-vrm/nodes`), warms shaders with
+  `renderer.compileAsync`, decodes embedded PNG/JPEG/WebP textures from their GLB `bufferView`s
+  without `blob:` URLs and uploads them in ≤2 MiB WebGPU strip chunks (`gpu-textures.ts`) that close
+  each `ImageBitmap` immediately, fades `LAPLACE_outfit` parts through a dithered `maskNode`, reads
+  `alphaAt` through a lazy 1×1 `RenderTarget` + `readRenderTargetPixelsAsync`, loads Draco/Meshopt
+  decoders on demand when used, and frames onto the 2048² virtual canvas (`VRM_CANVAS`).
 - **`inspectPsd2liveRig(bytes, {runtime?})`** and **`inspectVrm(bytes)`** read a `.p2lrt` or `.vrm`
   without WebGL into a `ModelInventory`: the runtime's version (`p2l_version()` or `VRM_RUNTIME`),
   the generator, the canvas, the clips (id, name, group, duration, looping), expressions, hit areas,
@@ -288,14 +302,18 @@ call's turns. The local app's Studio previews a persona's models with it.
   `CHARACTER_MODEL_KINDS`), besides drawing
   and playing scales how far gaze turns her and how strongly breathing sways her (`lookStrength`),
   advances her clips and idle behaviors (`advance`), names the parameters a role such as `AngleX`
-  moves (`roleParameters`), and holds parameters over its clips, expressions and outfit (`hold`,
+  moves (`roleParameters`), holds parameters over its clips, expressions and outfit (`hold`,
   each `ParameterHold` moving one from what the layers below give it toward a value by a weight, a
-  later hold over an earlier one).
-- **Errors** are `AvatarError`s with a `code`: `runtime` (the runtime or decoder didn't load), `rig`
+  later hold over an earlier one), runs synchronous or async hit tests (`hitTest`:
+  `string | null | Promise<string | null>`) and pixel alpha reads (`alphaAt`:
+  `number | Promise<number>`), and accepts an explicit CSS viewport (`setViewport`) and async trap
+  listeners (`onTrap`).
+- **Errors** are `AvatarError`s with a `code`: `runtime` (the runtime, decoder, `Worker` or
+  `OffscreenCanvas` wasn't available or didn't load), `rig`
   (the file isn't a `.p2lrt` or `.vrm` it reads, with the check's reason), `webgl` (no WebGL 1 for
-  `.p2lrt`, no WebGL 2 for `.vrm`, or a `.p2lrt` mesh past 65,535 vertices without
-  `OES_element_index_uint`), `lost` (the browser took the context back) and `trap` (the runtime
-  failed while running).
+  `.p2lrt`, no WebGPU or WebGL 2 for `.vrm`, or a `.p2lrt` mesh past 65,535 vertices without
+  `OES_element_index_uint`), `lost` (the browser took the GPU context or device back) and `trap`
+  (the runtime or worker failed while running).
 
 ### The stage
 
@@ -337,9 +355,13 @@ real audio time.
 - **`reducedMotion`** keeps her face and mouth, and the blinking and breathing the runtime does by
   itself, and leaves out every clip (idle, talking and gestures), the stage's own nods and shakes,
   and the wandering eyes.
-- **Errors:** a model that throws, or a lost WebGL context, is disposed and reported to `onError`
-  once, so the page can show her picture instead. `alphaAt(x, y)` resolves with the drawn alpha
-  under a page point after the next draw, read before the page composites the frame.
+- **Hit tests, alpha reads and errors:** `hitTest(clientX, clientY)` resolves
+  (`Promise<string | null>`) to the hit area under a page point (`await model.hitTest(clientX, clientY)`;
+  `null` without a model), and `alphaAt(clientX, clientY)` resolves
+  (`Promise<number>`) to the drawn alpha under a page point after the next draw. A model that
+  throws, traps in its worker (`onTrap`), or loses its GPU context is disposed and reported to
+  `onError` once, so the page can show her picture instead; `dispose()` also terminates any
+  `OffscreenCanvas` worker bound to the stage's canvas.
 
 ### Direction
 
@@ -401,20 +423,22 @@ decides every cue in `CUE_EMOJI`.
   `LICENSE-psd2live` and `THIRD_PARTY.md`, and `NOTICE` names the holder. The bundle drops
   comments, so the pack carries the license files whole. PSD2Live's editor is GPL-3.0 and none of
   it is here.
-- **The pack** holds `dist/avatar/index.js` (for browsers and Node alike, with `dist/avatar/vrm.js`
-  loaded on demand for `.vrm` models),
-  `dist/avatar/index.d.ts`, `dist/avatar/wasm/` (`p2l_runtime.wasm`, its `LICENSE` and
-  `THIRD_PARTY_LICENSES.md`), and `LICENSE-psd2live` and `THIRD_PARTY.md` beside the AGPL
-  `LICENSE`. rolldown keeps the runtime's `new URL` as written and copies nothing, so the build
-  copies `wasm/` beside the bundle, and `checkAssetUrls` fails a pack whose bundle names a file
-  that isn't there.
+- **The pack** holds `dist/avatar/index.js` (for browsers and Node alike),
+  `dist/avatar/worker-entry.js` (the dedicated `OffscreenCanvas` stage worker), `dist/avatar/shared.js`
+  (the shared PSD2Live and error chunk), `dist/avatar/vrm.js` (the VRM / Three.js chunk loaded on
+  demand), `dist/avatar/index.d.ts` (keeping Three.js and WebGPU types private so consumers need
+  neither `@types/three` nor `@webgpu/types`), `dist/avatar/wasm/` (`p2l_runtime.wasm`, its
+  `LICENSE` and `THIRD_PARTY_LICENSES.md`), and `LICENSE-psd2live` and `THIRD_PARTY.md` beside the
+  AGPL `LICENSE`. rolldown keeps `new URL`s as written and copies nothing, so the build emits
+  `worker-entry.js`, rewrites `./worker-entry.ts` to `./worker-entry.js`, and copies `wasm/` beside
+  the bundles, and `checkAssetUrls` fails a pack whose bundle names a file that isn't there.
 
 ---
 
 ## Building and releasing
 
 ```bash
-pnpm build:sdk        # bundles dist/index.js, dist/react/index.js, dist/avatar/index.js and its runtime + .d.ts into packages/sdk/pack/
+pnpm build:sdk        # bundles dist/index.js, dist/react/index.js, dist/avatar/{index,worker-entry,shared,vrm}.js and its runtime + .d.ts into packages/sdk/pack/
 pnpm pack:sdk         # stages packages/sdk/pack/ and packs laplace.live-eidolon-sdk-<version>.tgz
 ```
 

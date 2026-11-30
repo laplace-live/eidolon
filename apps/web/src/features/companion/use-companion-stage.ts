@@ -70,8 +70,10 @@ export function useCompanionStage(
     canvas.setAttribute("aria-hidden", "true");
     target.prepend(canvas);
     let live = true;
+    let stage: AvatarStage | null = null;
     const fail = () => {
       if (!live) return;
+      stage?.dispose();
       // Its last frame would stay under her picture.
       canvas.hidden = true;
       setShown(null);
@@ -85,7 +87,7 @@ export function useCompanionStage(
         }),
       cancel: (handle) => cancelAnimationFrame(handle as number),
     };
-    const stage = new AvatarStage(canvas, { fps: 30, reducedMotion, onError: fail, clock });
+    stage = new AvatarStage(canvas, { fps: 30, reducedMotion, onError: fail, clock });
     setFailed(false);
     loadAvatarModel(canvas, new Uint8Array(bytes)).then((loaded) => {
       const { model, setup, outfit, mouth } = latest.current;

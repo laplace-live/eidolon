@@ -2,6 +2,7 @@
 // straight from their GLB bufferViews (no blob: URLs, which CSP connect-src 'self' blocks) and
 // normalizing VRM 0.x/1.0 rigs as laplace-persona does.
 import {
+  MToonMaterialLoaderPlugin,
   type VRM,
   VRMExpression,
   type VRMExpressionBind,
@@ -14,6 +15,7 @@ import {
   VRMMetaLoaderPlugin,
   VRMUtils,
 } from "@pixiv/three-vrm";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
 import {
   type AnimationClip,
   ClampToEdgeWrapping,
@@ -31,6 +33,7 @@ import {
   type Object3D,
   RepeatWrapping,
   Texture,
+  Vector2,
   type Wrapping,
 } from "three";
 import type { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
@@ -40,7 +43,10 @@ import {
   type GLTFLoaderPlugin,
   type GLTFParser,
 } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { float, interleavedGradientNoise, screenCoordinate, uniform } from "three/tsl";
+import type { Node, NodeMaterial } from "three/webgpu";
 import { AvatarError, avatarErrorOf, type ModelInventory } from "../model.ts";
+import { closeBitmapOnce, releaseSceneTextures } from "./gpu-textures.ts";
 import {
   cleanText,
   embeddedImageMime,
@@ -271,32 +277,75 @@ function ensureExpressionManager(vrm: VRM): VRMExpressionManager {
   return vrm.expressionManager!;
 }
 
+interface OutfitFadeUniform {
+  value: number;
+}
+
 interface MaterialRest {
   readonly material: Material;
+  readonly isNode: boolean;
+  readonly fade: OutfitFadeUniform | null;
   readonly opacity: number;
   readonly transparent: boolean;
   readonly depthWrite: boolean;
 }
 
+function isNodeMaterial(mat: Material): mat is NodeMaterial {
+  return "isNodeMaterial" in mat && mat.isNodeMaterial === true;
+}
+
+function outfitFadeOf(material: Material): OutfitFadeUniform | undefined {
+  return (material.userData as { __eidolonOutfitFade?: OutfitFadeUniform }).__eidolonOutfitFade;
+}
+
 class OutfitOpacityBind implements VRMExpressionBind {
   readonly #materials: readonly MaterialRest[];
 
-  constructor(materials: readonly Material[]) {
-    this.#materials = materials.map((material) => ({
-      material,
-      opacity: material.opacity,
-      transparent: material.transparent,
-      depthWrite: material.depthWrite,
-    }));
+  constructor(
+    materials: readonly Material[],
+    ditherNoise: () => ReturnType<typeof interleavedGradientNoise>,
+  ) {
+    this.#materials = materials.map((material) => {
+      const isNode = isNodeMaterial(material);
+      let fade: OutfitFadeUniform | null = null;
+      if (isNode && !material.transparent) {
+        const existing = outfitFadeOf(material);
+        if (existing !== undefined) {
+          fade = existing;
+        } else if (material.maskNode === null) {
+          // Dithered discard keeps non-blended MToon parts in the opaque queue without pipeline
+          // recompiles; already-transparent parts fade once through alpha blending instead.
+          const fadeNode = uniform(1);
+          fade = fadeNode;
+          (material.userData as { __eidolonOutfitFade?: OutfitFadeUniform }).__eidolonOutfitFade =
+            fadeNode;
+          material.maskNode = ditherNoise().lessThan(fadeNode as unknown as Node<"float">);
+          if (material.alphaTest > 0) {
+            material.opacityNode = float(1);
+          }
+        }
+      }
+      return {
+        material,
+        isNode,
+        fade,
+        opacity: material.opacity,
+        transparent: material.transparent,
+        depthWrite: material.depthWrite,
+      };
+    });
   }
 
   applyWeight(weight: number): void {
     if (!(weight > 0)) return;
     for (const rest of this.#materials) {
-      const { material } = rest;
+      const { material, fade } = rest;
+      if (fade !== null) {
+        fade.value = Math.min(fade.value, 1 - weight);
+      }
       const next = Math.min(material.opacity, rest.opacity * (1 - weight));
       material.opacity = next;
-      if (next < 1) {
+      if (!rest.isNode && next < 1) {
         if (!material.transparent) {
           material.transparent = true;
           material.needsUpdate = true;
@@ -308,15 +357,27 @@ class OutfitOpacityBind implements VRMExpressionBind {
 
   clearAppliedWeight(): void {
     for (const rest of this.#materials) {
-      const { material } = rest;
+      const { material, fade } = rest;
+      if (fade !== null) {
+        fade.value = 1;
+      }
       material.opacity = rest.opacity;
-      material.depthWrite = rest.depthWrite;
-      if (material.transparent !== rest.transparent) {
-        material.transparent = rest.transparent;
-        material.needsUpdate = true;
+      if (!rest.isNode) {
+        material.depthWrite = rest.depthWrite;
+        if (material.transparent !== rest.transparent) {
+          material.transparent = rest.transparent;
+          material.needsUpdate = true;
+        }
       }
     }
   }
+}
+
+export function isMaterialFadedOut(material: Material | undefined): boolean {
+  if (!material) return false;
+  const fade = outfitFadeOf(material);
+  if (fade !== undefined) return fade.value <= 0.01;
+  return material.transparent && material.opacity <= 0.01;
 }
 
 class MorphOffsetBind implements VRMExpressionBind {
@@ -386,20 +447,34 @@ function retargetClonedMaterials(vrm: VRM, clonesByOriginal: Map<Material, Mater
 
   for (const expression of vrm.expressionManager?.expressions ?? []) {
     for (const bind of [...expression.binds]) {
-      if (!(bind instanceof VRMExpressionMaterialColorBind)) continue;
-      const clones = clonesByOriginal.get(bind.material);
-      if (!clones) continue;
-      for (const copy of clones) {
-        expression.addBind(
-          new VRMExpressionMaterialColorBind({
-            material: copy,
-            type: bind.type,
-            targetValue: bind.targetValue.clone(),
-            targetAlpha: bind.targetAlpha,
-          }),
-        );
+      if (bind instanceof VRMExpressionMaterialColorBind) {
+        const clones = clonesByOriginal.get(bind.material);
+        if (!clones) continue;
+        for (const copy of clones) {
+          expression.addBind(
+            new VRMExpressionMaterialColorBind({
+              material: copy,
+              type: bind.type,
+              targetValue: bind.targetValue.clone(),
+              targetAlpha: bind.targetAlpha,
+            }),
+          );
+        }
+        if (!liveMaterials.has(bind.material)) expression.deleteBind(bind);
+      } else if (bind instanceof VRMExpressionTextureTransformBind) {
+        const clones = clonesByOriginal.get(bind.material);
+        if (!clones) continue;
+        for (const copy of clones) {
+          expression.addBind(
+            new VRMExpressionTextureTransformBind({
+              material: copy,
+              scale: bind.scale.clone(),
+              offset: bind.offset.clone(),
+            }),
+          );
+        }
+        if (!liveMaterials.has(bind.material)) expression.deleteBind(bind);
       }
-      if (!liveMaterials.has(bind.material)) expression.deleteBind(bind);
     }
   }
 
@@ -422,6 +497,7 @@ function registerOutfitExpressions(
   vrm: VRM,
   rawJson: Record<string, unknown>,
   gltfNodes: readonly Object3D[],
+  ditherOffset: Vector2,
 ): void {
   const extensions = isRecord(rawJson.extensions) ? rawJson.extensions : null;
   if (!extensions || !isRecord(extensions.LAPLACE_outfit)) return;
@@ -444,6 +520,11 @@ function registerOutfitExpressions(
   };
   const cloned = new Map<Mesh, Material[]>();
   const clonesByOriginal = new Map<Material, Material[]>();
+  let sharedNoise: ReturnType<typeof interleavedGradientNoise> | null = null;
+  const ditherNoise = () => {
+    sharedNoise ??= interleavedGradientNoise(screenCoordinate.xy.add(uniform(ditherOffset)));
+    return sharedNoise;
+  };
   for (const def of readOutfitExpressions(extensions.LAPLACE_outfit)) {
     const existingMap = vrm.expressionManager?.expressionMap;
     if (existingMap && Object.hasOwn(existingMap, def.name)) continue;
@@ -452,7 +533,7 @@ function registerOutfitExpressions(
     for (const target of def.hide) {
       materials.push(...ownedMaterials(nodesByName(target), cloned, clonesByOriginal));
     }
-    if (materials.length > 0) binds.push(new OutfitOpacityBind(materials));
+    if (materials.length > 0) binds.push(new OutfitOpacityBind(materials, ditherNoise));
     for (const morph of def.morphs) {
       for (const root of nodesByName(morph.node)) {
         root.traverse((child) => {
@@ -540,10 +621,19 @@ export function worldSpaceSpringBones(vrm: VRM): void {
 export function disposeVrmScene(root: Object3D | null, bitmaps: readonly ImageBitmap[]): void {
   for (const bitmap of bitmaps) {
     try {
-      bitmap.close();
+      closeBitmapOnce(bitmap);
     } catch {}
   }
-  if (root) VRMUtils.deepDispose(root);
+  if (root) {
+    releaseSceneTextures(root);
+    VRMUtils.deepDispose(root);
+  }
+}
+
+// @pixiv/three-vrm's MToonNodeMaterial sets isMToonNodeMaterial, whereas VRMExpressionMaterialColorBind
+// and VRMExpressionTextureTransformBind look up MToon property maps by isMToonMaterial.
+class VrmMToonNodeMaterial extends MToonNodeMaterial {
+  readonly isMToonMaterial = true as const;
 }
 
 export interface LoadedVrmScene {
@@ -553,6 +643,7 @@ export interface LoadedVrmScene {
   readonly partNodes: ReadonlyMap<string, Object3D>;
   readonly mouthOverrides: ReadonlySet<string>;
   readonly bitmaps: readonly ImageBitmap[];
+  readonly ditherOffset: Vector2;
 }
 
 export async function loadVrmScene(
@@ -575,6 +666,9 @@ export async function loadVrmScene(
         new VRMLoaderPlugin(parser, {
           metaPlugin: new VRMMetaLoaderPlugin(parser, {
             acceptLicenseUrls: acceptedLicenseUrls(parser.json),
+          }),
+          mtoonMaterialPlugin: new MToonMaterialLoaderPlugin(parser, {
+            materialType: VrmMToonNodeMaterial,
           }),
         }),
     );
@@ -612,8 +706,9 @@ export async function loadVrmScene(
     VRMUtils.combineSkeletons(gltf.scene);
     const rawJson = gltf.parser.json as unknown as Record<string, unknown>;
     const gltfNodes = (await gltf.parser.getDependencies("node")) as Object3D[];
+    const ditherOffset = new Vector2(0, 0);
     registerJawMorphExpression(vrm);
-    registerOutfitExpressions(vrm, rawJson, gltfNodes);
+    registerOutfitExpressions(vrm, rawJson, gltfNodes, ditherOffset);
     fadeMaterialExpressions(vrm);
 
     const mouthOverrides = new Set<string>();
@@ -642,6 +737,7 @@ export async function loadVrmScene(
       partNodes,
       mouthOverrides,
       bitmaps,
+      ditherOffset,
     };
   } catch (error) {
     disposeVrmScene(gltf?.scene ?? null, bitmaps);

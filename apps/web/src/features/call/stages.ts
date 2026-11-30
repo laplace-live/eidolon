@@ -191,7 +191,10 @@ export class CallStages {
         ...motion,
         reducedMotion: how.reducedMotion,
         fps: CALL_FPS,
-        onError: () => this.#set(entry, "failed"),
+        onError: () => {
+          this.#dropEntryStage(entry);
+          this.#set(entry, "failed");
+        },
         clock: this.#frames(entry),
       });
       if (signal.aborted) {
@@ -201,14 +204,17 @@ export class CallStages {
       entry.stage = stage;
       loaded = await how.load(member, entry.canvas, signal);
     } catch {
+      this.#dropEntryStage(entry);
       this.#set(entry, "failed");
       return;
     }
     if (signal.aborted) {
       loaded?.model.dispose();
+      this.#dropEntryStage(entry);
       return;
     }
     if (loaded === null) {
+      this.#dropEntryStage(entry);
       this.#set(entry, "none");
       return;
     }
@@ -237,10 +243,16 @@ export class CallStages {
     this.#changed();
   }
 
+  #dropEntryStage(entry: Entry): void {
+    const stage = entry.stage;
+    entry.stage = null;
+    stage?.dispose();
+  }
+
   #drop(): void {
     for (const entry of this.#entries) {
       entry.loading.abort();
-      entry.stage?.dispose();
+      this.#dropEntryStage(entry);
       entry.canvas.remove();
     }
     this.#entries = [];

@@ -18,16 +18,18 @@ is already her picture and "models" her AI models, and the wire and server types
 `CharacterModel*`.
 
 ```text
-packages/sdk/src/avatar/                 @laplace.live/eidolon-sdk/avatar: the stage, direct(),
-                                         loadAvatarModel, moods, mouth and framing
+packages/sdk/src/avatar/                 @laplace.live/eidolon-sdk/avatar: the stage, OffscreenCanvas
+                                         worker (worker-client.ts, worker-entry.ts, worker-protocol.ts),
+                                         direct(), loadAvatarModel, moods, mouth and framing
 packages/sdk/src/avatar/psd2live/        the PSD2Live adapter: runtime.ts loads the wasm, rig.ts
                                          and renderer.ts are the ported web player, model.ts the
                                          model the stage draws
 packages/sdk/src/avatar/psd2live/wasm/   PSD2Live's runtime, byte for byte, with its licenses
 packages/sdk/src/avatar/vrm/             the VRM adapter: inspect.ts (pure GLB/VRM check),
-                                         loader.ts (@pixiv/three-vrm + embedded ImageBitmap
-                                         textures + LAPLACE_outfit), idle.ts (A-pose, relaxed
-                                         hands, blink, breath) and model.ts (VrmModel)
+                                         loader.ts (@pixiv/three-vrm/nodes + embedded ImageBitmap
+                                         textures + LAPLACE_outfit), gpu-textures.ts (2 MiB strip
+                                         WebGPU texture uploads), idle.ts (A-pose, relaxed hands,
+                                         blink, breath) and model.ts (WebGPURenderer VrmModel)
 apps/bot/src/local/psd2live.ts           the .p2lrt upload check: the same wasm on the local server
 apps/bot/src/local/vrm.ts                the .vrm upload check: pure GLB 2.0 + VRM 0.x/1.0 check
 apps/bot/src/local/appearance.ts         her models on disk, which routes/appearance.ts serves
@@ -186,17 +188,22 @@ the model and its model.json  → resolveSetup() → ResolvedSetup  → stage.sh
 each frame the stage applies what it was given to the model, then updates and draws it
 ```
 
-- **The stage**, `AvatarStage`, owns a canvas's frame loop. Each frame it applies the latest
-  direction (her idle clip, talking, gestures, expressions and gaze), reads the mouth, then updates
-  and draws the model. A model that fails is disposed and reported once, so the page can show her
-  picture instead.
+- **The stage**, `AvatarStage`, owns a canvas's frame loop, `stage.hitTest(clientX, clientY)`
+  (`Promise<string | null>`), and `stage.alphaAt(clientX, clientY)` (`Promise<number>`). Each frame
+  it applies the latest direction (her idle clip, talking, gestures, expressions and gaze), reads
+  the mouth, then updates and draws the model. A model that fails is disposed and reported once, so
+  the page can show her picture instead.
 - **The model adapter**, `AvatarModel`, is what the stage asks of a model: expressions, clips on
   three layers, the mouth, gaze and how far it turns her and how strongly breathing sways her,
   advancing clips and behaviors to a starting pose, a role's parameters, parameters held over
-  the rest, an outfit, bounds, hit tests, an alpha read, and update, draw and dispose.
-  `loadAvatarModel` dispatches by file header to `loadPsd2liveModel` (`.p2lrt`, on a wasm runtime
-  instance of its own) or `loadVrmModel` (`.vrm`, on Three.js and `@pixiv/three-vrm`), while
-  `inspectPsd2liveRig` and `inspectVrm` read a file's inventory without WebGL.
+  the rest, an outfit, bounds, a hit test (`hitTest`: `string | null | Promise<string | null>`), an
+  alpha read (`alphaAt`: `number | Promise<number>`), optional `setViewport` and `onTrap`, and
+  update, draw and dispose. `loadAvatarModel` checks the `.p2lrt` or `.vrm` magic header and runs
+  both PSD2Live and VRM off the main thread in a dedicated `OffscreenCanvas` module `Worker`
+  (`worker-entry.ts` / `dist/avatar/worker-entry.js`) with single-packet frame coalescing, while
+  `loadPsd2liveModel` and `loadVrmModel` accept `CanvasSurface` (`HTMLCanvasElement |
+  OffscreenCanvas`), and `inspectPsd2liveRig` and `inspectVrm` read a file's inventory without a
+  GPU context.
 - **`direct()`** is a pure reducer from a call's events to a `DirectionState`, from which
   `directionOf()` reads her `Direction`. Both are plain data, so the reducer can run where the call
   runs and what it gives cross a `MessagePort` to where she is drawn.
@@ -399,34 +406,56 @@ parameters within their ranges and parts the rig has, each named once.
 
 ## Rendering
 
+- **Off the main thread (`OffscreenCanvas` worker).** `loadAvatarModel` checks the `.p2lrt` or
+  `.vrm` magic header up front, transfers the `HTMLCanvasElement` via `transferControlToOffscreen()`
+  to a dedicated module `Worker` (`worker-entry.ts`, packed as `dist/avatar/worker-entry.js`), and
+  runs PSD2Live and VRM inside that worker with no main-thread fallback (throwing `AvatarError`
+  `runtime` when `Worker` or `transferControlToOffscreen` is unavailable). Swapping models on a live
+  canvas reuses its worker, and `AvatarStage.dispose()` calls `terminateCanvasWorker` to terminate
+  it cleanly. On the main thread, the worker proxy coalesces each frame's expressions, clip
+  commands, outfit, parameter holds, gaze, mouth, step, view, CSS viewport size and queued alpha
+  reads into a single `frame` message, keeping at most one frame in flight. `loadPsd2liveModel` and
+  `loadVrmModel` accept `CanvasSurface` (`HTMLCanvasElement | OffscreenCanvas`) directly for worker
+  and in-thread callers alike, using `setViewport(width, height)` when the surface has no DOM layout
+  box.
 - **One runtime instance per model.** The wasm is compiled once per URL, from its bytes, and each
-  model gets an instance of its own, so a trap ends only that model and its memory goes with it.
-- **WebGL 1 (PSD2Live) and WebGL 2 (VRM)**, on the canvas the page gives the stage, in
-  premultiplied alpha. For PSD2Live, `psd2live/renderer.ts` draws blend modes, isolated groups and
-  stencil masks on WebGL 1, decoding PNG pages with `createImageBitmap`. For VRM, `vrm/model.ts`
-  renders on Three.js `WebGLRenderer` (`SRGBColorSpace`, `NoToneMapping`, key `DirectionalLight` at
-  intensity `π` for MToon's `1/π` Lambert scale) using a 30° `PerspectiveCamera` with
-  `setViewOffset` mapped onto the 2048² virtual canvas so `bustBox`, `companionBox`, `panBox` and
-  `zoomBox` behave identically to 2D rigs. Embedded GLB textures are decoded directly from their
-  `bufferView`s via `createImageBitmap` without `blob:` URLs (which `connect-src 'self'` blocks).
-  VRM 0.x models are rotated via `VRMUtils.rotateVRM0`, skeletons combined via
-  `VRMUtils.combineSkeletons`, per-primitive UniVRM morph names hoisted, `LAPLACE_outfit` entries
-  registered as `VRMExpression`s, arms dropped from T-pose into A-pose with relaxed fingers, and
-  spring bones stepped in world space at ~60 Hz.
+  PSD2Live model gets an instance of its own, so a trap ends only that model and its memory goes
+  with it.
+- **WebGL 1 (PSD2Live) and WebGPU / WebGL 2 (VRM)**, in premultiplied alpha. For PSD2Live,
+  `psd2live/renderer.ts` draws blend modes, isolated groups and stencil masks on WebGL 1, decoding
+  PNG pages with `createImageBitmap` and closing each bitmap after upload. For VRM, `vrm/model.ts`
+  renders on Three.js `WebGPURenderer` (`three/webgpu`, with automatic WebGL 2 fallback and a
+  `forceWebGL` escape hatch) and `MToonNodeMaterial` (`@pixiv/three-vrm/nodes`, `SRGBColorSpace`,
+  `NoToneMapping`, key `DirectionalLight` at intensity `π` for MToon's `1/π` Lambert scale) using a
+  30° `PerspectiveCamera` with `setViewOffset` mapped onto the 2048² virtual canvas so `bustBox`,
+  `companionBox`, `panBox` and `zoomBox` behave identically to 2D rigs. Embedded GLB textures are
+  decoded directly from their `bufferView`s via `createImageBitmap` without `blob:` URLs (which
+  `connect-src 'self'` blocks); on WebGPU, `vrm/gpu-textures.ts` uploads them in ≤2 MiB strip chunks
+  via `device.queue.copyExternalImageToTexture` and closes each `ImageBitmap` immediately, and
+  `renderer.compileAsync` warms shaders up at load. `LAPLACE_outfit` part fades use a dithered TSL
+  `maskNode` so MToon depth sorting stays intact, alongside VRM 0.x rotation
+  (`VRMUtils.rotateVRM0`), combined skeletons (`VRMUtils.combineSkeletons`), hoisted per-primitive
+  UniVRM morph names, `VRMExpression` outfit binds, A-pose arms with relaxed fingers, and ~60 Hz
+  world-space spring bones.
 - **The drawing buffer** follows the canvas's CSS size times the device pixel ratio, capped at
   `maxPixelRatio` (2), and is resized as a draw finds it changed. `fps` caps the frame rate (0, the
   default, draws every animation frame), and a frame steps her by at most 0.1 s, so a stalled tab
   resumes without a jump.
 - **Paused** while the page is hidden, while an IntersectionObserver says the canvas is off screen,
   and after `pause()`.
-- **Hit tests and alpha reads:** `hitTest` gives the hit area under a point of the page, and
-  `alphaAt` the drawn alpha there, read right after the next draw, before the page composites the
-  frame and the drawing buffer is cleared.
-- **Errors** are `AvatarError`s: `runtime` (the runtime didn't load or compile, as under a CSP
-  without `'wasm-unsafe-eval'`), `rig` (the file isn't a rig it reads, or a texture page didn't
-  decode), `webgl` (no WebGL, or a shader that didn't compile), `lost` (the browser took the context
-  back) and `trap` (the runtime failed while running). The stage disposes a model that throws, or
-  whose context is lost, and reports it once; the app then shows her picture.
+- **Hit tests and alpha reads:** `stage.hitTest(clientX, clientY)` resolves (`Promise<string |
+  null>`) to the hit area under a point of the page (`AvatarModel.hitTest` returns `string | null |
+  Promise<string | null>`), and `stage.alphaAt(clientX, clientY)` resolves
+  (`Promise<number>`) to the drawn alpha there after the next draw (`AvatarModel.alphaAt` returns
+  `number | Promise<number>`). PSD2Live reads 1×1 `readPixels` right after drawing before the buffer
+  clears; VRM renders into a lazy 1×1 `RenderTarget` with `setViewOffset` (preserving the canvas
+  pixel's dither offset) and reads it back via `renderer.readRenderTargetPixelsAsync`.
+- **Errors** are `AvatarError`s: `runtime` (the runtime, worker or `OffscreenCanvas` wasn't
+  available or didn't compile, as under a CSP without `'wasm-unsafe-eval'`), `rig` (the file isn't a
+  rig it reads, or a texture didn't decode), `webgl` (no WebGL / WebGPU, or a shader that didn't
+  compile), `lost` (the browser took the GPU context or device back) and `trap` (the runtime or
+  worker failed while running, reported asynchronously via `onTrap`). The stage disposes a model
+  that throws, traps or loses its context, and reports it once; the app then shows her picture.
 
 ## The call screen
 
@@ -526,7 +555,8 @@ window, her menu and how main places and shows her, and
 - **What she adds.** A tap on her head lends her `shy` for 2 s with a nod, one on her body
   `surprised` for 2 s, and a tap within 0.5 s of her last reaction none; five taps within 3 s lend
   her `pout` for 3 s with a shake, and she rests from taps for those 3 s. Her head is her rig's head
-  hit area (`headAreaOf`); a rig without one, as one converted from a Live2D model can be, takes a
+  hit area (`headAreaOf`), tested asynchronously via `stage.hitTest` at the pointer-up point; a rig
+  without one, as one converted from a Live2D model can be, takes a
   tap within a quarter of her framing's drawn width of where her eyes are taken to be, a sixth of
   the way down her framing, as on her head (`nearHead`, `gaze.ts`). Picking her up for a drag lends
   her `surprised` for 1.5 s. After 5 minutes with no tap, drag, menu, reply, voice message or call
@@ -640,16 +670,23 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
     at once; ids it lacks; the head's bounds and a hit test; refusals with the runtime's reasons;
     holds written over an outfit's parameters as one override; a look that scales how far she
     turns; and on a stage, a nod with no clip that dips her AngleY and leaves it where it was.
-  - `avatar-vrm.test.ts` runs `inspectVrm` and `loadVrmModel` (on a headless `VrmSurface`) across
-    the VRM 1.0 test fixture and synthetic VRM 0.x/1.0 scenes: `LAPLACE_outfit` opacity and morph
-    binds, `overrideMouth` unblocking, glTF clip layers, head gestures, spring-bone exclusion on
-    `HitAreaHead`, and raycast `hitTest` over hidden and faded outfit parts.
+  - `avatar-vrm.test.ts` runs `inspectVrm`, `loadVrmModel` (on a headless `VrmSurface`), and
+    `gpu-textures.ts` across the VRM 1.0 test fixture and synthetic VRM 0.x/1.0 scenes:
+    `LAPLACE_outfit` dithered `maskNode` fades and morph binds, `MToonNodeMaterial` material color
+    and UV transform expression binds, `overrideMouth` unblocking, glTF clip layers, head gestures,
+    spring-bone exclusion on `HitAreaHead`, raycast `hitTest` over hidden and faded outfit parts,
+    and 2 MiB strip-chunked WebGPU texture uploads and WGSL mipmaps.
+  - `avatar-worker.test.ts` drives `loadAvatarModel`, `AvatarStage`, and `worker-entry.ts` end to
+    end on Node: magic-header precheck, non-detaching buffer copies, single-packet frame +
+    `alphaAt` and backpressure coalescing, worker `hitTest`, context loss and trap reporting, and
+    worker reuse and serialized loads across swaps.
   - `avatar-moods.test.ts` also resolves a model's mood parameters, VRM expression fallbacks, and
     look.
   - `parity.test.ts` holds `inspectPsd2liveRig`'s and `inspectVrm`'s inventories, `VRM_RUNTIME`, and
     `CHARACTER_MODEL_KINDS` equal to the server's upload checks and `package.json` pins, and
-    `build.test.ts` the pack: the avatar bundle, the wasm's SHA-256, the license files, every asset
-    its bundle names, and a Node import that reads both fixtures.
+    `build.test.ts` the pack: the avatar and worker bundles (`dist/avatar/index.js`,
+    `dist/avatar/worker-entry.js`), declaration boundaries, the wasm's SHA-256, the license files,
+    every asset its bundle names, and a Node import that reads both fixtures.
 - **The server** (`pnpm test apps/bot/test/local`): `psd2live.test.ts` checks the `.p2lrt` upload
   check on the test rig, on PNG and zip bytes, on a cut-off file, a flipped byte inside a chunk and
   a changed version, on a texture page that isn't a PNG inside the file, and on rigs it rewrites
