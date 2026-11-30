@@ -17,7 +17,7 @@ import {
   type Status,
   setExpectedSubspaceHost,
 } from "@/lib/api";
-import { characterModelFileQuery, characterModelsQuery } from "@/lib/character-models";
+import { characterModelFileQuery, characterModelsQuery, headAreaOf } from "@/lib/character-models";
 import {
   type CompanionCursor,
   type CompanionMenuState,
@@ -266,7 +266,19 @@ class Control {
       this.#bridge.drag({ phase: "end", x: event.screenX, y: event.screenY });
       this.#mark("dragging", false);
     } else if (this.#live.view === "model") {
-      this.director.tap(this.#tapArea(event), performance.now());
+      const at = performance.now();
+      const { stage, persona, head, box } = this.#live;
+      const personaId = persona?.id;
+      const point = { x: event.clientX, y: event.clientY };
+      const windowSize = { width: innerWidth, height: innerHeight };
+      void this.#tapArea(stage, head, box, point, windowSize).then((area) => {
+        if (this.#live.persona?.id !== personaId) return;
+        if (this.#live.stage !== stage) {
+          this.director.touch(at);
+          return;
+        }
+        this.director.tap(area, at);
+      });
     } else {
       this.director.touch(performance.now());
     }
@@ -355,19 +367,17 @@ class Control {
     return Promise.resolve(0);
   }
 
-  #tapArea(event: PointerEvent): TapArea {
-    const { stage, head, box } = this.#live;
+  async #tapArea(
+    stage: AvatarStage | null,
+    head: Bounds | null,
+    box: Box | null,
+    point: { readonly x: number; readonly y: number },
+    windowSize: WindowSize,
+  ): Promise<TapArea> {
     const model = stage?.model ?? null;
-    if (model === null) return "body";
-    let hit: string | null = null;
-    try {
-      hit = model.hitTest(event.clientX, event.clientY);
-    } catch {
-      // A model that traps is the stage's to report; the tap still lands on her.
-    }
-    const point = { x: event.clientX, y: event.clientY };
-    const near =
-      box !== null && nearHead(point, head, box, { width: innerWidth, height: innerHeight });
+    if (stage === null || model === null) return "body";
+    const near = box !== null && nearHead(point, head, box, windowSize);
+    const hit = headAreaOf(model.inventory) === null ? null : await stage.hitTest(point.x, point.y);
     return tapArea(hit, model.inventory, near);
   }
 

@@ -1,7 +1,20 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { VRMExpressionManager } from "@pixiv/three-vrm";
-import { Vector3 } from "three";
+import { MToonNodeMaterial } from "@pixiv/three-vrm/nodes";
+import {
+  BoxGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  NoColorSpace,
+  RepeatWrapping,
+  SRGBColorSpace,
+  Texture,
+  Vector3,
+} from "three";
+import { WebGPURenderer } from "three/webgpu";
 import { describe, expect, test, vi } from "vitest";
 import {
   AvatarError,
@@ -13,14 +26,29 @@ import {
   directionState,
   inspectVrm,
   isVrmHeader,
-  loadAvatarModel,
   loadVrmModel,
   resolveSetup,
+  type ViewportSize,
   VRM_CANVAS,
   VRM_RUNTIME,
   type VrmSurface,
   viewFor,
 } from "../src/avatar/index.ts";
+import {
+  adoptSceneTextures,
+  closeBitmapOnce,
+  createGpuTextures,
+  type GpuDeviceLike,
+  type GpuTextureLike,
+  gpuDeviceOf,
+  isWebGPUBackend,
+  mipLevelsOf,
+  releaseSceneTextures,
+  UPLOAD_STRIP_BYTES,
+  UploadedTexture,
+  uploadStrips,
+} from "../src/avatar/vrm/gpu-textures.ts";
+import { disposeVrmScene, loadVrmScene } from "../src/avatar/vrm/loader.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const TEST_VRM = new Uint8Array(
@@ -491,7 +519,7 @@ describe("VrmModel", () => {
   test("loads VRM 1.0, frames, draws, and disposes", async () => {
     const surface = fakeSurface();
     const canvas = fakeCanvas(400, 500);
-    const model = await loadAvatarModel(canvas, TEST_VRM, { seed: 42, vrmSurface: surface });
+    const model = await loadVrmModel(canvas, TEST_VRM, { seed: 42, surface });
     expect(model.kind).toBe("vrm");
     expect(model.roleParameters("AngleX")).toEqual(["HeadAngleX"]);
     expect(model.roleParameters("AngleY")).toEqual(["HeadAngleY"]);
@@ -549,6 +577,8 @@ describe("VrmModel", () => {
     // on the 2048² virtual canvas without humanoid.update() wiping out raw bone keyframes.
     model.lookAt(0.5, 0.4);
     model.play("anim:0", 0, { loop: true });
+    // Prime the bounds cache at t=0 so advance() alone must invalidate #boundsDirty.
+    expect(model.bounds("HitAreaHead")).not.toBeNull();
     model.advance(0.75);
     const midHead = model.bounds("HitAreaHead")!;
     expect(midHead.y0).toBeLessThan(restHead.y0 - 2);
@@ -567,8 +597,22 @@ describe("VrmModel", () => {
     model.play("anim:0", 0, { loop: true });
     model.play("anim:0", 2, { priority: 2 });
     model.update(1.6);
+    // Prime the bounds cache at t=1.6 (near loop start y≈0.90) so update(0.75) alone must invalidate it.
+    const beforeStep = model.bounds("HitAreaHead")!;
     model.update(0.75);
+    expect(model.bounds("HitAreaHead")!.y0).toBeLessThan(beforeStep.y0 - 1.5);
     expect(model.bounds("HitAreaHead")!.y0).toBeLessThan(restHead.y0 - 2);
+
+    // wear() hiding every part invalidates #boundsDirty immediately without needing update().
+    expect(model.bounds(null)).not.toBeNull();
+    model.wear({
+      poses: [],
+      parameters: [],
+      hiddenParts: model.inventory.parts.map((p) => p.id),
+    });
+    expect(model.bounds(null)).toBeNull();
+    model.wear(null);
+    expect(model.bounds(null)).not.toBeNull();
 
     const frames: ((now: number) => void)[] = [];
     const stage = new AvatarStage(canvas, {
@@ -774,7 +818,7 @@ describe("VrmModel", () => {
     const width = 480;
     const height = 640;
     const canvas = fakeCanvas(width, height);
-    const model = await loadAvatarModel(canvas, glb, { seed: 99, vrmSurface: surface });
+    const model = await loadVrmModel(canvas, glb, { seed: 99, surface });
     model.update(0);
 
     const whole = model.bounds();
@@ -1262,5 +1306,1364 @@ describe("VrmModel", () => {
     expect(Math.abs(stoppedWhole.y0 - restWhole.y0)).toBeLessThan(5);
 
     model.dispose();
+  });
+
+  const mtoonOutfitGlb = (): Uint8Array => {
+    const positions = new Float32Array([
+      // 0..2: body triangle spanning y=0..1.6
+      -0.1, 0, 0, 0.1, 0, 0, 0, 1.6, 0,
+      // 3..5: cape triangle at x=-0.36..-0.20, y=1.00..1.20, z=0.08
+      -0.36, 1.0, 0.08, -0.2, 1.0, 0.08, -0.28, 1.2, 0.08,
+    ]);
+    const posBytes = new Uint8Array(positions.buffer);
+    const bin = new Uint8Array(posBytes.byteLength + TINY_PNG.byteLength);
+    bin.set(posBytes, 0);
+    bin.set(TINY_PNG, posBytes.byteLength);
+    const boneNodes = REQUIRED_BONES.map(([name, translation, children]) => ({
+      name,
+      translation: [...translation],
+      ...(children.length > 0 ? { children: [...children] } : {}),
+    }));
+    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+
+    return buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: bin.byteLength }],
+        bufferViews: [
+          { buffer: 0, byteOffset: 0, byteLength: posBytes.byteLength },
+          { buffer: 0, byteOffset: posBytes.byteLength, byteLength: TINY_PNG.byteLength },
+        ],
+        accessors: [
+          {
+            bufferView: 0,
+            byteOffset: 0,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [-0.1, 0, 0],
+            max: [0.1, 1.6, 0],
+          },
+          {
+            bufferView: 0,
+            byteOffset: 36,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [-0.36, 1.0, 0.08],
+            max: [-0.2, 1.2, 0.08],
+          },
+        ],
+        images: [{ bufferView: 1, mimeType: "image/png" }],
+        textures: [{ source: 0 }],
+        materials: [
+          {
+            name: "BodyMToon",
+            pbrMetallicRoughness: {
+              baseColorFactor: [1, 1, 1, 1],
+              baseColorTexture: { index: 0 },
+            },
+            extensions: {
+              VRMC_materials_mtoon: {
+                specVersion: "1.0",
+                shadeColorFactor: [0.8, 0.8, 0.8],
+              },
+            },
+          },
+          {
+            name: "CapeMToon",
+            pbrMetallicRoughness: {
+              baseColorFactor: [1, 1, 1, 1],
+              baseColorTexture: { index: 0 },
+            },
+            extensions: {
+              VRMC_materials_mtoon: {
+                specVersion: "1.0",
+                shadeColorFactor: [0.5, 0.5, 0.5],
+              },
+            },
+          },
+          {
+            name: "VeilMToon",
+            alphaMode: "BLEND",
+            pbrMetallicRoughness: {
+              baseColorFactor: [1, 1, 1, 0.5],
+              baseColorTexture: { index: 0 },
+            },
+            extensions: {
+              VRMC_materials_mtoon: {
+                specVersion: "1.0",
+                shadeColorFactor: [0.6, 0.6, 0.6],
+              },
+            },
+          },
+        ],
+        meshes: [
+          { name: "BodyMesh", primitives: [{ attributes: { POSITION: 0 }, material: 0 }] },
+          { name: "CapeMesh", primitives: [{ attributes: { POSITION: 1 }, material: 1 }] },
+          { name: "VeilMesh", primitives: [{ attributes: { POSITION: 1 }, material: 2 }] },
+        ],
+        nodes: [
+          ...boneNodes,
+          { name: "Body", mesh: 0 },
+          { name: "Cape", mesh: 1 },
+          { name: "Veil", mesh: 2 },
+        ],
+        scenes: [{ nodes: [0, boneNodes.length, boneNodes.length + 1, boneNodes.length + 2] }],
+        scene: 0,
+        extensionsUsed: ["VRMC_vrm", "VRMC_materials_mtoon", "LAPLACE_outfit"],
+        extensions: {
+          VRMC_vrm: {
+            specVersion: "1.0",
+            meta: { name: "MToonMask", authors: ["Test"], licenseUrl: "https://vrm.dev/" },
+            humanoid: { humanBones },
+            expressions: {
+              preset: {
+                happy: {
+                  materialColorBinds: [
+                    { material: 0, type: "shadeColor", targetValue: [1, 0.2, 0.2, 1] },
+                    { material: 1, type: "color", targetValue: [0.2, 0.4, 1, 1] },
+                  ],
+                  textureTransformBinds: [
+                    { material: 0, scale: [0.5, 0.5], offset: [0.25, 0.5] },
+                    { material: 1, scale: [0.5, 1], offset: [0.5, 0.25] },
+                  ],
+                },
+              },
+            },
+          },
+          LAPLACE_outfit: {
+            expressions: [{ name: "Cape Off", hide: ["Cape", "Veil"], morphs: [] }],
+          },
+        },
+      },
+      bin,
+    );
+  };
+
+  test("loads MToonNodeMaterial and wires dithered maskNode on LAPLACE_outfit without flipping transparent", async () => {
+    const glb = mtoonOutfitGlb();
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
+    try {
+      const loaded = await loadVrmScene(glb, { requireImageBitmap: true });
+      try {
+        expect(
+          warnSpy.mock.calls.filter(([msg]) => String(msg).includes("not supported")),
+        ).toHaveLength(0);
+        const bodyMesh = loaded.partNodes.get("Body") as Mesh;
+        const capeMesh = loaded.partNodes.get("Cape") as Mesh;
+        const veilMesh = loaded.partNodes.get("Veil") as Mesh;
+        expect(bodyMesh.material).toBeInstanceOf(MToonNodeMaterial);
+        expect(capeMesh.material).toBeInstanceOf(MToonNodeMaterial);
+        expect(veilMesh.material).toBeInstanceOf(MToonNodeMaterial);
+        const bodyMat = bodyMesh.material as MToonNodeMaterial;
+        const capeMat = capeMesh.material as MToonNodeMaterial;
+        const veilMat = veilMesh.material as MToonNodeMaterial;
+        expect(capeMat.isNodeMaterial).toBe(true);
+        expect(bodyMat.maskNode).toBeNull();
+        expect(capeMat.maskNode).not.toBeNull();
+        expect(capeMat.transparent).toBe(false);
+        expect(
+          (capeMat.userData as { __eidolonOutfitFade?: { value: number } }).__eidolonOutfitFade
+            ?.value,
+        ).toBe(1);
+        // Already-transparent MToon parts must keep maskNode null so rest opacity=0.5 loses no pixels.
+        expect(veilMat.transparent).toBe(true);
+        expect(veilMat.maskNode).toBeNull();
+        expect(veilMat.opacity).toBeCloseTo(0.5, 5);
+
+        const gpu = fakeGpuDevice();
+        await adoptSceneTextures(createGpuTextures(gpu.device), loaded.vrm.scene);
+        expect(bodyMat.map).toBeInstanceOf(UploadedTexture);
+        expect(capeMat.map).toBeInstanceOf(UploadedTexture);
+        expect(capeMat.map).not.toBe(bodyMat.map);
+
+        const restBodyShadeR = bodyMat.shadeColorFactor.r;
+        const restCapeR = capeMat.color.r;
+        loaded.vrm.expressionManager!.setValue("happy", 1);
+        loaded.vrm.expressionManager!.update();
+        expect(bodyMat.shadeColorFactor.r).toBeCloseTo(1, 5);
+        expect(bodyMat.shadeColorFactor.g).toBeCloseTo(0.2, 5);
+        expect(capeMat.color.r).toBeCloseTo(0.2, 5);
+        expect(capeMat.color.b).toBeCloseTo(1, 5);
+        expect([bodyMat.map!.offset.x, bodyMat.map!.offset.y]).toEqual([0.25, 0.5]);
+        expect([bodyMat.map!.repeat.x, bodyMat.map!.repeat.y]).toEqual([0.5, 0.5]);
+        // LAPLACE_outfit cloned CapeMToon; retargeted TextureTransformBind must move Cape's UploadedTexture.
+        expect([capeMat.map!.offset.x, capeMat.map!.offset.y]).toEqual([0.5, 0.25]);
+        expect([capeMat.map!.repeat.x, capeMat.map!.repeat.y]).toEqual([0.5, 1]);
+
+        loaded.vrm.expressionManager!.setValue("happy", 0);
+        loaded.vrm.expressionManager!.update();
+        expect(bodyMat.shadeColorFactor.r).toBeCloseTo(restBodyShadeR, 5);
+        expect(capeMat.color.r).toBeCloseTo(restCapeR, 5);
+        expect([capeMat.map!.offset.x, capeMat.map!.offset.y]).toEqual([0, 0]);
+        expect([capeMat.map!.repeat.x, capeMat.map!.repeat.y]).toEqual([1, 1]);
+
+        loaded.vrm.expressionManager!.setValue("Cape Off", 1);
+        loaded.vrm.expressionManager!.update();
+        expect(capeMat.opacity).toBe(0);
+        expect(capeMat.transparent).toBe(false);
+        expect(
+          (capeMat.userData as { __eidolonOutfitFade?: { value: number } }).__eidolonOutfitFade
+            ?.value,
+        ).toBe(0);
+        expect(veilMat.opacity).toBe(0);
+        expect(veilMat.maskNode).toBeNull();
+
+        loaded.vrm.expressionManager!.setValue("Cape Off", 0);
+        loaded.vrm.expressionManager!.update();
+        expect(capeMat.opacity).toBe(1);
+        expect(
+          (capeMat.userData as { __eidolonOutfitFade?: { value: number } }).__eidolonOutfitFade
+            ?.value,
+        ).toBe(1);
+        expect(veilMat.opacity).toBeCloseTo(0.5, 5);
+      } finally {
+        disposeVrmScene(loaded.vrm.scene, loaded.bitmaps);
+      }
+    } finally {
+      warnSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+
+    let lastCamera: Parameters<VrmSurface["render"]>[2] | null = null;
+    let lostTrigger: (() => void) | null = null;
+    const renders: ViewportSize[] = [];
+    const surface: VrmSurface = {
+      render(_pr, size, camera) {
+        renders.push(size);
+        lastCamera = camera;
+      },
+      alphaAt: () => 1,
+      onLost(handler) {
+        lostTrigger = handler;
+      },
+      dispose: () => {},
+    };
+    const width = 400;
+    const height = 500;
+    const offscreenLike = { width, height } as unknown as OffscreenCanvas;
+    const model = await loadVrmModel(offscreenLike, glb, { seed: 5, surface });
+    model.update(0);
+    const view = viewFor(companionBox(model.bounds()!), model.inventory.canvas, { width, height });
+    model.draw(1, view);
+    expect(renders[0]).toEqual({ width, height });
+    const p = new Vector3(-0.28, 1.08, 0.08).project(
+      lastCamera as unknown as import("three").Camera,
+    );
+    const capeX = ((p.x + 1) / 2) * width;
+    const capeY = ((1 - p.y) / 2) * height;
+    expect(model.hitTest(capeX, capeY)).toBe("HitAreaBody");
+
+    model.wear({ poses: [], parameters: [{ id: "Cape Off", value: 1 }], hiddenParts: [] });
+    model.update(0);
+    expect(model.hitTest(capeX, capeY)).toBeNull();
+
+    // Context loss before onTrap is registered replays immediately when onTrap attaches.
+    lostTrigger!();
+    const trapped = vi.fn();
+    model.onTrap(trapped);
+    expect(trapped).toHaveBeenCalledTimes(1);
+    expect(trapped.mock.calls[0]?.[0]).toMatchObject({ code: "lost" });
+    model.dispose();
+  });
+
+  test("rejects with AvatarError('webgl'), closes bitmaps, and emits no unhandled rejection when WebGPURenderer.init fails", async () => {
+    const bitmaps: FakeBitmap[] = [];
+    vi.stubGlobal("createImageBitmap", async () => {
+      const bm = fakeBitmap(16, 16);
+      bitmaps.push(bm);
+      return bm;
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const canvas = Object.assign(fakeCanvas(320, 400), {
+        width: 320,
+        height: 400,
+        style: {},
+        getContext: () => null,
+      }) as unknown as HTMLCanvasElement;
+      await expect(loadVrmModel(canvas, TEST_VRM, { forceWebGL: true })).rejects.toMatchObject({
+        name: "AvatarError",
+        code: "webgl",
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      expect(bitmaps.length).toBeGreaterThan(0);
+      expect(bitmaps.every((bm) => bm.closed === 1)).toBe(true);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("surfaces WebGPU device loss during compileAsync and sticky WebGL2 context loss on render", async () => {
+    vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
+    let loseDuringCompile = true;
+    let useWebGPU = true;
+    const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
+      this: WebGPURenderer,
+    ) {
+      let resolveLost!: (info: { reason?: string }) => void;
+      const lost = new Promise<{ reason?: string }>((r) => {
+        resolveLost = r;
+      });
+      const gpu = fakeGpuDevice();
+      const device: GpuDeviceLike = { ...gpu.device, lost };
+      Object.assign(this as unknown as Record<string, unknown>, {
+        _initialized: true,
+        backend: useWebGPU ? { isWebGPUBackend: true, device } : {},
+        __triggerLost: () => resolveLost({ reason: "unknown" }),
+      });
+      return this;
+    });
+    const clearSpy = vi
+      .spyOn(WebGPURenderer.prototype, "setClearColor")
+      .mockImplementation(() => {});
+    const compileSpy = vi
+      .spyOn(WebGPURenderer.prototype, "compileAsync")
+      .mockImplementation(async function (this: WebGPURenderer) {
+        if (loseDuringCompile) {
+          (this as unknown as { __triggerLost(): void }).__triggerLost();
+          await Promise.resolve();
+        }
+        return {} as never;
+      });
+    const disposeSpy = vi
+      .spyOn(WebGPURenderer.prototype, "dispose")
+      .mockImplementation(async () => {});
+    try {
+      const canvasA = Object.assign(fakeCanvas(320, 400), {
+        width: 320,
+        height: 400,
+        style: {},
+      }) as unknown as HTMLCanvasElement;
+      await expect(loadVrmModel(canvasA, TEST_VRM, { forceWebGL: true })).rejects.toMatchObject({
+        name: "AvatarError",
+        code: "lost",
+      });
+
+      loseDuringCompile = false;
+      useWebGPU = false;
+      let activeTarget: unknown = null;
+      let holdProbeCompile = false;
+      let resolveProbeCompile: (() => void) | null = null;
+      const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
+      const getTargetSpy = vi
+        .spyOn(WebGPURenderer.prototype, "getRenderTarget")
+        .mockImplementation(() => activeTarget as never);
+      const setTargetSpy = vi
+        .spyOn(WebGPURenderer.prototype, "setRenderTarget")
+        .mockImplementation((target) => {
+          activeTarget = target;
+        });
+      const clearBufferSpy = vi
+        .spyOn(WebGPURenderer.prototype, "clear")
+        .mockImplementation(() => {});
+      const seenDitherOffsets: [number, number][] = [];
+      const seenRenderTargets: unknown[] = [];
+      const renderSpy = vi.spyOn(WebGPURenderer.prototype, "render").mockImplementation(() => {});
+      const readPixelsSpy = vi
+        .spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync")
+        .mockResolvedValue(new Uint8Array([0, 0, 0, 200]));
+      compileSpy.mockImplementation(async function (this: WebGPURenderer) {
+        if (loseDuringCompile) {
+          (this as unknown as { __triggerLost(): void }).__triggerLost();
+          await Promise.resolve();
+        }
+        if (holdProbeCompile) {
+          // Verify target is set when compileAsync starts, then wait while main-thread draw() runs.
+          expect(activeTarget).not.toBeNull();
+          await new Promise<void>((r) => {
+            resolveProbeCompile = r;
+          });
+        }
+        return {} as never;
+      });
+      try {
+        const canvasB = Object.assign(fakeCanvas(320, 400), {
+          width: 320,
+          height: 400,
+          style: {},
+        }) as unknown as HTMLCanvasElement;
+        const model = await loadVrmModel(canvasB, mtoonOutfitGlb(), { forceWebGL: true });
+        const findVec2InNode = (
+          node: unknown,
+          seen = new Set<unknown>(),
+        ): { x: number; y: number } | null => {
+          if (typeof node !== "object" || node === null || seen.has(node)) return null;
+          seen.add(node);
+          if ("isVector2" in node && node.isVector2 === true) {
+            return node as unknown as { x: number; y: number };
+          }
+          for (const val of Object.values(node)) {
+            const hit = findVec2InNode(val, seen);
+            if (hit !== null) return hit;
+          }
+          return null;
+        };
+        renderSpy.mockImplementation((scene) => {
+          seenRenderTargets.push(activeTarget);
+          scene.traverse((obj) => {
+            if (!(obj instanceof Mesh)) return;
+            const vec = findVec2InNode((obj.material as MToonNodeMaterial).maskNode);
+            if (vec && seenDitherOffsets.length < 8) {
+              seenDitherOffsets.push([vec.x, vec.y]);
+            }
+          });
+        });
+        model.draw(2, { zoom: 1, x: 0, y: 0 });
+        expect(seenDitherOffsets[0]).toEqual([0, 0]);
+        seenDitherOffsets.length = 0;
+
+        // Top-left corner (0, 0) lies outside the conservative character box and skips GPU readback.
+        readPixelsSpy.mockClear();
+        expect(model.alphaAt(0, 0)).toBe(0);
+        expect(readPixelsSpy).not.toHaveBeenCalled();
+
+        expect(await model.alphaAt(140, 120)).toBeCloseTo(200 / 255, 5);
+        // At DPR=2 (640x800 physical), CSS (140, 120) maps to physical pixel (280, 240) during the 1x1 probe.
+        expect(seenDitherOffsets[0]).toEqual([280, 240]);
+        seenDitherOffsets.length = 0;
+        model.draw(2, { zoom: 1, x: 0, y: 0 });
+        expect(seenDitherOffsets[0]).toEqual([0, 0]);
+
+        canvasB.dispatchEvent(new Event("webglcontextlost"));
+        expect(() => model.draw(1, { zoom: 1, x: 0, y: 0 })).toThrowError(
+          expect.objectContaining({ name: "AvatarError", code: "lost" }),
+        );
+        model.dispose();
+
+        // WebGPU surfaces compile only the main pass at load, restore the canvas render target
+        // synchronously before awaiting lazy 1×1 probe compileAsync, and serialize concurrent probes.
+        useWebGPU = true;
+        compileSpy.mockClear();
+        readPixelsSpy.mockClear();
+        const canvasC = Object.assign(fakeCanvas(320, 400), {
+          width: 320,
+          height: 400,
+          style: {},
+        }) as unknown as HTMLCanvasElement;
+        const gpuModel = await loadVrmModel(canvasC, mtoonOutfitGlb());
+        expect(compileSpy).toHaveBeenCalledTimes(1);
+        gpuModel.draw(2, { zoom: 1, x: 0, y: 0 });
+        expect(gpuModel.alphaAt(0, 0)).toBe(0);
+        expect(compileSpy).toHaveBeenCalledTimes(1);
+
+        holdProbeCompile = true;
+        seenDitherOffsets.length = 0;
+        seenRenderTargets.length = 0;
+        const p1 = gpuModel.alphaAt(140, 120);
+        const p2 = gpuModel.alphaAt(150, 200);
+        await Promise.resolve();
+        expect(compileSpy).toHaveBeenCalledTimes(2);
+        // While probe compileAsync is still pending, renderer target is already restored to null so
+        // main-thread draw() renders to the canvas rather than the 1×1 probe RenderTarget.
+        expect(activeTarget).toBeNull();
+        gpuModel.draw(2, { zoom: 1, x: 0, y: 0 });
+        expect(seenRenderTargets).toEqual([null]);
+        seenDitherOffsets.length = 0;
+        seenRenderTargets.length = 0;
+
+        holdProbeCompile = false;
+        resolveProbeCompile!();
+        const [a1, a2] = await Promise.all([p1, p2]);
+        expect(a1).toBeCloseTo(200 / 255, 5);
+        expect(a2).toBeCloseTo(200 / 255, 5);
+        expect(compileSpy).toHaveBeenCalledTimes(2);
+        expect(seenRenderTargets).toHaveLength(2);
+        expect(seenRenderTargets.every((t) => t !== null)).toBe(true);
+        expect(activeTarget).toBeNull();
+        expect(seenDitherOffsets).toEqual([
+          [280, 240],
+          [300, 400],
+        ]);
+        gpuModel.dispose();
+      } finally {
+        setSizeSpy.mockRestore();
+        getTargetSpy.mockRestore();
+        setTargetSpy.mockRestore();
+        clearBufferSpy.mockRestore();
+        renderSpy.mockRestore();
+        readPixelsSpy.mockRestore();
+      }
+    } finally {
+      initSpy.mockRestore();
+      clearSpy.mockRestore();
+      compileSpy.mockRestore();
+      disposeSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("applies active morph targets to VRM bounds/hitTest/alphaAt and never pre-rejects non-strided spike vertices", async () => {
+    // Build a 2,400-vertex skinned mesh (>1,536 sample budget -> step=2, sampling even indices + 2399):
+    // - Indices 0, 2, 4, ... sit near x=-0.06..0.06, y=0.0..1.6.
+    // - Triangle (1, 3, 5) uses ONLY odd un-sampled indices out at x=0.52..0.64, y=1.05..1.18.
+    // - A second skinned mesh has a morph target ("SlideLeft", shifting x by -0.55 to x=-0.65..-0.45).
+    const vertCount = 2400;
+    const spikePos = new Float32Array(vertCount * 3);
+    const spikeJoints = new Uint16Array(vertCount * 4);
+    const spikeWeights = new Float32Array(vertCount * 4);
+    for (let i = 0; i < vertCount; i++) {
+      const t = i / (vertCount - 1);
+      spikePos[i * 3] = (i % 6 === 0 ? -0.05 : 0.05) * (i % 2 === 0 ? 1 : 0.5);
+      spikePos[i * 3 + 1] = t * 1.6;
+      spikePos[i * 3 + 2] = 0.02;
+      spikeJoints[i * 4] = 0;
+      spikeWeights[i * 4] = 1;
+    }
+    // Odd indices 1, 3, 5 form a front-facing CCW triangle far right at x=0.52..0.64, y=1.05..1.18.
+    spikePos.set([0.52, 1.05, 0.05], 1 * 3);
+    spikePos.set([0.64, 1.05, 0.05], 3 * 3);
+    spikePos.set([0.58, 1.18, 0.05], 5 * 3);
+    const spikeIndices = new Uint16Array([0, 2, 4, 1, 3, 5]);
+
+    const morphBasePos = new Float32Array([-0.1, 1.0, 0.06, 0.1, 1.0, 0.06, 0.0, 1.2, 0.06]);
+    const morphDelta = new Float32Array([-0.55, 0, 0, -0.55, 0, 0, -0.55, 0, 0]);
+    const morphJoints = new Uint16Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const morphWeights = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+    const invBind = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.9, 0, 1]);
+
+    const chunks = [
+      new Uint8Array(spikePos.buffer),
+      new Uint8Array(spikeJoints.buffer),
+      new Uint8Array(spikeWeights.buffer),
+      new Uint8Array(spikeIndices.buffer),
+      new Uint8Array(morphBasePos.buffer),
+      new Uint8Array(morphDelta.buffer),
+      new Uint8Array(morphJoints.buffer),
+      new Uint8Array(morphWeights.buffer),
+      new Uint8Array(invBind.buffer),
+    ];
+    const views: { buffer: number; byteOffset: number; byteLength: number }[] = [];
+    let totalBytes = 0;
+    for (const c of chunks) {
+      totalBytes = Math.ceil(totalBytes / 4) * 4;
+      views.push({ buffer: 0, byteOffset: totalBytes, byteLength: c.byteLength });
+      totalBytes += c.byteLength;
+    }
+    const bin = new Uint8Array(Math.ceil(totalBytes / 4) * 4);
+    for (let idx = 0; idx < chunks.length; idx++) {
+      bin.set(chunks[idx]!, views[idx]!.byteOffset);
+    }
+
+    const boneNodes = REQUIRED_BONES.map(([name, translation, children]) => ({
+      name,
+      translation: [...translation],
+      ...(children.length > 0 ? { children: [...children] } : {}),
+    }));
+    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const spikeMeshNode = boneNodes.length;
+    const morphMeshNode = boneNodes.length + 1;
+
+    const glb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: bin.byteLength }],
+        bufferViews: views,
+        accessors: [
+          {
+            bufferView: 0,
+            componentType: 5126,
+            count: vertCount,
+            type: "VEC3",
+            min: [-0.05, 0, 0.02],
+            max: [0.64, 1.6, 0.05],
+          },
+          { bufferView: 1, componentType: 5123, count: vertCount, type: "VEC4" },
+          { bufferView: 2, componentType: 5126, count: vertCount, type: "VEC4" },
+          { bufferView: 3, componentType: 5123, count: spikeIndices.length, type: "SCALAR" },
+          {
+            bufferView: 4,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [-0.1, 1.0, 0.06],
+            max: [0.1, 1.2, 0.06],
+          },
+          { bufferView: 5, componentType: 5126, count: 3, type: "VEC3" },
+          { bufferView: 6, componentType: 5123, count: 3, type: "VEC4" },
+          { bufferView: 7, componentType: 5126, count: 3, type: "VEC4" },
+          { bufferView: 8, componentType: 5126, count: 1, type: "MAT4" },
+        ],
+        materials: [{ name: "Mat" }],
+        meshes: [
+          {
+            name: "SpikeBody",
+            primitives: [
+              {
+                attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 },
+                indices: 3,
+                material: 0,
+              },
+            ],
+          },
+          {
+            name: "MorphRibbon",
+            primitives: [
+              {
+                attributes: { POSITION: 4, JOINTS_0: 6, WEIGHTS_0: 7 },
+                targets: [{ POSITION: 5 }],
+                extras: { targetNames: ["SlideLeft"] },
+                material: 0,
+              },
+            ],
+          },
+        ],
+        skins: [{ inverseBindMatrices: 8, joints: [0] }],
+        nodes: [
+          ...boneNodes,
+          { name: "SpikeBodyNode", mesh: 0, skin: 0 },
+          { name: "MorphRibbonNode", mesh: 1, skin: 0 },
+        ],
+        scenes: [{ nodes: [0, spikeMeshNode, morphMeshNode] }],
+        scene: 0,
+        extensionsUsed: ["VRMC_vrm", "LAPLACE_outfit"],
+        extensions: {
+          VRMC_vrm: {
+            specVersion: "1.0",
+            meta: {
+              name: "MorphAndSpike",
+              authors: ["Test"],
+              licenseUrl: "https://vrm.dev/licenses/1.0/",
+            },
+            humanoid: { humanBones },
+            expressions: {
+              preset: {
+                happy: {
+                  morphTargetBinds: [{ node: morphMeshNode, index: 0, weight: 1 }],
+                },
+              },
+            },
+          },
+          LAPLACE_outfit: {
+            expressions: [
+              {
+                name: "Shift Ribbon",
+                hide: [],
+                morphs: [{ node: "MorphRibbonNode", target: "SlideLeft", value: 1 }],
+              },
+            ],
+          },
+        },
+      },
+      bin,
+    );
+
+    vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
+    let capturedScene: import("three").Scene | null = null;
+    let capturedCamera: import("three").Camera | null = null;
+    const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
+      this: WebGPURenderer,
+    ) {
+      Object.assign(this as unknown as Record<string, unknown>, {
+        _initialized: true,
+        backend: {},
+      });
+      return this;
+    });
+    const clearSpy = vi
+      .spyOn(WebGPURenderer.prototype, "setClearColor")
+      .mockImplementation(() => {});
+    const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
+    const getTargetSpy = vi
+      .spyOn(WebGPURenderer.prototype, "getRenderTarget")
+      .mockReturnValue(null);
+    const setTargetSpy = vi
+      .spyOn(WebGPURenderer.prototype, "setRenderTarget")
+      .mockImplementation(() => {});
+    const clearBufSpy = vi.spyOn(WebGPURenderer.prototype, "clear").mockImplementation(() => {});
+    const renderSpy = vi
+      .spyOn(WebGPURenderer.prototype, "render")
+      .mockImplementation((scene, camera) => {
+        if (capturedCamera === null) {
+          capturedScene = scene as import("three").Scene;
+          capturedCamera = camera;
+        }
+      });
+    const compileSpy = vi
+      .spyOn(WebGPURenderer.prototype, "compileAsync")
+      .mockResolvedValue({} as never);
+    const readPixelsSpy = vi
+      .spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync")
+      .mockResolvedValue(new Uint8Array([0, 0, 0, 255]));
+    const disposeSpy = vi
+      .spyOn(WebGPURenderer.prototype, "dispose")
+      .mockImplementation(async () => {});
+
+    try {
+      const width = 480;
+      const height = 640;
+      const canvas = Object.assign(fakeCanvas(width, height), {
+        width,
+        height,
+        style: {},
+      }) as unknown as HTMLCanvasElement;
+      const model = await loadVrmModel(canvas, glb, { forceWebGL: true, seed: 5 });
+      model.update(0);
+      const restBounds = model.bounds()!;
+      const view = { zoom: 1, x: 0, y: 0 };
+      model.draw(1, view);
+      expect(capturedCamera).not.toBeNull();
+
+      const clientOf = (wx: number, wy: number, wz: number): [number, number] => {
+        const p = new Vector3(wx, wy, wz).project(capturedCamera!);
+        return [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
+      };
+
+      // 1. Odd-index spike at (0.58, 1.09, 0.05) is skipped by step=2 bounds sampling, yet exact
+      // conservative per-bone cullBox keeps both hitTest and alphaAt working with zero false negatives.
+      const [spikeX, spikeY] = clientOf(0.58, 1.09, 0.05);
+      expect(model.hitTest(spikeX, spikeY)).toBe("HitAreaBody");
+      readPixelsSpy.mockClear();
+      expect(await model.alphaAt(spikeX, spikeY)).toBe(1);
+      expect(readPixelsSpy).toHaveBeenCalledTimes(1);
+
+      // 2. Morph target at (-0.55, 1.08, 0.06) is empty at rest (hitTest=null, alphaAt=0 without GPU readback),
+      // then becomes hittable, updates bounds().x0, and passes alphaAt pre-check once activated.
+      const [morphedX, morphedY] = clientOf(-0.55, 1.08, 0.06);
+      expect(model.hitTest(morphedX, morphedY)).toBeNull();
+      readPixelsSpy.mockClear();
+      expect(model.alphaAt(morphedX, morphedY)).toBe(0);
+      expect(readPixelsSpy).not.toHaveBeenCalled();
+
+      model.setExpressions(["happy"]);
+      model.advance(0.5);
+      const morphedBounds = model.bounds()!;
+      expect(morphedBounds.x0).toBeLessThan(restBounds.x0 - 150);
+      expect(model.hitTest(morphedX, morphedY)).toBe("HitAreaBody");
+      readPixelsSpy.mockClear();
+      expect(await model.alphaAt(morphedX, morphedY)).toBe(1);
+      expect(readPixelsSpy).toHaveBeenCalledTimes(1);
+
+      // 3. LAPLACE_outfit MorphOffsetBind + absolute morphTargetsRelative=false geometry also update
+      // bounds, hitTest, and alphaAt accurately.
+      model.setExpressions([]);
+      model.wear({ poses: [], parameters: [{ id: "Shift Ribbon", value: 1 }], hiddenParts: [] });
+      model.advance(0.5);
+      let ribbonMesh: Mesh | null = null;
+      capturedScene!.traverse((obj) => {
+        if (obj instanceof Mesh && obj.morphTargetDictionary?.SlideLeft !== undefined) {
+          ribbonMesh = obj;
+        }
+      });
+      expect(ribbonMesh).not.toBeNull();
+      const absGeom = ribbonMesh!.geometry;
+      absGeom.morphTargetsRelative = false;
+      const absTarget = absGeom.morphAttributes.position![0]!;
+      for (let i = 0; i < 3; i++) {
+        absTarget.setXYZ(
+          i,
+          morphBasePos[i * 3]! - 0.55,
+          morphBasePos[i * 3 + 1]!,
+          morphBasePos[i * 3 + 2]!,
+        );
+      }
+      // Reset cached morph max-abs via update(0) and verify absolute morph target bounds + hitTest.
+      model.update(0);
+      expect(model.bounds()!.x0).toBeLessThan(restBounds.x0 - 150);
+      expect(model.hitTest(morphedX, morphedY)).toBe("HitAreaBody");
+
+      // 4. Wide MToon outlines in both worldCoordinates and screenCoordinates expand alphaAt cull bounds
+      // from material settings rather than pre-rejecting outline pixels outside the base mesh box.
+      model.wear(null);
+      model.advance(0.5);
+      const [outlineX, outlineY] = clientOf(-0.35, 1.08, 0.06);
+      readPixelsSpy.mockClear();
+      expect(model.alphaAt(outlineX, outlineY)).toBe(0);
+      expect(readPixelsSpy).not.toHaveBeenCalled();
+
+      const origMat = ribbonMesh!.material as import("three").Material;
+      const worldOutlineMat = Object.assign(origMat.clone(), {
+        isOutline: true,
+        outlineWidthMode: "worldCoordinates",
+        outlineWidthFactor: 0.3,
+      });
+      ribbonMesh!.material = [origMat, worldOutlineMat];
+      model.update(0);
+      readPixelsSpy.mockClear();
+      expect(await model.alphaAt(outlineX, outlineY)).toBe(1);
+      expect(readPixelsSpy).toHaveBeenCalledTimes(1);
+      expect(model.alphaAt(0, 0)).toBe(0);
+
+      const screenOutlineMat = Object.assign(origMat.clone(), {
+        isOutline: true,
+        outlineWidthMode: "screenCoordinates",
+        outlineWidthFactor: 0.25,
+      });
+      ribbonMesh!.material = [origMat, screenOutlineMat];
+      model.update(0);
+      readPixelsSpy.mockClear();
+      expect(await model.alphaAt(outlineX, outlineY)).toBe(1);
+      expect(readPixelsSpy).toHaveBeenCalledTimes(1);
+      expect(model.alphaAt(0, 0)).toBe(0);
+      worldOutlineMat.dispose();
+      screenOutlineMat.dispose();
+
+      model.dispose();
+    } finally {
+      initSpy.mockRestore();
+      clearSpy.mockRestore();
+      setSizeSpy.mockRestore();
+      getTargetSpy.mockRestore();
+      setTargetSpy.mockRestore();
+      clearBufSpy.mockRestore();
+      renderSpy.mockRestore();
+      compileSpy.mockRestore();
+      readPixelsSpy.mockRestore();
+      disposeSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("hits mirrored negative-scale SkinnedMesh front faces and EXT_mesh_gpu_instancing copies", async () => {
+    // 1. MirroredSleeve: FrontSide SkinnedMesh on a node with scale [-1, 1, 1] and local CCW triangle
+    //    at x=0.22..0.42, y=1.0..1.2 -> mirrors in world space to x=-0.42..-0.22 with CW world winding.
+    // 2. InstancedPins: EXT_mesh_gpu_instancing mesh with 600 instances: instance 0 at (+0.35, 1.48)
+    //    in HitAreaHead, instance 1 outermost right at (+0.62, 1.25), instances 2..598 clustered at
+    //    (+0.35, 1.25), and instance 599 at (+0.35, 1.05) in HitAreaBody.
+    const bodyPos = new Float32Array([-0.08, 0, 0, 0.08, 0, 0, 0, 1.6, 0]);
+    const sleeveLocalPos = new Float32Array([0.22, 1.0, 0.06, 0.42, 1.0, 0.06, 0.32, 1.2, 0.06]);
+    const sleeveJoints = new Uint16Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const sleeveWeights = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+    const invBind = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.9, 0, 1]);
+    const pinLocalPos = new Float32Array([-0.08, -0.08, 0, 0.08, -0.08, 0, 0, 0.08, 0]);
+    const instCount = 600;
+    const instanceTrans = new Float32Array(instCount * 3);
+    instanceTrans.set([0.35, 1.48, 0.06], 0);
+    instanceTrans.set([0.62, 1.25, 0.06], 3);
+    for (let k = 2; k < instCount - 1; k++) {
+      instanceTrans.set([0.35, 1.25, 0.06], k * 3);
+    }
+    instanceTrans.set([0.35, 1.05, 0.06], (instCount - 1) * 3);
+
+    const chunks = [
+      new Uint8Array(bodyPos.buffer),
+      new Uint8Array(sleeveLocalPos.buffer),
+      new Uint8Array(sleeveJoints.buffer),
+      new Uint8Array(sleeveWeights.buffer),
+      new Uint8Array(invBind.buffer),
+      new Uint8Array(pinLocalPos.buffer),
+      new Uint8Array(instanceTrans.buffer),
+    ];
+    const views: { buffer: number; byteOffset: number; byteLength: number }[] = [];
+    let totalBytes = 0;
+    for (const c of chunks) {
+      totalBytes = Math.ceil(totalBytes / 4) * 4;
+      views.push({ buffer: 0, byteOffset: totalBytes, byteLength: c.byteLength });
+      totalBytes += c.byteLength;
+    }
+    const bin = new Uint8Array(Math.ceil(totalBytes / 4) * 4);
+    for (let idx = 0; idx < chunks.length; idx++) {
+      bin.set(chunks[idx]!, views[idx]!.byteOffset);
+    }
+
+    const boneNodes: {
+      name: string;
+      translation?: number[];
+      scale?: number[];
+      children?: number[];
+    }[] = REQUIRED_BONES.map(([name, translation, children]) => ({
+      name,
+      translation: [...translation],
+      ...(children.length > 0 ? { children: [...children] } : {}),
+    }));
+    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const mirroredJointNode = boneNodes.length;
+    boneNodes[0] = {
+      ...boneNodes[0]!,
+      children: [...(boneNodes[0]!.children ?? []), mirroredJointNode],
+    };
+    boneNodes.push({ name: "mirroredJoint", scale: [-1, 1, 1] });
+    const bodyNode = boneNodes.length;
+    const sleeveNode = boneNodes.length + 1;
+    const pinsNode = boneNodes.length + 2;
+
+    const glb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: bin.byteLength }],
+        bufferViews: views,
+        accessors: [
+          {
+            bufferView: 0,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [-0.08, 0, 0],
+            max: [0.08, 1.6, 0],
+          },
+          {
+            bufferView: 1,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [0.22, 1.0, 0.06],
+            max: [0.42, 1.2, 0.06],
+          },
+          { bufferView: 2, componentType: 5123, count: 3, type: "VEC4" },
+          { bufferView: 3, componentType: 5126, count: 3, type: "VEC4" },
+          { bufferView: 4, componentType: 5126, count: 1, type: "MAT4" },
+          {
+            bufferView: 5,
+            componentType: 5126,
+            count: 3,
+            type: "VEC3",
+            min: [-0.08, -0.08, 0],
+            max: [0.08, 0.08, 0],
+          },
+          { bufferView: 6, componentType: 5126, count: instCount, type: "VEC3" },
+        ],
+        materials: [{ name: "SingleSidedMat", doubleSided: false }],
+        meshes: [
+          { name: "Body", primitives: [{ attributes: { POSITION: 0 }, material: 0 }] },
+          {
+            name: "MirroredSleeve",
+            primitives: [{ attributes: { POSITION: 1, JOINTS_0: 2, WEIGHTS_0: 3 }, material: 0 }],
+          },
+          { name: "Pin", primitives: [{ attributes: { POSITION: 5 }, material: 0 }] },
+        ],
+        skins: [{ inverseBindMatrices: 4, joints: [mirroredJointNode] }],
+        nodes: [
+          ...boneNodes,
+          { name: "BodyNode", mesh: 0 },
+          { name: "MirroredSleeveNode", mesh: 1, skin: 0, scale: [-1, 1, 1] },
+          {
+            name: "InstancedPinsNode",
+            mesh: 2,
+            extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 6 } } },
+          },
+        ],
+        scenes: [{ nodes: [0, bodyNode, sleeveNode, pinsNode] }],
+        scene: 0,
+        extensionsUsed: ["VRMC_vrm", "EXT_mesh_gpu_instancing"],
+        extensions: {
+          VRMC_vrm: {
+            specVersion: "1.0",
+            meta: {
+              name: "MirroredAndInstanced",
+              authors: ["Test"],
+              licenseUrl: "https://vrm.dev/licenses/1.0/",
+            },
+            humanoid: { humanBones },
+          },
+        },
+      },
+      bin,
+    );
+
+    vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
+    let capturedScene: import("three").Scene | null = null;
+    let capturedCamera: import("three").Camera | null = null;
+    const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
+      this: WebGPURenderer,
+    ) {
+      Object.assign(this as unknown as Record<string, unknown>, {
+        _initialized: true,
+        backend: {},
+      });
+      return this;
+    });
+    const clearSpy = vi
+      .spyOn(WebGPURenderer.prototype, "setClearColor")
+      .mockImplementation(() => {});
+    const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
+    const getTargetSpy = vi
+      .spyOn(WebGPURenderer.prototype, "getRenderTarget")
+      .mockReturnValue(null);
+    const setTargetSpy = vi
+      .spyOn(WebGPURenderer.prototype, "setRenderTarget")
+      .mockImplementation(() => {});
+    const clearBufSpy = vi.spyOn(WebGPURenderer.prototype, "clear").mockImplementation(() => {});
+    const renderSpy = vi
+      .spyOn(WebGPURenderer.prototype, "render")
+      .mockImplementation((scene, camera) => {
+        if (capturedCamera === null) {
+          capturedScene = scene as import("three").Scene;
+          capturedCamera = camera;
+        }
+      });
+    const compileSpy = vi
+      .spyOn(WebGPURenderer.prototype, "compileAsync")
+      .mockResolvedValue({} as never);
+    const readPixelsSpy = vi
+      .spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync")
+      .mockResolvedValue(new Uint8Array([0, 0, 0, 255]));
+    const disposeSpy = vi
+      .spyOn(WebGPURenderer.prototype, "dispose")
+      .mockImplementation(async () => {});
+
+    try {
+      const width = 480;
+      const height = 640;
+      const canvas = Object.assign(fakeCanvas(width, height), {
+        width,
+        height,
+        style: {},
+      }) as unknown as HTMLCanvasElement;
+      const model = await loadVrmModel(canvas, glb, { forceWebGL: true, seed: 3 });
+      model.update(0);
+      model.draw(1, { zoom: 1, x: 0, y: 0 });
+      expect(capturedCamera).not.toBeNull();
+
+      const clientOf = (wx: number, wy: number, wz: number): [number, number] => {
+        const p = new Vector3(wx, wy, wz).project(capturedCamera!);
+        return [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
+      };
+
+      // Mirrored negative-scale SkinnedMesh at (-0.32, 1.06, 0.06) hits its visible front face.
+      const [sleeveX, sleeveY] = clientOf(-0.32, 1.06, 0.06);
+      expect(model.hitTest(sleeveX, sleeveY)).toBe("HitAreaBody");
+
+      // Both EXT_mesh_gpu_instancing copies hit their respective head/body regions and pass alphaAt culling.
+      const [headPinX, headPinY] = clientOf(0.35, 1.48, 0.06);
+      const [bodyPinX, bodyPinY] = clientOf(0.35, 1.05, 0.06);
+      expect(model.hitTest(headPinX, headPinY)).toBe("HitAreaHead");
+      expect(model.hitTest(bodyPinX, bodyPinY)).toBe("HitAreaBody");
+
+      readPixelsSpy.mockClear();
+      expect(await model.alphaAt(headPinX, headPinY)).toBe(1);
+      expect(await model.alphaAt(bodyPinX, bodyPinY)).toBe(1);
+      expect(readPixelsSpy).toHaveBeenCalledTimes(2);
+      expect(model.alphaAt(0, 0)).toBe(0);
+
+      // Cached instancedRestBox encloses all 600 copies (including outermost instance 1 at x=+0.62..+0.70)
+      // while per-frame bounds() refreshes reuse the cached union in O(1) without re-reading instanceMatrix.
+      let instMesh: import("three").InstancedMesh | null = null;
+      capturedScene!.traverse((obj) => {
+        if ("isInstancedMesh" in obj && obj.isInstancedMesh === true) {
+          instMesh = obj as import("three").InstancedMesh;
+        }
+      });
+      expect(instMesh).not.toBeNull();
+      const [outerRightX] = clientOf(0.69, 1.25, 0.06);
+      const getMatSpy = vi.spyOn(instMesh!, "getMatrixAt");
+      model.update(0.016);
+      const refreshedBounds = model.bounds()!;
+      expect(refreshedBounds.x1).toBeGreaterThan((outerRightX / width) * 2048 - 15);
+      expect(getMatSpy).not.toHaveBeenCalled();
+      getMatSpy.mockRestore();
+
+      model.dispose();
+    } finally {
+      initSpy.mockRestore();
+      clearSpy.mockRestore();
+      setSizeSpy.mockRestore();
+      getTargetSpy.mockRestore();
+      setTargetSpy.mockRestore();
+      clearBufSpy.mockRestore();
+      renderSpy.mockRestore();
+      compileSpy.mockRestore();
+      readPixelsSpy.mockRestore();
+      disposeSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+interface FakeBitmap extends ImageBitmap {
+  closed: number;
+}
+
+function fakeBitmap(width: number, height: number): FakeBitmap {
+  return {
+    width,
+    height,
+    closed: 0,
+    close() {
+      this.closed++;
+    },
+  } as FakeBitmap;
+}
+
+function fakeGpuDevice(options: { manualWorkDone?: boolean; failOnCopy?: number } = {}) {
+  const textures: (GpuTextureLike & { destroyed: boolean; usage: number })[] = [];
+  const copies: {
+    originY: number;
+    dstOriginY: number;
+    premultipliedAlpha: boolean;
+    width: number;
+    rows: number;
+  }[] = [];
+  const shaderModules: string[] = [];
+  const pipelines: string[] = [];
+  const passes: { targetMip: number; sourceMip: number; vertices: number }[] = [];
+  const workWaiters: (() => void)[] = [];
+  let submissions = 0;
+
+  const device: GpuDeviceLike = {
+    createTexture(desc) {
+      const tex = {
+        width: desc.size[0],
+        height: desc.size[1],
+        format: desc.format,
+        mipLevelCount: desc.mipLevelCount,
+        label: desc.label,
+        usage: desc.usage,
+        destroyed: false,
+        createView(viewDesc?: { readonly baseMipLevel?: number; readonly mipLevelCount?: number }) {
+          return {
+            baseMipLevel: viewDesc?.baseMipLevel ?? 0,
+            mipLevelCount: viewDesc?.mipLevelCount ?? 1,
+          };
+        },
+        destroy() {
+          this.destroyed = true;
+        },
+      };
+      textures.push(tex);
+      return tex;
+    },
+    createShaderModule(desc) {
+      shaderModules.push(desc.code);
+      return { code: desc.code };
+    },
+    createSampler() {
+      return { kind: "sampler" };
+    },
+    createRenderPipeline(desc) {
+      pipelines.push(desc.fragment.targets[0].format);
+      return { getBindGroupLayout: () => ({ kind: "layout" }) };
+    },
+    createBindGroup(desc) {
+      const viewEntry = desc.entries.find((e) => e.binding === 1);
+      const resource = viewEntry?.resource as { baseMipLevel: number } | undefined;
+      return { sourceMip: resource?.baseMipLevel ?? -1 };
+    },
+    createCommandEncoder() {
+      return {
+        beginRenderPass(desc) {
+          const targetMip = (desc.colorAttachments[0].view as { baseMipLevel: number })
+            .baseMipLevel;
+          let sourceMip = -1;
+          let vertices = 0;
+          return {
+            setPipeline() {},
+            setBindGroup(_index, group: { sourceMip: number }) {
+              sourceMip = group.sourceMip;
+            },
+            draw(count) {
+              vertices += count;
+            },
+            end() {
+              passes.push({ targetMip, sourceMip, vertices });
+            },
+          };
+        },
+        finish() {
+          return { kind: "cmd" };
+        },
+      };
+    },
+    queue: {
+      copyExternalImageToTexture(src, dst, size) {
+        if (options.failOnCopy !== undefined && copies.length === options.failOnCopy) {
+          throw new Error("GPU copy failed");
+        }
+        copies.push({
+          originY: src.origin[1],
+          dstOriginY: dst.origin[1],
+          premultipliedAlpha: dst.premultipliedAlpha,
+          width: size[0],
+          rows: size[1],
+        });
+      },
+      onSubmittedWorkDone() {
+        if (!options.manualWorkDone) return Promise.resolve();
+        return new Promise<void>((resolve) => {
+          workWaiters.push(resolve);
+        });
+      },
+      submit() {
+        submissions++;
+      },
+    },
+  };
+
+  return {
+    device,
+    textures,
+    copies,
+    shaderModules,
+    pipelines,
+    passes,
+    workWaiters,
+    get submissions() {
+      return submissions;
+    },
+  };
+}
+
+describe("gpu-textures", () => {
+  test("computes mip counts and 2 MiB horizontal strip slices", () => {
+    expect(UPLOAD_STRIP_BYTES).toBe(2 * 1024 * 1024);
+    expect(mipLevelsOf(1, 1)).toBe(1);
+    expect(mipLevelsOf(2048, 2048)).toBe(12);
+    expect(mipLevelsOf(4096, 512)).toBe(13);
+
+    // 2048px RGBA row = 8192 bytes -> 256 rows per 2 MiB strip.
+    expect(uploadStrips(2048 * 4, 600)).toEqual([
+      { y: 0, rows: 256 },
+      { y: 256, rows: 256 },
+      { y: 512, rows: 88 },
+    ]);
+    // Oversized single rows still make forward progress one row at a time.
+    expect(uploadStrips(UPLOAD_STRIP_BYTES + 4096, 2)).toEqual([
+      { y: 0, rows: 1 },
+      { y: 1, rows: 1 },
+    ]);
+  });
+
+  test("streams 2 MiB strips sequentially, closes ImageBitmaps once, and renders WGSL mipmaps", async () => {
+    const gpu = fakeGpuDevice({ manualWorkDone: true });
+    const uploader = createGpuTextures(gpu.device);
+    const bitmap = fakeBitmap(2048, 600);
+
+    const pending = uploader.upload(bitmap, {
+      srgb: true,
+      premultiplied: false,
+      mipmaps: true,
+      label: "BodyAtlas",
+    });
+
+    await Promise.resolve();
+    expect(gpu.copies).toEqual([
+      { originY: 0, dstOriginY: 0, premultipliedAlpha: false, width: 2048, rows: 256 },
+    ]);
+    expect(bitmap.closed).toBe(0);
+
+    gpu.workWaiters.shift()!();
+    await Promise.resolve();
+    expect(gpu.copies).toHaveLength(2);
+    expect(gpu.copies[1]).toEqual({
+      originY: 256,
+      dstOriginY: 256,
+      premultipliedAlpha: false,
+      width: 2048,
+      rows: 256,
+    });
+    expect(bitmap.closed).toBe(0);
+
+    gpu.workWaiters.shift()!();
+    await Promise.resolve();
+    expect(gpu.copies).toHaveLength(3);
+    expect(gpu.copies[2]).toEqual({
+      originY: 512,
+      dstOriginY: 512,
+      premultipliedAlpha: false,
+      width: 2048,
+      rows: 88,
+    });
+    expect(bitmap.closed).toBe(0);
+
+    gpu.workWaiters.shift()!();
+    const tex = await pending;
+    expect(bitmap.closed).toBe(1);
+    closeBitmapOnce(bitmap);
+    expect(bitmap.closed).toBe(1);
+
+    expect(tex).toMatchObject({
+      width: 2048,
+      height: 600,
+      format: "rgba8unorm-srgb",
+      mipLevelCount: 12,
+      label: "BodyAtlas",
+    });
+    expect(gpu.shaderModules).toHaveLength(1);
+    expect(gpu.shaderModules[0]).toContain("textureSample");
+    expect(gpu.pipelines).toEqual(["rgba8unorm-srgb"]);
+    expect(gpu.passes).toEqual(
+      Array.from({ length: 11 }, (_, i) => ({
+        targetMip: i + 1,
+        sourceMip: i,
+        vertices: 3,
+      })),
+    );
+    expect(gpu.submissions).toBe(1);
+
+    // Reuses the sRGB mip pipeline on subsequent uploads and destroys failed uploads cleanly.
+    const failing = fakeGpuDevice({ failOnCopy: 1 });
+    const failUploader = createGpuTextures(failing.device);
+    const badBitmap = fakeBitmap(2048, 400);
+    await expect(
+      failUploader.upload(badBitmap, { srgb: false, premultiplied: true, mipmaps: false }),
+    ).rejects.toThrow("GPU copy failed");
+    expect(failing.textures[0]?.destroyed).toBe(true);
+    expect(badBitmap.closed).toBe(1);
+  });
+
+  test("deduplicates shared scene texture sources, preserves per-slot transforms, and releases GPU textures", async () => {
+    const gpu = fakeGpuDevice();
+    const uploader = createGpuTextures(gpu.device);
+    const sharedBitmap = fakeBitmap(1024, 1024);
+
+    const base = new Texture(sharedBitmap);
+    base.flipY = false;
+    base.colorSpace = SRGBColorSpace;
+    base.generateMipmaps = true;
+
+    const slotA = base.clone();
+    slotA.wrapS = RepeatWrapping;
+    slotA.offset.set(0.25, 0.5);
+
+    const slotB = base.clone();
+    slotB.repeat.set(2, 3);
+
+    // Same decoded ImageBitmap sampled in linear space (e.g. packed roughness) uploads a second
+    // rgba8unorm texture and closes the bitmap only after the final pass.
+    const linearSlot = base.clone();
+    linearSlot.colorSpace = NoColorSpace;
+    linearSlot.generateMipmaps = false;
+
+    const mat1 = new MeshStandardMaterial({ map: slotA, roughnessMap: linearSlot });
+    const mat2 = new MeshBasicMaterial({ map: slotB });
+    const geom = new BoxGeometry(1, 1, 1);
+    const root = new Group();
+    root.add(new Mesh(geom, mat1), new Mesh(geom, mat2));
+
+    await adoptSceneTextures(uploader, root);
+
+    expect(gpu.textures).toHaveLength(2);
+    expect(gpu.textures.map((t) => [t.format, t.mipLevelCount])).toEqual([
+      ["rgba8unorm-srgb", 11],
+      ["rgba8unorm", 1],
+    ]);
+    expect(sharedBitmap.closed).toBe(1);
+
+    const adoptedA = mat1.map as unknown as UploadedTexture;
+    const adoptedB = mat2.map as unknown as UploadedTexture;
+    const adoptedLinear = mat1.roughnessMap as unknown as UploadedTexture;
+    expect(adoptedA).toBeInstanceOf(UploadedTexture);
+    expect(adoptedB).toBeInstanceOf(UploadedTexture);
+    expect(adoptedA).not.toBe(adoptedB);
+    expect(adoptedA.isExternalTexture).toBe(true);
+    expect(adoptedA.sourceTexture).toBe(adoptedB.sourceTexture);
+    expect(adoptedLinear.sourceTexture).not.toBe(adoptedA.sourceTexture);
+    expect(adoptedA.wrapS).toBe(RepeatWrapping);
+    expect([adoptedA.offset.x, adoptedA.offset.y]).toEqual([0.25, 0.5]);
+    expect([adoptedB.repeat.x, adoptedB.repeat.y]).toEqual([2, 3]);
+
+    expect(isWebGPUBackend({ backend: { isWebGPUBackend: true } })).toBe(true);
+    expect(isWebGPUBackend({ backend: {} })).toBe(false);
+    expect(gpuDeviceOf({ backend: { isWebGPUBackend: true, device: gpu.device } })).toBe(
+      gpu.device,
+    );
+    expect(gpuDeviceOf({ backend: {} })).toBeNull();
+
+    releaseSceneTextures(root);
+    expect(gpu.textures.slice(0, 2).every((t) => t.destroyed)).toBe(true);
+    const submissionsAfterRelease = gpu.submissions;
+    releaseSceneTextures(root);
+    expect(gpu.submissions).toBe(submissionsAfterRelease);
+    geom.dispose();
+    mat1.dispose();
+    mat2.dispose();
   });
 });

@@ -22,11 +22,13 @@ export {
   type LoadAvatarModelOptions,
   loadAvatarModel,
   loadVrmModel,
+  terminateCanvasWorker,
 } from "./load.ts";
 export {
   AvatarError,
   type AvatarErrorCode,
   type AvatarModel,
+  type CanvasSurface,
   CHARACTER_MODEL_KINDS,
   type CharacterModelKind,
   GESTURES,
@@ -42,6 +44,7 @@ export {
   type ResolvedSetup,
   resolveSetup,
   type SetupOverrides,
+  type ViewportSize,
 } from "./model.ts";
 export {
   DEFAULT_MOOD_EXPRESSIONS,

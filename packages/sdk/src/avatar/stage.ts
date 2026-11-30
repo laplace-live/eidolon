@@ -14,9 +14,11 @@ import {
   moodSettings,
   type ParameterHold,
   type ResolvedSetup,
+  type ViewportSize,
 } from "./model.ts";
 import { type AvatarStageMotion, AWAY } from "./motions.ts";
 import type { MouthSource } from "./mouth.ts";
+import { terminateCanvasWorker } from "./worker-client.ts";
 
 /** Animation frames, which tests replace with a clock of their own. */
 export interface FrameClock {
@@ -148,7 +150,10 @@ export class AvatarStage {
   #hidden = false;
   #offscreen = false;
   #disposed = false;
+  #viewport: ViewportSize | null = null;
+  #observedClient: ViewportSize | null = null;
   readonly #observer: IntersectionObserver | null = null;
+  readonly #resizeObserver: ResizeObserver | null = null;
 
   constructor(canvas: HTMLCanvasElement, o: AvatarStageOptions = {}) {
     this.#canvas = canvas;
@@ -183,6 +188,20 @@ export class AvatarStage {
         this.#reschedule();
       });
       this.#observer.observe(canvas);
+    }
+    if (typeof ResizeObserver !== "undefined") {
+      this.#resizeObserver = new ResizeObserver((entries) => {
+        const entry = entries.at(-1);
+        if (entry === undefined) return;
+        const { width, height } = entry.contentRect;
+        this.#viewport = width > 0 && height > 0 ? { width, height } : null;
+        this.#observedClient = {
+          width: this.#canvas.clientWidth,
+          height: this.#canvas.clientHeight,
+        };
+        this.#model?.setViewport?.(width, height);
+      });
+      this.#resizeObserver.observe(canvas);
     }
   }
 
@@ -222,6 +241,14 @@ export class AvatarStage {
       outfit: was.outfit && same,
       look: null,
     };
+    if (!same) {
+      if (this.#viewport !== null) {
+        model.setViewport?.(this.#viewport.width, this.#viewport.height);
+      } else if (this.#observedClient !== null) {
+        model.setViewport?.(0, 0);
+      }
+      model.onTrap?.((error) => this.#fail(model, error));
+    }
     this.#reschedule();
   }
 
@@ -262,6 +289,20 @@ export class AvatarStage {
     this.#asked = name;
   }
 
+  /** Hits a model area under a point of the page, resolving asynchronously for worker models. */
+  async hitTest(clientX: number, clientY: number): Promise<string | null> {
+    if (this.#disposed || this.#model === null) return null;
+    const model = this.#model;
+    try {
+      this.#syncViewport(model);
+      const area = await model.hitTest(clientX, clientY);
+      return this.#model === model && !this.#disposed ? area : null;
+    } catch (error) {
+      this.#fail(model, error);
+      return null;
+    }
+  }
+
   /** The drawn alpha, 0..1, under a point of the page after the next draw; 0 without a model. */
   alphaAt(clientX: number, clientY: number): Promise<number> {
     if (this.#disposed || this.#model === null) return Promise.resolve(0);
@@ -290,8 +331,10 @@ export class AvatarStage {
       document.removeEventListener("visibilitychange", this.#onVisibility);
     }
     this.#observer?.disconnect();
+    this.#resizeObserver?.disconnect();
     this.gaze("direction");
     this.#drop();
+    terminateCanvasWorker(this.#canvas);
   }
 
   readonly #onVisibility = (): void => {
@@ -350,9 +393,15 @@ export class AvatarStage {
         model.advance?.(this.#offset);
         if (this.#setup !== null) this.#gestures(model, this.#setup);
       }
+      this.#syncViewport(model);
       model.draw(this.#pixelRatio(), this.#view(model));
       // The drawing buffer is cleared once the page composites the frame, so it is read now.
-      for (const read of reads) read.done(model.alphaAt(read.x, read.y));
+      for (const read of reads) {
+        Promise.resolve(model.alphaAt(read.x, read.y)).then(
+          (alpha) => read.done(this.#model === model && !this.#disposed ? alpha : 0),
+          () => read.done(0),
+        );
+      }
     } catch (error) {
       for (const read of reads) read.done(0);
       this.#fail(model, error);
@@ -375,12 +424,24 @@ export class AvatarStage {
     return Math.min(ratio, this.#maxPixelRatio);
   }
 
+  #syncViewport(model: AvatarModel): void {
+    // ResizeObserver runs after window resize and rAF in the same rendering turn, so refresh
+    // #viewport immediately when canvas client dimensions already changed.
+    if (this.#observedClient === null) return;
+    const cw = this.#canvas.clientWidth;
+    const ch = this.#canvas.clientHeight;
+    if (cw === this.#observedClient.width && ch === this.#observedClient.height) return;
+    this.#observedClient = { width: cw, height: ch };
+    this.#viewport = cw > 0 && ch > 0 ? { width: cw, height: ch } : null;
+    model.setViewport?.(cw, ch);
+  }
+
   #view(model: AvatarModel) {
     const { width, height } = model.inventory.canvas;
     return viewFor(
       this.#box ?? { x: 0, y: 0, width, height },
       { width, height },
-      { width: this.#canvas.clientWidth, height: this.#canvas.clientHeight },
+      this.#viewport ?? { width: this.#canvas.clientWidth, height: this.#canvas.clientHeight },
     );
   }
 
