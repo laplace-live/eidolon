@@ -434,11 +434,12 @@ parameters within their ranges and parts the rig has, each named once.
   `NoToneMapping`, key `DirectionalLight` at intensity `π` for MToon's `1/π` Lambert scale) using a
   30° `PerspectiveCamera` with `setViewOffset` mapped onto the 2048² virtual canvas so `bustBox`,
   `companionBox`, `panBox` and `zoomBox` behave identically to 2D rigs. Embedded GLB textures are
-  decoded directly from their `bufferView`s via `createImageBitmap` without `blob:` URLs (which
-  `connect-src 'self'` blocks); on WebGPU, `vrm/gpu-textures.ts` makes each texture at once and
-  uploads its pixels in ≤2 MiB strips via `device.queue.copyExternalImageToTexture`, 16 strips in
-  flight across textures (`UPLOAD_WINDOW`, 32 MiB of staging), closing each `ImageBitmap` once its
-  strips land, while `renderer.compileAsync` compiles the shaders against those textures.
+  decoded directly from their `bufferView`s via `createImageBitmap`, never through the `blob:` URLs
+  GLTFLoader would `fetch` (which `connect-src 'self'` blocks); on WebGPU, `vrm/gpu-textures.ts`
+  makes each texture at once and uploads its pixels in ≤2 MiB strips via
+  `device.queue.copyExternalImageToTexture`, 16 strips in flight across textures (`UPLOAD_WINDOW`,
+  32 MiB of staging), closing each `ImageBitmap` once its strips land, while
+  `renderer.compileAsync` compiles the shaders against those textures.
   `LAPLACE_outfit` part fades use a dithered TSL `maskNode` so MToon depth sorting stays intact,
   alongside VRM 0.x rotation (`VRMUtils.rotateVRM0`), combined skeletons
   (`VRMUtils.combineSkeletons`), hoisted per-primitive UniVRM morph names, `VRMExpression` outfit
@@ -791,13 +792,14 @@ For VRM, on 2026-11-30, in a hidden Electron 45.5.0 window on an Apple silicon M
 Metal), with a 110 MB VRM (129 skinned meshes, 773,825 vertices, 57 textures, 966 upload strips)
 drawn in its worker at 800×1000:
 
-- **Loading** took 1.39 s, about 0.35 s of it parsing and decoding; its textures' strips then took
-  0.7 s one at a time, and the shader compile 0.3 s more (5.4 s with a cold shader cache). With 16
-  strips in flight they take 0.4 s, alongside the compile, and the load 0.83–0.90 s.
-- **A frame:** her update and draw took the worker 2.6 ms of CPU and her bounds 2.5 ms more, so a
-  frame's round trip from the main thread fell from 5.4 to 3.0 ms once bounds were measured only
-  after a read.
-- **An alpha read** drew her again into the 1×1 target: 3.5 ms to come back, and 220 ms (440 ms
-  cold) for the first, which compiled that target's pipelines while her frames waited. Copying the
-  canvas pixel takes 2.2 ms, 2 ms the first time, and a frame with a read fell from 11.1 to 3.1 ms
-  now that `frameDone` doesn't wait for it.
+- **Loading** took 1.39 s before strips overlapped, about 0.35 s of it parsing and decoding; the
+  textures' strips then took 0.7 s one at a time, and the shader compile 0.3 s more (5.4 s with a
+  cold shader cache). With 16 strips in flight they take 0.4 s, alongside the compile, and the
+  load 0.83–0.90 s.
+- **A frame:** her update and draw take the worker 2.6 ms of CPU, and her bounds took 2.5 ms more
+  each frame until they were measured only after a read; a frame's round trip from the main thread
+  fell from 5.4 to 3.0 ms.
+- **An alpha read** on WebGPU used to draw her again into a 1×1 target: 3.5 ms to come back, and
+  220 ms (440 ms cold) for the first, which compiled that target's pipelines while her frames
+  waited. Copying the canvas pixel (`readCanvasAlpha`) takes 2.2 ms, 2 ms the first time, and a
+  frame with a read fell from 11.1 to 3.1 ms now that `frameDone` doesn't wait for it.
