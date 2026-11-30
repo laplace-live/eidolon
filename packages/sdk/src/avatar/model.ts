@@ -144,7 +144,10 @@ export interface AvatarModel {
    * the next call is let go.
    */
   hold(holds: readonly ParameterHold[]): void;
-  /** A hit area's bounds, or with none every mesh drawn, at the last update; null for nothing. */
+  /**
+   * A hit area's bounds, or with none every mesh drawn, at the last update; null for nothing. A
+   * worker model's are its worker's last snapshot, which a read asks the next frame to refresh.
+   */
   bounds(area?: string | null): Bounds | null;
   /** Sets the CSS viewport size the model draws at, overriding the canvas's own layout box while set. */
   setViewport?(width: number, height: number): void;

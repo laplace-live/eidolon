@@ -414,7 +414,12 @@ parameters within their ranges and parts the rig has, each named once.
   canvas reuses its worker, and `AvatarStage.dispose()` calls `terminateCanvasWorker` to terminate
   it cleanly. On the main thread, the worker proxy coalesces each frame's expressions, clip
   commands, outfit, parameter holds, gaze, mouth, step, view, CSS viewport size and queued alpha
-  reads into a single `frame` message, keeping at most one frame in flight. `loadPsd2liveModel` and
+  reads into a single `frame` message, keeping at most one frame in flight. The worker answers a
+  frame (`frameDone`) as soon as it is drawn and sends its alpha reads back in an `alphas` message
+  once the GPU returns them, so the next frame needn't wait; reads are numbered per worker, so a
+  swapped-out model's late ones answer nothing. `bounds()` returns the worker's last snapshot (the
+  load's, at first), and a read asks the next frame for a fresh one: on a 110 MB VRM they cost the
+  worker about as much as the draw, so it doesn't measure them every frame. `loadPsd2liveModel` and
   `loadVrmModel` accept `CanvasSurface` (`HTMLCanvasElement | OffscreenCanvas`) directly for worker
   and in-thread callers alike, using `setViewport(width, height)` when the surface has no DOM layout
   box.
@@ -430,13 +435,14 @@ parameters within their ranges and parts the rig has, each named once.
   30° `PerspectiveCamera` with `setViewOffset` mapped onto the 2048² virtual canvas so `bustBox`,
   `companionBox`, `panBox` and `zoomBox` behave identically to 2D rigs. Embedded GLB textures are
   decoded directly from their `bufferView`s via `createImageBitmap` without `blob:` URLs (which
-  `connect-src 'self'` blocks); on WebGPU, `vrm/gpu-textures.ts` uploads them in ≤2 MiB strip chunks
-  via `device.queue.copyExternalImageToTexture` and closes each `ImageBitmap` immediately, and
-  `renderer.compileAsync` warms shaders up at load. `LAPLACE_outfit` part fades use a dithered TSL
-  `maskNode` so MToon depth sorting stays intact, alongside VRM 0.x rotation
-  (`VRMUtils.rotateVRM0`), combined skeletons (`VRMUtils.combineSkeletons`), hoisted per-primitive
-  UniVRM morph names, `VRMExpression` outfit binds, A-pose arms with relaxed fingers, and ~60 Hz
-  world-space spring bones.
+  `connect-src 'self'` blocks); on WebGPU, `vrm/gpu-textures.ts` makes each texture at once and
+  uploads its pixels in ≤2 MiB strips via `device.queue.copyExternalImageToTexture`, 16 strips in
+  flight across textures (`UPLOAD_WINDOW`, 32 MiB of staging), closing each `ImageBitmap` once its
+  strips land, while `renderer.compileAsync` compiles the shaders against those textures.
+  `LAPLACE_outfit` part fades use a dithered TSL `maskNode` so MToon depth sorting stays intact,
+  alongside VRM 0.x rotation (`VRMUtils.rotateVRM0`), combined skeletons
+  (`VRMUtils.combineSkeletons`), hoisted per-primitive UniVRM morph names, `VRMExpression` outfit
+  binds, A-pose arms with relaxed fingers, and ~60 Hz world-space spring bones.
 - **The drawing buffer** follows the canvas's CSS size times the device pixel ratio, capped at
   `maxPixelRatio` (2), and is resized as a draw finds it changed. `fps` caps the frame rate (0, the
   default, draws every animation frame), and a frame steps her by at most 0.1 s, so a stalled tab
@@ -448,8 +454,11 @@ parameters within their ranges and parts the rig has, each named once.
   Promise<string | null>`), and `stage.alphaAt(clientX, clientY)` resolves
   (`Promise<number>`) to the drawn alpha there after the next draw (`AvatarModel.alphaAt` returns
   `number | Promise<number>`). PSD2Live reads 1×1 `readPixels` right after drawing before the buffer
-  clears; VRM renders into a lazy 1×1 `RenderTarget` with `setViewOffset` (preserving the canvas
-  pixel's dither offset) and reads it back via `renderer.readRenderTargetPixelsAsync`.
+  clears. VRM on WebGPU copies the pixel out of the canvas texture it just drew (`readCanvasAlpha`:
+  a 1×1 `copyTextureToBuffer`, then `mapAsync`), drawing nothing twice; on WebGL 2 it draws that
+  pixel again into a lazy 1×1 `RenderTarget` with `setViewOffset` (keeping the canvas pixel's
+  dither offset) and reads it back via `renderer.readRenderTargetPixelsAsync`. Each starts its read
+  before `alphaAt` returns, so the next frame's draw can't change it.
 - **Errors** are `AvatarError`s: `runtime` (the runtime, worker or `OffscreenCanvas` wasn't
   available or didn't compile, as under a CSP without `'wasm-unsafe-eval'`), `rig` (the file isn't a
   rig it reads, or a texture didn't decode), `webgl` (no WebGL / WebGPU, or a shader that didn't
@@ -675,11 +684,13 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
     `LAPLACE_outfit` dithered `maskNode` fades and morph binds, `MToonNodeMaterial` material color
     and UV transform expression binds, `overrideMouth` unblocking, glTF clip layers, head gestures,
     spring-bone exclusion on `HitAreaHead`, raycast `hitTest` over hidden and faded outfit parts,
-    and 2 MiB strip-chunked WebGPU texture uploads and WGSL mipmaps.
+    2 MiB strip-chunked WebGPU texture uploads in a window shared across textures, WGSL mipmaps,
+    shaders compiling while textures copy in, and alpha reads copied from the canvas texture.
   - `avatar-worker.test.ts` drives `loadAvatarModel`, `AvatarStage`, and `worker-entry.ts` end to
     end on Node: magic-header precheck, non-detaching buffer copies, single-packet frame +
-    `alphaAt` and backpressure coalescing, worker `hitTest`, context loss and trap reporting, and
-    worker reuse and serialized loads across swaps.
+    `alphaAt` and backpressure coalescing, bounds measured only for the frame after a read, alpha
+    reads answered after `frameDone` and numbered per worker, worker `hitTest`, context loss and
+    trap reporting, and worker reuse and serialized loads across swaps.
   - `avatar-moods.test.ts` also resolves a model's mood parameters, VRM expression fallbacks, and
     look.
   - `parity.test.ts` holds `inspectPsd2liveRig`'s and `inspectVrm`'s inventories, `VRM_RUNTIME`, and
@@ -775,3 +786,18 @@ On a call, on 2026-11-23, in the free browser smoke on Playwright's headless she
 Testing 159, its WebGL on SwiftShader) on the same Mac: from **Call** to the test rig's stage ready,
 while the call connected, the longest main-thread task took 137–142 ms in four runs of six, and
 none passed 50 ms in the other two ([the video call](web-app.md#the-browser-smoke-test)).
+
+For VRM, on 2026-11-30, in a hidden Electron 45.5.0 window on an Apple silicon Mac (WebGPU on
+Metal), with a 110 MB VRM (129 skinned meshes, 773,825 vertices, 57 textures, 966 upload strips)
+drawn in its worker at 800×1000:
+
+- **Loading** took 1.39 s, about 0.35 s of it parsing and decoding; its textures' strips then took
+  0.7 s one at a time, and the shader compile 0.3 s more (5.4 s with a cold shader cache). With 16
+  strips in flight they take 0.4 s, alongside the compile, and the load 0.83–0.90 s.
+- **A frame:** her update and draw took the worker 2.6 ms of CPU and her bounds 2.5 ms more, so a
+  frame's round trip from the main thread fell from 5.4 to 3.0 ms once bounds were measured only
+  after a read.
+- **An alpha read** drew her again into the 1×1 target: 3.5 ms to come back, and 220 ms (440 ms
+  cold) for the first, which compiled that target's pipelines while her frames waited. Copying the
+  canvas pixel takes 2.2 ms, 2 ms the first time, and a frame with a read fell from 11.1 to 3.1 ms
+  now that `frameDone` doesn't wait for it.

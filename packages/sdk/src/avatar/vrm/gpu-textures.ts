@@ -1,9 +1,15 @@
-// Uploads decoded VRM ImageBitmaps to WebGPU in 2 MiB horizontal strips, waiting on each strip so
-// Dawn reuses one staging buffer instead of mapping the full atlas, then closes the bitmap at once.
+// Uploads decoded VRM ImageBitmaps to WebGPU in 2 MiB horizontal strips, a window of them in flight
+// so Dawn recycles staging buffers instead of mapping whole atlases, and closes each bitmap once its
+// strips land. Also reads one pixel of a WebGPU canvas back.
 import { type Material, type Object3D, SRGBColorSpace, Texture } from "three";
 import { serialQueue } from "../serial.ts";
 
 export const UPLOAD_STRIP_BYTES = 2 * 1024 * 1024;
+/**
+ * Strips copying at once, across textures (32 MiB of staging). A 110 MB VRM's 966 strips took
+ * 0.7 s one at a time and 0.4 s with 16; 32 and 64 slowed the shader compile that runs alongside.
+ */
+export const UPLOAD_WINDOW = 16;
 
 type GpuPixelFormat = "rgba8unorm" | "rgba8unorm-srgb";
 
@@ -12,6 +18,9 @@ const COPY_DST = 0x02;
 const TEXTURE_BINDING = 0x04;
 const RENDER_ATTACHMENT = 0x10;
 const USAGE = TEXTURE_BINDING | COPY_SRC | COPY_DST | RENDER_ATTACHMENT;
+const BUFFER_MAP_READ = 0x01;
+const BUFFER_COPY_DST = 0x08;
+const MAP_READ = 0x01;
 
 export interface GpuTextureSpec {
   readonly srgb: boolean;
@@ -50,6 +59,7 @@ export interface GpuDeviceLike {
     fragment: { module: any; entryPoint: string; targets: [{ format: GpuPixelFormat }] };
   }): { getBindGroupLayout(index: number): any };
   createBindGroup(descriptor: { layout: any; entries: { binding: number; resource: any }[] }): any;
+  createBuffer(descriptor: { size: number; usage: number }): GpuBufferLike;
   createCommandEncoder(descriptor?: { label?: string }): {
     beginRenderPass(descriptor: {
       colorAttachments: [{ view: any; loadOp: "clear"; storeOp: "store" }];
@@ -59,6 +69,11 @@ export interface GpuDeviceLike {
       draw(vertexCount: number): void;
       end(): void;
     };
+    copyTextureToBuffer(
+      source: { texture: any; origin: { x: number; y: number } },
+      destination: { buffer: GpuBufferLike; bytesPerRow: number },
+      copySize: { width: number; height: number },
+    ): void;
     finish(): any;
   };
   readonly queue: {
@@ -77,8 +92,24 @@ export interface GpuDeviceLike {
   readonly lost?: Promise<{ readonly reason?: string }>;
 }
 
+export interface GpuBufferLike {
+  mapAsync(mode: number): Promise<void>;
+  getMappedRange(): ArrayBuffer;
+  destroy(): void;
+}
+
+/** A WebGPU canvas's context: its current texture is the frame drawn in this task. */
+export interface GpuCanvasContextLike {
+  getCurrentTexture(): any;
+}
+
 export interface GpuTextures {
-  upload(image: ImageBitmap, spec: GpuTextureSpec, keep?: boolean): Promise<GpuTextureLike>;
+  /** Makes `image`'s texture at once and copies its pixels in; `done` settles once they're in. */
+  upload(
+    image: ImageBitmap,
+    spec: GpuTextureSpec,
+    keep?: boolean,
+  ): { readonly texture: GpuTextureLike; readonly done: Promise<void> };
   release(textures: readonly GpuTextureLike[]): void;
 }
 
@@ -174,54 +205,61 @@ export function createGpuTextures(device: GpuDeviceLike): GpuTextures {
     device.queue.submit([encoder.finish()]);
   };
 
-  const inStrips = async (
-    rowBytes: number,
-    rowCount: number,
-    copy: (y: number, rows: number) => void,
-  ): Promise<void> => {
-    for (const { y, rows } of uploadStrips(rowBytes, rowCount)) {
-      copy(y, rows);
-      // Waiting per strip lets Dawn recycle the finished copy's staging buffer on the next strip.
-      await device.queue.onSubmittedWorkDone();
-    }
-  };
+  // Each strip's copy, until done: a strip waits for the oldest once the window is full.
+  const inFlight: Promise<unknown>[] = [];
 
-  const upload = async (
+  /** Queues the strips and their mips; resolves once queued, with the last strip's completion. */
+  const copyIn = async (
     image: ImageBitmap,
-    spec: GpuTextureSpec,
-    keep: boolean,
-  ): Promise<GpuTextureLike> => {
+    texture: GpuTextureLike,
+    format: GpuPixelFormat,
+    levels: number,
+    premultipliedAlpha: boolean,
+  ): Promise<{ readonly landed: Promise<unknown> }> => {
     const { width, height } = image;
-    const format: GpuPixelFormat = spec.srgb ? "rgba8unorm-srgb" : "rgba8unorm";
-    const levels = spec.mipmaps ? mipLevelsOf(width, height) : 1;
-    const texture = device.createTexture({
-      label: spec.label,
-      size: [width, height],
-      format,
-      mipLevelCount: levels,
-      usage: USAGE,
-    });
-    try {
-      await inStrips(width * 4, height, (y, rows) => {
-        device.queue.copyExternalImageToTexture(
-          { source: image, origin: [0, y] },
-          { texture, origin: [0, y], premultipliedAlpha: spec.premultiplied },
-          [width, rows],
-        );
-      });
-    } catch (error) {
-      texture.destroy();
-      throw error;
-    } finally {
-      if (!keep) closeBitmapOnce(image);
+    let landed: Promise<unknown> = Promise.resolve();
+    for (const { y, rows } of uploadStrips(width * 4, height)) {
+      if (inFlight.length >= UPLOAD_WINDOW) await inFlight.shift();
+      device.queue.copyExternalImageToTexture(
+        { source: image, origin: [0, y] },
+        { texture, origin: [0, y], premultipliedAlpha },
+        [width, rows],
+      );
+      landed = device.queue.onSubmittedWorkDone();
+      inFlight.push(landed);
     }
+    // The queue runs these passes after the strips they sample.
     if (levels > 1) generateMips(texture, format, levels);
-    return texture;
+    return { landed };
   };
 
+  // Textures queue their strips one after another, sharing the window.
   const oneAtATime = serialQueue();
   return {
-    upload: (image, spec, keep = false) => oneAtATime(() => upload(image, spec, keep)),
+    upload: (image, spec, keep = false) => {
+      const format: GpuPixelFormat = spec.srgb ? "rgba8unorm-srgb" : "rgba8unorm";
+      const levels = spec.mipmaps ? mipLevelsOf(image.width, image.height) : 1;
+      const texture = device.createTexture({
+        label: spec.label,
+        size: [image.width, image.height],
+        format,
+        mipLevelCount: levels,
+        usage: USAGE,
+      });
+      const done = oneAtATime(() => copyIn(image, texture, format, levels, spec.premultiplied))
+        .then(
+          ({ landed }) => landed,
+          (error: unknown) => {
+            texture.destroy();
+            throw error;
+          },
+        )
+        .finally(() => {
+          if (!keep) closeBitmapOnce(image);
+        })
+        .then(() => {});
+      return { texture, done };
+    },
     release: (textures) => {
       for (const texture of textures) texture.destroy();
       device.queue.submit([]);
@@ -333,6 +371,10 @@ const adopted = new WeakMap<
   { textures: Pick<GpuTextures, "release">; owned: readonly GpuTextureLike[] }
 >();
 
+/**
+ * Swaps every material slot sampling a decoded bitmap to its GPU texture before returning, so
+ * shaders can compile while the pixels copy in; resolves once they are in.
+ */
 export async function adoptSceneTextures(
   textures: Pick<GpuTextures, "upload" | "release">,
   root: Object3D,
@@ -367,22 +409,48 @@ export async function adoptSceneTextures(
   const lastUse = new Map<ImageBitmap, string>();
   for (const [id, { image }] of groups) lastUse.set(image, id);
   const owned: GpuTextureLike[] = [];
+  const copies: Promise<void>[] = [];
   const replaced = new Map<Texture, UploadedTexture>();
-  try {
-    for (const [id, { image, spec, members }] of groups) {
-      const gpu = await textures.upload(image, spec, lastUse.get(image) !== id);
-      owned.push(gpu);
-      for (const member of members) replaced.set(member, sampledLike(gpu, member));
-    }
-  } catch (error) {
-    textures.release(owned);
-    throw error;
+  for (const [id, { image, spec, members }] of groups) {
+    const { texture, done } = textures.upload(image, spec, lastUse.get(image) !== id);
+    owned.push(texture);
+    copies.push(done);
+    for (const member of members) replaced.set(member, sampledLike(texture, member));
   }
   for (const { material, key, texture } of slots) {
     const uploaded = replaced.get(texture);
     if (uploaded) Reflect.set(material, key, uploaded);
   }
+  // Disposing the scene releases them, even mid-copy.
   adopted.set(root, { textures, owned });
+  await Promise.all(copies);
+}
+
+/**
+ * The alpha, 0..1, of one pixel of a WebGPU canvas drawn in this task: its texture is swapped at the
+ * task's end, so the copy goes on the queue now and only the read waits.
+ */
+export async function readCanvasAlpha(
+  device: GpuDeviceLike,
+  context: GpuCanvasContextLike,
+  x: number,
+  y: number,
+): Promise<number> {
+  // A canvas is bgra8unorm or rgba8unorm, so alpha is each pixel's fourth byte.
+  const buffer = device.createBuffer({ size: 4, usage: BUFFER_MAP_READ | BUFFER_COPY_DST });
+  try {
+    const encoder = device.createCommandEncoder({ label: "eidolon alpha read" });
+    encoder.copyTextureToBuffer(
+      { texture: context.getCurrentTexture(), origin: { x, y } },
+      { buffer, bytesPerRow: 256 },
+      { width: 1, height: 1 },
+    );
+    device.queue.submit([encoder.finish()]);
+    await buffer.mapAsync(MAP_READ);
+    return (new Uint8Array(buffer.getMappedRange())[3] ?? 0) / 255;
+  } finally {
+    buffer.destroy();
+  }
 }
 
 export function releaseSceneTextures(root: Object3D): void {
