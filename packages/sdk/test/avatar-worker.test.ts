@@ -292,6 +292,7 @@ class FakeWorker extends EventTarget {
   readonly url: string;
   readonly options: WorkerOptions | undefined;
   readonly sent: MainToStageWorker[] = [];
+  readonly received: StageWorkerToMain[] = [];
   terminated = false;
   holdLoads = false;
   holdFrames = false;
@@ -333,6 +334,7 @@ class FakeWorker extends EventTarget {
 
   receiveFromEntry(msg: StageWorkerToMain): void {
     if (this.terminated) return;
+    this.received.push(msg);
     if (this.holdFrames && msg.type === "frameDone") {
       this.#heldToMain.push(msg);
       return;
@@ -631,6 +633,143 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
     stage.dispose();
     expect(worker.terminated).toBe(true);
     expect(worker.sent.at(-1)).toEqual({ type: "dispose" });
+  });
+
+  test("measures bounds in the worker only for the frame after a read, and keeps alpha ids per worker", async () => {
+    const clock = new FakeClock();
+    const canvas = new FakeDomCanvas();
+    const model = await loadAvatarModel(canvas as unknown as HTMLCanvasElement, PSD2LIVE_FIXTURE, {
+      runtime: wasmModule,
+      seed: 3,
+    });
+    const worker = FakeWorker.instances[0]!;
+    const frames = () =>
+      worker.sent.filter(
+        (m): m is Extract<MainToStageWorker, { type: "frame" }> => m.type === "frame",
+      );
+    const frameDones = () =>
+      worker.received.filter(
+        (m): m is Extract<StageWorkerToMain, { type: "frameDone" }> => m.type === "frameDone",
+      );
+    const stage = new AvatarStage(canvas as unknown as HTMLCanvasElement, { clock });
+    stage.show(model, resolveSetup(model.inventory));
+    clock.frame(0);
+    await settle(6);
+    clock.frame(16);
+    await settle(6);
+    expect(frames().map((f) => f.wantBounds)).toEqual([false, false]);
+    expect(frameDones()).toHaveLength(2);
+    expect(frameDones().every((m) => m.fullBounds === undefined && m.bounds === undefined)).toBe(
+      true,
+    );
+
+    // A read returns the last snapshot (the load's) and asks the next frame, only, for a fresh one.
+    expect(model.bounds(null)).not.toBeNull();
+    clock.frame(32);
+    await settle(6);
+    expect(frames().at(-1)?.wantBounds).toBe(true);
+    expect(frameDones().at(-1)).toMatchObject({
+      fullBounds: expect.objectContaining({ x0: expect.any(Number) }),
+      bounds: { HitAreaHead: expect.any(Object), HitAreaBody: expect.any(Object) },
+    });
+    clock.frame(48);
+    await settle(6);
+    expect(frames().at(-1)?.wantBounds).toBe(false);
+
+    const first = stage.alphaAt(300, 300);
+    clock.frame(64);
+    await first;
+    const firstId = frames().at(-1)?.alphaReads?.[0]?.id;
+    expect(firstId).toBeGreaterThan(0);
+
+    // A model swapped in on the same worker numbers its reads on from the last one, so a late
+    // read of the model before it can't answer one of its own.
+    stage.dispose();
+    const swappedCanvas = new FakeDomCanvas();
+    const before = await loadAvatarModel(
+      swappedCanvas as unknown as HTMLCanvasElement,
+      PSD2LIVE_FIXTURE,
+      { runtime: wasmModule, seed: 4 },
+    );
+    const swapWorker = FakeWorker.instances.at(-1)!;
+    const beforeRead = before.alphaAt(300, 300);
+    before.draw(1, { zoom: 1, x: 0, y: 0 });
+    await beforeRead;
+    const after = await loadAvatarModel(
+      swappedCanvas as unknown as HTMLCanvasElement,
+      PSD2LIVE_FIXTURE,
+      { runtime: wasmModule, seed: 5 },
+    );
+    expect(FakeWorker.instances.at(-1)).toBe(swapWorker);
+    const afterRead = after.alphaAt(300, 300);
+    swapWorker.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: "alphas", alphas: [{ id: 1, alpha: 0.5 }] } satisfies StageWorkerToMain,
+      }),
+    );
+    after.draw(1, { zoom: 1, x: 0, y: 0 });
+    expect(await afterRead).not.toBe(0.5);
+    const swapIds = swapWorker.sent.flatMap((m) =>
+      m.type === "frame" ? (m.alphaReads ?? []).map((r) => r.id) : [],
+    );
+    expect(swapIds).toEqual([1, 2]);
+    after.dispose();
+    terminateCanvasWorker(swappedCanvas as unknown as HTMLCanvasElement);
+  });
+
+  test("answers a frame before its alpha reads come back, so the next frame needn't wait", async () => {
+    const clock = new FakeClock();
+    const canvas = new FakeDomCanvas();
+    vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
+      this: WebGPURenderer,
+    ) {
+      Object.assign(this as unknown as Record<string, unknown>, {
+        _initialized: true,
+        backend: {},
+      });
+      return this;
+    });
+    vi.spyOn(WebGPURenderer.prototype, "setClearColor").mockImplementation(() => {});
+    vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
+    vi.spyOn(WebGPURenderer.prototype, "render").mockImplementation(() => {});
+    vi.spyOn(WebGPURenderer.prototype, "clear").mockImplementation(() => {});
+    vi.spyOn(WebGPURenderer.prototype, "getRenderTarget").mockReturnValue(null);
+    vi.spyOn(WebGPURenderer.prototype, "setRenderTarget").mockImplementation(() => {});
+    vi.spyOn(WebGPURenderer.prototype, "compileAsync").mockResolvedValue({} as never);
+    vi.spyOn(WebGPURenderer.prototype, "dispose").mockImplementation(async () => {});
+    const readbacks: ((data: Uint8Array) => void)[] = [];
+    vi.spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          readbacks.push(resolve as (data: Uint8Array) => void);
+        }),
+    );
+    const model = await loadAvatarModel(canvas as unknown as HTMLCanvasElement, VRM_FIXTURE, {
+      forceWebGL: true,
+      seed: 30,
+    });
+    const worker = FakeWorker.instances[0]!;
+    const stage = new AvatarStage(canvas as unknown as HTMLCanvasElement, { clock });
+    stage.show(model, resolveSetup(model.inventory));
+    let alpha: number | null = null;
+    void stage.alphaAt(300, 300).then((value) => {
+      alpha = value;
+    });
+    clock.frame(0);
+    await settle(6);
+    expect(readbacks).toHaveLength(1);
+    expect(worker.received.map((m) => m.type)).toEqual(["loaded", "frameDone"]);
+
+    clock.frame(16);
+    await settle(6);
+    expect(worker.sent.filter((m) => m.type === "frame")).toHaveLength(2);
+    expect(alpha).toBeNull();
+
+    readbacks[0]!(new Uint8Array([0, 0, 0, 255]));
+    await settle(6);
+    expect(alpha).toBe(1);
+    expect(worker.received.at(-1)).toEqual({ type: "alphas", alphas: [{ id: 1, alpha: 1 }] });
+    stage.dispose();
   });
 
   test("surfaces async worker context loss ('lost') and frame traps ('trap') through AvatarStage.onError", async () => {

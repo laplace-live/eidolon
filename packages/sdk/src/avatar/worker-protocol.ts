@@ -57,6 +57,8 @@ export type MainToStageWorker =
       readonly view: View;
       readonly viewport: ViewportSize;
       readonly alphaReads?: readonly StageAlphaRead[];
+      /** Whether frameDone carries fresh bounds: only once the main thread has read them. */
+      readonly wantBounds: boolean;
     }
   | {
       readonly type: "hitTest";
@@ -89,7 +91,11 @@ export type StageWorkerToMain =
       readonly frameId: number;
       readonly fullBounds?: Bounds | null;
       readonly bounds?: Readonly<Record<string, Bounds | null>>;
-      readonly alphas?: readonly StageAlpha[];
+    }
+  | {
+      /** A frame's alpha reads, once read back: after its frameDone, so the next frame needn't wait. */
+      readonly type: "alphas";
+      readonly alphas: readonly StageAlpha[];
     }
   | {
       readonly type: "hitResult";
