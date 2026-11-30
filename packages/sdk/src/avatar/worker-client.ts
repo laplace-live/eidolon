@@ -112,6 +112,9 @@ class WorkerAvatarModel implements AvatarModel {
   readonly #knownExpressions: ReadonlySet<string>;
   #fullBounds: Bounds | null;
   #bounds: Readonly<Record<string, Bounds | null>>;
+  // Bounds cost the worker about 2.5 ms a frame on a 110 MB VRM, as much as its draw, so it
+  // measures them only for a frame after a read.
+  #boundsWanted = false;
   #viewport: ViewportSize | null = null;
   #mutations: StagedMutations = emptyMutations();
   #mouth = 0;
@@ -122,7 +125,6 @@ class WorkerAvatarModel implements AvatarModel {
   #inFlightFrameId: number | null = null;
   #flushScheduled = false;
   #nextFrameId = 1;
-  #nextAlphaId = 1;
   #nextHitId = 1;
   readonly #alphaWaiters = new Map<number, (alpha: number) => void>();
   readonly #hitWaiters = new Map<number, (area: string | null) => void>();
@@ -201,8 +203,10 @@ class WorkerAvatarModel implements AvatarModel {
     this.#mutations.holds = [...holds];
   }
 
+  /** The worker's last snapshot; reading it asks the next frame for a fresh one. */
   bounds(area?: string | null): Bounds | null {
     if (this.#disposed) return null;
+    this.#boundsWanted = true;
     if (area === undefined || area === null) return this.#fullBounds;
     return Object.hasOwn(this.#bounds, area) ? (this.#bounds[area] ?? null) : null;
   }
@@ -243,7 +247,7 @@ class WorkerAvatarModel implements AvatarModel {
     if (this.#disposed || !this.#isActive()) return Promise.resolve(0);
     const local = this.#localPoint(clientX, clientY);
     if (local === null) return Promise.resolve(0);
-    const id = this.#nextAlphaId++;
+    const id = this.#host.nextAlphaId++;
     const { x, y } = local;
     if (this.#queuedFrame === null) {
       // If called outside a synchronous draw() turn, piggyback on a zero-step frame at the last view.
@@ -288,7 +292,6 @@ class WorkerAvatarModel implements AvatarModel {
     frameId: number,
     fullBounds: Bounds | null | undefined,
     bounds: Readonly<Record<string, Bounds | null>> | undefined,
-    alphas: readonly StageAlpha[] | undefined,
   ): void {
     if (this.#inFlightFrameId === frameId) {
       this.#inFlightFrameId = null;
@@ -297,17 +300,18 @@ class WorkerAvatarModel implements AvatarModel {
       if (fullBounds !== undefined) this.#fullBounds = fullBounds;
       if (bounds !== undefined) this.#bounds = bounds;
     }
-    if (alphas !== undefined) {
-      for (const { id, alpha } of alphas) {
-        const done = this.#alphaWaiters.get(id);
-        if (done !== undefined) {
-          this.#alphaWaiters.delete(id);
-          done(this.#disposed ? 0 : alpha);
-        }
-      }
-    }
     if (!this.#disposed && this.#inFlightFrameId === null && this.#queuedFrame !== null) {
       this.#scheduleFlush();
+    }
+  }
+
+  handleAlphas(alphas: readonly StageAlpha[]): void {
+    for (const { id, alpha } of alphas) {
+      const done = this.#alphaWaiters.get(id);
+      if (done !== undefined) {
+        this.#alphaWaiters.delete(id);
+        done(this.#disposed ? 0 : alpha);
+      }
     }
   }
 
@@ -408,6 +412,8 @@ class WorkerAvatarModel implements AvatarModel {
     this.#queuedFrame = null;
     const frameId = this.#nextFrameId++;
     this.#inFlightFrameId = frameId;
+    const wantBounds = this.#boundsWanted;
+    this.#boundsWanted = false;
     this.#host.post({
       type: "frame",
       frameId,
@@ -422,6 +428,7 @@ class WorkerAvatarModel implements AvatarModel {
       view: frame.view,
       viewport: frame.viewport,
       alphaReads: frame.alphaReads,
+      wantBounds,
     });
   }
 
@@ -439,6 +446,8 @@ class CanvasWorkerHost {
   readonly canvas: HTMLCanvasElement;
   readonly worker: Worker;
   nextId = 1;
+  // Per worker, not per model: a swapped-out model's late reads then match no newer waiter.
+  nextAlphaId = 1;
   activeLoadId = 0;
   activeModel: WorkerAvatarModel | null = null;
   hasWorkerModel = false;
@@ -591,7 +600,11 @@ class CanvasWorkerHost {
         break;
       }
       case "frameDone": {
-        this.activeModel?.handleFrameDone(msg.frameId, msg.fullBounds, msg.bounds, msg.alphas);
+        this.activeModel?.handleFrameDone(msg.frameId, msg.fullBounds, msg.bounds);
+        break;
+      }
+      case "alphas": {
+        this.activeModel?.handleAlphas(msg.alphas);
         break;
       }
       case "hitResult": {
