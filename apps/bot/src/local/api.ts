@@ -48,6 +48,10 @@ export const LOCAL_ROUTES = [
   "PUT /api/local/personas/:id/avatar",
   "DELETE /api/local/personas/:id/avatar",
   "GET /api/local/personas/:id/notification-avatar",
+  "GET /api/local/personas/:id/call-sound",
+  "GET /api/local/personas/:id/call-sound/file",
+  "PUT /api/local/personas/:id/call-sound/file",
+  "DELETE /api/local/personas/:id/call-sound/file",
   "GET /api/local/personas/:id/models",
   "POST /api/local/personas/:id/models",
   "PUT /api/local/personas/:id/models/:model/file",
@@ -754,6 +758,32 @@ export interface ReferencesResponse {
   readonly avatar: ReferenceImage | null;
 }
 
+/** The calling sounds the app bundles, as `call.sound` names them; the first is the default. */
+export const CALL_SOUNDS = [
+  "librem-5",
+  "ocean",
+  "classic",
+  "phobos",
+  "ringback",
+  "minimal",
+  "laplace",
+] as const;
+export type BundledCallSound = (typeof CALL_SOUNDS)[number];
+
+/** What her calls play while they ring: a bundled sound, her own file, or nothing. */
+export type CallSound = BundledCallSound | "own" | "none";
+
+/** The most a calling sound upload may be. */
+export const MAX_CALL_SOUND_BYTES = 5_000_000;
+
+/** GET personas/:id/call-sound. */
+export interface CallSoundState {
+  /** Her `call.sound` as it plays: the default for one unset, unknown, or `own` with no file. */
+  readonly sound: CallSound;
+  /** `call-sound.<ext>` at the root of her folder, the user's copy first. */
+  readonly file: ReferenceImage | null;
+}
+
 export const CHARACTER_MODEL_KINDS = ["psd2live", "vrm"] as const;
 export type CharacterModelKind = (typeof CHARACTER_MODEL_KINDS)[number];
 
@@ -1212,6 +1242,18 @@ export interface LocalApi {
     Raw<"image">,
     { readonly group?: string }
   >;
+  "GET /api/local/personas/:id/call-sound": Endpoint<undefined, CallSoundState>;
+  "GET /api/local/personas/:id/call-sound/file": Endpoint<undefined, Raw<"audio">>;
+  /**
+   * Her own calling sound, typed by its bytes, which `call.sound` then names; 413 past
+   * MAX_CALL_SOUND_BYTES, 415 for anything but MP3, AAC, M4A, Ogg, WAV, FLAC or WebM.
+   */
+  "PUT /api/local/personas/:id/call-sound/file": Endpoint<Raw<"audio">, CallSoundState>;
+  /**
+   * Removes her own file, and her persona.yaml's `call.sound: own` with it unless a template's
+   * file is left; 404 not-found without a file, 409 template-file for a template's.
+   */
+  "DELETE /api/local/personas/:id/call-sound/file": Endpoint<undefined, CallSoundState>;
   /**
    * Her character models, which live only in her folder in the data home. Every
    * personas/:id/models/:model route answers 400 bad-request for a malformed model id, which is

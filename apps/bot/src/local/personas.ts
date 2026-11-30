@@ -408,9 +408,18 @@ export const AVATAR_STEM = "avatar";
  * whose loose images imagegen takes for outfits to redraw in every selfie.
  */
 export function findAvatar(id: string): (ReferenceImage & { readonly path: string }) | null {
+  return findRootFile(id, AVATAR_STEM, IMAGE_EXTENSIONS);
+}
+
+/** `<stem><extension>` at the root of her folder, the user's first, by `extensions`' order. */
+export function findRootFile(
+  id: string,
+  stem: string,
+  extensions: readonly string[],
+): (ReferenceImage & { readonly path: string }) | null {
   for (const [root, source] of layers(id)) {
-    for (const extension of IMAGE_EXTENSIONS) {
-      const name = `${AVATAR_STEM}${extension}`;
+    for (const extension of extensions) {
+      const name = `${stem}${extension}`;
       const path = join(root, name);
       try {
         const stat = statSync(path);
@@ -552,7 +561,7 @@ const PNG: SniffedImage = { type: "image/png", extension: ".png", accepts: [".pn
 const JPEG: SniffedImage = { type: "image/jpeg", extension: ".jpg", accepts: [".jpg", ".jpeg"] };
 const WEBP: SniffedImage = { type: "image/webp", extension: ".webp", accepts: [".webp"] };
 
-const startsWith = (bytes: Uint8Array, prefix: readonly number[], at = 0): boolean =>
+export const startsWith = (bytes: Uint8Array, prefix: readonly number[], at = 0): boolean =>
   prefix.every((byte, i) => bytes[at + i] === byte);
 
 /** PNG, JPEG or WebP by magic bytes, whatever the name says; null for anything else. */

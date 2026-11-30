@@ -485,6 +485,7 @@ export type Group = (typeof GROUPS)[number];
 const GROUP_OF: Readonly<Record<string, Group>> = {
   local: "you",
   voice: "voice",
+  call: "voice",
   identity: "persona",
   prompt: "persona",
   chat: "persona",

@@ -38,6 +38,7 @@ import { toastError } from "@/lib/feedback";
 import { studioPath } from "@/lib/paths";
 import { OFF_PROVIDER, providerById, providerName, roleById } from "@/lib/providers";
 import { statusQuery } from "@/lib/query";
+import { CallSoundCard } from "./call-sound-card";
 import { CUE_MODEL, type CueClash, cueClash } from "./files";
 import { LoadError } from "./parts";
 import { personaQueries } from "./queries";
@@ -370,6 +371,7 @@ export function VoiceSection({ persona }: { readonly persona: PersonaSummary }) 
           <VoiceStylesCard persona={persona} provider={provider} account={account ?? null} />
         </>
       )}
+      <CallSoundCard persona={persona} />
     </>
   );
 }
