@@ -34,6 +34,7 @@ import {
 } from "./router.ts";
 import { accountsRoutes } from "./routes/accounts.ts";
 import { appearanceRoutes } from "./routes/appearance.ts";
+import { callSoundRoutes } from "./routes/call-sound.ts";
 import { chatRunner, chatsRoutes } from "./routes/chats.ts";
 import { credentialsRoutes } from "./routes/credentials.ts";
 import { followUpsRoutes } from "./routes/follow-ups.ts";
@@ -71,6 +72,7 @@ export function localRouteModules(
     ...accountsRoutes(app),
     ...personasRoutes(app),
     ...appearanceRoutes(app),
+    ...callSoundRoutes(app),
     ...voicesRoutes(app),
     ...jobsRoutes(app),
     ...memoriesRoutes(app),

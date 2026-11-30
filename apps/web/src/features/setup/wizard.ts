@@ -191,6 +191,7 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set([
   "auth",
   "avatar",
   "batches",
+  "call-sound",
   "chats",
   "check",
   "commands",

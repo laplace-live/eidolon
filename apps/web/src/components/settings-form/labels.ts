@@ -118,6 +118,7 @@ export const SETTING_TITLES: Readonly<Record<string, MessageDescriptor>> = {
   "chat.replyMode": msg`Reply Mode`,
   "chat.maxRounds": msg`Rounds per Reply`,
   "appearance.model": msg`Character Model`,
+  "call.sound": msg`Calling Sound`,
 };
 
 /** The line under a row, for the rows that have one. */

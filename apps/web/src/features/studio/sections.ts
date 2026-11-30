@@ -28,6 +28,7 @@ export const CARD_PATHS = {
   appearance: ["appearance.model"],
   // Fish's voice card's picker, or another provider's voice field.
   voice: ["voice.voiceId"],
+  callSound: ["call.sound"],
   voiceProvider: [["voice.provider", "voice.model"]],
   realtime: ["realtime.provider"],
   realtimeModel: [["realtime.model", "realtime.voice"]],
