@@ -100,6 +100,9 @@ export function isPermissionLevel(value: unknown): value is PermissionLevel {
 
 export type CutOff = "length" | "refusal";
 
+/** What set her line off besides the chat: a mod's server.js that planned the follow-up she told. */
+export type MessageSource = { readonly kind: "mod"; readonly name: string };
+
 interface EventBase {
   /** 1, 2, 3…: contiguous. */
   readonly seq: number;
@@ -122,6 +125,8 @@ export type ChatEvent =
       readonly interrupted?: boolean;
       /** Her provider stopped her short: at its token limit, or refusing. */
       readonly cutOff?: CutOff;
+      /** Only the local app writes it, on her line. */
+      readonly source?: MessageSource;
     })
   | (EventBase & {
       /** Recall she was given, at `position` in her view; hidden in the UI. */

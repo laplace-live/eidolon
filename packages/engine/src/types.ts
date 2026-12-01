@@ -5,6 +5,7 @@ import type {
   ChatEventDraft,
   ChatHeader,
   ChatStreamLine,
+  MessageSource,
   ParticipantId,
 } from "@eidolon/chat";
 import type {
@@ -74,6 +75,8 @@ export interface TurnRequest {
   readonly usage?: UsageScope;
   /** A prompt she answers, stored as a developer `context` block at her view's end. */
   readonly nudge?: string;
+  /** Stored on her message as its `source`. */
+  readonly source?: MessageSource;
   /** Offered after her own tools, in this turn alone; a realtime model's turn takes none. */
   readonly background?: BackgroundTools;
   /**

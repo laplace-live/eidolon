@@ -1,6 +1,6 @@
 ---
 name: ui-mod
-description: Write a mod for the Eidolon app on this computer, a main.js that every open window of the app runs and a server.js that the local server runs, which gives her text at each of her turns and tools she can call; add one someone shared on GitHub after reading it; or get one of the owner's ready to share. All go through `eidolon mod`, whose changes always ask the owner first. A mod adds a page of its own on the sidebar, a section at the foot of Home, CSS beyond the app's colors, or state that keeps going and that she feels, like a body clock or the weather. Use when asked to add something to the app or to her that a theme, the sidebar's layout or a skill can't do (theme and layout are the customize-ui skill's), to add or update a mod from a link, to share or publish one, to change or remove one, or to find out why one fails.
+description: Write a mod for the Eidolon app on this computer, a main.js that every open window of the app runs and a server.js that the local server runs, which gives her text at each of her turns and tools she can call, and has her speak up at a set time; add one someone shared on GitHub after reading it; or get one of the owner's ready to share. All go through `eidolon mod`, whose changes always ask the owner first. A mod adds a page of its own on the sidebar, a section at the foot of Home, CSS beyond the app's colors, state that keeps going and that she feels, like a body clock or the weather, or a reminder she says, like a timer's. Use when asked to add something to the app or to her that a theme, the sidebar's layout or a skill can't do (theme and layout are the customize-ui skill's), to add or update a mod from a link, to share or publish one, to change or remove one, or to find out why one fails.
 ---
 
 # Write a UI mod
@@ -83,6 +83,18 @@ plainly, so the owner can read it before they let it in.
    - `mod.store`: one JSON value (`get`, `set`, `subscribe`), at most 1 MiB, kept in
      `store.json`. main.js reads it with `app.useStore()` (a React hook) and `app.store`, and
      asks server.js with `await app.call("close", input)`, which runs `mod.action`'s function.
+   - `await mod.followUps.schedule({ chat, persona, at, note })` is the only way a mod has her
+     speak at a time: at `at` (ms since the epoch, 10 seconds to 30 days ahead) the persona comes to
+     chat `chat` and tells `note` in her own words, and the chat shows her line came from this mod.
+     Write `note` to her, in her language, at most 200 characters. It answers `{ id, ... }`, or
+     rejects saying why (too soon, 3 of this mod's for her there already, follow-ups off);
+     `mod.followUps.cancel(chat, id)` and `mod.followUps.pending(chat)` handle the mod's own. She
+     says it as a voice message only in a chat whose replies are voice: a page can make one with
+     `const { id } = await app.api("POST /api/local/chats", { body: { participants: [persona] } })`,
+     then `await app.api("PATCH /api/local/chats/:id", { params: { id }, body: { replyMode: "voice" } })`,
+     and keep `id` in the store to use again. A page plans one through an action of server.js; no
+     route speaks text, and a line a page sends with `POST /api/local/chats/:id/messages` is the
+     owner's, not a reminder.
    - It can read its own folder and reach the network; it can't write files, read anything else,
      run programs, or see the app's keys. `console.log` goes to Eidolon's log.
 4. **Install** it, naming the mod the way an `id` is named: a lone main.js, or the folder with

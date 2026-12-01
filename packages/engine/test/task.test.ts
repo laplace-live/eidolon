@@ -1,8 +1,12 @@
 // runTask beyond pi's loop: a transcript it resumes from, steering that skips a sequential batch,
 // spend, stall and approval pauses, retries, and an outcome the runtime decides.
+import "../../config/test/isolated-guard.ts";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { dataHome, installSettings, resetSettings } from "@eidolon/config";
 import { httpError, ProviderHttpError, type UsageRecord, usageRecord } from "@eidolon/providers";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { completeText, runTask, type TaskEntry, type TaskEvent } from "../src/task.ts";
 import {
   anthropicMind,
@@ -104,6 +108,47 @@ describe("runTask", () => {
     ]);
   });
 
+  test("a reply saying its next step while its todo list is open gets one notice first", async () => {
+    const todo = tool("todo", async (args) => result("Todo list", { details: args }), {
+      properties: { items: { type: "array" } },
+      openSteps: (details) =>
+        (details as { items: { text: string; status: string }[] }).items.flatMap((item) =>
+          item.status === "done" ? [] : [item.text],
+        ),
+    });
+    const items = [
+      { text: "Find the mods folder", status: "done" },
+      { text: "Write main.js", status: "in_progress" },
+      { text: "Install it", status: "pending" },
+    ];
+    const mind = new ScriptedMind([
+      calls([call("t1", "todo", { items })]),
+      says("Let me use `eidolon mod show` and look at the app's API."),
+      says("Stopped: main.js needs an API this app doesn't have."),
+    ]);
+    const request = taskRequest(mind, { tools: [todo] });
+    const { outcome } = await drain(request);
+    expect(outcome).toEqual({
+      status: "succeeded",
+      report: "Stopped: main.js needs an API this app doesn't have.",
+    });
+    expect(userLines(mind.requests[2]).at(-1)).toMatch(
+      /^Your todo list still has open steps: Write main\.js; Install it\. /,
+    );
+
+    // A restart that stored that reply and no more, as one while it waits on background work.
+    const store = new MemoryStore(
+      ...request.store.list.slice(
+        0,
+        request.store.list.findIndex((e) => e.type === "notice"),
+      ),
+    );
+    const resumed = new ScriptedMind([says("Installed it; the mod runs.")]);
+    const after = await drain(taskRequest(resumed, { store, tools: [todo] }));
+    expect(after.outcome).toEqual({ status: "succeeded", report: "Installed it; the mod runs." });
+    expect(store.types().slice(-4)).toEqual(["resume", "notice", "assistant", "end"]);
+  });
+
   test("starts on a store holding only its brief, and resumes on anything more", async () => {
     const started = taskRequest(new ScriptedMind([says("done")]));
     await drain(started);
@@ -177,6 +222,36 @@ describe("runTask", () => {
       { callId: "c2", content: "disk on fire", isError: true },
     ]);
     expect(outcome).toEqual({ status: "succeeded", report: "Recovered." });
+  });
+
+  test("hides each key the server holds that a result prints, the environment's and the files', stored and sent", async () => {
+    const token = "fake-deploy-token-0123456789";
+    const fromEnv = "fake-env-openrouter-key-0123";
+    const fromFile = "fake-file-openrouter-key-4567";
+    const credentials = join(dataHome(), "credentials.json");
+    mkdirSync(dataHome(), { recursive: true });
+    writeFileSync(credentials, JSON.stringify({ OPENROUTER_API_KEY: fromFile }));
+    vi.stubEnv("DEPLOY_TOKEN", token);
+    vi.stubEnv("OPENROUTER_API_KEY", fromEnv);
+    installSettings();
+    try {
+      // `ps eww <server pid>`, then `cat credentials.json`, whose key the environment's overrides.
+      const printed = tool("bash", async () =>
+        result(`DEPLOY_TOKEN=${token} OPENROUTER_API_KEY=${fromEnv}\n${fromFile}`),
+      );
+      const mind = new ScriptedMind([calls([call("c1", "bash")]), says("done")]);
+      const request = taskRequest(mind, { tools: [printed] });
+      await drain(request);
+      const hidden =
+        "DEPLOY_TOKEN=[REDACTED:DEPLOY_TOKEN] OPENROUTER_API_KEY=[REDACTED:OPENROUTER_API_KEY]\n" +
+        "[REDACTED:OPENROUTER_API_KEY]";
+      expect(storedResults(request.store)).toEqual([["c1", hidden]]);
+      expect(toolMessages(mind.requests[1])).toEqual([["c1", hidden]]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(credentials, { force: true });
+      resetSettings();
+    }
   });
 
   test("rebuilds results in the order of the calls, however they were stored", async () => {

@@ -445,6 +445,7 @@ class Turn {
         ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
         ...(interrupted ? { interrupted: true } : {}),
         ...(this.#cutOff !== undefined ? { cutOff: this.#cutOff } : {}),
+        ...(this.#request.source === undefined ? {} : { source: this.#request.source }),
       });
     }
     if (failure !== null) {
