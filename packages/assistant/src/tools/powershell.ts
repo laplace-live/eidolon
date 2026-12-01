@@ -33,18 +33,27 @@ const UTF8_OUTPUT_PREFIX =
 const WINDOWS_POWERSHELL_EXIT_SUFFIX =
   '\n;\nif ($?) { exit 0 }\nif (($LASTEXITCODE -eq 0) -and ("$($Error[0].FullyQualifiedErrorId)" -like "NativeCommandError*")) { exit 0 }\nexit 1';
 
+const USING = /^using\s+(?:namespace|module|assembly)\b/i;
+
 /**
  * Where `command`'s leading `using` statements end, with the comments and blank lines among them:
- * PowerShell takes them only ahead of every other statement, so the prefix goes after them.
+ * PowerShell takes them only ahead of every other statement, and the prefix must also come before
+ * the first other one, as its status is what the command's own last statement left.
  */
 function usingEnd(command: string): number {
   let end = 0;
   for (let at = 0; at < command.length; ) {
     const next = command.indexOf("\n", at);
     const lineEnd = next === -1 ? command.length : next + 1;
-    const line = command.slice(at, lineEnd).trim();
-    if (/^using\s+(?:namespace|module|assembly)\b/i.test(line)) end = lineEnd;
-    else if (line !== "" && !line.startsWith("#")) break;
+    const line = command.slice(at, lineEnd);
+    if (!line.trim().startsWith("#")) {
+      let from = at;
+      for (const statement of line.split(";")) {
+        if (statement.trim() !== "" && !USING.test(statement.trim())) return end;
+        from += statement.length + 1;
+        end = Math.min(from, lineEnd);
+      }
+    }
     at = lineEnd;
   }
   return end;
@@ -62,7 +71,7 @@ export function createLocalPowerShellOperations(): BashOperations {
           ? WINDOWS_POWERSHELL_EXIT_SUFFIX
           : "";
       const end = usingEnd(command);
-      // A `using` line may end in a statement of its own, which the prefix mustn't run into.
+      // A statement after the last `using` on its line starts the next line, after the prefix.
       const using =
         end > 0 && command[end - 1] !== "\n" ? `${command.slice(0, end)}\n` : command.slice(0, end);
       return createLocalShellOperations("PowerShell", () => config).exec(
