@@ -90,10 +90,11 @@ plainly, so the owner can read it before they let it in.
      rejects saying why (too soon, 3 of this mod's for her there already, follow-ups off);
      `mod.followUps.cancel(chat, id)` and `mod.followUps.pending(chat)` handle the mod's own. She
      says it as a voice message only in a chat whose replies are voice: a page can make one with
-     `app.api("POST /api/local/chats", { body: { participants: [persona] } })`, then
-     `app.api("PATCH /api/local/chats/" + id, { body: { replyMode: "voice" } })`. A page plans
-     one through an action of server.js; no route speaks text, and a line a page sends with
-     `POST /api/local/chats/:id/messages` is the owner's, not a reminder.
+     `const { id } = await app.api("POST /api/local/chats", { body: { participants: [persona] } })`,
+     then `await app.api("PATCH /api/local/chats/:id", { params: { id }, body: { replyMode: "voice" } })`,
+     and keep `id` in the store to use again. A page plans one through an action of server.js; no
+     route speaks text, and a line a page sends with `POST /api/local/chats/:id/messages` is the
+     owner's, not a reminder.
    - It can read its own folder and reach the network; it can't write files, read anything else,
      run programs, or see the app's keys. `console.log` goes to Eidolon's log.
 4. **Install** it, naming the mod the way an `id` is named: a lone main.js, or the folder with

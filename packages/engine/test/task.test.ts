@@ -131,6 +131,18 @@ describe("runTask", () => {
     expect(userLines(mind.requests[2]).at(-1)).toMatch(
       /^Your todo list still has open steps: Write main\.js; Install it\. /,
     );
+
+    // A restart that stored that reply and no more, as one while it waits on background work.
+    const store = new MemoryStore(
+      ...request.store.list.slice(
+        0,
+        request.store.list.findIndex((e) => e.type === "notice"),
+      ),
+    );
+    const resumed = new ScriptedMind([says("Installed it; the mod runs.")]);
+    const after = await drain(taskRequest(resumed, { store, tools: [todo] }));
+    expect(after.outcome).toEqual({ status: "succeeded", report: "Installed it; the mod runs." });
+    expect(store.types().slice(-4)).toEqual(["resume", "notice", "assistant", "end"]);
   });
 
   test("starts on a store holding only its brief, and resumes on anything more", async () => {
