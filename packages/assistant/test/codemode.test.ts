@@ -308,7 +308,8 @@ describe("a script's tools.* calls", () => {
   });
 });
 
-test("runs on this runtime as Node, and neither it nor a program it starts sees ELECTRON_RUN_AS_NODE", async () => {
+// CI's Windows jobs run this one by its name too: there the program it starts is cmd.exe.
+test("runs on this runtime as Node, and neither it nor a program it starts sees ELECTRON_RUN_AS_NODE, on Windows too", async () => {
   const folder = await tempFolder();
   const program =
     process.platform === "win32"

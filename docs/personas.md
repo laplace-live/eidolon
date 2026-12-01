@@ -431,8 +431,8 @@ task may read and write besides its own, where a task she starts runs without as
 bash on macOS and Linux, and on Windows in PowerShell, and in Git Bash too where it is installed,
 or Cygwin's or MSYS2's bash on PATH, each waiting for your OK on its card unless you allowed that
 exact command in its folder and shell for good, and scripts (codemode) on the app's own Node,
-each asking every time; off, no task starts either, and one already running goes on to its end or
-its timeout. `assistant.permissions` is
+which nothing allows for good; off, no task starts either, and one already running goes on to its
+end or its timeout. `assistant.permissions` is
 how much a task asks you, in a chat that picks no level of its own in its message box
 ([assistant.md](assistant.md#permission-levels)): `ask`, the default, asks about every folder
 outside yours, site, command and MCP call you haven't allowed; `auto` has

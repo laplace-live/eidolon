@@ -4668,8 +4668,8 @@ msgid "On"
 msgstr "On"
 
 #: src/components/settings-form/labels.ts
-msgid "On, a task may ask to run commands on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good. Off, no task starts one. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
-msgstr "On, a task may ask to run commands on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good. Off, no task starts one. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
+msgid "On, a task may ask to run commands and scripts on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good; nothing allows a script for good. Off, no task starts either. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
+msgstr "On, a task may ask to run commands and scripts on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good; nothing allows a script for good. Off, no task starts either. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
 
 #: src/features/settings/mods-card.tsx
 msgid "On, and failed in a window:"

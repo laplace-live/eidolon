@@ -4668,8 +4668,8 @@ msgid "On"
 msgstr "开"
 
 #: src/components/settings-form/labels.ts
-msgid "On, a task may ask to run commands on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good. Off, no task starts one. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
-msgstr "开启后，任务可以请求在这台电脑上运行命令，每条都要你在任务卡片上同意，除非你在它的文件夹里始终允许过这条命令。关闭后，任务不会再开始运行命令。在 Windows 上，命令在 PowerShell 里运行；装了 Git Bash，或者 PATH 中有 Cygwin 或 MSYS2 的 bash 时，也能在 bash 里运行。"
+msgid "On, a task may ask to run commands and scripts on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good; nothing allows a script for good. Off, no task starts either. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
+msgstr "开启后，任务可以请求在这台电脑上运行命令和脚本，每个都要你在任务卡片上同意，除非你在它的文件夹里始终允许过这条命令；脚本不能始终允许。关闭后，任务不会再开始运行命令或脚本。在 Windows 上，命令在 PowerShell 里运行；装了 Git Bash，或者 PATH 中有 Cygwin 或 MSYS2 的 bash 时，也能在 bash 里运行。"
 
 #: src/features/settings/mods-card.tsx
 msgid "On, and failed in a window:"
