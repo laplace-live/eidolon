@@ -34,7 +34,7 @@ describe("trustOf", () => {
 });
 
 describe("readTrustedFolders", () => {
-  test("a missing file is none; one that doesn't read is none, with why; a bad entry is dropped", async () => {
+  test("a missing file is none; a damaged one is none, with why; a bad entry is dropped", async () => {
     const dataHome = await tempFolder();
     expect(await readTrustedFolders(dataHome)).toEqual({ folders: [], problem: null });
     const path = trustedFoldersPath(dataHome);

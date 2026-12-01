@@ -1192,8 +1192,9 @@ tools.
   its own folder's `.agents/skills` once the owner trusts that folder on its card.
   - **Folder Trust**, below it (`trusted-folders-card.tsx`), lists the answers to tasks' trust
     questions, newest first ([assistant.md](assistant.md#trusted-folders)): each folder as it lay
-    on disk, **Trusted** or **Not Trusted**, and **Forget**, after which the next task there asks
-    again. It is read again on focus, since a card in another tab saves one.
+    on disk, **Trusted** or **Not Trusted**, and **Forget**, after which the next task there
+    follows the closest answer saved above it, or asks when there's none. It is read again on
+    focus, since a card in another tab saves one.
 - **Spend:** a task's requests are recorded with `source: "task"` and the task's id.
 
 ## Jobs

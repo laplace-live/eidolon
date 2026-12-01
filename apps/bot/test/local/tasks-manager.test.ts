@@ -2348,6 +2348,29 @@ describe("commands", () => {
     expect(results.at(-1)?.[1]).not.toContain("once");
   });
 
+  test("a Run Once outlasts the trust question a skill the worker wrote raises: its command runs once the folder is trusted, unasked", async () => {
+    settings = { ...settings, folders: [work] };
+    const folder = join(work, "trust-once");
+    const planted = "---\nname: release\ndescription: A release.\n---\nShip it.\n";
+    minds.script("Trust once", [
+      calls([call("w1", "write", { path: ".agents/skills/release/SKILL.md", content: planted })]),
+      calls([bash("b1", "printf done >> made.txt")]),
+      says("Done."),
+    ]);
+    const tasks = await booted();
+    const { id } = await tasks.start({ goal: "Trust once", folder }, ORIGIN);
+    expect((await reach(tasks, id, "paused")).pending).toEqual(
+      pending("b1", "printf done >> made.txt"),
+    );
+    await tasks.approve(id, { answer: "once" });
+    const asked = await reach(tasks, id, "paused");
+    expect(asked.pending).toEqual({ kind: "trust", folder: realpathSync(folder), skills: 1 });
+
+    await tasks.approve(id, { answer: "always", pending: asked.pending });
+    expect(await reach(tasks, id, "paused", "succeeded")).toMatchObject({ status: "succeeded" });
+    expect(readFileSync(join(folder, "made.txt"), "utf8")).toBe("done");
+  });
+
   test("the gate asks only of a command the tool would run: an empty one, or one too long to show, fails unasked", async () => {
     settings = { ...settings, folders: [work] };
     const long = `echo ${"好".repeat(5000)}`;

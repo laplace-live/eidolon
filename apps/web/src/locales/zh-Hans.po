@@ -8510,8 +8510,8 @@ msgid "Your {provider} voice or reference ID. Leave it empty to use the server's
 msgstr "你的 {provider} 声音或参考 ID。留空则使用服务端默认值。"
 
 #: src/features/settings/trusted-folders-card.tsx
-msgid "Your answers when a task's folder came with skills of its own, in its .agents/skills. A task in a folder you trust, or in a folder inside it, loads that folder's skills; one in a folder you don't trust leaves them out without asking. Forget an answer, and the next task there asks again."
-msgstr "任务的文件夹自带技能（在它的 .agents/skills 里）时你给出的答复。在你信任的文件夹或它里面的文件夹中，任务会加载那个文件夹的技能；在你不信任的文件夹中，任务会直接把它们排除在外，不再询问。忘记一个答复后，那里的下一个任务会再问。"
+msgid "Your answers when a task's folder came with skills of its own, in its .agents/skills. A task in a folder you trust, or in a folder inside it, loads that folder's skills; one in a folder you don't trust leaves them out without asking. Forget an answer, and the next task there follows the closest answer saved above it, or asks when there's none."
+msgstr "任务的文件夹自带技能（在它的 .agents/skills 里）时你给出的答复。在你信任的文件夹或它里面的文件夹中，任务会加载那个文件夹的技能；在你不信任的文件夹中，任务会直接把它们排除在外，不再询问。忘记一个答复后，那里的下一个任务会按它上层最近保存的答复处理；没有的话就会再问。"
 
 #: src/features/setup/keys-step.tsx
 msgid "Your API Keys"

@@ -105,8 +105,9 @@ export interface SkillCatalog {
   /** Found and on, but past 150 skills or 4,500 tokens. */
   readonly unlisted: readonly Skill[];
   /**
-   * The task folder's own skills that trusting it would list: those that win their name, are on
-   * and don't opt out of model use. 0 without a folder.
+   * The task folder's own skills that trusting it would list: those that win their name, are on,
+   * don't opt out of model use and fit in the catalog's budget after the other sources' skills,
+   * listed first. 0 without a folder.
    */
   readonly folderSkills: number;
   readonly problems: readonly SkillProblem[];
@@ -467,6 +468,19 @@ const CATALOG_ORDER: Readonly<Record<SkillSource, number>> = {
   folder: 3,
 };
 
+/** The first of `ordered` that fit in a catalog: 150 skills and 4,500 tokens at most. */
+function listedOf(ordered: readonly Skill[]): Skill[] {
+  const skills: Skill[] = [];
+  let tokens = 0;
+  for (const skill of ordered) {
+    const cost = estimateTokens(skillEntry(skill));
+    if (skills.length === MAX_LISTED || tokens + cost > MAX_CATALOG_TOKENS) break;
+    skills.push(skill);
+    tokens += cost;
+  }
+  return skills;
+}
+
 /**
  * `scan`'s catalog for a task's prompt, and the skills that `requested` names. Only an owner's, a
  * shared or a built-in skill can be named, one that opts out of model use included. The built-in
@@ -480,18 +494,14 @@ export function catalogOf(
 ): SkillCatalog {
   const offered = usable(scan)
     .filter((found) => !found.explicit)
-    .map((found) => found.skill);
-  const ordered = offered
-    .filter((skill) => trusted || skill.source !== "folder")
+    .map((found) => found.skill)
     .sort((a, b) => CATALOG_ORDER[a.source] - CATALOG_ORDER[b.source] || byName(a.name, b.name));
-  const skills: Skill[] = [];
-  let tokens = 0;
-  for (const skill of ordered) {
-    const cost = estimateTokens(skillEntry(skill));
-    if (skills.length === MAX_LISTED || tokens + cost > MAX_CATALOG_TOKENS) break;
-    skills.push(skill);
-    tokens += cost;
-  }
+  const ordered = trusted ? offered : offered.filter((skill) => skill.source !== "folder");
+  const skills = listedOf(ordered);
+  // As trust would list them: past a catalog the other sources fill, Trust would load none.
+  const folderSkills = (trusted ? skills : listedOf(offered)).filter(
+    (skill) => skill.source === "folder",
+  ).length;
   const named: Skill[] = [];
   const missing: string[] = [];
   const off: string[] = [];
@@ -512,7 +522,7 @@ export function catalogOf(
     missing,
     off,
     unlisted: ordered.slice(skills.length),
-    folderSkills: offered.filter((skill) => skill.source === "folder").length,
+    folderSkills,
     problems: scan.problems,
     switchesProblem: scan.switchesProblem,
   };

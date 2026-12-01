@@ -1,7 +1,7 @@
 // What a task may touch: its folder and the folders granted it, and never this app, its data or the
-// owner's keys, but to read a skill it loads, nor a repository's git directory to write. Every
-// decision is made on where a path lies on disk, so `..` and symlinks, dangling ones included,
-// can't lead a task outside.
+// owner's keys, nor a repository's git directory to write. It may also read the folders of the
+// skills it loads. Every decision is made on where a path lies on disk, so `..` and symlinks,
+// dangling ones included, can't lead a task outside.
 import { realpathSync } from "node:fs";
 import { lstat, readlink, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
@@ -31,7 +31,7 @@ export interface FolderPolicyOptions {
   /**
    * The run's skill folders (skillGrants), each its realpath as the scan found it, read-only: a
    * read the rest refuses, denied or outside, is allowed inside one, never of a dot-file or
-   * dot-folder there.
+   * dot-folder there; one that is or holds home or a denied place grants nothing.
    */
   readonly skills?: readonly string[];
 }
@@ -216,7 +216,7 @@ export class FolderPolicy implements PathGuard {
       ),
     ]);
     if (denied.some((place) => isInside(fold(target), fold(place)))) {
-      return this.#refuse(target, access, "denied");
+      return this.#refuse(target, access, "denied", denied);
     }
     // git runs what a repository's own config and hooks say (core.fsmonitor on `git status`), and
     // shows no change to them.
@@ -234,29 +234,42 @@ export class FolderPolicy implements PathGuard {
     );
     if (!granted) {
       // No grant may hold home, so there is nothing to ask the owner for.
-      return this.#refuse(target, access, isInside(this.#realHome, target) ? "denied" : "outside");
+      return this.#refuse(
+        target,
+        access,
+        isInside(this.#realHome, target) ? "denied" : "outside",
+        denied,
+      );
     }
     return target;
   }
 
-  /** Refuses `access` to `target`, but a read in one of the run's skill folders. */
+  /**
+   * Refuses `access` to `target`, but a read in one of the run's skill folders; `denied` is the
+   * denied places as they lie on disk.
+   */
   async #refuse(
     target: string,
     access: "read" | "write",
     why: "denied" | "outside",
+    denied: readonly string[],
   ): Promise<string> {
-    if (access === "read" && this.#inSkill(target)) return target;
+    if (access === "read" && this.#inSkill(target, denied)) return target;
     throw new PathRefused(target, access, why);
   }
 
   /**
    * Whether `target`, a realpath, lies in one of the run's skill folders where its scan found it,
-   * as a realpath: a folder a link has replaced since leads elsewhere, and grants nothing there.
+   * as a realpath: a folder a link has replaced since leads elsewhere, and grants nothing there,
+   * nor does one that is or holds home or one of `denied`.
    */
-  #inSkill(target: string): boolean {
+  #inSkill(target: string, denied: readonly string[]): boolean {
     return this.#skills.some(
       (dir) =>
         isInside(target, dir) &&
+        // A folder skill's .agents/skills/x linking back to a task folder of ~/.config gives
+        // ~/.config as its folder, which would open ~/.config/gh.
+        ![this.#realHome, ...denied].some((place) => isInside(fold(place), fold(dir))) &&
         // A key, or a git remote's token, lives in a dot-file.
         !relative(dir, target)
           .split(sep)
