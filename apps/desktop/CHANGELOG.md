@@ -1,5 +1,17 @@
 # laplace-eidolon-desktop
 
+## 0.17.0
+
+### Minor Changes
+
+- 71f9ef1: Run PSD2Live and WebGPU VRM avatar stages in an OffscreenCanvas worker
+- b5f2242: Calls play a calling sound until she answers, chosen per persona in Studio
+- 9b82812: Mods can add a server.js that gives her text and tools
+
+### Patch Changes
+
+- 6711d1f: Load VRM avatars about a third faster and halve their CPU per frame
+
 ## 0.16.0
 
 ### Minor Changes

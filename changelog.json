@@ -2,6 +2,55 @@
   "schema": 1,
   "releases": [
     {
+      "date": "2026-12-01T02:15:40.434Z",
+      "versions": {
+        "laplace-eidolon": "0.28.0",
+        "@laplace.live/eidolon": "0.28.0",
+        "laplace-eidolon-desktop": "0.17.0",
+        "@laplace.live/eidolon-sdk": "0.7.0"
+      },
+      "items": [
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "@laplace.live/eidolon-sdk",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Run PSD2Live and WebGPU VRM avatar stages in an OffscreenCanvas worker"
+        },
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Calls play a calling sound until she answers, chosen per persona in Studio"
+        },
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Mods can add a server.js that gives her text and tools"
+        },
+        {
+          "kind": "performance",
+          "packages": [
+            "@laplace.live/eidolon",
+            "@laplace.live/eidolon-sdk",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Load VRM avatars about a third faster and halve their CPU per frame"
+        }
+      ]
+    },
+    {
       "date": "2026-11-30T05:30:23.771Z",
       "versions": {
         "laplace-eidolon": "0.27.0",
