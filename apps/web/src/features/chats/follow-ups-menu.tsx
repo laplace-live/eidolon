@@ -1,5 +1,5 @@
-// A quiet clock in the chat's header while its personas have follow-ups planned: when each is due
-// and what it's about, with a Cancel for each. Only her tools plan one.
+// A quiet clock in the chat's header while its personas have follow-ups planned: when each is due,
+// what it's about and which mod planned it, if one did, with a Cancel for each.
 import type { ParticipantId } from "@eidolon/chat";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -48,6 +48,7 @@ export function FollowUpsMenu({
   const now = useNow(followUps.length > 0, 60_000);
   if (data === undefined || followUps.length === 0) return null;
   const label = t`Follow-ups`;
+  const fromMod = (name: string) => t`From the ${name} mod`;
 
   return (
     <Popover>
@@ -82,6 +83,7 @@ export function FollowUpsMenu({
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {followUpTime(followUp.at, now, lang)}
                   {group && ` · ${shortNameOf(personaOf(followUp.persona))}`}
+                  {followUp.source !== undefined && ` · ${fromMod(followUp.source.name)}`}
                 </span>
                 <span className="wrap-anywhere">{followUp.note}</span>
               </div>

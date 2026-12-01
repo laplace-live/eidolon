@@ -5,10 +5,14 @@ import { listFollowUps } from "@/lib/chats";
 import { cached, formatClockMinute } from "@/lib/format";
 import type { Lang } from "@/locales/i18n";
 
+/** A mod's server.js plans and cancels them with no chat event that would read them again. */
+const FOLLOW_UPS_POLL_MS = 15_000;
+
 export function followUpsQuery(id: string) {
   return queryOptions({
     queryKey: ["chats", id, "follow-ups"],
     queryFn: ({ signal }) => listFollowUps(id, signal),
+    refetchInterval: FOLLOW_UPS_POLL_MS,
   });
 }
 

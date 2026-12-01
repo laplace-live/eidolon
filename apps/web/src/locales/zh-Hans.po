@@ -2770,6 +2770,11 @@ msgstr "从文件导入"
 msgid "From a Folder"
 msgstr "从文件夹导入"
 
+#: src/features/chats/chat-log.tsx
+#: src/features/chats/follow-ups-menu.tsx
+msgid "From the {name} mod"
+msgstr "来自模组 {name}"
+
 #: src/components/settings-form/account-key-field.tsx
 #: src/features/settings/accounts-card.tsx
 msgid "From the environment"
