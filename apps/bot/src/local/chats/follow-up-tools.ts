@@ -14,9 +14,11 @@ import type { LlmTool, PersonaParts } from "@eidolon/engine";
 import {
   FOLLOW_UP_MAX_LEAD_MS,
   FOLLOW_UP_MIN_LEAD_MS,
+  FOLLOW_UP_NOTE_MAX_CHARS,
   type FollowUp,
   type FollowUpStatus,
   type FollowUps,
+  followUpNote,
   MAX_PENDING_FOLLOW_UPS,
 } from "./follow-ups.ts";
 
@@ -30,10 +32,11 @@ export const FOLLOW_UPS_BLOCK_NAME = "约好再找对方的事";
 export const FOLLOW_UPS_BLOCK_PREFIX = `${FOLLOW_UPS_BLOCK_NAME}：`;
 /** How each nudge of hers on a follow-up starts: a call's seed drops them by it. */
 export const FOLLOW_UP_NUDGE_LEAD = "你之前约好";
+/** How a nudge on a mod's follow-up starts, the mod's name next. */
+export const MOD_FOLLOW_UP_NUDGE_LEAD = "对方用模组 ";
 
 /** Fired this long or more past its time, her nudge says it's later than planned. */
 export const FOLLOW_UP_LATE_AFTER_MS = 15 * 60_000;
-export const FOLLOW_UP_NOTE_MAX_CHARS = 200;
 
 const WEEKDAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
@@ -130,7 +133,7 @@ export function followUpTools(followUps: FollowUps, chatId: string): LlmTool[] {
       const timeZone = personaTimeZone();
       const now = followUps.now();
       const { when } = args;
-      const note = typeof args.note === "string" ? args.note.replace(/\s+/g, " ").trim() : "";
+      const note = followUpNote(args.note);
       if (note === "") return { error: "`note` says what you mean to bring up, as text." };
       const length = [...note].length;
       if (length > FOLLOW_UP_NOTE_MAX_CHARS) {
@@ -206,7 +209,7 @@ export function followUpTools(followUps: FollowUps, chatId: string): LlmTool[] {
 
 /** The block for her `pending` follow-ups in a chat, soonest first; "" when there are none. */
 export function followUpsBlock(
-  pending: readonly Pick<FollowUp, "id" | "at" | "note">[],
+  pending: readonly Pick<FollowUp, "id" | "at" | "note" | "source">[],
   options: {
     /** The turn offers her cancel_follow_up, which the block's last line names. */
     readonly tools: boolean;
@@ -217,7 +220,11 @@ export function followUpsBlock(
   return [
     FOLLOW_UPS_BLOCK_PREFIX,
     "你在这个聊天里约好了到时候自己先来找对方（以这里为准，比前面聊天记录里的新）：",
-    ...pending.map(({ id, at, note }) => `${id}：${wallDay(at, options.timeZone)}，${note}`),
+    ...pending.map(
+      ({ id, at, note, source }) =>
+        `${id}：${wallDay(at, options.timeZone)}，${note}` +
+        (source === undefined ? "" : `（对方用模组 ${source.name} 约的）`),
+    ),
     options.tools
       ? "时间到了你会自己先开口。同一件事别再约第二次；" +
         `对方说不用了，或者这件事已经聊过了，就用 ${CANCEL_FOLLOW_UP} 取消。`
@@ -236,7 +243,11 @@ function isFollowUpsBlock(message: unknown): boolean {
 
 /** Whether a developer block is her follow-ups' block or a nudge on one. */
 export function isFollowUpContext(content: string): boolean {
-  return content.startsWith(FOLLOW_UPS_BLOCK_PREFIX) || content.startsWith(FOLLOW_UP_NUDGE_LEAD);
+  return (
+    content.startsWith(FOLLOW_UPS_BLOCK_PREFIX) ||
+    content.startsWith(FOLLOW_UP_NUDGE_LEAD) ||
+    content.startsWith(MOD_FOLLOW_UP_NUDGE_LEAD)
+  );
 }
 
 /**
@@ -277,12 +288,13 @@ export function followUpsProvider(
 }
 
 /**
- * What her turn answers when her follow-ups in a chat come due, soonest first: her own notes, and
- * when it fires FOLLOW_UP_LATE_AFTER_MS or more past the first one's time, that time, so she knows
- * it is later than planned.
+ * What her turn answers when her follow-ups in a chat come due, soonest first, all planned by one
+ * hand: the notes, and when it fires FOLLOW_UP_LATE_AFTER_MS or more past the first one's time,
+ * that time, so she knows it is later than planned. A mod's were the owner's asking, such as a
+ * timer's: she may say what it is.
  */
 export function followUpNudge(
-  due: readonly Pick<FollowUp, "at" | "note">[],
+  due: readonly Pick<FollowUp, "at" | "note" | "source">[],
   now: number,
   timeZone: string,
 ): string {
@@ -291,9 +303,14 @@ export function followUpNudge(
   const notes = due.map(({ note }) => note.replace(/[\s。．.！!？?；;，,]+$/u, ""));
   const what = notes.length > 1 ? `，要聊这几件：${notes.join("；")}。` : `：${notes[0] ?? ""}。`;
   const when = late === null ? "这个时候" : `在 ${wallTime(late.at, timeZone)} `;
+  const mod = first?.source?.name;
+  const [lead, close] =
+    mod === undefined
+      ? [FOLLOW_UP_NUDGE_LEAD, "像平时聊天一样自然地开口，不要说这是提醒或者定时的。"]
+      : [`${MOD_FOLLOW_UP_NUDGE_LEAD}${mod} 约你`, "像平时聊天一样自然地开口。"];
   return (
-    `${FOLLOW_UP_NUDGE_LEAD}${when}来找对方${what}` +
+    `${lead}${when}来找对方${what}` +
     (late === null ? "" : "现在已经过了约好的时间，比原来晚了一些。") +
-    "像平时聊天一样自然地开口，不要说这是提醒或者定时的。"
+    close
   );
 }

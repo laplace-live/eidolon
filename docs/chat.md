@@ -19,8 +19,9 @@ on a call that opens on the chat and is stored in it ([Calls](#calls)).
 @eidolon/providers/speech-batch   synthesize and transcribe: a whole voice message per request
 @eidolon/runtime      CallBinding: a call run as a chat's persona, opened on it, reporting its lines
 apps/bot/src/local/chats/, routes/chats.ts   the runner, a chat's calls and /api/local/chats
-apps/bot/src/local/chats/follow-ups.ts, follow-up-tools.ts, routes/follow-ups.ts
-                                             her follow-ups: the scheduler, her tools, block and nudge
+apps/bot/src/local/chats/follow-ups.ts, follow-up-tools.ts, mod-follow-ups.ts, routes/follow-ups.ts
+                                             her follow-ups: the scheduler, her tools, block and
+                                             nudge, and mods' mod.followUps
 apps/bot/src/local/tasks/                    her task tools, status block and tasks (assistant.md)
 apps/web/src/features/chats/                 the Chats page (web-app.md)
 apps/bot/src/chat/                           production's endpoint: /api/chat/*, signing, a call's binding
@@ -52,7 +53,7 @@ isn't stored, she never saw.
 
 | Event | Written by | What it holds |
 | --- | --- | --- |
-| `message` | the runner for the viewer and for a call's lines, the engine for her | `speaker`, `text`, and `attachments` (her selfies, or the images and text files the viewer sent with a line, [The viewer's files](#the-viewers-files); `text` is empty on a message of photos or files alone); `modality: "voice"` on a voice message, whose first attachment is its audio and whose `text` is its transcript; `modality: "call"` on a line said on a call, the viewer's or hers, its transcript in `text`; `interrupted` when she was cut off, keeping what she had said; `cutOff` when her provider stopped her short: `length` at its token limit, `refusal` when it refused or filtered her |
+| `message` | the runner for the viewer and for a call's lines, the engine for her | `speaker`, `text`, and `attachments` (her selfies, or the images and text files the viewer sent with a line, [The viewer's files](#the-viewers-files); `text` is empty on a message of photos or files alone); `modality: "voice"` on a voice message, whose first attachment is its audio and whose `text` is its transcript; `modality: "call"` on a line said on a call, the viewer's or hers, its transcript in `text`; `interrupted` when she was cut off, keeping what she had said; `cutOff` when her provider stopped her short: `length` at its token limit, `refusal` when it refused or filtered her; in the local app, `source: { kind: "mod", name }` on her line telling a follow-up a mod planned ([Follow-ups](#follow-ups)) |
 | `context` | the engine | A block a context provider put into her view: `role`, `content` and its `position` there; never shown. In the local app, the status block of her tasks (`后台的活：`) is one, replaced each turn ([assistant.md](assistant.md#the-status-block)), and so is the list of her follow-ups (`约好再找对方的事：`, [Follow-ups](#follow-ups)), and each running mod's text (`模组 <name>：`, [web-app.md](web-app.md#her-side-serverjs)) |
 | `context-removed` | the engine; the runner as a group call opens | Her earlier `context` blocks, by seq, that a provider took back out; the stream archive replaces its blocks when they change or move, and the status block when it changes or moves. In the local app, a group call's opening takes each persona's stored status blocks and task nudges out, her follow-ups' blocks and nudges, and the mods' blocks, one under the call's id per persona (`staleTaskContext`, [Calls](#calls)) |
 | `tool-call`, `tool-result` | the engine | Her call and what it returned; a call cut off has no result, and one that ran on past an interruption returns further down the log. In a text turn, the first call a round records carries `said`, the words she wrote before it in that round (none for whitespace alone), which her `message` doesn't repeat; a call's turns never store it, and logs from before it have none. An async tool's results carry `stage`: `started` while it runs, then `final` or `cancelled`. pipedog's async tools (`take_selfie` on a call) store `{}` as `started`; a background tool stores what it started (`start_task`'s `{ task, status }`), never `{}`. Nothing else tells the two apart: only a `{}` start's `final` follows pipedog's rule ([Her view](#her-view-viewof)), so a future async tool that stores a value would settle as a background tool's does. `start_task`'s `final` is stored by the runner when the task ends ([The local API](#the-local-api)), and so are its `tool-call` and `started` result when she started it on a call ([assistant.md](assistant.md#calls)) |
@@ -917,6 +918,15 @@ say from the chat as it stands then. Production's endpoint and calls never have 
   - `cancel_follow_up({ id })` calls off one of hers in the chat still to come, for when the owner
     says never mind: `{ id, status: "cancelled" }`, else that she has none by that id, or how it
     ended.
+- **A mod's** (`mod-follow-ups.ts`): a mod's server.js plans one for a persona in a chat with
+  `mod.followUps.schedule({ chat, persona, at, note })`, a timer's end say
+  ([web-app.md](web-app.md#her-side-serverjs)), while follow-ups are on: `persona` one in the
+  chat, `at` in ms 10 seconds to 30 days ahead (a timer's phase can run a minute, planned as it
+  starts), `note` at most 200 characters. Each mod holds at most 3 for her in a chat, beside her own
+  3. It is stored with `source: { kind: "mod", name }`, and `cancel(chat, id)` and
+  `pending(chat)` reach the mod's own; what fails, a refusal included, the mod reads as the error.
+  Her block lists them among hers, each ending `（对方用模组 <name> 约的）`, and her
+  `cancel_follow_up` and the owner's Cancel reach them too.
 - **Her block,** `约好再找对方的事：`, lists hers in the chat still to come, soonest first: each
   one's id, its day, weekday and time on her clock, and her note. Every text turn of hers there
   gets it while follow-ups are on (`followUpsProvider`), just before her view's last `user`
@@ -928,8 +938,9 @@ say from the chat as it stands then. Production's endpoint and calls never have 
   apart at most, since Node's timers stop while the computer sleeps:
   1. the runner waits until no reply runs in the chat, as a report does, and until a call there
      has ended;
-  2. then, in one turn of the chat's queue, it takes as fired every one of hers due there by then,
-     writes that, and starts her turn as a report turn starts ([The local API](#the-local-api)):
+  2. then, in one turn of the chat's queue, it takes as fired every one of hers due there by then
+     that the same hand planned, she or one mod, writes that, and starts her turn as a report turn
+     starts ([The local API](#the-local-api)):
      no viewer line, streamed by `GET live`, in text unless the chat's reply mode is voice, with
      her block and her tasks' status block, and no tool of Assistant Mode's or hers to plan
      another. In a group she alone speaks, with no director call;
@@ -937,7 +948,10 @@ say from the chat as it stands then. Production's endpoint and calls never have 
      "你之前约好这个时候来找对方：<note>。像平时聊天一样自然地开口，不要说这是提醒或者定时的。"
      Fired 15 minutes or more past its time, it names that time and says she's late: "你之前约好在
      <when> 来找对方：<note>。现在已经过了约好的时间，比原来晚了一些。…"; several at once make one
-     turn, "…来找对方，要聊这几件：<note>；<note>。…";
+     turn, "…来找对方，要聊这几件：<note>；<note>。…". A mod's is the owner's asking, a timer's
+     say, so she may call it a reminder: "对方用模组 <name> 约你这个时候来找对方：<note>。像平时聊天
+     一样自然地开口。", and her line carries the mod as its `source`, which the page shows under it
+     as "From the <name> mod";
   4. her line counts as unread, and the desktop app tells of it, as any line of hers.
 
   They are put back as planned, due again at once, when no line of hers tells them: taken as
@@ -952,19 +966,20 @@ say from the chat as it stands then. Production's endpoint and calls never have 
 - **The file,** `<data home>/chats/follow-ups.json`, is written by the server that holds the lock,
   replaced whole through a temporary file and a rename, 0600 in the chats' 0700 folder: `{ v: 1,
   followUps }`, each `{ id, chat, persona, at, note, createdAt, status }`, `status` being
-  `pending`, `fired`, `missed` or `cancelled`, with `endedAt` once it ended. An ended one is kept a
-  week, then dropped. One the file holds that isn't a follow-up is left out with a warning; a file
-  that can't be read is left as it is, with a warning, and those planned then last until the app
-  stops. A write that fails keeps what it missed for the next write or the flush at shutdown; a
-  plan or a cancel it carried is undone and fails, so the owner and her tools never hear of one
-  the file doesn't hold, while a claim fires anyway, since saying it twice after a restart beats
-  never saying it.
+  `pending`, `fired`, `missed` or `cancelled`, with `endedAt` once it ended and `source` when a
+  mod planned it. An ended one is kept a week, then dropped. One the file holds that isn't a
+  follow-up is left out with a warning; a file that can't be read is left as it is, with a
+  warning, and those planned then last until the app stops. A write that fails keeps what it
+  missed for the next write or the flush at shutdown; a plan or a cancel it carried is undone and
+  fails, so the owner and her tools never hear of one the file doesn't hold, while a claim fires
+  anyway, since saying it twice after a restart beats never saying it.
 - **Deleting a chat** drops its follow-ups, and **removing a persona** from a chat drops hers there.
 - **A call** opens on a seed without her follow-ups' block and nudges, and a group call's opening
   takes them out of each persona's view, as it does her task context: neither offers her tools
   ([Calls](#calls)).
 - **The page** shows a quiet clock in the chat's header while any is still to come, and lists each
-  one's time, whose it is in a group, and the note, with Cancel ([web-app.md](web-app.md#chats)).
+  one's time, whose it is in a group, which mod planned it, and the note, with Cancel
+  ([web-app.md](web-app.md#chats)).
 - **What one costs:** her turn, as a report turn's: her mind, her recall and Mem0's store, and a
   synthesis when the chat's reply mode is voice.
 
@@ -1062,7 +1077,7 @@ The runner (`apps/bot/src/local/chats/runner.ts`) keeps one `JsonlChatStore` at
 | `PATCH chats/:id` | `{ title }`, 1 to 80 characters on one line, `{ chainLimit }`, a whole number from 0 to 100, `{ waitWhileTyping }`, `true` or `false`, `{ replyMode }`, `auto`, `text` or `voice`, `{ display }`, `focus`, `normal` or `verbose`, or `{ permissions }`, `ask`, `auto` or `full`; one per request | Appends a `title`, or a `settings` that applies from the next viewer line; a `display` applies at once, during a call too, whose feed carries it, and starts no turn; `permissions` reaches her tasks there at their next question, and her texts at her next turn, a call's included, and starts no turn |
 | `POST chats/:id/participants` | `{ add?: [id], remove?: [id] }`, at least one persona, none in both | `200 { ok }` and a `participants` event, dropping the follow-ups of those removed; `400` when it adds one already there, removes one who isn't, or leaves fewer than 1 or more than 6 |
 | `DELETE chats/:id` | | Stops any reply and cancels a voice message being heard, whose `POST voice` answers `502`; stops the chat's live tasks, after any `start_task` still being answered; then removes `chats/<id>/` and the chat's follow-ups, and nothing else, leaving the tasks' records. `409 chat-in-call` during a call, stopping and cancelling nothing; a call still opening when it comes is refused `404 unknown-chat` |
-| `GET chats/:id/follow-ups` | | `{ followUps, enabled }`: the follow-ups planned in the chat still to come, soonest first, each `{ id, persona, at, note, createdAt }`, `at` in ms; and the app's `chats.followUps`, while which is off none is sent ([Follow-ups](#follow-ups)). `404 unknown-chat` |
+| `GET chats/:id/follow-ups` | | `{ followUps, enabled }`: the follow-ups planned in the chat still to come, soonest first, each `{ id, persona, at, note, createdAt }`, `at` in ms, with `source` when a mod planned it; and the app's `chats.followUps`, while which is off none is sent ([Follow-ups](#follow-ups)). `404 unknown-chat` |
 | `DELETE chats/:id/follow-ups/:followUp` | | Cancels one still to come, answering as `GET` does. `400` for an id that isn't one, `404 unknown-chat`, and `404 unknown-follow-up` when none still to come in the chat has it |
 | `GET chats/:id/files/:name` | | The attachment: its type, a text file's with `charset=utf-8`, `nosniff`, a sandbox CSP and `Cache-Control: private, max-age=31536000, immutable`; an `<img>` or `<audio>` reads it with the cookie alone. It answers a single `Range` with a `206` and an unsatisfiable one with a `416` (`ranges.ts`), and always sends `Accept-Ranges: bytes`, with a `Content-Length` on a `200` or `206`, since Safari plays audio only from a server that takes ranges |
 

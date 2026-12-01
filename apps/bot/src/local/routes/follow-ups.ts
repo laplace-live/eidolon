@@ -1,5 +1,5 @@
-// /api/local/chats/:id/follow-ups: the follow-ups the personas planned in a chat, still to come, and
-// the owner's cancel of one. Only her tools plan one.
+// /api/local/chats/:id/follow-ups: the follow-ups planned in a chat, still to come, and the owner's
+// cancel of one. Her tools plan them, and mods' server.js through mod.followUps.
 import { isChatId } from "@eidolon/chat";
 import type { ChatFollowUps } from "../api.ts";
 import { FOLLOW_UP_ID } from "../chats/follow-ups.ts";
@@ -13,12 +13,13 @@ async function listed(runner: ChatRunner, id: string): Promise<ChatFollowUps> {
   await runner.store.summary(id);
   const pending = await runner.followUps.pending(id);
   return {
-    followUps: pending.map(({ id, persona, at, note, createdAt }) => ({
+    followUps: pending.map(({ id, persona, at, note, createdAt, source }) => ({
       id,
       persona,
       at,
       note,
       createdAt,
+      ...(source === undefined ? {} : { source }),
     })),
     enabled: runner.followUps.enabled(),
   };
