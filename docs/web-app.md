@@ -514,7 +514,8 @@ the folder's `AGENTS.md` says how mods work; `@eidolon/config/ui-mods`
   (`eidolon mod`) lists them with what a page found wrong; `new` writes a first main.js; `add
   <name> <file>` copies one in after Node checks it parses as a module (`node --check`, saying
   where it doesn't), and `add <name> <folder>` a folder's `main.js` and `server.js`, either of
-  which it may lack, removing what it lacks; `show <name> --server` prints a server.js; `on`, `off` (`--all` whatever `mods.json` holds) and `remove`. A task's
+  which it may lack, removing what it lacks, or a shared mod's folder, which holds them as
+  `mods/<name>/`; `show <name> --server` prints a server.js; `on`, `off` (`--all` whatever `mods.json` holds) and `remove`. A task's
   command that could change a mod asks the owner at every permission level, unreviewed, and never
   for good ([assistant.md](assistant.md#approvals)).
 - **Shared mods** live on GitHub: a folder holding `mods/<name>/main.js` (and `server.js`), a `RECIPE.md` (the

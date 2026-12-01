@@ -403,12 +403,31 @@ describe("a mod with a server.js", () => {
     expect(readFileSync(join(MODS(), "weather", "server.js"), "utf8")).toBe(SERVER);
   });
 
+  test("add takes a shared mod's folder, which holds it as mods/<name>/ beside its recipe", async () => {
+    const share = folder({ "RECIPE.md": "# Weather", "README.md": "hi" });
+    mkdirSync(join(share, "mods", "weather"), { recursive: true });
+    writeFileSync(join(share, "mods", "weather", "main.js"), SOURCE);
+    writeFileSync(join(share, "mods", "weather", "server.js"), SERVER);
+    const added = await mod("add", "weather", share, "--on", "--from", FROM(COMMIT, "weather"));
+    expect(added.code).toBe(0);
+    expect(readFileSync(MAIN("weather"), "utf8")).toBe(SOURCE);
+    expect(readFileSync(join(MODS(), "weather", "server.js"), "utf8")).toBe(SERVER);
+    expect(JSON.parse(readFileSync(join(MODS(), "weather", "origin.json"), "utf8"))).toMatchObject({
+      sha256: hashOf(SOURCE),
+      serverSha256: hashOf(SERVER),
+    });
+    // Its mods/ holds another name: nothing of it is taken.
+    expect((await mod("add", "clock", share)).err).toBe(
+      `laplace-mod: ${share} holds no main.js or server.js, nor mods/clock/ with them\nNothing was written.\n`,
+    );
+  });
+
   test("add refuses a folder with neither file, or a server.js that doesn't parse", async () => {
     const empty = folder({ "README.md": "hi" });
     expect(await mod("add", "weather", empty)).toEqual({
       code: 2,
       out: "",
-      err: `laplace-mod: ${empty} holds no main.js or server.js\nNothing was written.\n`,
+      err: `laplace-mod: ${empty} holds no main.js or server.js, nor mods/weather/ with them\nNothing was written.\n`,
     });
     const broken = await mod(
       "add",

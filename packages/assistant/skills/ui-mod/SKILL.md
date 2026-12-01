@@ -125,7 +125,7 @@ and maybe `server.js`, a `RECIPE.md`, the brief it was built from, and a `previe
    another.
 
    ```bash
-   eidolon mod add notes shared/notes/mods/notes --on \
+   eidolon mod add notes shared/notes --on \
      --from https://github.com/<owner>/<repo>/tree/<commit>/notes
    ```
 

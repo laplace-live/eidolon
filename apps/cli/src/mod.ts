@@ -14,6 +14,7 @@ import {
   MAX_MOD_BYTES,
   MOD_MAIN,
   MOD_SERVER,
+  MODS_DIR,
   MODS_FILE,
   type ModFile,
   type ModFound,
@@ -58,7 +59,8 @@ positional arguments:
   values                new, on, off, remove: NAMEs; show: the NAME whose
                         main.js to print; add: NAME and the FILE to copy in
                         as its main.js, or a FOLDER whose main.js and
-                        server.js become the mod's
+                        server.js become the mod's, or a shared mod's
+                        FOLDER, which holds them as mods/NAME/
 
 options:
   -h, --help            show this help message and exit
@@ -246,7 +248,12 @@ function readSource(path: string, problems: string[]): string | null {
   return source;
 }
 
-function readSources(path: string, problems: string[]): Sources | null {
+/** Whether `folder` has a main.js or a server.js, of whatever kind. */
+function holdsMod(folder: string): boolean {
+  return [MOD_MAIN, MOD_SERVER].some((file) => existsSync(join(folder, file)));
+}
+
+function readSources(path: string, name: string, problems: string[]): Sources | null {
   let stat: Stats;
   try {
     stat = statSync(resolve(path));
@@ -260,9 +267,12 @@ function readSources(path: string, problems: string[]): Sources | null {
       ? null
       : { files: { [MOD_MAIN]: main, [MOD_SERVER]: null }, folder: false };
   }
+  // A shared mod's folder, beside its RECIPE.md, holds the mod as mods/<name>/.
+  const shared = join(path, MODS_DIR, name);
+  const folder = !holdsMod(path) && holdsMod(shared) ? shared : path;
   const files = { [MOD_MAIN]: null, [MOD_SERVER]: null } as Record<ModFile, string | null>;
   for (const file of [MOD_MAIN, MOD_SERVER] as const) {
-    const inside = join(path, file);
+    const inside = join(folder, file);
     // Only a file that isn't there is a half the folder lacks, which adding it removes.
     let found: Stats;
     try {
@@ -280,7 +290,9 @@ function readSources(path: string, problems: string[]): Sources | null {
     if (files[file] === null) return null;
   }
   if (files[MOD_MAIN] === null && files[MOD_SERVER] === null) {
-    problems.push(`${path} holds no ${MOD_MAIN} or ${MOD_SERVER}`);
+    problems.push(
+      `${path} holds no ${MOD_MAIN} or ${MOD_SERVER}, nor ${MODS_DIR}/${name}/ with them`,
+    );
     return null;
   }
   return { files, folder: true };
@@ -301,7 +313,7 @@ function add(
   const problems = badNames([name]);
   const origin = from === undefined ? null : parseModOrigin(from);
   if (origin !== null && "problem" in origin) problems.push(origin.problem);
-  const sources = readSources(file, problems);
+  const sources = readSources(file, name, problems);
   const existing = findMods(run.dir).find((mod) => mod.name === name);
   if (origin !== null && !("problem" in origin) && existing !== undefined) {
     // Someone's mod never takes the place of one made here, or of one from another folder.
