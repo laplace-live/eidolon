@@ -100,6 +100,8 @@ describe.runIf(process.platform === "win32")("powershell on Windows", () => {
       `using namespace System.Text\n${build}`,
       `using namespace System.Text; ${build}`,
       `# a comment may come first\nusing namespace System.Text\n${build}`,
+      // Its status is the command's own, not the prefix's.
+      "using namespace System.Text; Get-Item C:\\pi-missing-8842",
     ]) {
       let output = "";
       const { exitCode } = await createLocalPowerShellOperations().exec(
@@ -111,12 +113,13 @@ describe.runIf(process.platform === "win32")("powershell on Windows", () => {
           },
         },
       );
-      results.push([exitCode, output.trim()]);
+      results.push([exitCode, output.includes("pi-ok") ? "pi-ok" : ""]);
     }
     expect(results).toEqual([
       [0, "pi-ok"],
       [0, "pi-ok"],
       [0, "pi-ok"],
+      [1, ""],
     ]);
   }, 120_000);
 
