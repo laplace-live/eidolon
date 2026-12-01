@@ -43,6 +43,7 @@ export {
   envStr,
   envVariable,
   envVariablesStartingWith,
+  fileVariables,
 } from "./env.ts";
 export {
   binDir,

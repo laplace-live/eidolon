@@ -75,6 +75,11 @@ export interface TaskTool {
    * from its `details`; undefined for the stub that says to call it again.
    */
   elided?(details: unknown, characters: number): string | undefined;
+  /**
+   * The steps its result's `details` leave open, as a plan's: while the latest such result has
+   * some, a reply with no calls is told of them once before it may end the run.
+   */
+  openSteps?(details: unknown): readonly string[];
   execute(
     args: Readonly<Record<string, unknown>>,
     context: TaskToolContext,
@@ -116,7 +121,10 @@ export type TaskEntryDraft =
     }
   | { readonly type: "steer"; readonly text: string }
   | { readonly type: "follow-up"; readonly text: string }
-  /** A runtime fact from the task's background work, such as a command ending: never its output. */
+  /**
+   * A runtime fact: from the task's background work, such as a command ending (never its output),
+   * or a plan's steps left open when a reply would end the run.
+   */
   | { readonly type: "notice"; readonly text: string }
   | {
       readonly type: "compaction";

@@ -54,6 +54,11 @@ export function envVariable(name: string): string | undefined {
   return raw ? raw : undefined;
 }
 
+/** What the settings files supply for each variable, whether or not the environment wins. */
+export function fileVariables(): [string, string][] {
+  return [...currentLayer().values];
+}
+
 /** The environment's own non-empty variables whose names start with `prefix`, in its order. */
 export function envVariablesStartingWith(prefix: string): [string, string][] {
   return Object.entries(process.env).filter(
