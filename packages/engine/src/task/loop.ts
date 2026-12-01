@@ -37,6 +37,7 @@ import {
   unfinished,
 } from "./context.ts";
 import { isContextOverflow, isTransient, overflowTokens } from "./errors.ts";
+import { hideSecrets } from "./secrets.ts";
 import { echoed, validateToolArguments } from "./validate.ts";
 
 /** The waits before each retry of a request that failed for a transient reason. */
@@ -1150,7 +1151,7 @@ class TaskRun {
       type: "tool-result",
       callId: call.id,
       name: call.name,
-      content: result.content,
+      content: hideSecrets(result.content),
       isError,
       ...(result.details === undefined ? {} : { details: result.details }),
       ...(result.files === undefined ? {} : { files: result.files }),

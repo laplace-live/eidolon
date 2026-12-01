@@ -15,7 +15,7 @@ with `stop_task`. The owner chooses how much of it each chat shows ([Display](#d
 
 | Part | Where |
 | --- | --- |
-| the loop, `runTask`, and its meter, `UsageMeter` | `packages/engine/src/task.ts` and `task/` |
+| the loop, `runTask`, its meter, `UsageMeter`, and the secrets it hides in results, `hideSecrets` | `packages/engine/src/task.ts` and `task/` |
 | the tools, `FolderPolicy`, the worker's prompt, the task's files | `packages/assistant` (`@eidolon/assistant`) |
 | commands: `bash`, `bash_output`, `bash_kill`, their registry `BashJobs`, and the environment they get | `packages/assistant/src/tools/{bash,jobs,shell,output}.ts` |
 | the `eidolon` command a task's commands run | `packages/assistant/src/eidolon-command.ts` |
@@ -87,6 +87,13 @@ with `stop_task`. The owner chooses how much of it each chat shows ([Display](#d
   yt-dlp, and it gets `EIDOLON_TASK_PERSONA`, the id of the persona whose chat started the task
   ([Commands](#commands)). In the desktop app an MCP server's `PATH` ends with the app's node
   shim, and it gets `EIDOLON_NODE` ([MCP servers](#mcp-servers)); a command never does.
+- **A tool's result reaches the model with the server's keys hidden** (`hideSecrets`,
+  `secrets.ts`), since a command can still print one, as `ps eww <server pid>` does. Before a
+  result's text is stored, the value of each environment or settings variable whose name holds
+  `KEY`, `PASSWORD`, `SECRET` or `TOKEN` (deepseek-harness's test) or that `credentials.json` may
+  hold, 8 characters or more, and each account's key, becomes `[REDACTED:<name>]` (Alma's form).
+  Its `details`, which the model never gets, aren't hidden, nor is any other secret, such as
+  `local-token` or one in a file the task reads.
 - **Of the file tools, only `skill` reads in the data home or the app's own folder,** and only a
   listed or named skill's own files, never a dot-file or a dot-folder; `bash_output` reads only
   its task's own logs there, and commands and MCP servers run outside `FolderPolicy`. Of a skill,
@@ -510,8 +517,9 @@ the task's card unless the owner always allows that tool ([Approvals](#approvals
   is unset), then `credentials.json`'s `mcpSecrets`; a missing one keeps that server from
   starting and says where to set it. Values of 6 characters or more are hidden as `${NAME}` in
   that server's errors, an error result included, and in its stderr's tail before the tail is
-  cut. A result that isn't an error reaches the worker as the server sent it, since a reference
-  can hold a folder as well as a key. `~` is expanded in `command`, `args` and `cwd`.
+  cut. A result that isn't an error keeps them, since a reference can hold a folder as well as a
+  key, and is hidden only as every result is ([Rules](#rules)). `~` is expanded in `command`,
+  `args` and `cwd`.
 - **Where it runs:** in `<data home>/mcp/`, 0700 and denied to every task, unless its `cwd` is
   absolute or starts with `~/`; a relative one is refused. Its environment is `shellEnv()`, with
   the PATH a command of the task got when the task's first run started the server (a folder

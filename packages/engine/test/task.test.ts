@@ -2,7 +2,7 @@
 // spend, stall and approval pauses, retries, and an outcome the runtime decides.
 import { setTimeout as delay } from "node:timers/promises";
 import { httpError, ProviderHttpError, type UsageRecord, usageRecord } from "@eidolon/providers";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { completeText, runTask, type TaskEntry, type TaskEvent } from "../src/task.ts";
 import {
   anthropicMind,
@@ -177,6 +177,24 @@ describe("runTask", () => {
       { callId: "c2", content: "disk on fire", isError: true },
     ]);
     expect(outcome).toEqual({ status: "succeeded", report: "Recovered." });
+  });
+
+  test("hides a secret of the server's environment that a result prints, stored and sent", async () => {
+    const token = "fake-deploy-token-0123456789";
+    vi.stubEnv("DEPLOY_TOKEN", token);
+    try {
+      const printed = tool("bash", async () =>
+        result(`node server.js --port 7860 DEPLOY_TOKEN=${token} TERM=dumb`),
+      );
+      const mind = new ScriptedMind([calls([call("c1", "bash")]), says("done")]);
+      const request = taskRequest(mind, { tools: [printed] });
+      await drain(request);
+      const hidden = "node server.js --port 7860 DEPLOY_TOKEN=[REDACTED:DEPLOY_TOKEN] TERM=dumb";
+      expect(storedResults(request.store)).toEqual([["c1", hidden]]);
+      expect(toolMessages(mind.requests[1])).toEqual([["c1", hidden]]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   test("rebuilds results in the order of the calls, however they were stored", async () => {
