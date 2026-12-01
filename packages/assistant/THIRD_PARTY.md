@@ -12,8 +12,8 @@ notices.
 
 License: `MIT`  
 Source: https://github.com/badlogic/pi-mono, commit `ac78a60`, the `powershell` tool's port
-(`src/tools/powershell.ts`) included; the Windows parts of the shell, bash, path and MCP stdio
-ports, commit `cb1205e`
+(`src/tools/powershell.ts`) and the MCP resource tools' (`src/mcp/resources.ts`) included; the
+Windows parts of the shell, bash, path and MCP stdio ports, commit `cb1205e`
 
 ```text
 MIT License

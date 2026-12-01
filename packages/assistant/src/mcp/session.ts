@@ -16,10 +16,12 @@ import { sliceTail } from "../tools/truncate.ts";
 import type { AssistantTool, PathGuard } from "../types.ts";
 import { McpClient } from "./client.ts";
 import type { Tool } from "./protocol/types.ts";
+import { createMcpResourceTools, type McpResourceServer, resourceServerOf } from "./resources.ts";
 import {
   type McpConfig,
   type McpSecrets,
   type McpServer,
+  READ_MCP_RESOURCE_TOOL,
   type ResolvedMcpServer,
   resolveMcpServer,
   toolNameMatcher,
@@ -28,6 +30,7 @@ import {
   capMcpTools,
   createMcpTool,
   type McpLeftOut,
+  type McpServerReach,
   mcpToolSchema,
   nameMcpTools,
   STDERR_TAIL_CHARS,
@@ -76,6 +79,15 @@ interface Started {
   readonly tools: readonly Tool[];
   /** Hides the values this server's references resolved to. */
   readonly redact: (text: string) => string;
+}
+
+function reachOf(from: Started): McpServerReach {
+  return {
+    client: from.client,
+    timeoutMs: from.server.timeoutMs,
+    stderr: () => from.transport.stderr,
+    redact: from.redact,
+  };
 }
 
 /**
@@ -188,11 +200,15 @@ async function start(
 }
 
 export class McpSession {
-  /** Every connected server's tools within the limits, in mcp.json's order, then each server's. */
+  /**
+   * Every connected server's tools within the limits, in mcp.json's order, then each server's;
+   * then the resource tools while a server offers resources.
+   */
   readonly tools: readonly AssistantTool[];
   readonly failed: readonly McpFailure[];
   readonly left: readonly McpLeftOut[];
   readonly #refs: ReadonlyMap<string, McpToolRef>;
+  readonly #resourceServers: readonly McpResourceServer[];
   readonly #started: readonly Started[];
   #closing: Promise<void> | undefined;
 
@@ -220,18 +236,19 @@ export class McpSession {
         schema: mcpToolSchema(names[index] as string, from.server.name, tool),
       })),
     );
-    this.tools = taken.map(({ from, tool, schema }) =>
+    const own = taken.map(({ from, tool, schema }) =>
       createMcpTool({
         schema,
         server: from.server.name,
         tool,
         ...(from.server.description === undefined ? {} : { description: from.server.description }),
-        client: from.client,
-        timeoutMs: from.server.timeoutMs,
-        stderr: () => from.transport.stderr,
-        redact: from.redact,
+        ...reachOf(from),
       }),
     );
+    this.#resourceServers = started
+      .filter(({ client }) => client.serverCapabilities?.resources !== undefined)
+      .map((from) => ({ name: from.server.name, ...reachOf(from) }));
+    this.tools = [...own, ...createMcpResourceTools(this.#resourceServers)];
     this.#refs = new Map(
       taken.map(({ server, tool, schema }) => {
         const hint = hintOf(tool);
@@ -288,8 +305,17 @@ export class McpSession {
     }
   }
 
-  /** The server and tool a worker's tool name calls; undefined for a name that isn't MCP's. */
-  toolOf(name: string): McpToolRef | undefined {
+  /**
+   * The server and tool a call reaches, a read's by its `server` argument; undefined for a name
+   * that isn't MCP's, for the lists, and for a read naming no server that offers resources.
+   */
+  toolOf(name: string, args: Readonly<Record<string, unknown>>): McpToolRef | undefined {
+    if (name === READ_MCP_RESOURCE_TOOL) {
+      const server = resourceServerOf(this.#resourceServers, args);
+      return server === undefined
+        ? undefined
+        : { server: server.name, tool: READ_MCP_RESOURCE_TOOL };
+    }
     return this.#refs.get(name);
   }
 

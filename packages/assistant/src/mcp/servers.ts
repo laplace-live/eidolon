@@ -17,7 +17,7 @@ import {
   startsAtHome,
 } from "@eidolon/config";
 import { type McpStdioServerConfig, validateMcpServerConfig } from "./config.ts";
-import { mcpNamespace } from "./naming.ts";
+import { MCP_TOOL_PREFIX, mcpNamespace } from "./naming.ts";
 
 const CONFIG_FILE = "mcp.json";
 const CREDENTIALS_FILE = "credentials.json";
@@ -253,6 +253,24 @@ export function toolNameMatcher(entries: readonly string[]): (name: string) => b
       return new RegExp(`^${source}$`);
     });
   return (name) => names.has(name) || patterns.some((pattern) => pattern.test(name));
+}
+
+export const LIST_MCP_RESOURCES_TOOL = "list_mcp_resources";
+export const LIST_MCP_RESOURCE_TEMPLATES_TOOL = "list_mcp_resource_templates";
+export const READ_MCP_RESOURCE_TOOL = "read_mcp_resource";
+
+const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set([
+  LIST_MCP_RESOURCES_TOOL,
+  LIST_MCP_RESOURCE_TEMPLATES_TOOL,
+  READ_MCP_RESOURCE_TOOL,
+]);
+
+/**
+ * Whether a tool's calls reach an MCP server: a server's own (mcp__<server>__<tool>) or a resource
+ * tool.
+ */
+export function isMcpToolName(name: string): boolean {
+  return name.startsWith(MCP_TOOL_PREFIX) || MCP_RESOURCE_TOOLS.has(name);
 }
 
 /** What mcp.json says now of a call to `tool` on `server`, read at each call. */

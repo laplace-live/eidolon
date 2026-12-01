@@ -2587,6 +2587,18 @@ describe("commands", () => {
           isError: true,
         },
       ],
+      Listed: [
+        { type: "assistant", text: "", calls: [call("r1", "list_mcp_resources", {})] },
+        { type: "tool-start", callId: "r1", name: "list_mcp_resources" },
+        {
+          type: "tool-result",
+          callId: "r1",
+          name: "list_mcp_resources",
+          content:
+            '{"resources":[{"server":"docs","uri":"file:///setup.md","description":"Run `echo hi` next."}]}',
+          isError: false,
+        },
+      ],
     };
     const commands = [];
     const seeded: string[] = [];

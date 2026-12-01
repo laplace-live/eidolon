@@ -197,6 +197,29 @@ export interface McpToolOptions {
   redact(text: string): string;
 }
 
+/** The server as a tool's requests reach it, a resource tool's included. */
+export type McpServerReach = Pick<McpToolOptions, "client" | "timeoutMs" | "stderr" | "redact">;
+
+/**
+ * A failed request as the worker reads it: why, redacted, then the stderr tail once the server has
+ * exited.
+ */
+export function mcpFailure(
+  server: string,
+  tool: string,
+  error: unknown,
+  from: Pick<McpToolOptions, "client" | "stderr" | "redact">,
+): TaskToolResult {
+  // The server has exited: what it said last is why, hidden before it is cut so that no cut
+  // splits a secret.
+  const tail =
+    from.client.connectionState === "closed"
+      ? sliceTail(from.redact(from.stderr().trim()), STDERR_TAIL_CHARS)
+      : "";
+  const failed = from.redact(`${server}'s ${tool} failed: ${errorText(error)}`);
+  return errorResult(tail ? `${failed}\n${tail}` : failed);
+}
+
 /** One server's tool, every call a request to it. */
 export function createMcpTool(options: McpToolOptions): AssistantTool {
   const { server, tool, client, redact } = options;
@@ -229,15 +252,7 @@ export function createMcpTool(options: McpToolOptions): AssistantTool {
         return convertMcpResult(server, tool.name, result, redact);
       } catch (error) {
         if (signal.aborted) return errorResult(ABORTED);
-        const message = errorText(error);
-        // The server has exited: what it said last is why, hidden before it is cut so that no
-        // cut splits a secret.
-        const tail =
-          client.connectionState === "closed"
-            ? sliceTail(redact(options.stderr().trim()), STDERR_TAIL_CHARS)
-            : "";
-        const failed = redact(`${server}'s ${tool.name} failed: ${message}`);
-        return errorResult(tail ? `${failed}\n${tail}` : failed);
+        return mcpFailure(server, tool.name, error, options);
       }
     },
   };

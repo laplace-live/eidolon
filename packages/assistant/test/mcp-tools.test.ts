@@ -10,7 +10,15 @@ import { afterEach, describe, expect, test } from "vitest";
 import { buildTaskPrompt } from "../src/index.ts";
 import type { CallToolResult } from "../src/mcp/protocol/content.ts";
 import type { Tool } from "../src/mcp/protocol/types.ts";
-import { type McpSecrets, parseMcpConfig } from "../src/mcp/servers.ts";
+import { MCP_RESOURCE_GUIDELINE } from "../src/mcp/resources.ts";
+import {
+  isMcpToolName,
+  LIST_MCP_RESOURCE_TEMPLATES_TOOL,
+  LIST_MCP_RESOURCES_TOOL,
+  type McpSecrets,
+  parseMcpConfig,
+  READ_MCP_RESOURCE_TOOL,
+} from "../src/mcp/servers.ts";
 import { McpSession, nodeShim } from "../src/mcp/session.ts";
 import {
   capMcpTools,
@@ -134,7 +142,7 @@ describe("names", () => {
       "mcp__my_server__echo",
     ]);
     for (const name of names) expect(name).toMatch(/^[A-Za-z0-9_]{1,64}$/);
-    expect(session.toolOf(names[1] as string)).toEqual({ server: "my-server", tool: long });
+    expect(session.toolOf(names[1] as string, {})).toEqual({ server: "my-server", tool: long });
   });
 
   test("two tools whose names sanitize alike both get hashes, in either order", () => {
@@ -662,7 +670,7 @@ describe("mcp.json's word at the opening", () => {
         error: 'server "docs": HTTP servers come later: run it through mcp-remote',
       },
     ]);
-    expect(session.toolOf("mcp__fake__echo")).toBeDefined();
+    expect(session.toolOf("mcp__fake__echo", {})).toBeDefined();
   });
 
   test("an entry the owner turned off says nothing, whatever is wrong with it", async () => {
@@ -812,18 +820,18 @@ describe("what the worker and the gate see", () => {
 
   test("a tool's hint is the server's claim: read-only, destructive, or none", async () => {
     const { session } = await open({ fake: fake() });
-    expect(session.toolOf("mcp__fake__echo")).toEqual({
+    expect(session.toolOf("mcp__fake__echo", {})).toEqual({
       server: "fake",
       tool: "echo",
       hint: "read-only",
     });
-    expect(session.toolOf("mcp__fake__nested")).toEqual({
+    expect(session.toolOf("mcp__fake__nested", {})).toEqual({
       server: "fake",
       tool: "nested",
       hint: "destructive",
     });
-    expect(session.toolOf("mcp__fake__image")).toEqual({ server: "fake", tool: "image" });
-    expect(session.toolOf("read")).toBeUndefined();
+    expect(session.toolOf("mcp__fake__image", {})).toEqual({ server: "fake", tool: "image" });
+    expect(session.toolOf("read", {})).toBeUndefined();
   });
 
   test("mcpCallKey is the same for the same arguments in any key order, and differs by tool and by argument", () => {
@@ -857,5 +865,146 @@ describe("what the worker and the gate see", () => {
       { name: "mode", head: '{"append":true}', chars: 15, lines: 1 },
       { name: "content", head: "x".repeat(300), chars: 3000, lines: 2 },
     ]);
+  });
+});
+
+describe("resources", () => {
+  /** A listing's JSON, parsed. */
+  const listing = async (session: McpSession, name: string, args: Record<string, unknown> = {}) =>
+    JSON.parse((await call(session, name, args)).content);
+
+  test("the three tools come once, after every server's tools and outside the limits, while a server offers resources", async () => {
+    const without = (await open({ fake: fake() })).session.tools;
+    expect(without.every((tool) => tool.schema.name.startsWith("mcp__fake__"))).toBe(true);
+    const { session } = await open({
+      many: fake(["--tools", "70", "--resources"]),
+      plain: fake(["--resources"], { tools: [] }),
+    });
+    expect(session.tools).toHaveLength(67);
+    expect(session.tools.slice(-4).map((tool) => tool.schema.name)).toEqual([
+      expect.stringMatching(/^mcp__many__/),
+      LIST_MCP_RESOURCES_TOOL,
+      LIST_MCP_RESOURCE_TEMPLATES_TOOL,
+      READ_MCP_RESOURCE_TOOL,
+    ]);
+    expect(session.left).toEqual([{ server: "many", count: 70 + without.length - 64 }]);
+  });
+
+  test("they state their rule once, none is listed in <tools>, and each is safe to replay", async () => {
+    const { session, folder } = await open({ fake: fake(["--resources"], { tools: [] }) });
+    const prompt = buildTaskPrompt({
+      brief: { goal: "g", deliverable: "d", folder, check: "c" },
+      tools: session.tools,
+      contextFiles: [],
+      date: "2026-11-17",
+    });
+    expect(prompt).toContain("<tools>\n(none)\n</tools>");
+    expect(prompt.split(MCP_RESOURCE_GUIDELINE)).toHaveLength(2);
+    expect(
+      session.tools.map(({ snippet, guidelines, replay }) => ({ snippet, guidelines, replay })),
+    ).toEqual(Array(3).fill({ snippet: "", guidelines: [MCP_RESOURCE_GUIDELINE], replay: "safe" }));
+  });
+
+  test("a list naming a server gives one page as JSON, without MCP Apps, icons or _meta, and its cursor the next", async () => {
+    const { session } = await open({ fake: fake(["--resources"]) });
+    expect(await call(session, LIST_MCP_RESOURCES_TOOL, { server: "fake" })).toEqual({
+      content: JSON.stringify({
+        server: "fake",
+        resources: [
+          { server: "fake", uri: "file:///notes.txt", name: "notes", mimeType: "text/plain" },
+        ],
+        nextCursor: "2",
+      }),
+      details: { server: "fake", tool: LIST_MCP_RESOURCES_TOOL, isError: false },
+    });
+    expect(
+      await listing(session, LIST_MCP_RESOURCES_TOOL, { server: "fake", cursor: "2" }),
+    ).toEqual({ server: "fake", resources: [{ server: "fake", uri: "file:///dir", name: "dir" }] });
+    expect(await listing(session, LIST_MCP_RESOURCE_TEMPLATES_TOOL, { server: "fake" })).toEqual({
+      server: "fake",
+      resourceTemplates: [
+        { server: "fake", uriTemplate: "file:///{path}", name: "file", description: "Any file" },
+      ],
+    });
+  });
+
+  test("a server with resources but no templates lists none, as pi has it, rather than failing", async () => {
+    const { session } = await open({ fake: fake(["--resources", "--no-templates"]) });
+    expect(await listing(session, LIST_MCP_RESOURCE_TEMPLATES_TOOL, { server: "fake" })).toEqual({
+      server: "fake",
+      resourceTemplates: [],
+    });
+    expect(await listing(session, LIST_MCP_RESOURCE_TEMPLATES_TOOL)).toEqual({
+      resourceTemplates: [],
+    });
+  });
+
+  test("a list naming no server covers every page of every server by name, and names one that has exited", async () => {
+    const { session } = await open({ b: fake(["--resources"]), a: fake(["--resources"]) });
+    const of = (server: string) => [
+      { server, uri: "file:///notes.txt", name: "notes", mimeType: "text/plain" },
+      { server, uri: "file:///dir", name: "dir" },
+    ];
+    expect(await listing(session, LIST_MCP_RESOURCES_TOOL)).toEqual({
+      resources: [...of("a"), ...of("b")],
+    });
+    expect((await call(session, "mcp__b__crash")).isError).toBe(true);
+    expect(await listing(session, LIST_MCP_RESOURCES_TOOL)).toEqual({
+      resources: of("a"),
+      errors: [{ server: "b", error: "MCP client is closed" }],
+    });
+  });
+
+  test("a read gives the resource's text, each of several under its URI, and says when it is empty", async () => {
+    const { session } = await open({ fake: fake(["--resources"]) });
+    const read = (uri: string) => call(session, READ_MCP_RESOURCE_TOOL, { server: "fake", uri });
+    expect(await read("file:///notes.txt")).toEqual({
+      content: "Notes from the fake.",
+      details: { server: "fake", tool: READ_MCP_RESOURCE_TOOL, isError: false },
+    });
+    expect((await read("file:///dir")).content).toBe(
+      "file:///dir/a.txt:\nA\nfile:///dir/b.png:\n[image image/png, 16B omitted: this task can't view images]",
+    );
+    expect((await read("file:///empty")).content).toBe("Resource file:///empty is empty.");
+  });
+
+  test("a call it can't make says why", async () => {
+    const { session } = await open({ fake: fake(["--resources"]), plain: fake() });
+    expect(
+      await call(session, READ_MCP_RESOURCE_TOOL, { server: "plain", uri: "file:///notes.txt" }),
+    ).toEqual({
+      content: 'MCP server "plain" has no resources. Servers with resources: fake',
+      isError: true,
+    });
+    expect(await call(session, LIST_MCP_RESOURCES_TOOL, { cursor: "2" })).toEqual({
+      content: "cursor can only be used when a server is specified",
+      isError: true,
+    });
+    expect(
+      await call(session, READ_MCP_RESOURCE_TOOL, { server: "fake", uri: "file:///missing" }),
+    ).toEqual({
+      content: "fake's read_mcp_resource failed: Resource not found: file:///missing",
+      isError: true,
+    });
+  });
+
+  test("the gate sees a read as its server's read_mcp_resource, and a list as no server's", async () => {
+    const { session } = await open({ fake: fake(["--resources"]) });
+    const uri = "file:///notes.txt";
+    expect(session.toolOf(READ_MCP_RESOURCE_TOOL, { server: " fake ", uri })).toEqual({
+      server: "fake",
+      tool: READ_MCP_RESOURCE_TOOL,
+    });
+    expect(session.toolOf(READ_MCP_RESOURCE_TOOL, { server: "other", uri })).toBeUndefined();
+    expect(session.toolOf(LIST_MCP_RESOURCES_TOOL, { server: "fake" })).toBeUndefined();
+    expect(session.toolOf(LIST_MCP_RESOURCE_TEMPLATES_TOOL, { server: "fake" })).toBeUndefined();
+    const names = [
+      LIST_MCP_RESOURCES_TOOL,
+      LIST_MCP_RESOURCE_TEMPLATES_TOOL,
+      READ_MCP_RESOURCE_TOOL,
+      "mcp__fake__echo",
+      "read",
+    ];
+    expect(names.map((name) => isMcpToolName(name))).toEqual([true, true, true, true, false]);
   });
 });

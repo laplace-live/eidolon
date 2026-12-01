@@ -345,6 +345,16 @@ describe("commands, MCP tools and the runtime's notices", () => {
     expect(toolLabel("read", { server: "x", tool: "y" })).toBe("read");
   });
 
+  test("a resource read's row names its server, then the resource", () => {
+    expect(
+      argumentHead({
+        id: "r",
+        name: "read_mcp_resource",
+        arguments: { server: "docs", uri: "file:///a.md" },
+      }),
+    ).toBe("docs · file:///a.md");
+  });
+
   test("a script's row starts with its code, and its result lists the calls it kept, and how many more it made", () => {
     const code = "// List, then read\nconst listed = await tools.ls({});\nreturn listed;";
     // Its details keep the first 200.

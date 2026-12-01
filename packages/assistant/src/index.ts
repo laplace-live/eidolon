@@ -11,8 +11,8 @@ export {
 } from "./codemode/script.ts";
 export { COMPACTION_INSTRUCTIONS, COMPACTION_SYSTEM } from "./compaction.ts";
 export { writeEidolonCommand } from "./eidolon-command.ts";
-export { MCP_TOOL_PREFIX } from "./mcp/naming.ts";
 export {
+  isMcpToolName,
   type McpConfig,
   type McpPatchResult,
   type McpProblem,
