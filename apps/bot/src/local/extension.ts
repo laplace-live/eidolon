@@ -4,6 +4,7 @@
 // gets this machine's own bot routes, as a deployment serves them.
 import { OFFER_PATH, PREFLIGHT_PATH, withCors } from "@eidolon/access";
 import { assistantSettings, dataHome, errorText, logger } from "@eidolon/config";
+import { uiDir } from "@eidolon/config/ui";
 import type { MemoryAdmin } from "@eidolon/memory";
 import { SubspaceConnectError, SubspaceManager } from "@eidolon/subspace";
 import type { ServerRequest } from "srvx";
@@ -22,6 +23,7 @@ import {
 import type { ChatRunner } from "./chats/runner.ts";
 import { allowedHosts, guardRequest, isApiPath, listedOrigin } from "./guard.ts";
 import { identityHandlers } from "./identity.ts";
+import { ModServers } from "./mods/servers.ts";
 import { localError, localFailure } from "./responses.ts";
 import {
   type Authenticate,
@@ -41,6 +43,7 @@ import { followUpsRoutes } from "./routes/follow-ups.ts";
 import { jobsRoutes } from "./routes/jobs.ts";
 import { mcpRoutes } from "./routes/mcp.ts";
 import { memoriesRoutes } from "./routes/memories.ts";
+import { modsRoutes } from "./routes/mods.ts";
 import { personasRoutes } from "./routes/personas.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { skillsRoutes } from "./routes/skills.ts";
@@ -64,6 +67,7 @@ export function localRouteModules(
   tasks: TaskManager,
   subspace?: SubspaceManager | null,
   ui?: UiFolder,
+  servers?: ModServers,
 ): LocalRouteSpec[] {
   return [
     ...statusRoutes(app, defaultStatusDeps, tasks),
@@ -84,6 +88,9 @@ export function localRouteModules(
     ...skillsRoutes(tasks),
     ...subspaceRoutes(subspace),
     ...uiRoutes(ui),
+    ...modsRoutes(
+      servers ?? new ModServers({ dir: ui?.dir ?? uiDir(), version: manifest.version }),
+    ),
   ];
 }
 
@@ -275,7 +282,14 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
         permissions: (chat) => chats().permissionsOf(chat.id),
       });
       manager = tasks;
-      const chats = chatRunner({ onStop }, { tasks });
+      // Before the chats: stop hooks run newest first, so her turns end before the mods' children.
+      const servers = new ModServers({
+        dir: uiDir(),
+        version: manifest.version,
+        onChange: () => uiFolder?.republish(),
+      });
+      onStop(() => servers.stop());
+      const chats = chatRunner({ onStop }, { tasks, mods: servers });
       chatsOf = chats;
       // Stop hooks run newest first: every run is left before the chats shut down.
       onStop(() => tasks.stop());
@@ -336,7 +350,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
       });
       subspaceManager = subspace;
       onStop(() => subspace.stop());
-      const ui = new UiFolder();
+      const ui = new UiFolder(uiDir(), servers);
       uiFolder = ui;
       onStop(async () => ui.stop());
 
@@ -468,7 +482,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
 
       const specs = [
         ...sessionRoutes(app, options.token, options.nowSeconds),
-        ...localRouteModules(app, chats, tasks, subspace, ui),
+        ...localRouteModules(app, chats, tasks, subspace, ui, servers),
       ];
       const localRouter = createLocalRouter(specs, authenticate);
       rawRoutes[`${LOCAL_PREFIX}/*`] = localRouter;

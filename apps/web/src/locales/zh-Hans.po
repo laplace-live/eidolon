@@ -1772,8 +1772,8 @@ msgid "Cloudflare TURN Key ID"
 msgstr "Cloudflare TURN 密钥 ID"
 
 #: src/features/settings/mods-card.tsx
-msgid "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder. People share mods on GitHub under the topic <0>eidolon-mod</0>: give her one's link, and she reads it before she adds it."
-msgstr "Eidolon 数据目录里 ui/mods 文件夹中的代码。模组开启时，应用的每个窗口都会运行它，每次保存后还会重新运行。模组能做你在应用里能做的一切，包括批准任务的命令：只开启你信任的模组。可以请她帮你做一个，也可以让代理参考 ui 文件夹里的 AGENTS.md。大家在 GitHub 上用话题 <0>eidolon-mod</0> 分享模组：把某个模组的链接发给她，她会先读完再添加。"
+msgid "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved; a mod's server.js runs on this computer instead, and can give her text and tools. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder. People share mods on GitHub under the topic <0>eidolon-mod</0>: give her one's link, and she reads it before she adds it."
+msgstr "Eidolon 数据目录里 ui/mods 文件夹中的代码。模组开启时，应用的每个窗口都会运行它，每次保存后还会重新运行；模组的 server.js 则在这台电脑上运行，可以给她提供文字和工具。模组能做你在应用里能做的一切，包括批准任务的命令：只开启你信任的模组。可以请她帮你做一个，也可以让代理参考 ui 文件夹里的 AGENTS.md。大家在 GitHub 上用话题 <0>eidolon-mod</0> 分享模组：把某个模组的链接发给她，她会先读完再添加。"
 
 #: src/components/settings-form/labels.ts
 msgid "Code, web pages and small programs."
@@ -3004,6 +3004,10 @@ msgstr "她的任务在你的文件夹以外干活、访问网站、运行命令
 msgid "Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold."
 msgstr "她的任务能在你的文件夹以外干活、访问任何网站，并以你的身份运行任何命令，都不会问你。你的拒绝、花费暂停和不联网照样有效。"
 
+#: src/features/settings/mods-card.tsx
+msgid "Her tools:"
+msgstr "她的工具："
+
 #: src/features/setup/new-persona.tsx
 msgid "Her Voice"
 msgstr "她的声音"
@@ -3515,6 +3519,22 @@ msgstr "这个聊天的消息和照片会从这台电脑上删除。她对你的
 #: src/components/settings-form/field.tsx
 msgid "Its path has a comma, a line break or a space at an end. Rename the folder, or use Allow Once when a task asks for it."
 msgstr "它的路径含有逗号、换行，或首尾有空格。请重命名这个文件夹，或在任务询问时使用「允许一次」。"
+
+#: src/features/settings/mods-card.tsx
+msgid "Its server.js failed:"
+msgstr "它的 server.js 出错了："
+
+#: src/features/settings/mods-card.tsx
+msgid "Its server.js is starting…"
+msgstr "它的 server.js 正在启动…"
+
+#: src/features/settings/mods-card.tsx
+msgid "Its server.js runs on this computer."
+msgstr "它的 server.js 正在这台电脑上运行。"
+
+#: src/features/settings/mods-card.tsx
+msgid "Its server.js runs while the mod is on."
+msgstr "模组开启时，它的 server.js 才会运行。"
 
 #: src/features/tasks/labels.ts
 msgid "Its spend couldn't be counted."
@@ -7163,6 +7183,18 @@ msgstr "模组 {mod} 没有开启、启动失败，或者没有名为 {page} 的
 msgid "The mod {name} failed."
 msgstr "模组 {name} 出错了。"
 
+#: src/lib/labels.ts
+msgid "The mod's server.js couldn't do that."
+msgstr "模组的 server.js 没能完成这个操作。"
+
+#: src/lib/labels.ts
+msgid "The mod's server.js has no such action."
+msgstr "模组的 server.js 没有这个操作。"
+
+#: src/lib/labels.ts
+msgid "The mod's server.js isn't running. Settings → Mods says why."
+msgstr "模组的 server.js 没有在运行，原因见「设置 → 模组」。"
+
 #: src/features/studio/models-section.tsx
 msgid "The model and voice {name} talks with. Her speech recognition, chat and voice settings don't apply while it's on."
 msgstr "{name}通话所用的模型和声音。开启后，她的语音识别、对话和声音设置都不再生效。"
@@ -8207,6 +8239,10 @@ msgstr "已经完成的部分会保留，之后继续时会从停下的地方接
 #: src/features/settings/new-skill-dialog.tsx
 msgid "What it does and when to use it: a task picks a skill by this alone."
 msgstr "它做什么、什么时候用：任务只凭这一段来挑技能。"
+
+#: src/features/settings/mods-card.tsx
+msgid "What It Last Told Her"
+msgstr "它上次告诉她的内容"
 
 #: src/features/settings/desktop-card.tsx
 msgid "What LAPLACE Eidolon can add to this computer, each only when you choose it."

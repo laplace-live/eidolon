@@ -23,6 +23,7 @@ const mod = (name: string, hash: string, extra: Partial<UiMod> = {}): UiMod => (
   hash,
   problem: null,
   error: null,
+  server: null,
   origin: null,
   ...extra,
 });
@@ -312,6 +313,86 @@ describe("syncMods", () => {
     await settle();
     expect(fetch).not.toHaveBeenCalled();
     expect(modsView().loading).toEqual([]);
+  });
+});
+
+describe("a mod's store and server.js", () => {
+  test("reads, sets and follows its store, and calls its server.js's actions", async () => {
+    let live: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const stored: unknown[] = [];
+    const fetched = vi.mocked(globalThis.fetch);
+    const fallback = fetched.getMockImplementation();
+    fetched.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/local/mods/counter/store" && (init?.method ?? "GET") === "GET") {
+        return Response.json({ value: { count: 1 } });
+      }
+      if (url === "/api/local/mods/counter/store" && init?.method === "PUT") {
+        const { value } = JSON.parse(String(init.body)) as { value: unknown };
+        stored.push(value);
+        return Response.json({ value });
+      }
+      if (url === "/api/local/mods/live") {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            live = controller;
+          },
+        });
+        return new Response(body, { headers: { "content-type": "application/x-ndjson" } });
+      }
+      if (url === "/api/local/mods/counter/actions/add" && init?.method === "POST") {
+        expect(JSON.parse(String(init.body))).toEqual({ input: { by: 2 } });
+        return Response.json({ value: 5 });
+      }
+      if (url === "/api/local/mods/counter/actions/fail") {
+        return Response.json(
+          { error: { code: "mod-action-failed", message: "Error: can't do that" } },
+          { status: 422 },
+        );
+      }
+      return (fallback as typeof fetch)(input, init);
+    });
+    sources.counter = "export default function setup(app) { globalThis.counterApp = app; }";
+    syncMods([mod("counter", "c".repeat(64))], null, true);
+    await settle();
+    const app = (globalThis as { counterApp?: Record<string, never> }).counterApp as unknown as {
+      store: {
+        get(): unknown;
+        load(): Promise<unknown>;
+        set(value: unknown): Promise<void>;
+        subscribe(listener: (value: unknown) => void): () => void;
+      };
+      call(name: string, input?: unknown): Promise<unknown>;
+    };
+
+    expect(app.store.get()).toBeUndefined();
+    expect(await app.store.load()).toEqual({ count: 1 });
+    expect(app.store.get()).toEqual({ count: 1 });
+
+    const heard: unknown[] = [];
+    app.store.subscribe((value) => heard.push(value));
+    await vi.waitFor(() => expect(live).not.toBeNull());
+    const line = (value: unknown) =>
+      (live as unknown as ReadableStreamDefaultController<Uint8Array>).enqueue(
+        new TextEncoder().encode(`${JSON.stringify({ name: "counter", value })}\n`),
+      );
+    line({ count: 1 });
+    line({ count: 2 });
+    await vi.waitFor(() => expect(heard).toEqual([{ count: 2 }]));
+
+    await app.store.set({ count: 3 });
+    expect(stored).toEqual([{ count: 3 }]);
+    expect(app.store.get()).toEqual({ count: 3 });
+    expect(heard).toEqual([{ count: 2 }, { count: 3 }]);
+
+    expect(await app.call("add", { by: 2 })).toBe(5);
+    await expect(app.call("fail")).rejects.toThrow("Error: can't do that");
+
+    // The mod stopped, its listener goes with it, and with no mod listening the stream closes.
+    syncMods([], null, true);
+    await vi.waitFor(() => expect(() => line({ count: 4 })).toThrow());
+    expect(heard).toEqual([{ count: 2 }, { count: 3 }]);
+    delete (globalThis as { counterApp?: unknown }).counterApp;
   });
 });
 
