@@ -22,9 +22,8 @@ arm64 Node), Linux with glibc on x64 or arm64, and Windows on x64.
 
 On Windows, ONNX Runtime needs the Microsoft Visual C++ Redistributable: install it from
 https://aka.ms/vs/17/release/vc_redist.x64.exe if `eidolon` says it is missing. Windows on Arm runs
-it on the x64 build of Node. Tasks run their commands in Git Bash, as pi's do: install Git for
-Windows (https://git-scm.com/download/win) for them, or put Cygwin's or MSYS2's bash on PATH;
-without one, tasks read, write and search, but run no commands.
+it on the x64 build of Node. Tasks run their commands in PowerShell, and in bash too where Git for
+Windows (https://git-scm.com/download/win) is installed, or Cygwin's or MSYS2's bash is on PATH.
 
 The first run downloads about 65 MB, mostly Zvec and ONNX Runtime for your platform, and the
 install takes about 290 MB on disk on a Mac and more on Linux and Windows.

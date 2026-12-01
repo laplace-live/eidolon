@@ -118,7 +118,7 @@ export type Waiting =
   | { readonly kind: "start"; readonly folder: string }
   | Extract<TaskPending, { readonly kind: "path" | "trust" }>
   | { readonly kind: "fetch"; readonly host: string }
-  | { readonly kind: "command"; readonly folder: string }
+  | { readonly kind: "command"; readonly folder: string; readonly shell?: "powershell" }
   | { readonly kind: "mcp"; readonly server: string; readonly tool: string }
   | { readonly kind: "spend"; readonly spentUsd: number }
   | { readonly kind: "stall" | "unpriced" | "paused" | "interrupted" };
@@ -134,9 +134,10 @@ export function waitingFor(task: TaskSnapshot): Waiting | null {
         return pending;
       case "fetch":
         return { kind: "fetch", host: pending.host };
-      // A command runs in the task's folder; its card and the bar show the command itself.
+      // A command runs in the task's folder, in its shell; its card and the bar show the command
+      // itself.
       case "command":
-        return { kind: "command", folder: task.brief.folder };
+        return { kind: "command", folder: task.brief.folder, shell: pending.shell };
       case "mcp":
         return { kind: "mcp", server: pending.server, tool: pending.tool };
     }

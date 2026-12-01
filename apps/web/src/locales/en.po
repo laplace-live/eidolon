@@ -1805,8 +1805,8 @@ msgid "Coding tasks run on Assistant Mode's model for now"
 msgstr "Coding tasks run on Assistant Mode's model for now"
 
 #: src/features/settings/commands-card.tsx
-msgid "Commands a task runs without asking, each only in its folder and only exactly as written, unless the task has fetched a page, searched the web or called an MCP server; what its own commands download doesn't count. Always in This Folder on a task's card adds one."
-msgstr "Commands a task runs without asking, each only in its folder and only exactly as written, unless the task has fetched a page, searched the web or called an MCP server; what its own commands download doesn't count. Always in This Folder on a task's card adds one."
+msgid "Commands a task runs without asking, each only in its folder and its shell, and only exactly as written, unless the task has fetched a page, searched the web or called an MCP server; what its own commands download doesn't count. Always in This Folder on a task's card adds one."
+msgstr "Commands a task runs without asking, each only in its folder and its shell, and only exactly as written, unless the task has fetched a page, searched the web or called an MCP server; what its own commands download doesn't count. Always in This Folder on a task's card adds one."
 
 #: src/features/settings/permissions-card.tsx
 msgid "Commands and MCP servers started by Assistant Mode inherit LAPLACE Eidolon's macOS privacy access. Only grant these when a skill or tool uses them."
@@ -3449,8 +3449,8 @@ msgid "It replaces the environment's style by this name, which <0>{replacing}</0
 msgstr "It replaces the environment's style by this name, which <0>{replacing}</0> sets."
 
 #: src/features/tasks/cards.tsx
-msgid "It runs in this folder:"
-msgstr "It runs in this folder:"
+msgid "It runs in {shell} in this folder:"
+msgstr "It runs in {shell} in this folder:"
 
 #: src/features/settings/mods-card.tsx
 msgid "It runs no mods, whatever is turned on below."
@@ -4643,8 +4643,8 @@ msgid "On"
 msgstr "On"
 
 #: src/components/settings-form/labels.ts
-msgid "On, a task may ask to run commands on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good. Off, no task starts one. On Windows, commands need Git Bash, or Cygwin's or MSYS2's bash on your PATH."
-msgstr "On, a task may ask to run commands on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good. Off, no task starts one. On Windows, commands need Git Bash, or Cygwin's or MSYS2's bash on your PATH."
+msgid "On, a task may ask to run commands on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good. Off, no task starts one. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
+msgstr "On, a task may ask to run commands on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good. Off, no task starts one. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
 
 #: src/features/settings/mods-card.tsx
 msgid "On, and failed in a window:"
@@ -8211,8 +8211,8 @@ msgid "Waiting for your OK to run {tool} on {server}"
 msgstr "Waiting for your OK to run {tool} on {server}"
 
 #: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to run a command in {folder}"
-msgstr "Waiting for your OK to run a command in {folder}"
+msgid "Waiting for your OK to run a {shell} command in {folder}"
+msgstr "Waiting for your OK to run a {shell} command in {folder}"
 
 #: src/features/tasks/cards.tsx
 msgid "Waiting for your OK to spend more than {spent}"

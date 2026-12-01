@@ -145,7 +145,7 @@ test("a command's bar shows it whole and escaped, in a box that scrolls, with it
   const bar = render(createElement(WaitingBar, { task: COMMAND, others: 0, onShow: () => {} }), [
     COMMAND,
   ]);
-  expect(bar).toContain("Waiting for your OK to run a command in /Users/me/site");
+  expect(bar).toContain("Waiting for your OK to run a bash command in /Users/me/site");
   // The bidi control would turn the rest around on screen: it shows spelled out instead.
   expect(bar).toContain("echo ok");
   expect(bar).toContain("\\u{202E}</mark>");
@@ -163,6 +163,23 @@ test("a command's bar shows it whole and escaped, in a box that scrolls, with it
     ["always", "Always in This Folder"],
     ["once", "Run Once"],
   ]);
+});
+
+test("a PowerShell command's bar names its shell", () => {
+  const powershell: TaskSnapshot = {
+    ...COMMAND,
+    pending: {
+      kind: "command",
+      call: "c9",
+      command: "npm test",
+      timeout: 120,
+      shell: "powershell",
+    },
+  };
+  const bar = render(createElement(WaitingBar, { task: powershell, others: 0, onShow: () => {} }), [
+    powershell,
+  ]);
+  expect(bar).toContain("Waiting for your OK to run a PowerShell command in /Users/me/site");
 });
 
 const MCP: TaskSnapshot = {

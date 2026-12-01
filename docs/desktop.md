@@ -743,7 +743,9 @@ never an install, a launch or an update; a launch reads only whether it was the 
 Settings → Desktop installs `eidolon` for the owner's own terminals, and removes it, on their click
 alone: `eidolon <command>` runs the CLI on the app's binary as Node, and `eidolon` alone opens
 Eidolon. It is apart from the `eidolon` a task's commands run, which the backend writes into
-`<data home>/bin` ([assistant.md](assistant.md#commands)). `terminal-command.ts`, ported from
+`<data home>/bin`, with an `eidolon.cmd` beside it on Windows for a task's PowerShell: each runs
+the CLI on the app's binary as this launcher does, with the backend's data home as `EIDOLON_HOME`
+([assistant.md](assistant.md#commands)). `terminal-command.ts`, ported from
 deepseek-harness, reads and changes it, and `test/terminal-command.test.ts` covers it on temporary
 folders and fake runners.
 

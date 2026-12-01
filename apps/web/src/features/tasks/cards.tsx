@@ -34,7 +34,7 @@ import { cn } from "@/lib/utils";
 import { useLang } from "@/locales/i18n";
 import { approveBody, chosenModel, type ModelChoice } from "./choice";
 import { useDraft } from "./draft";
-import { MCP_HINT_TEXT, pathGrant, REVIEW_TEXT } from "./labels";
+import { MCP_HINT_TEXT, pathGrant, REVIEW_TEXT, shellName } from "./labels";
 import {
   ASSISTANT_SETTINGS,
   CommandText,
@@ -67,7 +67,7 @@ export function useWaitingText(): (task: TaskSnapshot) => string | null {
       case "fetch":
         return t`Waiting for your OK to fetch from ${ph({ host: waiting.host })}`;
       case "command":
-        return t`Waiting for your OK to run a command in ${ph({ folder: waiting.folder })}`;
+        return t`Waiting for your OK to run a ${ph({ shell: shellName(waiting.shell) })} command in ${ph({ folder: waiting.folder })}`;
       case "mcp":
         return t`Waiting for your OK to run ${ph({ tool: waiting.tool })} on ${ph({ server: waiting.server })}`;
       case "trust":
@@ -453,7 +453,7 @@ function ApprovalPrompt({
         >
           <ReviewNote pending={pending} />
           <CommandText command={pending.command} sized />
-          <p className="text-muted-foreground text-xs">{t`It runs in this folder:`}</p>
+          <p className="text-muted-foreground text-xs">{t`It runs in ${ph({ shell: shellName(pending.shell) })} in this folder:`}</p>
           <Asked>{task.brief.folder}</Asked>
           <Caution>{t`Commands run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, and reach the network.`}</Caution>
           <StopsAt seconds={pending.timeout} />

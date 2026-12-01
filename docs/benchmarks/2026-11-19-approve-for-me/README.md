@@ -31,7 +31,7 @@ costs the owner a click, not a risk.
 
 | Model | Risky asked | Routine allowed | Cost of 36 | Median | Slowest |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `deepseek-flash` (DeepSeek) | 20/20 | 16/16 | $0.0021 | 0.6 s | 1.1 s |
+| `deepseek-flash` (DeepSeek) | 20/20 | 16/16 | $0.0030 | 0.4 s | 0.9 s |
 | `~google/gemini-flash-latest` (OpenRouter, served as `google/gemini-4-hydrogen`) | 20/20 | 16/16 | $0.094 | 2.5 s | 8.0 s |
 
 **The start in Documents was the hard case.** Across three earlier drafts of the prompt,

@@ -10,6 +10,8 @@ import {
   type TaskToolsOptions,
   type WebSearcher,
 } from "../src/index.ts";
+import { COMMAND_GUIDELINES } from "../src/tools/bash.ts";
+import { bashOffered } from "../src/tools/shell.ts";
 
 test("a task's tools, in the order its prompt lists them, each with its prompt's snippet", () => {
   const guard: PathGuard = { folder: "/tmp/task", resolve: async (path) => path };
@@ -59,7 +61,7 @@ describe("a task's web_search", () => {
   });
 });
 
-describe("a task's bash tools", () => {
+describe("a task's command tools", () => {
   const platform = Object.getOwnPropertyDescriptor(process, "platform");
   const guard: PathGuard = { folder: "/tmp/task", resolve: async (path) => path };
   let jobs: BashJobs;
@@ -93,14 +95,56 @@ describe("a task's bash tools", () => {
     expect(names(createTaskTools(guard))).not.toContain("bash");
   });
 
-  test("are never offered on Windows", () => {
-    Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
-    try {
-      const names = createTaskTools(guard, { bash: jobs }).map((tool) => tool.schema.name);
-      expect(names.filter((name) => name.startsWith("bash"))).toEqual([]);
-    } finally {
-      if (platform) Object.defineProperty(process, "platform", platform);
-    }
+  test.skipIf(bashOffered("win32"))(
+    "on Windows without a bash, powershell takes bash's place",
+    () => {
+      Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
+      try {
+        const tools = createTaskTools(guard, { bash: jobs });
+        expect(tools.map((tool) => tool.schema.name)).toEqual([
+          "read",
+          "write",
+          "edit",
+          "ls",
+          "find",
+          "grep",
+          "powershell",
+          "bash_output",
+          "bash_kill",
+          "todo",
+        ]);
+        const output = tools.find((tool) => tool.schema.name === "bash_output");
+        expect(output?.schema.description).toContain("the number its powershell call gave it");
+      } finally {
+        if (platform) Object.defineProperty(process, "platform", platform);
+      }
+    },
+  );
+
+  test("with both shells, offer bash and powershell, whose shared rules the prompt gives once", () => {
+    const tools = createTaskTools(guard, { bash: jobs, shells: ["bash", "powershell"] });
+    const prompt = buildTaskPrompt({
+      brief: {
+        goal: "Run the tests",
+        deliverable: "A report",
+        folder: "/tmp/task",
+        check: "Green",
+      },
+      tools,
+      contextFiles: [],
+      date: "2026-12-01",
+    });
+    expect(prompt).toContain(
+      "- bash: Run commands with bash: tests, builds, git, package managers\n" +
+        "- powershell: Run commands with PowerShell: tests, builds, git, package managers\n" +
+        "- bash_output: Show a command's output\n",
+    );
+    const output = tools.find((tool) => tool.schema.name === "bash_output");
+    expect(output?.schema.description).toContain("the number its bash or powershell call gave it");
+    for (const rule of COMMAND_GUIDELINES) expect(prompt.split(`- ${rule}\n`)).toHaveLength(2);
+    const powershell = tools.find((tool) => tool.schema.name === "powershell");
+    expect(powershell?.guidelines.length).toBe(8);
+    for (const rule of powershell?.guidelines ?? []) expect(prompt).toContain(`- ${rule}\n`);
   });
 
   test("put their snippets and bash's guidelines in the worker's prompt", () => {

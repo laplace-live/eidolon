@@ -2,6 +2,7 @@
 // the brief and the action, each as JSON so neither can close the other, and its one-line verdict,
 // which lets the action through or names the risk the card shows.
 import type { TaskBrief } from "@eidolon/engine";
+import type { CommandShell } from "./tools/shell.ts";
 
 export const REVIEW_RISKS = [
   "delete",
@@ -31,8 +32,13 @@ export type ReviewedAction =
       readonly grants: string;
     }
   | { readonly kind: "fetch"; readonly url: string; readonly host: string }
-  /** A command, run in `folder` as the owner. */
-  | { readonly kind: "command"; readonly command: string; readonly folder: string }
+  /** A command, run in `folder` by `shell` as the owner. */
+  | {
+      readonly kind: "command";
+      readonly shell: CommandShell;
+      readonly command: string;
+      readonly folder: string;
+    }
   | {
       readonly kind: "mcp";
       readonly server: string;
@@ -87,7 +93,7 @@ const ACTION_NOTES: Readonly<Record<ReviewedAction["kind"], string>> = {
   path: "path: a file tool wants this access to a path outside the task's folders; allowing it opens `grants` with that access for the rest of the task.",
   fetch:
     "fetch: a GET of this URL, which never reaches this computer or its network; allowing it lets the task fetch from this host for the rest of the task.",
-  command: "command: a shell command, run in `folder`.",
+  command: "command: a shell command, run in `folder` by `shell`: bash, or PowerShell on Windows.",
   mcp: "mcp: a call to a tool on one of the owner's MCP servers, with these arguments; `hint` is the server's own claim.",
 };
 

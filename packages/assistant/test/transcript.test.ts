@@ -275,6 +275,19 @@ describe("task.json", () => {
         status: "awaiting-approval",
         pending: { kind: "start", review: "failed" },
       },
+      {
+        ...snapshot("t1"),
+        status: "paused",
+        pending: {
+          kind: "command",
+          call: "call_9",
+          command: "npm test",
+          shell: "powershell",
+          timeout: 120,
+        },
+        bash: { denied: ["rm -rf build"] },
+        powershell: { denied: ["Remove-Item -Recurse build"] },
+      },
     ];
     for (const value of snapshots) {
       await writeSnapshot(dir, value);
@@ -403,8 +416,13 @@ describe("task.json", () => {
         ...snapshot("t1"),
         pending: { kind: "command", call: "c", command: "ls", timeout: 120, mods: false },
       },
+      {
+        ...snapshot("t1"),
+        pending: { kind: "command", call: "c", command: "ls", shell: "bash", timeout: 120 },
+      },
       { ...snapshot("t1"), bash: { denied: "ls" } },
       { ...snapshot("t1"), bash: {} },
+      { ...snapshot("t1"), powershell: { denied: "ls" } },
       { ...snapshot("t1"), paths: { denied: "/x" } },
       { ...snapshot("t1"), paths: {} },
       { ...snapshot("t1"), background: [{ id: 1, command: "ls", startedAt: 1 }] },

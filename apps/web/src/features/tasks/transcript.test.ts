@@ -265,7 +265,7 @@ describe("commands, MCP tools and the runtime's notices", () => {
     ]);
   });
 
-  test("a bash call's row gains its command's id once its result gives one, which bash_output and bash_kill name", () => {
+  test("a bash or powershell call's row gains its command's id once its result gives one, which bash_output and bash_kill name", () => {
     const view = reduceTranscript(
       EMPTY_TRANSCRIPT,
       entries(
@@ -286,6 +286,19 @@ describe("commands, MCP tools and the runtime's notices", () => {
         {
           type: "assistant",
           text: "",
+          calls: [{ id: "p", name: "powershell", arguments: { command: "npm test", wait: true } }],
+        },
+        {
+          type: "tool-result",
+          callId: "p",
+          name: "powershell",
+          content: "ok",
+          isError: false,
+          details: { id: 4, background: false, end: "exit", exitCode: 0 },
+        },
+        {
+          type: "assistant",
+          text: "",
           calls: [
             { id: "o", name: "bash_output", arguments: { id: 3, offset: 10, limit: 50 } },
             { id: "k", name: "bash_kill", arguments: { id: 3 } },
@@ -295,6 +308,7 @@ describe("commands, MCP tools and the runtime's notices", () => {
     );
     expect(tools(view.rows).map((row) => [row.label, row.head])).toEqual([
       ["bash", "#3 · npm run dev"],
+      ["powershell", "#4 · npm test"],
       ["bash_output", "#3"],
       ["bash_kill", "#3"],
     ]);

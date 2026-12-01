@@ -1,8 +1,9 @@
 // What the task pages call the codes the API defines: statuses, kinds, web access, plan steps and
-// pauses, what an Allow of a path grants, and a command as its card shows it.
+// pauses, what an Allow of a path grants, a command's shell, and a command as its card shows it.
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import type {
+  CommandShell,
   ReviewReason,
   TaskPauseReason,
   TaskPending,
@@ -154,6 +155,17 @@ export const REVIEW_TEXT: Readonly<Record<ReviewReason, MessageDescriptor>> = {
   unclear: msg`Approve for Me asks you: its review couldn't tell what this does.`,
   failed: msg`Approve for Me asks you: its review didn't answer, so it lets nothing through.`,
 };
+
+/** Each shell's name, which no language translates. */
+const SHELL_NAMES: Readonly<Record<CommandShell, string>> = {
+  bash: "bash",
+  powershell: "PowerShell",
+};
+
+/** The shell a command runs in, by name: bash where the API leaves it out. */
+export function shellName(shell: CommandShell = "bash"): string {
+  return SHELL_NAMES[shell];
+}
 
 /** A run of a command as its card shows it: as written, or one hidden character spelled out. */
 export interface CommandPart {

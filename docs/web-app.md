@@ -84,8 +84,9 @@ own stop; Windows ends them all some seconds after the window closes. A process 
 without `detached` sits in its parent's job object, which ends it when the parent ends, however
 it ends: killing the launcher takes the supervisor and the server with it, without their stop.
 The launcher refuses to start without the Visual C++ runtime that Zvec and onnxruntime-node
-load (`VC_RUNTIME_DLLS`), and points to its installer. Assistant tasks' commands on Windows need
-Git Bash (from Git for Windows) or Cygwin's / MSYS2's bash on `PATH`.
+load (`VC_RUNTIME_DLLS`), and points to its installer. Assistant tasks' commands on Windows run in
+PowerShell, and in bash too where Git Bash (from Git for Windows) is installed or Cygwin's /
+MSYS2's bash is on `PATH`.
 
 The first `npx @laplace.live/eidolon` run downloads the bundle plus Zvec and ONNX Runtime for the
 platform. On Linux x64, npm 11 runs `onnxruntime-node`'s install script, which tries to fetch
@@ -1042,7 +1043,8 @@ tools.
     `visibleCommand`, `labels.ts`), its size above it ("312 characters · 15 lines") and, while
     more of it is below what the box shows, a fade and a line saying so, since an overlay scrollbar
     shows only once the box is scrolled (`CommandText`, `parts.tsx`, as on the bar and in
-    Allowed Commands); the folder it runs in; that a command runs as the owner with
+    Allowed Commands); the shell and the folder it runs in ("It runs in PowerShell in this
+    folder:", `bash` when the question names no shell); that a command runs as the owner with
     no sandbox; **Stops at** the time its timeout would stop it, counted from now; and what each
     answer grants. **Deny**, **Always in This Folder** and **Run Once**. When the owner allowed it
     for good but the task has read outside content (`granted`), the card says why it asks again;
@@ -1077,9 +1079,9 @@ tools.
   - **Show Steps**, the transcript, followed live while it runs and read once otherwise: the
     worker's words in Markdown-light, a row per tool call whose result folds out, errors marked,
     the lines it was told (hers with their prefix) and the runtime's notices (a command's end, with
-    a terminal icon), pauses, compaction as a divider, and its end. A `bash` row's head starts
-    with the command's `#id`, as `bash_output` and `bash_kill` name it; an MCP row reads
-    `server · tool`.
+    a terminal icon), pauses, compaction as a divider, and its end. A `bash` or `powershell`
+    row's head starts with the command's `#id`, as `bash_output` and `bash_kill` name it; an MCP
+    row reads `server · tool`.
     Only the newest running task's card, and a card whose steps are open, follows
     `GET tasks/:id/events`: a follow holds one of the browser's six connections to the app while
     its task runs;
@@ -1116,7 +1118,8 @@ tools.
   waits on the owner: awaiting approval, paused or interrupted. It says what the oldest one waits
   for ("Waiting for your OK to work in ~/Git/x"; for a path, what an Allow grants: "Waiting for
   your OK to read everything in ~/Documents", "read and write" for a write, or the path alone;
-  "Waiting for your OK to run a command in ~/Git/x", with the command in the card's box, shorter;
+  "Waiting for your OK to run a bash command in ~/Git/x", PowerShell for a PowerShell one, with
+  the command in the card's box, shorter;
   "Waiting for your OK to run <tool> on <server>", with each argument's name and size; "Waiting
   for you to trust or refuse the skills in ~/Git/x", the folder as it lies on disk) and how
   many more wait, with the card's buttons, which share the card's model, web access and
@@ -1165,8 +1168,10 @@ tools.
     "Same as Assistant Tasks (…)" until set, and for a kind that falls back, why
     (`features/settings/assistant.tsx`);
   - **Allowed Commands**: each command allowed for good, escaped in its box with its size, with its
-    folder and **Remove** (`commands-card.tsx`); the help says what sets the grants aside: a page
-    fetched, a web search or an MCP call, never what a command downloads;
+    shell beside its folder (`bash · /Users/<you>/Git/x`, an entry from before PowerShell reading
+    as bash; each in an element of its own, which the smoke matches whole) and **Remove**
+    (`commands-card.tsx`); the help says each runs only in its folder and its shell, and what sets
+    the grants aside: a page fetched, a web search or an MCP call, never what a command downloads;
   - **MCP Servers**: "Only Add Programs You Trust", which says too that every task reads a
     server's tool descriptions and that, unlike a web page, they don't make a grant ask again;
     each server with its description and command line as `mcp.json` writes it, an **Enabled**
@@ -1323,7 +1328,9 @@ context `task kind`), **Run Once** 运行一次, **Always in This Folder** 在�
 **Always Allow This Tool** 始终允许这个工具, **In the Background** 后台运行中, and "Stops at
 {time}" reads "{time} 自动停止". A trust question's **Trust** is 信任 and **Don't Trust** 不信任;
 Settings' **Folder Trust** is 文件夹信任, its badges **Trusted** 已信任 and **Not Trusted** 不信任,
-and its **Forget** the memory panel's 忘记. The task card's copy of the bot's `STEER_PREFIX`
+and its **Forget** the memory panel's 忘记. A command's shell keeps its own name in every language,
+`bash` or `PowerShell` (`shellName`, `features/tasks/labels.ts`), placed into the card's, the
+bar's and Allowed Commands' text. The task card's copy of the bot's `STEER_PREFIX`
 (`features/tasks/state.ts`) is typed by the bot's constant, so changing one fails typecheck until
 the other follows.
 
@@ -1490,15 +1497,16 @@ walks the app in Chrome: `EIDOLON_CHROME` if it names a browser, else Google Chr
     card (the command in its box, padded with comment lines past what the box shows, with its size
     and, on the card and the bar, the line saying more is below, gone once the card's box is
     scrolled to its end; the folder, **Stops at**, **Deny**, **Always in This Folder** and **Run
-    Once**, the waiting bar naming the folder, and her answer meanwhile after a block saying it
-    asks to run a command) answered **Run Once**; the same command asking again,
+    Once**, the waiting bar naming bash and the folder, and her answer meanwhile after a block
+    saying it asks to run a command) answered **Run Once**; the same command asking again,
     answered **Deny**, which `task.json` keeps; the next answered **Always in This Folder**, which
-    `GET assistant/commands` lists, and run again unasked; online, a fetch of example.com allowed
-    once, after which that command asks again with `granted` and the card says why; and a
-    `sleep 20` that moves to the background, listed under **In the Background** and in her block
-    while it runs, whose end's notice wakes the worker, who reads it with `bash_output`. **Show
-    Steps** lists the read, the commands and the notice; Settings' **Allowed Commands** lists the
-    one allowed for good, whose **Remove** empties `allowed-commands.json`; Settings' **Skills**
+    `GET assistant/commands` lists with `shell: "bash"`, and run again unasked; online, a fetch of
+    example.com allowed once, after which that command asks again with `granted` and the card
+    says why; and a `sleep 20` that moves to the background, listed under **In the Background**
+    and in her block while it runs, whose end's notice wakes the worker, who reads it with
+    `bash_output`. **Show Steps** lists the read, the commands and the notice; Settings'
+    **Allowed Commands** lists the one allowed for good, `bash` and its folder each in an element
+    of its own, whose **Remove** empties `allowed-commands.json`; Settings' **Skills**
     lists the data home's and the shared skill, and switches the shared one off in `skills.json`;
     and its **Folder Trust** lists the task's folder as **Trusted**, whose **Forget** empties
     `trusted-folders.json`, still 0600;

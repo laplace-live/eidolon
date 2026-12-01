@@ -5784,9 +5784,13 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
   const stops = await shows(card.getByText(new RegExp(`^${escapeRegExp(stopsAt)}`)), 5_000);
   const bar = page.locator(`section[data-waiting="${task}"]`);
   const barLine = await shows(
-    bar.getByText(t("en", "Waiting for your OK to run a command in {folder}", { folder }), {
-      exact: true,
-    }),
+    bar.getByText(
+      t("en", "Waiting for your OK to run a {shell} command in {folder}", {
+        shell: "bash",
+        folder,
+      }),
+      { exact: true },
+    ),
     10_000,
   );
   const answers = await card
@@ -5844,7 +5848,7 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
     `the task paused on ${pending === null ? "no command" : `${quote(pending.command)} for ${pending.timeout} s`}; ` +
       `the card ${question ? "asks" : "doesn't ask"} to run it, ${boxed ? "showing" : "not showing"} ` +
       `it, ${where ? "naming" : "not naming"} the folder, ${stops ? "with" : "without"} when it ` +
-      `stops, and answers ${JSON.stringify(answers)}; the waiting bar ${barLine ? "names the folder" : "doesn't"}; ` +
+      `stops, and answers ${JSON.stringify(answers)}; the waiting bar ${barLine ? "names bash and the folder" : "doesn't"}; ` +
       `its size reads ${quote(sizeShown)}, and that more is below ${cardMore ? "shows" : "doesn't show"} ` +
       `on the card and ${barMore ? "shows" : "doesn't show"} on the bar, ${readWhole ? "going" : "not going"} ` +
       `once the card's box is scrolled to its end; her answer came after ` +
@@ -5897,13 +5901,14 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
   checks.add(
     "command always",
     always.status === 200 &&
-      grant?.folder === realpathSync(folder) &&
+      grant?.shell === "bash" &&
+      grant.folder === realpathSync(folder) &&
       grant.task === task &&
       textOf(ran) === "once\nalways\nalways\n" &&
       beyond?.pending !== undefined &&
       afterAlways(beyond.pending),
     `Always in This Folder answered ${always.status}; GET assistant/commands lists ` +
-      `${grant === undefined ? "nothing for it" : `it in ${grant.folder}`}; ran.txt holds ` +
+      `${grant === undefined ? "nothing for it" : `it in ${grant.shell ?? "no shell"} in ${grant.folder}`}; ran.txt holds ` +
       `${quote(textOf(ran))}, the same command run again unasked; the task then asked ` +
       `${beyond?.pending?.kind ?? "nothing"}`,
   );
@@ -6012,8 +6017,10 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
   await page.goto(`${origin}/settings?tab=assistant`);
   const entryRow = page.locator("[data-allowed-command]").filter({ hasText: ALWAYS_COMMAND });
   const shown = await shows(entryRow, 15_000);
-  const shownFolder =
-    shown && (await shows(entryRow.getByText(realpathSync(folder), { exact: true }), 5_000));
+  const shownWhere =
+    shown &&
+    (await shows(entryRow.getByText("bash", { exact: true }), 5_000)) &&
+    (await shows(entryRow.getByText(realpathSync(folder), { exact: true }), 5_000));
   const removing = page.waitForResponse(
     (response) =>
       response.request().method() === "DELETE" &&
@@ -6030,13 +6037,13 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
   checks.add(
     "allowed commands",
     shown &&
-      shownFolder &&
+      shownWhere &&
       removed === 200 &&
       gone &&
       stored.commands?.length === 0 &&
       modeOf(store) === "0600",
     `Settings ${shown ? "lists" : "doesn't list"} the command allowed for good, ` +
-      `${shownFolder ? "with" : "without"} its folder; Remove answered ${removed} and the row ` +
+      `${shownWhere ? "with" : "without"} its shell and folder; Remove answered ${removed} and the row ` +
       `${gone ? "went" : "stayed"}; allowed-commands.json (${modeOf(store)}) holds ` +
       `${stored.commands?.length ?? "no list of"} command(s)`,
   );

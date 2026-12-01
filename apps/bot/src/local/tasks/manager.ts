@@ -12,12 +12,13 @@ import {
   BashJobs,
   type BashJobsOptions,
   bashCommand,
-  bashOffered,
   bashTimeoutSeconds,
   buildTaskPrompt,
   COMPACTION_INSTRUCTIONS,
   COMPACTION_SYSTEM,
+  type CommandShell,
   catalogOf,
+  commandShells,
   createTaskTools,
   type FolderGrant,
   FolderPolicy,
@@ -42,6 +43,7 @@ import {
   openTaskStore,
   type PathGuard,
   PathRefused,
+  POWERSHELL,
   parseReview,
   REVIEW_SYSTEM,
   type ReviewedAction,
@@ -193,6 +195,8 @@ export interface TaskManagerOptions {
   readonly searcher?: (charge: UsageSink) => WebSearcher | undefined;
   /** How each task's commands run: tests shorten the yield. Default: BashJobs' own. */
   readonly bash?: Omit<BashJobsOptions, "onChange">;
+  /** The shells tasks' commands run in, each with its tool. Default: commandShells(). */
+  readonly shells?: readonly CommandShell[];
   /**
    * The permission level a task of `chat` acts under: the chat's own, else the app's. Read at each
    * question it would ask, so a change reaches a running task at its next one; a throw reads as
@@ -253,7 +257,10 @@ const STEER_MAX_CHARS = 2000;
 const STEP_HEAD_CHARS = 120;
 /** What names a call's step, in this order, before the JSON of all its arguments. */
 const STEP_KEYS = ["path", "url", "pattern", "glob", "query", "command", "name"] as const;
-const COMMANDS_OFF = "The owner turned commands off, so bash can't run anything now.";
+const COMMANDS_OFF: Readonly<Record<CommandShell, string>> = {
+  bash: "The owner turned commands off, so bash can't run anything now.",
+  powershell: "The owner turned commands off, so PowerShell can't run anything now.",
+};
 const COMMAND_DENIED = "The owner refused to run this command in this task; don't run it again.";
 const MCP_CROWDED =
   "This call has too many arguments, or names too long, to show the owner on the task's card. " +
@@ -338,7 +345,7 @@ interface Task {
    * asks before any request: a call a steering line skipped must not leave one for a later call
    * that reuses its id.
    */
-  once: { readonly call: string; readonly command: string }[];
+  once: { readonly call: string; readonly shell: CommandShell; readonly command: string }[];
   /** Its MCP servers: started by its first run, kept through its pauses, closed when it ends. */
   mcp: McpSession | null;
   /**
@@ -591,7 +598,11 @@ function asks(pending: TaskPending, asked: unknown): boolean {
     case "fetch":
       return asked.host === pending.host;
     case "command":
-      return asked.call === pending.call && asked.command === pending.command;
+      return (
+        asked.call === pending.call &&
+        asked.shell === pending.shell &&
+        asked.command === pending.command
+      );
     case "mcp":
       return asked.call === pending.call && asked.key === pending.key;
     case "trust":
@@ -695,6 +706,7 @@ export class TaskManager {
   readonly #progress: ((snapshot: TaskSnapshot) => void) | undefined;
   readonly #searcher: (charge: UsageSink) => WebSearcher | undefined;
   readonly #bash: Omit<BashJobsOptions, "onChange">;
+  readonly #shells: readonly CommandShell[];
   readonly #permissions: (chat: TaskChat) => Promise<PermissionLevel>;
   readonly #reviewTimeoutMs: number;
   /** Aborted once the server stops, and a start's review with it. */
@@ -726,6 +738,7 @@ export class TaskManager {
     this.#progress = options.progress;
     this.#searcher = options.searcher ?? roleSearcher;
     this.#bash = options.bash ?? {};
+    this.#shells = options.shells ?? commandShells();
     this.#permissions = options.permissions ?? (async () => this.#settings().permissions);
     this.#reviewTimeoutMs = options.reviewTimeoutMs ?? REVIEW_TIMEOUT_MS;
     this.#allowed = new AllowedCommands(join(this.#root, ALLOWED_COMMANDS_FILE), this.#now);
@@ -742,7 +755,7 @@ export class TaskManager {
    * ended one its chat doesn't have yet.
    */
   async boot(): Promise<void> {
-    if (bashOffered()) {
+    if (this.#shells.length > 0) {
       try {
         await writeEidolonCommand(this.#dataHome);
       } catch (error) {
@@ -794,9 +807,9 @@ export class TaskManager {
     return this.#settings().enabled && this.#problem() === null;
   }
 
-  /** Tasks may ask to run commands: assistant.bash is on, on macOS or Linux. */
+  /** Tasks may ask to run commands: assistant.bash is on, and they have a shell to run in. */
   offersCommands(): boolean {
-    return this.#settings().bash && bashOffered();
+    return this.#settings().bash && this.#shells.length > 0;
   }
 
   /** The commands the owner allowed for good, newest first. */
@@ -1547,20 +1560,23 @@ export class TaskManager {
    */
   async #answerCommand(
     task: Task,
-    { call, command, mods }: Extract<TaskPending, { readonly kind: "command" }>,
+    pending: Extract<TaskPending, { readonly kind: "command" }>,
     answer: Answer,
   ): Promise<Changes> {
+    const { call, command, mods } = pending;
+    const shell = pending.shell ?? "bash";
     if (answer === "deny") {
-      const denied = task.snapshot.bash?.denied ?? [];
-      return { bash: { denied: denied.includes(command) ? denied : [...denied, command] } };
+      const denied = task.snapshot[shell]?.denied ?? [];
+      const denials = { denied: denied.includes(command) ? denied : [...denied, command] };
+      return shell === "bash" ? { bash: denials } : { powershell: denials };
     }
     // A command that could change a mod asks every time: its Always runs it once.
     if (answer === "always" && mods !== true) {
       const folder = await placeOf(task.snapshot.brief.folder);
-      await this.#allowed.add(folder, command, task.snapshot.id);
+      await this.#allowed.add(folder, shell, command, task.snapshot.id);
     }
     // Always too: a task that has read outside content asks even for a command allowed for good.
-    task.once.push({ call, command });
+    task.once.push({ call, shell, command });
     return {};
   }
 
@@ -1804,7 +1820,7 @@ export class TaskManager {
       ...createTaskTools(guard, {
         ...(web ? { web: site } : {}),
         ...(search === undefined ? {} : { search }),
-        ...(commands && task.jobs !== null ? { bash: task.jobs } : {}),
+        ...(commands && task.jobs !== null ? { bash: task.jobs, shells: this.#shells } : {}),
       }),
       // Last, so the built-ins keep their place in the provider's prompt cache.
       ...(mcp?.tools ?? []),
@@ -1930,7 +1946,8 @@ export class TaskManager {
     const mcp = task.mcp?.toolOf(call.name);
     if (mcp !== undefined) return this.#gateMcp(task, run, call, mcp);
     if (call.name === WEB_FETCH) return this.#gateSite(task, run, call);
-    if (call.name === BASH) return this.#gateCommand(task, run, call);
+    if (call.name === BASH) return this.#gateCommand(task, run, call, "bash");
+    if (call.name === POWERSHELL) return this.#gateCommand(task, run, call, "powershell");
     return null;
   }
 
@@ -2012,28 +2029,38 @@ export class TaskManager {
 
   /**
    * A command runs once the owner allows it on the task's card, this call alone or for good in the
-   * task's folder, or the chat's level lets it through. A command allowed for good asks again in a
-   * task that has read outside content, which could have talked the worker into changing what
-   * that command runs.
+   * task's folder and its shell, or the chat's level lets it through. A command allowed for good
+   * asks again in a task that has read outside content, which could have talked the worker into
+   * changing what that command runs.
    */
-  async #gateCommand(task: Task, run: Run, call: MindToolCall): Promise<TaskGateDecision> {
+  async #gateCommand(
+    task: Task,
+    run: Run,
+    call: MindToolCall,
+    shell: CommandShell,
+  ): Promise<TaskGateDecision> {
     // Null: the tool refuses the call whatever the owner says.
     const command = bashCommand(call.arguments);
     if (command === null) return null;
-    // A run made before the owner turned commands off still has bash.
-    if (!this.#settings().bash) return { block: COMMANDS_OFF };
+    // A run made before the owner turned commands off still has its command tools.
+    if (!this.#settings().bash) return { block: COMMANDS_OFF[shell] };
     const { snapshot } = task;
-    if (snapshot.bash?.denied.includes(command)) return { block: COMMAND_DENIED };
-    if (task.once.some((each) => each.call === call.id && each.command === command)) return null;
+    if (snapshot[shell]?.denied.includes(command)) return { block: COMMAND_DENIED };
+    const once = task.once.some(
+      (each) => each.call === call.id && each.shell === shell && each.command === command,
+    );
+    if (once) return null;
     const timeout = bashTimeoutSeconds(call.arguments);
+    const powershell = shell === "powershell" ? { shell } : {};
     // Code every window of the app runs: whatever the level or a grant says, the owner sees it.
     if (changesMods(command)) {
-      run.asked = { kind: "command", call: call.id, command, timeout, mods: true };
+      run.asked = { kind: "command", call: call.id, command, ...powershell, timeout, mods: true };
       return { pause: "run a command" };
     }
-    const granted = await this.#allowed.allows(await placeOf(snapshot.brief.folder), command);
+    const { folder } = snapshot.brief;
+    const granted = await this.#allowed.allows(await placeOf(folder), shell, command);
     if (granted && snapshot.external !== true) return null;
-    const action: ReviewedAction = { kind: "command", command, folder: snapshot.brief.folder };
+    const action: ReviewedAction = { kind: "command", shell, command, folder };
     const why = await levelAnswer(await this.#levelOf(snapshot.chat), () =>
       this.#reviewIn(task, run, action),
     );
@@ -2042,6 +2069,7 @@ export class TaskManager {
       kind: "command",
       call: call.id,
       command,
+      ...powershell,
       timeout,
       ...(granted ? { granted: true } : {}),
       ...why,

@@ -113,7 +113,14 @@ export {
 export type { LsDetails } from "./tools/ls.ts";
 export { withFileMutationQueue } from "./tools/mutation-queue.ts";
 export { expandPath, pathExists, resolveReadPath, resolveToCwd } from "./tools/path.ts";
-export { bashOffered, killProcessTree, shellEnv } from "./tools/shell.ts";
+export { createLocalPowerShellOperations, POWERSHELL } from "./tools/powershell.ts";
+export {
+  COMMAND_SHELLS,
+  type CommandShell,
+  commandShells,
+  killProcessTree,
+  shellEnv,
+} from "./tools/shell.ts";
 export { TODO_STATUSES, type TodoDetails, type TodoItem, type TodoStatus } from "./tools/todo.ts";
 export {
   DEFAULT_MAX_BYTES,

@@ -1,6 +1,6 @@
 // A task's commands past their calls: the move to the background, the notices of how each ended,
 // bash_output and bash_kill, the background limit, and what a stop or a crash leaves for the next
-// run. Real processes, on POSIX.
+// run. Real processes, on POSIX; PowerShell's on fake operations, anywhere.
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -71,6 +71,7 @@ function start(
   more: { timeoutMs?: number; wait?: boolean; signal?: AbortSignal; steered?: () => boolean } = {},
 ) {
   return jobs.run(command, {
+    shell: "bash",
     guard,
     timeoutMs: more.timeoutMs ?? 10_000,
     wait: more.wait ?? false,
@@ -227,10 +228,12 @@ describe.skipIf(!bashOffered())("BashJobs", () => {
     // when the folder's stat is slow, as on a network share.
     const setup_ = await setup({
       operations: {
-        exec(command, cwd, options) {
-          const running = local.exec(command, cwd, options);
-          stopping = setup_.jobs.killAll("shutdown");
-          return running;
+        bash: {
+          exec(command, cwd, options) {
+            const running = local.exec(command, cwd, options);
+            stopping = setup_.jobs.killAll("shutdown");
+            return running;
+          },
         },
       },
     });
@@ -246,11 +249,13 @@ describe.skipIf(!bashOffered())("BashJobs", () => {
     // A kill that takes 0.4 s, as a sandbox's can: the yield comes before the command is gone.
     const setup_ = await setup({
       operations: {
-        exec: (_command, _cwd, { signal }) =>
-          new Promise((_resolve, reject) => {
-            const fail = () => setTimeout(() => reject(new Error("aborted")), 400);
-            signal?.addEventListener("abort", fail, { once: true });
-          }),
+        bash: {
+          exec: (_command, _cwd, { signal }) =>
+            new Promise((_resolve, reject) => {
+              const fail = () => setTimeout(() => reject(new Error("aborted")), 400);
+              signal?.addEventListener("abort", fail, { once: true });
+            }),
+        },
       },
     });
     const result = start(setup_, "sleep 30");
@@ -397,5 +402,54 @@ describe.skipIf(!bashOffered())("BashJobs", () => {
     expect((await output.execute({ id: 1, offset: 0 }, toolContext())).content).toContain(
       "offset: must be 1 or more",
     );
+  });
+});
+
+describe("BashJobs' PowerShell commands", () => {
+  test("keep their shell in runs.json, and what tells of one names it a PowerShell command", async () => {
+    let finish!: () => void;
+    const setup_ = await setup({
+      operations: {
+        bash: { exec: async () => ({ exitCode: 0 }) },
+        powershell: {
+          exec: (_command, _cwd, { onData }) => {
+            onData(Buffer.from("started\n"));
+            return new Promise((resolve) => {
+              finish = () => resolve({ exitCode: 0 });
+            });
+          },
+        },
+      },
+    });
+    const { jobs, guard, dir } = setup_;
+    const moved = await jobs.run("npm run build", {
+      shell: "powershell",
+      guard,
+      timeoutMs: 10_000,
+      wait: false,
+      signal: new AbortController().signal,
+    });
+    expect(moved.content).toStartWith(
+      "PowerShell command 1 is still running after 0.2 s, so it moved to the background.",
+    );
+    finish();
+    await until(() => !jobs.running());
+    const notices = jobs.takeEnded();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatch(
+      /^\[PowerShell command 1 ended with code 0 after [\d.]+ s\. bash_output with id 1 shows its output\.\]$/,
+    );
+    const output = await createBashOutputTool(jobs, ["powershell"]).execute(
+      { id: 1 },
+      toolContext(),
+    );
+    expect(output.content).toMatch(
+      /^PowerShell command 1 ended with code 0 after [\d.]+ s\.\n\nstarted\n$/,
+    );
+    // Ids go on across both shells, and bash's runs carry no shell, as before.
+    expect((await start(setup_, "npm test")).details).toMatchObject({ id: 2 });
+    await jobs.flush();
+    const { runs } = JSON.parse(readFileSync(join(dir, "runs.json"), "utf8"));
+    expect(runs.map((run: { shell?: string }) => run.shell)).toEqual(["powershell", undefined]);
   });
 });
