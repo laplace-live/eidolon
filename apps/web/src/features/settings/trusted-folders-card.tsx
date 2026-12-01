@@ -1,5 +1,6 @@
 // Settings' Folder Trust: the owner's answers to tasks' trust questions, each folder with Trust or
-// Don't Trust, and Forget, after which the next task there asks again.
+// Don't Trust, and Forget, after which the next task there follows the closest answer saved above
+// it, or asks when there's none.
 
 import { useLingui } from "@lingui/react/macro";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,7 +37,7 @@ export function TrustedFoldersCard() {
   return (
     <SectionCard
       title={t`Folder Trust`}
-      description={t`Your answers when a task's folder came with skills of its own, in its .agents/skills. A task in a folder you trust, or in a folder inside it, loads that folder's skills; one in a folder you don't trust leaves them out without asking. Forget an answer, and the next task there asks again.`}
+      description={t`Your answers when a task's folder came with skills of its own, in its .agents/skills. A task in a folder you trust, or in a folder inside it, loads that folder's skills; one in a folder you don't trust leaves them out without asking. Forget an answer, and the next task there follows the closest answer saved above it, or asks when there's none.`}
     >
       {folders.isPending ? (
         <FieldSkeletons rows={2} />

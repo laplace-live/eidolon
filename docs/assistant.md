@@ -220,9 +220,11 @@ model or, unset, that provider's default model.
   outside, is allowed inside one, so `<data home>/skills/<name>/`, a shared skill's folder and the
   app's built-in `skills/<name>/` can be read, and no other part of the data home or the app's
   folder. A dot-file or dot-folder inside one isn't covered, and the rest of the policy decides it
-  as before; a write never is. Each grants only where the run's scan found it, as its realpath: a
-  folder a link has replaced since leads elsewhere, and grants nothing there. `ls`, `find` and `grep` work in them too; `ls` lists a dot-entry's name,
-  whose contents stay refused.
+  as before; a write never is, nor anything in one that is or holds home or a denied place (a
+  folder skill linked back to a task folder of `~/.config`). Each grants only where the run's scan
+  found it, as its realpath: a folder a link has replaced since leads elsewhere, and grants nothing
+  there. `ls`, `find` and `grep` work in them too; `ls` lists a dot-entry's name, whose contents
+  stay refused.
 - **A refused path** is an error result naming it. One outside the grants carries `refused`
   (`{ path, access }`), for an approval to ask about; a denied one doesn't, as no approval opens it.
   Home and every folder holding it (`/`, `/Users`, a link to home) are denied, not outside, since
@@ -496,12 +498,12 @@ listed nor carried, though the worker can still read them as files of its folder
   (`trustOf`), matched by exact realpath, as `allowed-commands.json` is: a Trust for `~/Git`
   trusts `~/Git/site`, unless `~/Git/site` has an answer of its own.
 - **When it is asked:** only when the folder has skills trust would add, `catalogOf`'s
-  `folderSkills`: ones that win their name, are switched on and don't set
-  `disable-model-invocation`, so a skill the worker plants under the name of an owner's or a
-  built-in one raises no question. The manager decides at every run, after it makes the folder,
-  reads the level and opens the task's commands, and before its MCP servers start, so a skill that
-  comes into the folder during a task, the worker's own included, makes the next run ask. In
-  order:
+  `folderSkills`: ones that win their name, are switched on, don't set `disable-model-invocation`
+  and fit in the catalog's budget after the other sources' skills, so a skill the worker plants
+  under the name of an owner's or a built-in one raises no question, nor does one past a catalog
+  the others fill. The manager decides at every run, after it makes the folder, reads the level
+  and opens the task's commands, and before its MCP servers start, so a skill that comes into the
+  folder during a task, the worker's own included, makes the next run ask. In order:
   1. a saved answer, the folder's or the closest above it, at every permission level; a refusal
      is logged at info (`Task <id>: leaving out its folder's own skills (<n>): the owner chose not
      to trust <folder>`);
@@ -524,7 +526,8 @@ listed nor carried, though the worker can still read them as files of its folder
   (`trusted: true`). After a refusal, tasks there leave the folder's skills out without asking.
 - **Settings → Skills' Folder Trust** lists the answers, newest first, each folder with
   **Trusted** or **Not Trusted** and **Forget** (`GET` and `DELETE assistant/trusted-folders`);
-  after Forget, the next task there asks again.
+  after Forget, the next task there follows the closest answer saved above it, or asks when
+  there's none.
 - **`laplace-task`** reads the answers and asks nothing: `--trust` loads a folder's skills for
   that run, over a saved Don't Trust too ([`laplace-task`](#laplace-task)).
 - **Not covered:** trust covers whatever the folder holds at each run, a skill the worker writes
@@ -1235,7 +1238,8 @@ and so is one from a view that showed another folder for the same path.
 
   Run Once runs that call alone: it is kept in memory, never in `task.json`, and dropped when the
   worker's next reply is stored (the store's `append` hears it before the loop gates that reply's
-  calls, since some providers reuse call ids) and when the run ends or pauses. A steering line
+  calls, since some providers reuse call ids) and when the run ends or pauses, but for a trust
+  question, which asks before any request. A steering line
   that waits under the card skips the call when the run goes on only if an earlier call of the
   same reply already ran, as it skips the rest of a sequential batch ([The loop](#the-loop)): the
   Run Once then goes unused, and the call made again asks again. A call that comes first in its
@@ -1520,7 +1524,7 @@ are JSON under 16 KB, but a new skill's, under 512 KB.
 | `GET assistant/commands` | | `{ commands }`, the commands Always in This Folder allowed, newest first: `{ id, folder, command, addedAt, task }` |
 | `DELETE assistant/commands/:id` | | Takes one back, answering with the rest; 400 `bad-request` for an id that isn't a UUIDv7, 404 `unknown-command` |
 | `GET assistant/trusted-folders` | | `{ folders }`, the owner's answers to trust questions, newest first: `{ id, folder, trusted, addedAt, task }` |
-| `DELETE assistant/trusted-folders/:id` | | Forgets one, answering with the rest, so the next task there asks again; 400 `bad-request` for an id that isn't a UUIDv7, 404 `unknown-trusted-folder` |
+| `DELETE assistant/trusted-folders/:id` | | Forgets one, answering with the rest, so the next task there follows the closest answer saved above it, or asks when there's none; 400 `bad-request` for an id that isn't a UUIDv7, 404 `unknown-trusted-folder` |
 | `GET mcp` | | `{ path, servers, errors }`: each server as `mcp.json` writes it (`command`, `args`, `enabled`, `description`, `alwaysAllow`), each `${NAME}` it needs and whether it is set, and its problem; never an `env` value or a resolved secret. A broken entry comes after the valid ones, with its name, switch and problem alone; `errors` says why a file that doesn't parse starts nothing |
 | `PUT mcp/servers/:name` | `{ enabled?, revoke? }`, one at least | Turns a server on (deleting `enabled` and Cline's `disabled`) or off (`enabled: false`), or takes one tool out of `alwaysAllow`, answering as GET does. Always is added only from a card: 400 `bad-request` for anything else; 404 `unknown-mcp-server`; 409 `invalid-mcp-config` while the file doesn't parse, and `linked-mcp-config` while it is a link, neither ever written over |
 | `GET skills` | | `{ sources, skills, skipped, errors }`: the data home's, the shared folder's and the built-in skills, each with its source (`eidolon`, `shared`, `builtin`), its folder (`~` for home) and where a link leads, its switch, whether it opts out of model use, the folder of the skill that hides it, whether the catalog leaves it out though it is on, and whether she can name it for a task; the `SKILL.md` files left out and why; why `skills.json` can't be read |

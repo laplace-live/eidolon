@@ -334,8 +334,9 @@ interface Task {
   jobs: BashJobs | null;
   /**
    * The commands the owner's Run Once let through, each for the call that asked. In memory, and
-   * only until the worker's next reply or the run's end: a call a steering line skipped must not
-   * leave one for a later call that reuses its id.
+   * only until the worker's next reply or the run's end or pause, but for a trust question, which
+   * asks before any request: a call a steering line skipped must not leave one for a later call
+   * that reuses its id.
    */
   once: { readonly call: string; readonly command: string }[];
   /** Its MCP servers: started by its first run, kept through its pauses, closed when it ends. */
@@ -816,7 +817,10 @@ export class TaskManager {
     return this.#trusted.list();
   }
 
-  /** Forgets the answer saved as `id`, answering with the rest: the next task there asks again. */
+  /**
+   * Forgets the answer saved as `id`, answering with the rest: the next task there follows the
+   * closest answer saved above it, or asks when there's none.
+   */
   async forgetTrustedFolder(id: string): Promise<TrustedFolder[]> {
     if (!(await this.#trusted.remove(id))) {
       throw new TaskRefused(404, "unknown-trusted-folder", "No folder's answer has that id");
@@ -2207,7 +2211,8 @@ export class TaskManager {
       const folder = this.#folderFor(pending.path);
       if (folder !== undefined) changes.pending = { ...pending, folder };
     }
-    task.once = [];
+    // A trust question asks before any request, so the call a Run Once is for still waits.
+    if (run.asked?.kind !== "trust") task.once = [];
     // Not awaited: the ends are recorded after the task's own, and a paused task keeps them
     // running, as it keeps its MCP servers.
     if (outcome !== null && outcome.status !== "paused") {

@@ -1396,8 +1396,9 @@ export interface LocalApi {
   /** The owner's answers to tasks' trust questions, one for each folder. */
   "GET /api/local/assistant/trusted-folders": Endpoint<undefined, TrustedFoldersResponse>;
   /**
-   * Forgets one, answering with the rest: the next task there asks again. 400 bad-request for a
-   * malformed id; 404 unknown-trusted-folder.
+   * Forgets one, answering with the rest: the next task there follows the closest answer saved
+   * above it, or asks when there's none. 400 bad-request for a malformed id; 404
+   * unknown-trusted-folder.
    */
   "DELETE /api/local/assistant/trusted-folders/:id": Endpoint<undefined, TrustedFoldersResponse>;
   /** The MCP servers mcp.json gives tasks, as the file stands now. */

@@ -307,6 +307,20 @@ describe("FolderPolicy", () => {
     });
   });
 
+  test("a skill folder that holds a denied place grants nothing, as one linked back to a task folder of ~/.config would", async () => {
+    const { home, options } = layout();
+    const folder = join(home, ".config");
+    mkdirSync(join(folder, "gh"), { recursive: true });
+    writeFileSync(join(folder, "gh", "hosts.yml"), "");
+    writeFileSync(join(folder, "SKILL.md"), "");
+    // What the scan gives for a .agents/skills/x linking back to the folder: the folder itself.
+    const policy = new FolderPolicy({ ...options, folder, skills: [onDisk(folder)] });
+    await expect(policy.resolve("gh/hosts.yml", "read")).rejects.toMatchObject({
+      why: "denied",
+    });
+    expect(await policy.resolve("SKILL.md", "read")).toBe(onDisk(join(folder, "SKILL.md")));
+  });
+
   test("nothing in a .git folder may be written, where git would run what it says", async () => {
     const { folder, options } = layout();
     mkdirSync(join(folder, ".git", "hooks"), { recursive: true });

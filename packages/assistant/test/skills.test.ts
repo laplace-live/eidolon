@@ -799,6 +799,18 @@ describe("the task folder's skills", () => {
       ]);
     }
   });
+
+  test("past a catalog the owner's skills fill, a folder's skill counts 0: trust would list none", async () => {
+    const { home, owner, folder } = await places();
+    // Near 1,000 characters a description: 20 are past 4,500 tokens.
+    for (let i = 0; i < 20; i++) {
+      writeSkill(join(owner, `owner-${i}`), `description: ${"Use it for any page. ".repeat(47)}`);
+    }
+    writeSkill(join(folder, ".agents", "skills", "audit"), "name: audit\ndescription: Audit it.");
+    const untrusted = catalogOf(await scanSkills({ dataHome: home, folder }));
+    expect(untrusted.unlisted.length).toBeGreaterThan(0);
+    expect(untrusted.folderSkills).toBe(0);
+  });
 });
 
 describe("the built-in skills", () => {
