@@ -1614,7 +1614,9 @@ Both build on the kit in `scripts/smoke/`, which `test/smoke-kit.test.ts` covers
   from the environment, and on macOS `ps` shows the backend's environment without it.
 - **`processes.ts`:** what the smoke started and everything under it, from the process table (`ps`,
   or PowerShell's `Win32_Process` on Windows), recorded as it goes so a child that outlives its
-  parent is still known, and stopped by pid at the end (`killTree` on Windows).
+  parent is still known, and stopped by pid at the end (`killTree` on Windows). On Windows a
+  process is under the one its `ParentProcessId` names only if it started no earlier: Windows keeps
+  a dead parent's pid there and reuses pids, so csrss.exe and winlogon.exe can name the app's main.
 - **`focus.ts`, the focus watch,** on macOS outside `--headful`: `lsappinfo front` every 50 ms. The
   app in front, by name (Electron or LAPLACE Eidolon) or as a process the smoke started or one under it,
   fails the run, and so does a system prompt in front (SecurityAgent, UserNotificationCenter,

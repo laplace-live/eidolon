@@ -294,10 +294,15 @@ describe("the process table", () => {
       },
     ]);
     const windows =
-      '4\t0\tSystem\r\n5120\t880\t"C:\\Program Files\\Eidolon\\Eidolon.exe" --quit\r\n\r\n';
+      '0\t0\t\tSystem Idle Process\r\n5120\t880\t134405803131234560\t"C:\\Program Files\\Eidolon\\Eidolon.exe" --quit\r\n\r\n';
     expect(parseTable(windows, "win32")).toEqual([
-      { pid: 4, ppid: 0, command: "System" },
-      { pid: 5120, ppid: 880, command: '"C:\\Program Files\\Eidolon\\Eidolon.exe" --quit' },
+      { pid: 0, ppid: 0, command: "System Idle Process" },
+      {
+        pid: 5120,
+        ppid: 880,
+        command: '"C:\\Program Files\\Eidolon\\Eidolon.exe" --quit',
+        started: 134405803131234560,
+      },
     ]);
   });
 
@@ -311,6 +316,16 @@ describe("the process table", () => {
     ];
     expect(descendants(table, [10]).map((row) => row.pid)).toEqual([11, 12]);
     expect(descendants(table, [20])).toEqual([]);
+  });
+
+  test("on Windows, skips an older process that names the pid main holds now", () => {
+    // winlogon.exe still names the boot's smss.exe, long gone, whose pid main was given.
+    const table = [
+      { pid: 560, ppid: 404, command: "winlogon.exe", started: 1000 },
+      { pid: 404, ppid: 6100, command: "LAPLACE Eidolon.exe", started: 9000 },
+      { pid: 408, ppid: 404, command: "LAPLACE Eidolon.exe --type=gpu-process", started: 9000 },
+    ];
+    expect(descendants(table, [404]).map((row) => row.pid)).toEqual([408]);
   });
 
   test.skipIf(process.platform === "win32")(
