@@ -10,10 +10,12 @@ const values = new Map<string, unknown>();
 const listeners = new Map<string, Set<(value: unknown) => void>>();
 let following: AbortController | null = null;
 /**
- * Bumped at each value heard and each host switch: a request's answer that comes after either is
- * older than what the page has, and is dropped.
+ * Each store's count of values heard, and the host switches: an answer to a request made before
+ * either moved on is older than what the page has, and is dropped.
  */
-let news = 0;
+const heardCounts = new Map<string, number>();
+let hosts = 0;
+const asOf = (name: string): string => `${hosts}:${heardCounts.get(name) ?? 0}`;
 
 function listening(): boolean {
   for (const set of listeners.values()) if (set.size > 0) return true;
@@ -44,7 +46,7 @@ if (typeof document !== "undefined") document.addEventListener("visibilitychange
 // Another server's stores: what the page heard goes, and its listeners hear that, then the new
 // server's values as its stream sends them.
 subscribeHostMutationEpoch(() => {
-  news++;
+  hosts++;
   following?.abort();
   following = null;
   const names = [...values.keys()];
@@ -55,7 +57,7 @@ subscribeHostMutationEpoch(() => {
 
 /** Takes `value` as `name`'s store: none is undefined, as a mod reads it. */
 function heard(name: string, value: unknown): void {
-  news++;
+  heardCounts.set(name, (heardCounts.get(name) ?? 0) + 1);
   const next = value === null ? undefined : value;
   if (values.has(name) && JSON.stringify(values.get(name)) === JSON.stringify(next)) return;
   values.set(name, next);
@@ -78,19 +80,19 @@ export function modStore(name: string): unknown {
 }
 
 export async function loadModStore(name: string): Promise<unknown> {
-  const asked = news;
+  const asked = asOf(name);
   const { value } = await call("GET /api/local/mods/:name/store", { params: { name } });
-  if (news === asked) heard(name, value);
+  if (asOf(name) === asked) heard(name, value);
   return modStore(name);
 }
 
 export async function setModStore(name: string, value: unknown): Promise<void> {
-  const asked = news;
+  const asked = asOf(name);
   const answer = await call("PUT /api/local/mods/:name/store", {
     params: { name },
     body: { value: value === undefined ? null : value },
   });
-  if (news === asked) heard(name, answer.value);
+  if (asOf(name) === asked) heard(name, answer.value);
 }
 
 /** Calls `listener` with each value `name`'s store changes to, until what this returns runs. */
@@ -126,6 +128,7 @@ export function useModStore(name: string): unknown {
 
 /** Forgets every store: the page's own, as its mods stop. */
 export function forgetModStores(): void {
+  hosts++;
   following?.abort();
   following = null;
   values.clear();

@@ -753,10 +753,11 @@ ${MOD_TOPIC_URL}. Asked to add one, from a link to its folder:
 
 1. Clone the repository outside this folder and take the commit you have (\`git rev-parse HEAD\`).
    Run nothing from it: the mod is its main.js and server.js, and nothing else in the repository.
-2. Read the recipe, the whole main.js and the whole server.js before adding anything. Tell the
-   person what it adds, each local API route it calls and what that changes, what it tells her
-   and the tools it gives her, what it fetches from the network, and anything it shows from
-   outside the app. Don't add one that answers a task's card, or does what its recipe doesn't say.
+2. Read the recipe, the whole main.js and the whole server.js, when it has one, before adding
+   anything. Tell the person what it adds, each local API route it calls and what that changes,
+   what it tells her and the tools it gives her, what it fetches from the network, and anything
+   it shows from outside the app. Don't add one that answers a task's card, or does what its
+   recipe doesn't say.
 3. Add it under its folder's name, unless \`eidolon mod\` lists a mod by that name: then choose
    another.
 

@@ -395,6 +395,36 @@ describe("a mod's store and server.js", () => {
     delete (globalThis as { counterApp?: unknown }).counterApp;
   });
 
+  test("two mods' loads at once each keep their own answer", async () => {
+    const answers = new Map<string, (response: Response) => void>();
+    const fetched = vi.mocked(globalThis.fetch);
+    const fallback = fetched.getMockImplementation();
+    fetched.mockImplementation(async (input, init) => {
+      const store = String(input).match(/^\/api\/local\/mods\/([a-z])\/store$/);
+      if (store !== null) {
+        return new Promise<Response>((resolve) => {
+          answers.set(store[1] as string, resolve);
+        });
+      }
+      return (fallback as typeof fetch)(input, init);
+    });
+    sources.a = "export default function setup(app) { globalThis.aApp = app; }";
+    sources.b = "export default function setup(app) { globalThis.bApp = app; }";
+    syncMods([mod("a", "a".repeat(64)), mod("b", "b".repeat(64))], null, true);
+    await settle();
+    type Loads = { store: { load(): Promise<unknown> } };
+    const apps = globalThis as { aApp?: unknown; bApp?: unknown };
+    const loadingA = (apps.aApp as Loads).store.load();
+    const loadingB = (apps.bApp as Loads).store.load();
+    await vi.waitFor(() => expect(answers.size).toBe(2));
+    answers.get("a")?.(Response.json({ value: { mod: "a" } }));
+    expect(await loadingA).toEqual({ mod: "a" });
+    answers.get("b")?.(Response.json({ value: { mod: "b" } }));
+    expect(await loadingB).toEqual({ mod: "b" });
+    delete apps.aApp;
+    delete apps.bApp;
+  });
+
   test("drops an answer older than a value it heard, and follows another host's stores after a switch", async () => {
     const lives: ReadableStreamDefaultController<Uint8Array>[] = [];
     let answer: ((response: Response) => void) | null = null;

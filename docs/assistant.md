@@ -488,7 +488,7 @@ enum, so every task offers `skill`. Production never loads them: it has no assis
   then runs `eidolon mod` again for what a window or the server found wrong with it. It reports
   what the mod adds, what it tells her and the tools it gives her, that it runs with the app's
   power, and how to turn it off. Given a link to a mod someone shared, it clones the repository,
-  runs nothing from it, reads the recipe, main.js and server.js, and tells the owner what it
+  runs nothing from it, reads the recipe, main.js and any server.js, and tells the owner what it
   calls before adding it with `--from` at the commit it read; asked to share one, it copies it
   out with `eidolon mod show`, writes its `RECIPE.md`, and publishes only when the owner asks.
   Without `bash` it stops.
