@@ -16,8 +16,9 @@ plainly, so the owner can read it before they let it in.
 
 - **A command tool, `bash` or `powershell`.** Without one, stop and report that this needs
   commands.
-- **In PowerShell**, a backtick continues a line, `;` replaces `&&`, and
-  `| Set-Content -Encoding utf8` replaces `>` in the commands below.
+- **In PowerShell**, a backtick continues a line and `| Set-Content -Encoding utf8` replaces `>`
+  in the commands below. Where `&&` joins two steps, run the second as its own command, or after
+  the first inside `if ($LASTEXITCODE -eq 0) { … }`: `;` would run it even after a failed first.
 - **`eidolon`**, on your commands' PATH. `eidolon mod add` and every other command that changes a
   mod waits for the owner's OK on the task's card, at every permission level, every time: make
   the whole mod first and install it with one command.

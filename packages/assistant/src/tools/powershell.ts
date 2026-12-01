@@ -33,6 +33,9 @@ const UTF8_OUTPUT_PREFIX =
 const WINDOWS_POWERSHELL_EXIT_SUFFIX =
   '\n;\nif ($?) { exit 0 }\nif (($LASTEXITCODE -eq 0) -and ("$($Error[0].FullyQualifiedErrorId)" -like "NativeCommandError*")) { exit 0 }\nexit 1';
 
+// PowerShell takes a `using` statement only before every other one, so a command's own lead.
+const LEADING_USING = /^(?:\s*using\s+(?:namespace|module|assembly)\b[^\n]*(?:\n|$))+/i;
+
 /** Commands on this computer in the PowerShell getPowerShellConfig finds for a command's PATH. */
 export function createLocalPowerShellOperations(): BashOperations {
   return {
@@ -44,8 +47,9 @@ export function createLocalPowerShellOperations(): BashOperations {
         win32.basename(config.shell).toLowerCase() === "powershell.exe" && !command.endsWith("`")
           ? WINDOWS_POWERSHELL_EXIT_SUFFIX
           : "";
+      const using = LEADING_USING.exec(command)?.[0] ?? "";
       return createLocalShellOperations("PowerShell", () => config).exec(
-        `${UTF8_OUTPUT_PREFIX}${command}${suffix}`,
+        `${using}${UTF8_OUTPUT_PREFIX}${command.slice(using.length)}${suffix}`,
         cwd,
         { ...options, env },
       );
@@ -71,7 +75,7 @@ const POWERSHELL_TOOL: ShellToolConfig = {
     "Each PowerShell command starts in the task's folder in a fresh session with no profile: a Set-Location or an $env: change lasts only for that command.",
     `Don't start a program with Start-Process to leave it running: on Windows what a command leaves running when it exits isn't stopped, and outlives the task. A command still running after ${SECONDS} moves to the background on its own.`,
     ...COMMAND_GUIDELINES,
-    "Where PowerShell 7 isn't installed this is Windows PowerShell 5.1, in which && and || don't parse and > writes UTF-16: chain steps with ;, and write files with write, or with | Set-Content -Encoding utf8, rather than >.",
+    "Where PowerShell 7 isn't installed this is Windows PowerShell 5.1, in which && and || don't parse and > writes UTF-16: run a step that needs the program before it to have worked as its own command, or after it inside if ($LASTEXITCODE -eq 0) { … }, since ; runs it either way, and write files with write, or with | Set-Content -Encoding utf8, rather than >.",
   ],
 };
 

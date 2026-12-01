@@ -13,10 +13,10 @@ export const ALLOWED_COMMANDS_FILE = "allowed-commands.json";
 // action that changes a mod, before the command's next separator, and a path into the mods' folder
 // or their mods.json.
 const CHANGES_MODS: readonly RegExp[] = [
-  /\b(?:eidolon(?:\.cmd)?|main\.ts)\s+mods?\b[^;&|\n]*?\b(?:new|add|on|off|remove)\b/,
-  /\blaplace-mod\b[^;&|\n]*?\b(?:new|add|on|off|remove)\b/,
-  /\bui[\\/]+mods\b/,
-  /\bmods\.json\b/,
+  /\b(?:eidolon(?:\.cmd)?|main\.ts)\s+mods?\b[^;&|\n]*?\b(?:new|add|on|off|remove)\b/i,
+  /\blaplace-mod\b[^;&|\n]*?\b(?:new|add|on|off|remove)\b/i,
+  /\bui[\\/]+mods\b/i,
+  /\bmods\.json\b/i,
 ];
 
 /**
