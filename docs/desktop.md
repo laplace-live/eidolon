@@ -667,9 +667,9 @@ notifications unentitled or to Electron's `Notification`), and on Windows throug
 - **What a task notice tells,** after the baseline: a task that ended, however it ended, and one
   that waits on the owner for something it didn't wait for at the poll before (its status, its card's
   question and its pause, compared as one key): its start, a path outside its folders to read or
-  write, a site, a command, an MCP call, a spend, stall or unpriced pause, an interruption, or
-  anything else it waits on. A new wait replaces the task's notice, a wait that's over closes it,
-  and an end replaces it and stays.
+  write, a site, a command, an MCP call, trust in its folder's own skills, a spend, stall or
+  unpriced pause, an interruption, or anything else it waits on. A new wait replaces the task's
+  notice, a wait that's over closes it, and an end replaces it and stays.
 - **The chat watch** (`ChatWatch`) polls `GET /api/local/chats` every 2 s (new baseline on each
   ready server) and reads `GET /api/local/chats/:id?afterSeq=…` for newly advanced chats, notifying
   on completed non-call persona messages (`plainReplyText` clipped at 120 chars, or `[Voice
