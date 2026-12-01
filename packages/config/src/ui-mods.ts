@@ -762,7 +762,7 @@ ${MOD_TOPIC_URL}. Asked to add one, from a link to its folder:
    another.
 
    \`\`\`sh
-   eidolon mod add <name> <clone>/<folder>/mods/<name> --on \\
+   eidolon mod add <name> <clone>/<folder> --on \\
      --from https://github.com/<owner>/<repo>/tree/<commit>/<folder>
    \`\`\`
 
