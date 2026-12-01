@@ -68,7 +68,7 @@ export type TaskProfile = (typeof TASK_PROFILES)[number];
 
 /**
  * What a task waits on the owner for: to start, a path outside its grants, a site, a command, a
- * call to an MCP server's tool, or trust in its folder's own skills.
+ * call to an MCP server's tool, a script, or trust in its folder's own skills.
  */
 export type TaskPending = (
   | { readonly kind: "start" }
@@ -112,6 +112,21 @@ export type TaskPending = (
       readonly args: readonly McpArgument[];
       /** What the server claims of the tool, which never decides anything. */
       readonly hint?: "read-only" | "destructive";
+    }
+  | {
+      readonly kind: "script";
+      /** The worker's call that asks: an answer naming another call's can't allow this one. */
+      readonly call: string;
+      /** scriptKey of its code, which Run Once and Deny hold. */
+      readonly key: string;
+      /** scriptHead's: the whole code is the call's, in the transcript. */
+      readonly head: string;
+      readonly chars: number;
+      readonly lines: number;
+      /** The seconds it may run, its calls' time included. */
+      readonly timeout: number;
+      /** It could change the app's mods: it asks at every level, unreviewed. */
+      readonly mods?: true;
     }
   | {
       readonly kind: "trust";
@@ -206,6 +221,8 @@ export interface TaskSnapshot {
   readonly bash?: { readonly denied: readonly string[] };
   /** The PowerShell commands the owner refused it, which it may not run again. */
   readonly powershell?: { readonly denied: readonly string[] };
+  /** The scripts the owner refused it, by scriptKey: it may not run them again. */
+  readonly scripts?: { readonly denied: readonly string[] };
   /**
    * The paths the owner refused it: no permission level grants a folder that holds one or lies in
    * one without asking again.
@@ -281,6 +298,14 @@ function isPending(value: unknown): boolean {
             Number.isInteger(arg.lines),
         ) &&
         (value.hint === undefined || value.hint === "read-only" || value.hint === "destructive")
+      );
+    case "script":
+      return (
+        [value.call, value.key, value.head].every(isString) &&
+        Number.isInteger(value.chars) &&
+        Number.isInteger(value.lines) &&
+        isNumber(value.timeout) &&
+        (value.mods === undefined || value.mods === true)
       );
     case "trust":
       return isString(value.folder) && Number.isInteger(value.skills);
@@ -385,6 +410,7 @@ function isSnapshot(value: unknown): value is TaskSnapshot {
     (value.trusted === undefined || value.trusted === true) &&
     (value.bash === undefined || isDenials(value.bash)) &&
     (value.powershell === undefined || isDenials(value.powershell)) &&
+    (value.scripts === undefined || isDenials(value.scripts)) &&
     (value.paths === undefined || isDenials(value.paths)) &&
     (value.background === undefined || isBackground(value.background)) &&
     (value.external === undefined || value.external === true) &&

@@ -6,7 +6,7 @@
 // The task's commands: a shell tool (bash here, powershell in powershell.ts) runs one in the task's
 // folder, and bash_output and bash_kill follow one that moved to the background. A task's BashJobs
 // runs them all, past the calls that start them.
-import { isPlainObject, spawnProcess } from "@eidolon/config";
+import { isPlainObject, type Subprocess, spawnProcess } from "@eidolon/config";
 import type { AssistantTool, PathGuard } from "../types.ts";
 import type { BashJobs } from "./jobs.ts";
 import { pathExists } from "./path.ts";
@@ -43,7 +43,17 @@ const TOO_LONG =
   "This command is too long to show the owner. Write a script with write, then run it.";
 
 /** After its shell exits, how long a command's pipes have to end before they are let go. */
-const PIPE_DRAIN_MS = 1000;
+export const PIPE_DRAIN_MS = 1000;
+
+/**
+ * Kills `child`, spawned detached, with everything it started: on Windows only while it runs, as a
+ * gone process leaves no tree to find, and its pid may be another process's by then.
+ */
+export function killChildTree(child: Subprocess): void {
+  if (process.platform !== "win32" || (child.exitCode === null && child.signalCode === null)) {
+    killProcessTree(child.pid);
+  }
+}
 
 /** pi's seam for running a command, where a sandbox can stand in for the local shell. */
 export interface BashOperations {
@@ -92,16 +102,7 @@ export function createLocalShellOperations(
         // setsid(): its own session and process group, which killProcessTree reaches whole.
         detached: process.platform !== "win32",
       });
-      // On Windows only while the shell runs: a gone shell leaves no tree to find, and its pid may
-      // be another process's by the time an abort lands while the pipes drain.
-      const kill = () => {
-        if (
-          process.platform !== "win32" ||
-          (child.exitCode === null && child.signalCode === null)
-        ) {
-          killProcessTree(child.pid);
-        }
-      };
+      const kill = () => killChildTree(child);
       signal?.addEventListener("abort", kill, { once: true });
       // An abort that landed while the folder was checked fires no listener added after it.
       if (signal?.aborted) kill();

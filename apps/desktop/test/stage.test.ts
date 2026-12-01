@@ -168,6 +168,7 @@ for (const target of Object.keys(TARGETS) as Target[]) {
         "dist/server.js",
         "dist/cli.js",
         "dist/app.js",
+        "dist/codemode.js",
         "bin/eidolon.mjs",
         "web/index.html",
         "personas/milky-green/persona.yaml",

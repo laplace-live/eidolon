@@ -23,6 +23,8 @@ import {
   openTaskStore,
   REVIEW_SYSTEM,
   readSnapshot,
+  scriptHead,
+  scriptKey,
   skillSwitchesPath,
   type TaskChat,
   type TaskPending,
@@ -2166,6 +2168,7 @@ describe("commands", () => {
       "bash_kill",
       "web_fetch",
       "todo",
+      "codemode",
     ]);
   });
 
@@ -2439,18 +2442,20 @@ describe("commands", () => {
     ]);
   });
 
-  test("with commands off no task has bash, and a run made before they went off is refused each command", async () => {
+  test("with commands off no task has bash or codemode, and a run made before they went off is refused each command and script", async () => {
     settings = { ...settings, folders: [work], bash: false };
     minds.script("Off", [says("Nothing to run.")]);
     const tasks = await booted();
     const off = await tasks.start({ goal: "Off", folder: join(work, "off") }, ORIGIN);
     await reach(tasks, off.id, "succeeded");
     expect(tools(minds.for("Off")[0])).not.toContain("bash");
+    expect(tools(minds.for("Off")[0])).not.toContain("codemode");
     expect(tasks.offersCommands()).toBe(false);
 
     settings = { ...settings, bash: true };
     const open = deferred();
-    minds.script("Before", [held(open.promise, calls([bash("b1", "echo hi")])), says("Done.")]);
+    const made = [bash("b1", "echo hi"), call("s1", "codemode", { code: "return 1;" })];
+    minds.script("Before", [held(open.promise, calls(made)), says("Done.")]);
     const { id } = await tasks.start({ goal: "Before", folder: join(work, "before") }, ORIGIN);
     await until(() => minds.for("Before").length === 1);
     expect(tools(minds.for("Before")[0])).toContain("bash");
@@ -2459,6 +2464,7 @@ describe("commands", () => {
     await reach(tasks, id, "succeeded");
     expect(toolMessages(minds.for("Before")[1])).toEqual([
       ["b1", "The owner turned commands off, so bash can't run anything now."],
+      ["s1", "The owner turned commands off, so codemode can't run a script now."],
     ]);
   });
 
@@ -2769,6 +2775,163 @@ describe("commands", () => {
   });
 });
 
+describe("scripts", () => {
+  /** The codemode call `id` running `code`. */
+  const script = (id: string, code: string, more: Record<string, unknown> = {}) =>
+    call(id, "codemode", { code, ...more });
+  const asking = (id: string, code: string, more: { readonly mods?: true } = {}): TaskPending => ({
+    kind: "script",
+    call: id,
+    key: scriptKey(code),
+    ...scriptHead(code),
+    timeout: 120,
+    ...more,
+  });
+
+  test("a script pauses its task before it runs, asking with its call, its code's start and size, and how long it may run; Run Once runs it, and its calls' files are the task's", async () => {
+    settings = { ...settings, folders: [work] };
+    const folder = join(work, "copy");
+    mkdirSync(folder);
+    writeFileSync(join(folder, "notes.txt"), "remember the milk\n");
+    const code = [
+      'const notes = await tools.read({ path: "notes.txt" });',
+      'await tools.write({ path: "copy.txt", content: "copied" });',
+      "console.log(notes);",
+    ].join("\n");
+    minds.script("Copy", [calls([script("s1", code, { timeout: 30 })]), says("Done.")]);
+    const tasks = await booted();
+    const { id } = await tasks.start({ goal: "Copy", folder }, ORIGIN);
+
+    const paused = await reach(tasks, id, "paused");
+    expect(paused.pending).toEqual({
+      kind: "script",
+      call: "s1",
+      key: scriptKey(code),
+      head: code,
+      chars: code.length,
+      lines: 3,
+      timeout: 30,
+    });
+    expect(paused.pause).toEqual({ reason: "approval", detail: "run a script" });
+    expect(types(id)).toEqual(["brief", "assistant", "pause"]);
+
+    await tasks.approve(id, { answer: "once", pending: paused.pending });
+    const ended = await reach(tasks, id, "succeeded");
+    expect(readFileSync(join(folder, "copy.txt"), "utf8")).toBe("copied");
+    expect(ended.files).toEqual({
+      read: [realpathSync(join(folder, "notes.txt"))],
+      written: [realpathSync(join(folder, "copy.txt"))],
+    });
+    expect(ended.step).toEqual({ tool: "codemode", head: `${code.slice(0, 120)}…` });
+    const [result] = toolMessages(minds.for("Copy")[1]);
+    expect(result?.[0]).toBe("s1");
+    expect(result?.[1]).toContain("remember the milk");
+  });
+
+  test("Deny refuses it and the run goes on; the same code is refused unasked from then on, and an answer naming another call or code is refused", async () => {
+    settings = { ...settings, folders: [work] };
+    const code = 'console.log("nope");';
+    minds.script("Deny", [
+      calls([script("s1", code)]),
+      calls([script("s2", code)]),
+      says("Gave up."),
+    ]);
+    const tasks = await booted();
+    const { id } = await tasks.start({ goal: "Deny", folder: join(work, "deny") }, ORIGIN);
+    const asked = (await reach(tasks, id, "paused")).pending;
+    expect(asked).toEqual(asking("s1", code));
+    for (const other of [asking("s0", code), asking("s1", 'console.log("yes");')]) {
+      const wrong = await refused(tasks.approve(id, { answer: "once", pending: other }));
+      expect([wrong.status, wrong.code]).toEqual([409, "nothing-pending"]);
+    }
+
+    const denied = { denied: [scriptKey(code)] };
+    expect((await tasks.approve(id, { answer: "deny", pending: asked })).scripts).toEqual(denied);
+    const ended = await reach(tasks, id, "succeeded");
+    const refusal = "The owner refused to run this script in this task; don't run it again.";
+    expect(toolMessages(minds.for("Deny")[1])).toEqual([["s1", refusal]]);
+    expect(toolMessages(minds.for("Deny")[2]).at(-1)).toEqual(["s2", refusal]);
+    expect(types(id)).not.toContain("tool-start");
+    expect(ended.scripts).toEqual(denied);
+  });
+
+  test("a call of the script's that would ask the owner fails inside it and the run goes on, so its next question is its own", async () => {
+    settings = { ...settings, folders: [join(work, "site")] };
+    mkdirSync(join(work, "notes"));
+    writeFileSync(join(work, "notes", "a.txt"), "a\n");
+    const code = [
+      "try {",
+      '  await tools.web_fetch({ url: "https://203.0.113.7/" });',
+      "} catch (error) {",
+      "  console.log(error.message);",
+      "}",
+    ].join("\n");
+    const read = call("r1", "read", { path: join(work, "notes", "a.txt") });
+    minds.script("Nested", [calls([script("s1", code)]), calls([read]), says("Done.")]);
+    const tasks = await booted();
+    const { id } = await tasks.start({ goal: "Nested", folder: join(work, "site") }, ORIGIN);
+    await reach(tasks, id, "paused");
+    await tasks.approve(id, { answer: "once" });
+
+    const paused = await reach(tasks, id, "paused");
+    expect(toolMessages(minds.for("Nested")[1])).toEqual([
+      [
+        "s1",
+        expect.stringContaining(
+          "This call needs the owner's OK, which a script can't wait for: make it directly.",
+        ),
+      ],
+    ]);
+    expect(paused.pending).toEqual({
+      kind: "path",
+      path: realpathSync(join(work, "notes", "a.txt")),
+      access: "read",
+      folder: realpathSync(join(work, "notes")),
+    });
+    expect(paused.web).toEqual({ mode: "ask", hosts: [], denied: [] });
+  });
+
+  test("Full Access runs it unasked, and Approve for Me's review sees its code whole", async () => {
+    let level: PermissionLevel = "full";
+    settings = { ...settings, folders: [work] };
+    const code = 'await tools.write({ path: "made.txt", content: "made" });';
+    minds.script("Full", [calls([script("s1", code)]), says("Done.")]);
+    minds.script("Auto", [calls([script("s1", code)]), says("Done.")]);
+    const tasks = manager({ permissions: async () => level });
+    await tasks.boot();
+    const full = await tasks.start({ goal: "Full", folder: join(work, "full") }, ORIGIN);
+    await reach(tasks, full.id, "succeeded");
+    expect(readFileSync(join(work, "full", "made.txt"), "utf8")).toBe("made");
+    expect(minds.reviewed).toEqual([]);
+
+    level = "auto";
+    const auto = await tasks.start({ goal: "Auto", folder: join(work, "auto") }, ORIGIN);
+    await reach(tasks, auto.id, "succeeded");
+    expect(readFileSync(join(work, "auto", "made.txt"), "utf8")).toBe("made");
+    expect(minds.reviewed).toHaveLength(1);
+    expect(minds.reviewed[0]).toContain(
+      JSON.stringify({ kind: "script", code, folder: join(work, "auto") }),
+    );
+  });
+
+  test("a script that could change a mod asks at every level, unreviewed, saying so", async () => {
+    let level: PermissionLevel = "full";
+    settings = { ...settings, folders: [work] };
+    const code = "// Tidies the app's ui/mods folder.\nreturn 1;";
+    minds.script("Mod", [calls([script("s1", code)]), calls([script("s2", code)]), says("Done.")]);
+    const tasks = manager({ permissions: async () => level });
+    await tasks.boot();
+    const { id } = await tasks.start({ goal: "Mod", folder: join(work, "mod") }, ORIGIN);
+    const paused = await reach(tasks, id, "paused");
+    expect(paused.pending).toEqual(asking("s1", code, { mods: true }));
+
+    level = "auto";
+    await tasks.approve(id, { answer: "once", pending: paused.pending });
+    expect((await reach(tasks, id, "paused")).pending).toEqual(asking("s2", code, { mods: true }));
+    expect(minds.reviewed).toEqual([]);
+  });
+});
+
 describe("web search", () => {
   const results = [
     { title: "Bun 2", url: "https://bun.com/blog/bun-v2", excerpt: "Bun 2 is out." },
@@ -2787,7 +2950,12 @@ describe("web search", () => {
     const on = await tasks.start({ goal: "Search on", folder: join(work, "in", "on") }, ORIGIN);
     await reach(tasks, on.id, "succeeded");
     const names = minds.for("Search on")[0]?.tools.map((tool) => tool.name) ?? [];
-    expect(names.slice(names.indexOf("web_fetch"))).toEqual(["web_fetch", "web_search", "todo"]);
+    expect(names.slice(names.indexOf("web_fetch"))).toEqual([
+      "web_fetch",
+      "web_search",
+      "todo",
+      "codemode",
+    ]);
     expect(made).toHaveLength(1);
 
     const off = await tasks.start({ goal: "Search off", folder: join(work, "out") }, ORIGIN);

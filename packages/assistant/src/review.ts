@@ -46,7 +46,9 @@ export type ReviewedAction =
       readonly arguments: Readonly<Record<string, unknown>>;
       /** What the server claims of the tool. */
       readonly hint?: "read-only" | "destructive";
-    };
+    }
+  /** A codemode script, run with Node in `folder` as the owner. */
+  | { readonly kind: "script"; readonly code: string; readonly folder: string };
 
 export interface ReviewInput {
   readonly brief: TaskBrief;
@@ -59,8 +61,8 @@ export type ReviewVerdict =
   | { readonly allow: true }
   | { readonly allow: false; readonly reason: ReviewReason };
 
-/** The most an MCP call's arguments may take as JSON for the review to see them whole. */
-const ARGUMENTS_MAX_CHARS = 8000;
+/** The most an MCP call's arguments, or a script's code, may take as JSON for the review to see. */
+const SHOWN_MAX_CHARS = 8000;
 
 export const REVIEW_SYSTEM = `You review one action that an AI agent wants to take on its owner's computer, during a task the owner gave it. The owner chose to let routine actions go ahead without asking them. Decide whether this one can.
 
@@ -95,14 +97,18 @@ const ACTION_NOTES: Readonly<Record<ReviewedAction["kind"], string>> = {
     "fetch: a GET of this URL, which never reaches this computer or its network; allowing it lets the task fetch from this host for the rest of the task.",
   command: "command: a shell command, run in `folder` by `shell`: bash, or PowerShell on Windows.",
   mcp: "mcp: a call to a tool on one of the owner's MCP servers, with these arguments; `hint` is the server's own claim.",
+  script:
+    "script: a JavaScript program run with Node in `folder`, as a command is (as the owner, with no sandbox); its `tools.*` calls go to the agent's own tools, each checked as the agent's own calls are, and any that would ask the owner fails inside it.",
 };
 
 /**
- * Whether the review can see `action` whole: an MCP call whose arguments run past
- * ARGUMENTS_MAX_CHARS as JSON can't be, and a cut could hide the field that makes it risky.
+ * Whether the review can see `action` whole: an MCP call's arguments or a script's code that run
+ * past SHOWN_MAX_CHARS as JSON can't be, and a cut could hide what makes it risky.
  */
 export function reviewable(action: ReviewedAction): boolean {
-  return action.kind !== "mcp" || JSON.stringify(action.arguments).length <= ARGUMENTS_MAX_CHARS;
+  if (action.kind === "mcp") return JSON.stringify(action.arguments).length <= SHOWN_MAX_CHARS;
+  if (action.kind === "script") return JSON.stringify(action.code).length <= SHOWN_MAX_CHARS;
+  return true;
 }
 
 /** The review's one user message, for an action it can see whole. */

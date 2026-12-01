@@ -1,6 +1,14 @@
 // The work a persona's tasks do on the owner's computer: the tools a task runs, what keeps them
 // inside its folders, the worker's prompt and the task's files. Only the local app and the CLI
 // import it; production never has the assistant.
+export { runScript } from "./codemode/run.ts";
+export {
+  CODEMODE,
+  scriptCode,
+  scriptHead,
+  scriptKey,
+  scriptTimeoutSeconds,
+} from "./codemode/script.ts";
 export { COMPACTION_INSTRUCTIONS, COMPACTION_SYSTEM } from "./compaction.ts";
 export { writeEidolonCommand } from "./eidolon-command.ts";
 export { MCP_TOOL_PREFIX } from "./mcp/naming.ts";
@@ -33,6 +41,7 @@ export {
   mcpArgumentList,
   mcpCallKey,
 } from "./mcp/tools.ts";
+export { readsOutside } from "./outside.ts";
 export {
   type FolderGrant,
   FolderPolicy,
@@ -100,6 +109,7 @@ export {
   MAX_COMMAND_BYTES,
   MAX_TIMEOUT_S,
 } from "./tools/bash.ts";
+export type { CodemodeDetails } from "./tools/codemode.ts";
 export type { FindDetails } from "./tools/find.ts";
 export type { GrepDetails } from "./tools/grep.ts";
 export {

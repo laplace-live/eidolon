@@ -18,6 +18,24 @@ export interface TaskToolContext {
   onUpdate(text: string): void;
   /** Whether a steering line waits for the run: a call that would wait long can return early. */
   steered?(): boolean;
+  /**
+   * Runs the task's tool `name` inside this call, validated, gated (nested) and heard by
+   * afterToolCall, nothing stored; named to the gate `${callId}:${n}`. A gate pause or a refused
+   * path fails with NESTED_NEEDS_OWNER; a due spend pause fails it too. `signal` stops it early.
+   */
+  call?(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    signal?: AbortSignal,
+  ): Promise<TaskNestedResult>;
+}
+
+/** What a call through TaskToolContext.call came to. */
+export interface TaskNestedResult {
+  /** As afterToolCall left it, or why it never ran; never with `refused` or `terminate`. */
+  readonly result: TaskToolResult;
+  /** Its execute ran: arguments validated, gate let it through. */
+  readonly ran: boolean;
 }
 
 export interface TaskFiles {
@@ -194,8 +212,11 @@ export interface TaskRequest {
   readonly store: TaskStore;
   readonly inbox: TaskInbox;
   readonly meter: TaskMeter;
-  /** pi's beforeToolCall: runs before each call whose arguments validated. */
-  readonly gate?: (call: MindToolCall) => Promise<TaskGateDecision>;
+  /**
+   * pi's beforeToolCall: runs before each call whose arguments validated. `nested`: a tool made it
+   * through TaskToolContext.call, so a pause fails it rather than the run.
+   */
+  readonly gate?: (call: MindToolCall, nested: boolean) => Promise<TaskGateDecision>;
   /** pi's afterToolCall: runs before a result is stored. */
   readonly afterToolCall?: (
     call: MindToolCall,
@@ -251,6 +272,6 @@ export type TaskEvent =
       readonly isError?: boolean;
     };
 
-export { runTask } from "./task/loop.ts";
+export { NESTED_NEEDS_OWNER, runTask } from "./task/loop.ts";
 export { UsageMeter, type UsageMeterOptions } from "./task/meter.ts";
 export { completeText } from "./task/once.ts";

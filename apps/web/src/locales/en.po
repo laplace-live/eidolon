@@ -1039,6 +1039,7 @@ msgstr "An outfit hides parts of her, holds parameters at a value, or shows anot
 
 #: src/features/jobs/parts.tsx
 #: src/features/tasks/parts.tsx
+#: src/features/tasks/transcript-view.tsx
 msgid "and {count} more"
 msgstr "and {count} more"
 
@@ -3041,6 +3042,10 @@ msgstr "Hidden Parts"
 msgid "Hide"
 msgstr "Hide"
 
+#: src/features/tasks/transcript-view.tsx
+msgid "Hide Code"
+msgstr "Hide Code"
+
 #: src/features/tasks/task-card.tsx
 msgid "Hide Steps"
 msgstr "Hide Steps"
@@ -3380,6 +3385,10 @@ msgstr "It asks before it fetches from a site for the first time. Allow Once let
 msgid "It asks you before it fetches from a site for the first time."
 msgstr "It asks you before it fetches from a site for the first time."
 
+#: src/features/tasks/transcript-view.tsx
+msgid "It called these tools:"
+msgstr "It called these tools:"
+
 #: src/features/tasks/labels.ts
 msgid "It can't fetch anything from the web, and each call to an MCP server asks you first."
 msgstr "It can't fetch anything from the web, and each call to an MCP server asks you first."
@@ -3387,6 +3396,10 @@ msgstr "It can't fetch anything from the web, and each call to an MCP server ask
 #: src/features/tasks/labels.ts
 msgid "It can't search or fetch from the web, and each call to an MCP server asks you first."
 msgstr "It can't search or fetch from the web, and each call to an MCP server asks you first."
+
+#: src/features/tasks/cards.tsx
+msgid "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level."
+msgstr "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level."
 
 #: src/features/tasks/cards.tsx
 msgid "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level. Run Once runs it this time only; Deny tells it it can't."
@@ -3457,6 +3470,10 @@ msgid "It runs no mods, whatever is turned on below."
 msgstr "It runs no mods, whatever is turned on below."
 
 #: src/features/tasks/cards.tsx
+msgid "It runs with Node in this folder:"
+msgstr "It runs with Node in this folder:"
+
+#: src/features/tasks/cards.tsx
 msgid "It sends no arguments."
 msgstr "It sends no arguments."
 
@@ -3508,6 +3525,10 @@ msgstr "Its .agents/skills holds them. A skill is instructions a task follows, w
 #: src/features/tasks/transcript-view.tsx
 msgid "Its arguments couldn't be read, so it never ran."
 msgstr "Its arguments couldn't be read, so it never ran."
+
+#: src/features/tasks/cards.tsx
+msgid "Its calls to the task's own tools get the same checks as its other calls, and any that would ask you fails inside the script instead. Run Once runs it this time only; Deny tells it it can't."
+msgstr "Its calls to the task's own tools get the same checks as its other calls, and any that would ask you fails inside the script instead. Run Once runs it this time only; Deny tells it it can't."
 
 #: src/features/studio/model-list.tsx
 msgid "Its file and settings are deleted from her folder."
@@ -3762,6 +3783,10 @@ msgstr "Let it run {tool} on {server}?"
 #: src/features/tasks/cards.tsx
 msgid "Let it run this command?"
 msgstr "Let it run this command?"
+
+#: src/features/tasks/cards.tsx
+msgid "Let it run this script?"
+msgstr "Let it run this script?"
 
 #: src/features/tasks/cards.tsx
 msgid "Let it write outside its folders?"
@@ -5840,6 +5865,10 @@ msgstr "Screen Recording"
 msgid "Screenshots or screen inspection requested by an Assistant Mode skill or MCP server."
 msgstr "Screenshots or screen inspection requested by an Assistant Mode skill or MCP server."
 
+#: src/features/tasks/cards.tsx
+msgid "Scripts run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, reach the network and run other programs."
+msgstr "Scripts run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, reach the network and run other programs."
+
 #: src/features/studio/knowledge-section.tsx
 msgid "Search"
 msgstr "Search"
@@ -6188,6 +6217,10 @@ msgstr "Show All {count}"
 #: src/features/settings/desktop-card.tsx
 msgid "Show at Login"
 msgstr "Show at Login"
+
+#: src/features/tasks/transcript-view.tsx
+msgid "Show Code"
+msgstr "Show Code"
 
 #: src/features/chats/labels.ts
 msgid "Show each task as one card"
@@ -8213,6 +8246,10 @@ msgstr "Waiting for your OK to run {tool} on {server}"
 #: src/features/tasks/cards.tsx
 msgid "Waiting for your OK to run a {shell} command in {folder}"
 msgstr "Waiting for your OK to run a {shell} command in {folder}"
+
+#: src/features/tasks/cards.tsx
+msgid "Waiting for your OK to run a script in {folder}"
+msgstr "Waiting for your OK to run a script in {folder}"
 
 #: src/features/tasks/cards.tsx
 msgid "Waiting for your OK to spend more than {spent}"

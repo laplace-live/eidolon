@@ -14,6 +14,7 @@ import {
   bashCommand,
   bashTimeoutSeconds,
   buildTaskPrompt,
+  CODEMODE,
   COMPACTION_INSTRUCTIONS,
   COMPACTION_SYSTEM,
   type CommandShell,
@@ -52,10 +53,15 @@ import {
   readMcpConfig,
   readMcpSecrets,
   readSnapshot,
+  readsOutside,
   reviewable,
   reviewPrompt,
   type SkillCatalog,
   scanSkills,
+  scriptCode,
+  scriptHead,
+  scriptKey,
+  scriptTimeoutSeconds,
   skillGrants,
   skillNames,
   sliceHead,
@@ -74,7 +80,6 @@ import {
   tasksDir,
   transcriptPath,
   WEB_FETCH,
-  WEB_SEARCH,
   type WebSearcher,
   webFetchHost,
   writeEidolonCommand,
@@ -256,12 +261,14 @@ const DEFAULT_CHECK = "Check the deliverable against the goal";
 const STEER_MAX_CHARS = 2000;
 const STEP_HEAD_CHARS = 120;
 /** What names a call's step, in this order, before the JSON of all its arguments. */
-const STEP_KEYS = ["path", "url", "pattern", "glob", "query", "command", "name"] as const;
+const STEP_KEYS = ["path", "url", "pattern", "glob", "query", "command", "name", "code"] as const;
 const COMMANDS_OFF: Readonly<Record<CommandShell, string>> = {
   bash: "The owner turned commands off, so bash can't run anything now.",
   powershell: "The owner turned commands off, so PowerShell can't run anything now.",
 };
 const COMMAND_DENIED = "The owner refused to run this command in this task; don't run it again.";
+const SCRIPTS_OFF = "The owner turned commands off, so codemode can't run a script now.";
+const SCRIPT_DENIED = "The owner refused to run this script in this task; don't run it again.";
 const MCP_CROWDED =
   "This call has too many arguments, or names too long, to show the owner on the task's card. " +
   "Make it with fewer.";
@@ -308,8 +315,14 @@ interface Run extends Omit<Equipped, "mind"> {
   /** The server stopping: the manager stops reading, and nothing more is stored. */
   readonly leave: AbortController;
   settled: Promise<void>;
-  /** What the run paused to ask: a site, a command, an MCP call, or trust in its folder's skills. */
-  asked: Extract<TaskPending, { readonly kind: "fetch" | "command" | "mcp" | "trust" }> | null;
+  /**
+   * What the run paused to ask: a site, a command, an MCP call, a script, or trust in its folder's
+   * skills.
+   */
+  asked: Extract<
+    TaskPending,
+    { readonly kind: "fetch" | "command" | "mcp" | "script" | "trust" }
+  > | null;
   /**
    * The path the latest batch asks about: its first refused, or the one Approve for Me's review
    * asked about, with why.
@@ -354,6 +367,8 @@ interface Task {
    * run together, and a pause on a later call of the same reply gates every one of them again.
    */
   mcpOnce: { readonly call: string; readonly key: string }[];
+  /** The scripts the owner's Run Once let through, each by its call and key, kept as `once` is. */
+  scriptOnce: { readonly call: string; readonly key: string }[];
   /** Wakes each events stream following the task. */
   readonly readers: Set<() => void>;
 }
@@ -473,6 +488,8 @@ function actionHead(action: ReviewedAction): string {
       return "a command";
     case "mcp":
       return `${action.tool} on the MCP server ${action.server}`;
+    case "script":
+      return "a script";
   }
 }
 
@@ -604,19 +621,11 @@ function asks(pending: TaskPending, asked: unknown): boolean {
         asked.command === pending.command
       );
     case "mcp":
+    case "script":
       return asked.call === pending.call && asked.key === pending.key;
     case "trust":
       return asked.folder === pending.folder && asked.skills === pending.skills;
   }
-}
-
-/**
- * Whether a tool's result brought outside content into the task: a page's answer to web_fetch, an
- * error page's included, or a web search's results.
- */
-function readsOutside(name: string, isError: boolean, details: unknown): boolean {
-  if (name === WEB_FETCH) return details !== undefined;
-  return name === WEB_SEARCH && !isError;
 }
 
 /**
@@ -1124,6 +1133,7 @@ export class TaskManager {
       once: [],
       mcp: null,
       mcpOnce: [],
+      scriptOnce: [],
       readers: new Set(),
     };
     this.#tasks.set(snapshot.id, task);
@@ -1532,6 +1542,7 @@ export class TaskManager {
       else if (pending.kind === "command")
         changes = await this.#answerCommand(task, pending, answer);
       else if (pending.kind === "mcp") changes = await this.#answerMcp(task, pending, answer);
+      else if (pending.kind === "script") changes = this.#answerScript(task, pending, answer);
       else changes = await this.#answerTrust(task, pending, answer);
       return await this.#run(task, equipped, changes);
     } catch (error) {
@@ -1612,6 +1623,23 @@ export class TaskManager {
     }
     // Always too: under No Web, or in a task that has read outside content, the grant doesn't apply.
     task.mcpOnce.push({ call, key });
+    return {};
+  }
+
+  /**
+   * A script's answer, which reaches the worker as its call's result once the run gates the call
+   * again: what the script printed, or the refusal. Scripts are one-off: an Always runs it once.
+   */
+  #answerScript(
+    task: Task,
+    { call, key }: Extract<TaskPending, { readonly kind: "script" }>,
+    answer: Answer,
+  ): Changes {
+    if (answer === "deny") {
+      const denied = task.snapshot.scripts?.denied ?? [];
+      return { scripts: { denied: denied.includes(key) ? denied : [...denied, key] } };
+    }
+    task.scriptOnce.push({ call, key });
     return {};
   }
 
@@ -1816,15 +1844,14 @@ export class TaskManager {
     const named = await taskSkills(catalog, guard, this.#settings().contextTokens);
     logSkills(id, catalog, named);
     const mcp = await this.#mcpOf(task, run, guard);
-    const tools = [
-      ...createTaskTools(guard, {
-        ...(web ? { web: site } : {}),
-        ...(search === undefined ? {} : { search }),
-        ...(commands && task.jobs !== null ? { bash: task.jobs, shells: this.#shells } : {}),
-      }),
-      // Last, so the built-ins keep their place in the provider's prompt cache.
-      ...(mcp?.tools ?? []),
-    ];
+    const tools = createTaskTools(guard, {
+      ...(web ? { web: site } : {}),
+      ...(search === undefined ? {} : { search }),
+      ...(commands && task.jobs !== null ? { bash: task.jobs, shells: this.#shells } : {}),
+      mcp: mcp?.tools ?? [],
+      // With no shell too: a script runs on the app's own Node.
+      codemode: this.#settings().bash,
+    });
     const contextFiles = await loadContextFiles(brief.folder, this.#home, guard);
     const left = run.leave.signal;
     return {
@@ -1856,6 +1883,7 @@ export class TaskManager {
           replied: () => {
             task.once = [];
             task.mcpOnce = [];
+            task.scriptOnce = [];
           },
           took: (kind) => this.#took(task, kind),
         }),
@@ -1863,7 +1891,13 @@ export class TaskManager {
       ),
       inbox: this.#inbox(task, run),
       meter: run.meter,
-      gate: async (call) => this.#gate(task, run, call),
+      gate: async (call, nested) => {
+        if (!nested) return this.#gate(task, run, call);
+        // A script's call fails rather than ask, so what its gate would ask stays off the run, whose
+        // card a later pause fills: even one landing after the script ended, its review still out.
+        const own = Object.create(run, { asked: { value: null, writable: true } }) as Run;
+        return this.#gate(task, own, call);
+      },
       limits: { contextTokens: this.#settings().contextTokens, spendPauseUsd },
       compaction: { system: COMPACTION_SYSTEM, instructions: COMPACTION_INSTRUCTIONS },
       pauseOnRefused: (refused) => this.#refusedAsks(task, run, guard, refused),
@@ -1939,8 +1973,8 @@ export class TaskManager {
   }
 
   /**
-   * Asks the owner, before a call starts, for each site, command and MCP call the task may not
-   * make yet, unless its chat's level lets the call through.
+   * Asks the owner, before a call starts, for each site, command, script and MCP call the task may
+   * not make yet, unless its chat's level lets the call through.
    */
   async #gate(task: Task, run: Run, call: MindToolCall): Promise<TaskGateDecision> {
     const mcp = task.mcp?.toolOf(call.name);
@@ -1948,6 +1982,7 @@ export class TaskManager {
     if (call.name === WEB_FETCH) return this.#gateSite(task, run, call);
     if (call.name === BASH) return this.#gateCommand(task, run, call, "bash");
     if (call.name === POWERSHELL) return this.#gateCommand(task, run, call, "powershell");
+    if (call.name === CODEMODE) return this.#gateScript(task, run, call);
     return null;
   }
 
@@ -2075,6 +2110,37 @@ export class TaskManager {
       ...why,
     };
     return { pause: "run a command" };
+  }
+
+  /**
+   * A script runs code as the owner, as a command does, once the owner allows it on the task's
+   * card, or the chat's level lets it through. Each is a one-off: nothing allows one for good.
+   */
+  async #gateScript(task: Task, run: Run, call: MindToolCall): Promise<TaskGateDecision> {
+    // Null: the tool refuses the call whatever the owner says.
+    const code = scriptCode(call.arguments);
+    if (code === null) return null;
+    // A run made before the owner turned commands off still has codemode.
+    if (!this.#settings().bash) return { block: SCRIPTS_OFF };
+    const { snapshot } = task;
+    const key = scriptKey(code);
+    if (snapshot.scripts?.denied.includes(key)) return { block: SCRIPT_DENIED };
+    if (task.scriptOnce.some((each) => each.call === call.id && each.key === key)) return null;
+    const why = changesMods(code)
+      ? { mods: true as const }
+      : await levelAnswer(await this.#levelOf(snapshot.chat), () =>
+          this.#reviewIn(task, run, { kind: "script", code, folder: snapshot.brief.folder }),
+        );
+    if (why === null) return null;
+    run.asked = {
+      kind: "script",
+      call: call.id,
+      key,
+      ...scriptHead(code),
+      timeout: scriptTimeoutSeconds(call.arguments),
+      ...why,
+    };
+    return { pause: "run a script" };
   }
 
   /**
@@ -2240,7 +2306,10 @@ export class TaskManager {
       if (folder !== undefined) changes.pending = { ...pending, folder };
     }
     // A trust question asks before any request, so the call a Run Once is for still waits.
-    if (run.asked?.kind !== "trust") task.once = [];
+    if (run.asked?.kind !== "trust") {
+      task.once = [];
+      task.scriptOnce = [];
+    }
     // Not awaited: the ends are recorded after the task's own, and a paused task keeps them
     // running, as it keeps its MCP servers.
     if (outcome !== null && outcome.status !== "paused") {

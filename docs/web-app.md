@@ -68,7 +68,9 @@ refuses every other page.
 `bin/eidolon.mjs`, starts its bundles on the Node running it, with `EIDOLON_NO_DOTENV=1` and
 `EIDOLON_APP_ROOT` set to the package; on a Node older than 24 it says so and exits.
 `dist/app.js` and `dist/server.js` are the supervisor and the server, which serves `web/` in place
-of `apps/web/dist`, and jobs run `dist/cli.js` in place of `apps/cli/src/main.ts`.
+of `apps/web/dist`, jobs run `dist/cli.js` in place of `apps/cli/src/main.ts`, and a task's scripts
+`dist/codemode.js` in place of `packages/assistant/src/codemode/bootstrap.ts`
+([assistant.md](assistant.md#scripts)).
 `eidolon <command>` runs an offline command the same way.
 
 The launcher exits as its child does. A terminal's Ctrl-C reaches the child directly, and SIGTERM
@@ -308,7 +310,7 @@ whether or not she is the active persona ([chat.md](chat.md#calls)).
 | `missing-key` | 409 | Starting a chat, or sending in one, while her mind's provider takes a key and has none |
 | `chat-in-call` | 409 | Sending a message or a voice message, deleting the chat, or calling into it while it is in a call |
 | `assistant-off` | 409 | Answering a task's card while Assistant Mode is off; Stop and a Deny at its start still work |
-| `assistant-not-ready` | 409 | Allowing a start, answering a path, a site, a command, an MCP call or a trust question, or Continue while the assistant role lacks an account, a model or a key, or an assistant folder is or holds the home folder; the message is status' `assistant.problem` |
+| `assistant-not-ready` | 409 | Allowing a start, answering a path, a site, a command, a script, an MCP call or a trust question, or Continue while the assistant role lacks an account, a model or a key, or an assistant folder is or holds the home folder; the message is status' `assistant.problem` |
 | `unknown-task` | 404 | No app task has that id, a `laplace-task` task's included |
 | `task-locked` | 409 | Another process, such as `laplace-task`, holds the task |
 | `nothing-pending` | 409 | Approving a task that waits for no answer, runs, or asks something other than the question the answer names |
@@ -1048,6 +1050,15 @@ tools.
     no sandbox; **Stops at** the time its timeout would stop it, counted from now; and what each
     answer grants. **Deny**, **Always in This Folder** and **Run Once**. When the owner allowed it
     for good but the task has read outside content (`granted`), the card says why it asks again;
+  - for a script, **Let it run this script?**: the start of its code in the same box, its hidden
+    characters spelled out, with the whole code's size above it ("85 characters · 2 lines") and,
+    when that start is cut, "…" and **Show All**, which reads the whole code from the task's
+    transcript (**Show Less** puts the start back); "It runs with Node in this folder:" and the
+    folder; that scripts run as the owner with no sandbox; **Stops at**; under `mods`, that it
+    could change the app's mods, so it asks whatever the chat's level; and that its calls to the
+    task's own tools get the same checks as its other calls, any that would ask the owner failing
+    inside the script. **Deny** and **Run Once** alone: a script is a one-off, so nothing allows
+    one for good;
   - for an MCP call, **Let it run <tool> on <server>?**: the server's hint, as the server's own
     claim; every argument, shortest first, with its size ("3,000 characters · 40 lines") and its
     head in a box, a cut head marked "…", and **Show All**, which reads the call from the task's
@@ -1081,7 +1092,13 @@ tools.
     the lines it was told (hers with their prefix) and the runtime's notices (a command's end, with
     a terminal icon), pauses, compaction as a divider, and its end. A `bash` or `powershell`
     row's head starts with the command's `#id`, as `bash_output` and `bash_kill` name it; an MCP
-    row reads `server · tool`.
+    row reads `server · tool`. A `codemode` row's head is the start of its code, and it opens
+    before its result is in too: **Show Code**, closed at first, holds the whole code, its hidden
+    characters spelled out; once the result is stored, "It called these tools:" lists the
+    script's calls in the order made (`transcript.ts` reads them from the result's `details`), each
+    with its label, ✓ or ✗ and its time in the reader's language's units (`Intl`), the first 50
+    and then "and N more"; then the output. A script's calls show only once its result is stored,
+    with nothing live while it runs.
     Only the newest running task's card, and a card whose steps are open, follows
     `GET tasks/:id/events`: a follow holds one of the browser's six connections to the app while
     its task runs;
@@ -1119,7 +1136,8 @@ tools.
   for ("Waiting for your OK to work in ~/Git/x"; for a path, what an Allow grants: "Waiting for
   your OK to read everything in ~/Documents", "read and write" for a write, or the path alone;
   "Waiting for your OK to run a bash command in ~/Git/x", PowerShell for a PowerShell one, with
-  the command in the card's box, shorter;
+  the command in the card's box, shorter; "Waiting for your OK to run a script in ~/Git/x", with
+  the code's size and its start in that box;
   "Waiting for your OK to run <tool> on <server>", with each argument's name and size; "Waiting
   for you to trust or refuse the skills in ~/Git/x", the folder as it lies on disk) and how
   many more wait, with the card's buttons, which share the card's model, web access and
@@ -1326,13 +1344,14 @@ from `STATUS_LABELS` in `features/tasks/labels.ts`, and its plan's **Plan** carr
 `task plan`, apart from the jobs' Plan command. A task's kind is 类型 (**Kind**, its labels with the
 context `task kind`), **Run Once** 运行一次, **Always in This Folder** 在这个文件夹里始终允许,
 **Always Allow This Tool** 始终允许这个工具, **In the Background** 后台运行中, and "Stops at
-{time}" reads "{time} 自动停止". A trust question's **Trust** is 信任 and **Don't Trust** 不信任;
-Settings' **Folder Trust** is 文件夹信任, its badges **Trusted** 已信任 and **Not Trusted** 不信任,
-and its **Forget** the memory panel's 忘记. A command's shell keeps its own name in every language,
-`bash` or `PowerShell` (`shellName`, `features/tasks/labels.ts`), placed into the card's, the
-bar's and Allowed Commands' text. The task card's copy of the bot's `STEER_PREFIX`
-(`features/tasks/state.ts`) is typed by the bot's constant, so changing one fails typecheck until
-the other follows.
+{time}" reads "{time} 自动停止". A script is 脚本 (一段脚本 on the bar, 这段脚本 on the card), and
+its steps' **Show Code** is 显示代码 and **Hide Code** 隐藏代码. A trust question's **Trust** is 信任
+and **Don't Trust** 不信任; Settings' **Folder Trust** is 文件夹信任, its badges **Trusted** 已信任
+and **Not Trusted** 不信任, and its **Forget** the memory panel's 忘记. A command's shell keeps its
+own name in every language, `bash` or `PowerShell` (`shellName`, `features/tasks/labels.ts`),
+placed into the card's, the bar's and Allowed Commands' text. The task card's copy of the bot's
+`STEER_PREFIX` (`features/tasks/state.ts`) is typed by the bot's constant, so changing one fails
+typecheck until the other follows.
 
 Her looks have words of their own, kept apart from her picture and her AI models: **Appearance** is
 形象, its card **How She Looks** 她的形象, and a model's kind **2D Model · PSD2Live** 2D 模型 ·
@@ -1498,13 +1517,18 @@ walks the app in Chrome: `EIDOLON_CHROME` if it names a browser, else Google Chr
     and, on the card and the bar, the line saying more is below, gone once the card's box is
     scrolled to its end; the folder, **Stops at**, **Deny**, **Always in This Folder** and **Run
     Once**, the waiting bar naming bash and the folder, and her answer meanwhile after a block
-    saying it asks to run a command) answered **Run Once**; the same command asking again,
-    answered **Deny**, which `task.json` keeps; the next answered **Always in This Folder**, which
-    `GET assistant/commands` lists with `shell: "bash"`, and run again unasked; online, a fetch of
-    example.com allowed once, after which that command asks again with `granted` and the card
-    says why; and a `sleep 20` that moves to the background, listed under **In the Background**
-    and in her block while it runs, whose end's notice wakes the worker, who reads it with
-    `bash_output`. **Show Steps** lists the read, the commands and the notice; Settings'
+    saying it asks to run a command) answered **Run Once**; a `codemode` script, which the worker
+    was offered, listing the folder and reading what that command wrote through `tools.ls` and
+    `tools.read`: the task pausing on it with its code as the question's head and a 120 s timeout,
+    the card asking **Let it run this script?** with **Deny** and **Run Once** alone, the waiting
+    bar naming the folder, answered **Run Once**, and the worker reading back what it returned;
+    the same command asking again, answered **Deny**, which `task.json` keeps; the next answered
+    **Always in This Folder**, which `GET assistant/commands` lists with `shell: "bash"`, and run
+    again unasked; online, a fetch of example.com allowed once, after which that command asks again
+    with `granted` and the card says why; and a `sleep 20` that moves to the background, listed
+    under **In the Background** and in her block while it runs, whose end's notice wakes the
+    worker, who reads it with `bash_output`. **Show Steps** lists the read, the commands, the
+    script, whose row lists its `ls` and `read` calls under **Show Code**, and the notice; Settings'
     **Allowed Commands** lists the one allowed for good, `bash` and its folder each in an element
     of its own, whose **Remove** empties `allowed-commands.json`; Settings' **Skills**
     lists the data home's and the shared skill, and switches the shared one off in `skills.json`;

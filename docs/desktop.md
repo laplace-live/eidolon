@@ -109,8 +109,10 @@ the app is in [background mode](#background-mode).
 - **The backend** is the local server, run by the app's own binary as Node
   (`ELECTRON_RUN_AS_NODE=1`): packaged, the payload's `dist/server.js`; unpackaged, the checkout's
   `apps/bot/src/local/server.ts`, whose types the dev Electron's Node strips. Its jobs, grep's
-  matcher and the `eidolon` command its tasks run start the same binary through `jsRuntime()`, and
-  so does an MCP server through the [node shim](#the-node-shim).
+  matcher, the `eidolon` command its tasks run and their codemode scripts start the same binary
+  through `jsRuntime()`, and so does an MCP server through the [node shim](#the-node-shim). A
+  script runs on the payload's `dist/codemode.js`, or unpackaged on the checkout's
+  `packages/assistant/src/codemode/bootstrap.ts` ([assistant.md](assistant.md#scripts)).
 - **The windows** are the main window and, while she is on, the [desktop
   companion](#the-desktop-companion)'s, each a BrowserWindow: a sandboxed renderer with context
   isolation, no Node integration and no `<webview>`, and the one preload,
@@ -180,9 +182,10 @@ the install folder), its console hidden, and not detached.
   keeps the IPC channel open for the backend's whole life, so its closing is the trigger. After
   10 s main sends `kill()` (SIGTERM on macOS, TerminateProcess on Windows), after 5 s more, off
   Windows, SIGKILL, and after 5 s more it logs and gives up. It never kills a tree: the server's
-  own stop asks its jobs to stop and ends its commands' and MCP servers' trees, and a detached job
-  outlives a forced stop, as under npx. No request carries the Bearer once the stop begins, and
-  main never stops a server it attached to.
+  own stop asks its jobs to stop and ends its commands' and MCP servers' trees, a task's script
+  dies as the server exits, its bootstrap taking its own group down once its channel to the
+  server ends, and a detached job outlives a forced stop, as under npx. No request carries the
+  Bearer once the stop begins, and main never stops a server it attached to.
 - **If main dies** on macOS, its IPC channel closes and the server stops itself, even one still
   booting; on Windows the backend sits in main's job object and ends with it, without its own
   stop, as under npx's launcher.
@@ -667,9 +670,9 @@ notifications unentitled or to Electron's `Notification`), and on Windows throug
 - **What a task notice tells,** after the baseline: a task that ended, however it ended, and one
   that waits on the owner for something it didn't wait for at the poll before (its status, its card's
   question and its pause, compared as one key): its start, a path outside its folders to read or
-  write, a site, a command, an MCP call, trust in its folder's own skills, a spend, stall or
-  unpriced pause, an interruption, or anything else it waits on. A new wait replaces the task's
-  notice, a wait that's over closes it, and an end replaces it and stays.
+  write, a site, a command, a script, an MCP call, trust in its folder's own skills, a spend,
+  stall or unpriced pause, an interruption, or anything else it waits on. A new wait replaces the
+  task's notice, a wait that's over closes it, and an end replaces it and stays.
 - **The chat watch** (`ChatWatch`) polls `GET /api/local/chats` every 2 s (new baseline on each
   ready server) and reads `GET /api/local/chats/:id?afterSeq=…` for newly advanced chats, notifying
   on completed non-call persona messages (`plainReplyText` clipped at 120 chars, or `[Voice
@@ -834,22 +837,25 @@ The backend runs on the environment main reads, plus four variables of its own, 
   included, so nothing sets it to mean off. Our own JS starts through `jsRuntime()`, which adds it
   inside Electron. A task's commands and MCP servers never get it from the backend, since
   `shellEnv()` passes listed names alone, and neither may any spawn that can start a program the
-  owner chose, or an Electron app such as VS Code's `code` would run as Node. A [node
-  shim](#the-node-shim) launcher sets it itself, for the process it runs on Eidolon's binary, and
-  that process's children inherit it, all but the command the shim's npx runs, which starts without
-  it, as npm starts it. yt-dlp keeps it on purpose: its JS runtime is the app binary.
-  Electron's GUI starts without it: `dev:desktop` through `electronEnv()`
+  owner chose, or an Electron app such as VS Code's `code` would run as Node. A task's codemode
+  script gets it through `jsRuntime().env`, which makes the app's binary run the script's
+  bootstrap as Node, and the bootstrap's first statement deletes it from `process.env`, so
+  neither the script nor a program it starts sees it ([assistant.md](assistant.md#scripts)). A
+  [node shim](#the-node-shim) launcher sets it itself, for the process it runs on Eidolon's
+  binary, and that process's children inherit it, all but the command the shim's npx runs, which
+  starts without it, as npm starts it. yt-dlp keeps it on purpose: its JS runtime is the app
+  binary. Electron's GUI starts without it: `dev:desktop` through `electronEnv()`
   (`scripts/electron-env.ts`), which deletes it from a copy of the environment, and the smokes on
   the environment `appEnv()` builds, which takes no `ELECTRON_*` name.
 - **Node mode's flags.** Every node-mode process the app starts carries `--disable-sigusr1
-  --use-system-ca` before its script: `jsRuntime().args` for the jobs, grep's matcher and the
-  `eidolon` command, main's own copy, `BACKEND_RUNTIME_ARGS`, for the backend, and the same two in
-  the terminal command's launchers, which a test holds to that copy, and the node shim's. With the
-  packaged app's nodeOptions fuse off, node mode ignores `NODE_OPTIONS` and drops
-  `NODE_EXTRA_CA_CERTS`, so a CA file npx honours never reaches the backend; `--use-system-ca`
-  trusts the OS store instead, a corporate CA included. The inspect fuse doesn't reach node mode,
-  where SIGUSR1 would open an inspector; `--disable-sigusr1` closes it. yt-dlp, which starts its JS
-  runtime itself, can't pass them on.
+  --use-system-ca` before its script: `jsRuntime().args` for the jobs, grep's matcher, the
+  `eidolon` command and codemode's scripts, main's own copy, `BACKEND_RUNTIME_ARGS`, for the
+  backend, and the same two in the terminal command's launchers, which a test holds to that copy,
+  and the node shim's. With the packaged app's nodeOptions fuse off, node mode ignores
+  `NODE_OPTIONS` and drops `NODE_EXTRA_CA_CERTS`, so a CA file npx honours never reaches the
+  backend; `--use-system-ca` trusts the OS store instead, a corporate CA included. The inspect fuse
+  doesn't reach node mode, where SIGUSR1 would open an inspector; `--disable-sigusr1` closes it.
+  yt-dlp, which starts its JS runtime itself, can't pass them on.
 
 ## The payload
 
@@ -861,10 +867,10 @@ redistributable supplies its VC++ copies and whose install holds its `@pnpm/exe.
 failed staging step removes its partial stage.
 
 - **What it holds:** what the npm package stages, through `apps/eidolon/scripts/build.ts`'s
-  `stage()` (`dist/{server,cli,app}.js`, `web/`, `personas/`, `data/`, the built-in skills,
-  `bin/eidolon.mjs`, the README, LICENSE, NOTICE and THIRD_PARTY_NOTICES.md), plus its runtime
-  dependencies in `node_modules`: onnxruntime-node, werift, libopus-wasm, `@zvec/zvec` (with the
-  target's `@zvec/bindings-*` addon) and sharp; and, which the npm package never
+  `stage()` (`dist/{server,cli,app,codemode}.js`, `web/`, `personas/`, `data/`, the built-in
+  skills, `bin/eidolon.mjs`, the README, LICENSE, NOTICE and THIRD_PARTY_NOTICES.md), plus its
+  runtime dependencies in `node_modules`: onnxruntime-node, werift, libopus-wasm, `@zvec/zvec`
+  (with the target's `@zvec/bindings-*` addon) and sharp; and, which the npm package never
   holds, the [node shim](#the-node-shim) in `node-shim/`. Main runs `dist/server.js` with
   `EIDOLON_APP_ROOT` set to the payload, so `shippedPath` finds everything in it.
 - **Pinned to pnpm-lock.yaml.** The payload's `package.json` is the npm package's manifest plus
@@ -1549,8 +1555,8 @@ pnpm build:desktop && EIDOLON_REQUIRE_STAGE=1 pnpm test apps/desktop/test/stage.
 ### The Electron lane
 
 The backend runs on Electron's Node, not the Node `pnpm test` uses, so after an Electron bump,
-a change to `jsRuntime()`, or a test that spawns `process.execPath` with an environment of its
-own, the backend suite runs there too. From the repository root:
+a change to `jsRuntime()` or to codemode's bootstrap, or a test that spawns `process.execPath`
+with an environment of its own, the backend suite runs there too. From the repository root:
 
 ```bash
 node apps/desktop/scripts/test-on-electron.ts [paths] [vitest flags]
@@ -1565,7 +1571,12 @@ carries `ELECTRON_RUN_AS_NODE`: a test that spawns `process.execPath` with an en
 own merges `jsRuntime().env` into it, as the app's own spawns do. And a `Date` keeps its local hours
 when `TZ` changes at run time, so a test of another time zone runs in a child process started in
 it. Only there, off Windows, does `packages/assistant/test/mcp-node-shim.test.ts` start MCP
-servers as `node` and `npx` through the [node shim](#the-node-shim)'s launchers.
+servers as `node` and `npx` through the [node shim](#the-node-shim)'s launchers. There
+`packages/assistant/test/codemode.test.ts` runs codemode's scripts on the Electron binary as
+Node, the checkout's bootstrap type-stripped: their `import()` goes through the vm module's
+loader, experimental in Node 24, which an Electron bump may change, and its environment test
+holds that neither a script nor a program it starts sees `ELECTRON_RUN_AS_NODE`
+([assistant.md](assistant.md#scripts)).
 
 ### The smokes
 

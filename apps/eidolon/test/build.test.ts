@@ -13,8 +13,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cliEntry, serverEntry, voiceModelsDir } from "@eidolon/config";
+import { cliEntry, codemodeBootstrap, serverEntry, voiceModelsDir } from "@eidolon/config";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { runScript } from "../../../packages/assistant/src/codemode/run.ts";
 import {
   type Bundles,
   bundle,
@@ -56,7 +57,8 @@ describe("the bundles", () => {
   test("sit where the launcher and the resolvers look for them", () => {
     expect(inPackage(root, serverEntry)).toBe(join(root, "dist", "server.js"));
     expect(inPackage(root, cliEntry)).toBe(join(root, ENTRIES.cli));
-    const files = [ENTRIES.app, ENTRIES.cli, "dist/server.js", LAUNCHER];
+    expect(inPackage(root, codemodeBootstrap)).toBe(join(root, "dist", "codemode.js"));
+    const files = [ENTRIES.app, ENTRIES.cli, "dist/server.js", "dist/codemode.js", LAUNCHER];
     expect([...bundles.imports.keys()].sort()).toEqual([...files].sort());
     for (const file of files) expect([file, existsSync(join(root, file))]).toEqual([file, true]);
     const launcher = join(root, LAUNCHER);
@@ -94,6 +96,31 @@ describe("the bundles", () => {
     }
   });
 
+  test("the codemode bootstrap runs a script with its tools.* calls, and keeps ELECTRON_RUN_AS_NODE from it", async () => {
+    // runScript resolves the bootstrap after an await, once inPackage would have returned.
+    process.env.EIDOLON_APP_ROOT = root;
+    try {
+      const run = await runScript({
+        folder: root,
+        // What jsRuntime() adds inside Electron, whatever runtime runs this test.
+        env: { ELECTRON_RUN_AS_NODE: "1" },
+        code: 'return [process.argv[1], process.env.ELECTRON_RUN_AS_NODE ?? null, await tools.ls({ path: "." })];',
+        tools: ["ls"],
+        call: async (tool, args) => ({ ok: true, text: `${tool} ${JSON.stringify(args)}` }),
+        timeoutMs: 20_000,
+        signal: new AbortController().signal,
+      });
+      expect(run.end).toBe("returned");
+      expect(JSON.parse(run.output.replace(/^Returned: /, ""))).toEqual([
+        join(root, "dist", "codemode.js"),
+        null,
+        'ls {"path":"."}',
+      ]);
+    } finally {
+      delete process.env.EIDOLON_APP_ROOT;
+    }
+  });
+
   test("the launcher answers --help and --version, and refuses what isn't a command", () => {
     const launcher = join(root, LAUNCHER);
     const run = (...args: string[]) =>
@@ -117,6 +144,7 @@ describe("the stage", () => {
     for (const file of [
       ...Object.values(ENTRIES),
       "dist/server.js",
+      "dist/codemode.js",
       LAUNCHER,
       "web/index.html",
       "personas/milky-green/persona.yaml",

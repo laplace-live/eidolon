@@ -1039,6 +1039,7 @@ msgstr "服装可以隐藏她的部件、把参数固定在某个值，或换一
 
 #: src/features/jobs/parts.tsx
 #: src/features/tasks/parts.tsx
+#: src/features/tasks/transcript-view.tsx
 msgid "and {count} more"
 msgstr "还有 {count} 项"
 
@@ -3041,6 +3042,10 @@ msgstr "隐藏的部件"
 msgid "Hide"
 msgstr "隐藏"
 
+#: src/features/tasks/transcript-view.tsx
+msgid "Hide Code"
+msgstr "隐藏代码"
+
 #: src/features/tasks/task-card.tsx
 msgid "Hide Steps"
 msgstr "收起步骤"
@@ -3380,6 +3385,10 @@ msgstr "第一次从某个网站获取内容前，它会先询问。「允许一
 msgid "It asks you before it fetches from a site for the first time."
 msgstr "第一次从某个网站获取内容前，它会先问你。"
 
+#: src/features/tasks/transcript-view.tsx
+msgid "It called these tools:"
+msgstr "它调用了这些工具："
+
 #: src/features/tasks/labels.ts
 msgid "It can't fetch anything from the web, and each call to an MCP server asks you first."
 msgstr "它不能从网上获取任何内容，每次调用 MCP 服务器也都会先问你。"
@@ -3387,6 +3396,10 @@ msgstr "它不能从网上获取任何内容，每次调用 MCP 服务器也都�
 #: src/features/tasks/labels.ts
 msgid "It can't search or fetch from the web, and each call to an MCP server asks you first."
 msgstr "它不能搜索网页，也不能从网上获取内容，每次调用 MCP 服务器也都会先问你。"
+
+#: src/features/tasks/cards.tsx
+msgid "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level."
+msgstr "它可能会改动应用的模组：模组是应用每个窗口都会运行的代码，拥有应用的全部权限。所以无论这个聊天的权限级别如何，它每次都会询问。"
 
 #: src/features/tasks/cards.tsx
 msgid "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level. Run Once runs it this time only; Deny tells it it can't."
@@ -3457,6 +3470,10 @@ msgid "It runs no mods, whatever is turned on below."
 msgstr "无论下面开启了哪些模组，这个窗口都不会运行。"
 
 #: src/features/tasks/cards.tsx
+msgid "It runs with Node in this folder:"
+msgstr "它在这个文件夹里用 Node 运行："
+
+#: src/features/tasks/cards.tsx
 msgid "It sends no arguments."
 msgstr "它不发送任何参数。"
 
@@ -3508,6 +3525,10 @@ msgstr "它们在这个文件夹的 .agents/skills 里。技能是任务照着�
 #: src/features/tasks/transcript-view.tsx
 msgid "Its arguments couldn't be read, so it never ran."
 msgstr "它的参数无法读取，所以没有运行。"
+
+#: src/features/tasks/cards.tsx
+msgid "Its calls to the task's own tools get the same checks as its other calls, and any that would ask you fails inside the script instead. Run Once runs it this time only; Deny tells it it can't."
+msgstr "这段脚本对任务自身工具的调用，会和任务的其他调用一样经过检查；需要问你的调用会在脚本里直接失败，不会来问你。「运行一次」只运行这一次；「拒绝」会告诉它不能运行。"
 
 #: src/features/studio/model-list.tsx
 msgid "Its file and settings are deleted from her folder."
@@ -3762,6 +3783,10 @@ msgstr "让它运行 {server} 的 {tool}？"
 #: src/features/tasks/cards.tsx
 msgid "Let it run this command?"
 msgstr "让它运行这条命令？"
+
+#: src/features/tasks/cards.tsx
+msgid "Let it run this script?"
+msgstr "让它运行这段脚本？"
 
 #: src/features/tasks/cards.tsx
 msgid "Let it write outside its folders?"
@@ -5840,6 +5865,10 @@ msgstr "屏幕录制"
 msgid "Screenshots or screen inspection requested by an Assistant Mode skill or MCP server."
 msgstr "助手模式的技能或 MCP 服务器请求截屏或查看屏幕内容时使用。"
 
+#: src/features/tasks/cards.tsx
+msgid "Scripts run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, reach the network and run other programs."
+msgstr "脚本以你的身份运行，没有沙盒：这段脚本能读取、修改或删除你的任何文件，不只是这个文件夹里的，还能联网、运行别的程序。"
+
 #: src/features/studio/knowledge-section.tsx
 msgid "Search"
 msgstr "检索"
@@ -6188,6 +6217,10 @@ msgstr "显示全部 {count} 条"
 #: src/features/settings/desktop-card.tsx
 msgid "Show at Login"
 msgstr "登录时显示"
+
+#: src/features/tasks/transcript-view.tsx
+msgid "Show Code"
+msgstr "显示代码"
 
 #: src/features/chats/labels.ts
 msgid "Show each task as one card"
@@ -8213,6 +8246,10 @@ msgstr "等你同意它运行 {server} 的 {tool}"
 #: src/features/tasks/cards.tsx
 msgid "Waiting for your OK to run a {shell} command in {folder}"
 msgstr "等你同意它在 {folder} 里运行一条 {shell} 命令"
+
+#: src/features/tasks/cards.tsx
+msgid "Waiting for your OK to run a script in {folder}"
+msgstr "等你同意它在 {folder} 里运行一段脚本"
 
 #: src/features/tasks/cards.tsx
 msgid "Waiting for your OK to spend more than {spent}"
