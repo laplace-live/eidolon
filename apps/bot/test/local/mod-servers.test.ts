@@ -261,7 +261,7 @@ export default function setup(mod) {
     ).rejects.toMatchObject({ code: "mod-not-running" });
   });
 
-  test("stderr with no newline is logged in pieces, never held whole", async () => {
+  test("stderr with no newline is logged as it comes, never held", async () => {
     servers.sync([
       mod(
         "noisy",
@@ -283,5 +283,85 @@ export default function setup(mod) {
     expect(servers.store("weather")).toBeNull();
     expect(readFileSync(path, "utf8")).toBe("{");
     expect(changes).toBe(0);
+    servers.setStore("weather", { open: true });
+    await until(
+      () => readFileSync(path, "utf8"),
+      (text) => text === '{"open":true}\n',
+    );
+  });
+
+  test("a child's write made before a page's set reached it loses to the page's", async () => {
+    servers.sync([
+      mod(
+        "race",
+        `export default function setup(mod) {
+  mod.store.subscribe((value) => console.log("heard", JSON.stringify(value)));
+  mod.action("later", () => {
+    setTimeout(() => mod.store.set({ by: "child" }), 20);
+    return 1;
+  });
+}
+`,
+      ),
+    ]);
+    await running("race");
+    await servers.action("race", "later", null);
+    // The child sets its write going while this process is busy, before the page's set reaches it.
+    const end = Date.now() + 300;
+    while (Date.now() < end) {
+      // Held: the child's message waits in the pipe.
+    }
+    servers.setStore("race", { by: "page" });
+    await until(
+      () => logs.lines().join("\n"),
+      (text) => text.includes('[mod race] heard {"by":"page"}'),
+    );
+    expect(servers.store("race")).toEqual({ by: "page" });
+  });
+
+  test("a removed mod's store goes with it: one added again by its name starts from its own", async () => {
+    const weather = mod("weather", WEATHER, false);
+    servers.setStore("weather", { open: true });
+    rmSync(join(modsDir(uiDir()), "weather"), { recursive: true, force: true });
+    servers.sync([]);
+    writeModSource("weather", WEATHER, uiDir(), "server.js");
+    writeFileSync(join(modsDir(uiDir()), "weather", "store.json"), '{"fresh":true}');
+    expect(servers.store("weather")).toEqual({ fresh: true });
+    expect(weather.on).toBe(false);
+  });
+
+  // Node may emit a child's exit before its stderr ends, which no test here can force: this one
+  // holds the tail's path into server.error.
+  test("what a child wrote to stderr as it died is in its server.error", async () => {
+    servers.sync([
+      mod(
+        "dying",
+        "export default (mod) => mod.action('die', () => { process.stderr.write('last words\\n'); process.exit(3); });\n",
+      ),
+    ]);
+    await running("dying");
+    await servers.action("dying", "die", null).catch(() => {});
+    const error = await until(
+      () => modFound("dying").server?.error ?? null,
+      (text) => text !== null,
+    );
+    expect(error).toMatch(/^server\.js exited with code 3:\nlast words$/);
+  });
+
+  test("an async store listener that rejects is logged, and the mod runs on", async () => {
+    servers.sync([
+      mod(
+        "sulky",
+        "export default (mod) => mod.store.subscribe(async () => { throw new Error('no thanks'); });\n",
+      ),
+    ]);
+    await running("sulky");
+    servers.setStore("sulky", { poke: 1 });
+    await until(
+      () => logs.lines().join("\n"),
+      (text) => text.includes("[mod sulky] A store listener threw: Error: no thanks"),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(servers.status("sulky").state).toBe("running");
   });
 });

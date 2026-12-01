@@ -144,7 +144,8 @@ commit in `--from`. That replaces any change made to it here, which `eidolon mod
 ## Share one
 
 1. **Copy it out:** `mkdir -p share/mods/<name> && eidolon mod show <name> > share/mods/<name>/main.js`,
-   and its server.js with `eidolon mod show <name> --server > share/mods/<name>/server.js`. Read
+   and, when `eidolon mod` lists one, its server.js with
+   `eidolon mod show <name> --server > share/mods/<name>/server.js`. Read
    them for anything that shouldn't leave this computer: a name, a path, a token, the owner's own
    data.
 2. **Write** `share/RECIPE.md`, the brief another agent builds the mod from with an empty folder:

@@ -131,7 +131,8 @@ export type LocalRoute = (typeof LOCAL_ROUTES)[number];
 
 /**
  * Why a request failed, in every error body: the SPA shows its own string for the code and the
- * message only as detail. Messages never echo what the request sent.
+ * message only as detail. Messages never echo what the request sent, save mod-action-failed's,
+ * which is what the mod's own action threw, for its own page.
  */
 export const ERROR_CODES = [
   "bad-json",
