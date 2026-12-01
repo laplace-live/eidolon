@@ -60,7 +60,10 @@ const SKIPPED = "Skipped to process an incoming message.";
 /** A nested call the gate would pause, or refused a path: the run never pauses on one. */
 export const NESTED_NEEDS_OWNER =
   "This call needs the owner's OK, which a script can't wait for: make it directly.";
-/** A nested call past the spend pause, which a script could otherwise run far beyond. */
+/**
+ * A nested call once the spend pause is due, or a request couldn't be counted toward it: a script
+ * could otherwise run far beyond it.
+ */
 const SPEND_DUE =
   "The task reached its spend pause: the owner has to continue it before this call can run.";
 const NESTED_STOPPED = "Stopped before it finished.";
@@ -1173,7 +1176,7 @@ class TaskRun {
       ran,
       result: { content, isError: true },
     });
-    if (this.#request.meter.spentUsd() >= this.#spendLimit) return failed(SPEND_DUE);
+    if (this.#held() !== null) return failed(SPEND_DUE);
     const tool = this.#tool(name);
     if (tool === undefined) return failed(`Tool ${name} not found`);
     try {

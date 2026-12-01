@@ -494,18 +494,20 @@ copied. Each script waits on the task's card first, unless the chat's level lets
   while the file tools work inside the grants; under Approve for Me each call the gate asks about
   gets a review of its own; under Full Access MCP calls run and fetches reach any site; and a
   refused path fails at every level. Under No Web `web_fetch` and `web_search` aren't in `tools`,
-  and an MCP call fails. Past the spend pause a call fails before it runs (`The task reached its
-  spend pause: the owner has to continue it before this call can run.`), so a script can't run far
-  past it. Calls run as they come, up to 8, in the task's usage scope (an
-  `AsyncLocalStorage.snapshot()` taken as the script starts), so a search or a review one makes is
-  billed to the task; at any end, the ones still running are aborted and awaited.
+  and an MCP call fails. Past the spend pause, or once a request couldn't be counted toward it, a
+  call fails before it runs (`The task reached its spend pause: the owner has to continue it before
+  this call can run.`), so a script can't run far past it. Calls run as they come, up to 8, in the
+  task's usage scope (an `AsyncLocalStorage.snapshot()` taken as the script starts), so a search or
+  a review one makes is billed to the task; at any end, the ones still running are aborted and
+  awaited.
 - **The result:** what it printed, stdout and stderr in the order they came, each decoded on its
-  own and 16 MB at most together, through `sanitize`, then cut to its last 2,000 lines or 50 KB
-  with `[Showing lines S-E of T (50.0KB limit). Print less: what the script doesn't print stays
-  out of your context.]` (the limit named only when bytes cut it, and `[Showing the last <size>
-  of line T. …]` when its last line alone passes 50 KB), or `(no output)` when it printed nothing
-  and returned; then its end's line, and `[timeout cut to 600 s, the longest a script may run.]`
-  after a longer `timeout`. There is no log: the transcript keeps the code whole and this tail.
+  own and 16 MB at most together, cut to its last 2,000 lines or 50 KB with `[Showing lines S-E of
+  T (50.0KB limit). Print less: what the script doesn't print stays out of your context.]` (the
+  limit named only when bytes cut it, and `[Showing the last <size> of line T. …]` when its last
+  line alone passes 50 KB), then that tail alone through `sanitize`, so escape sequences count
+  toward the limit; or `(no output)` when it printed nothing and returned; then its end's line,
+  and `[timeout cut to 600 s, the longest a script may run.]` after a longer `timeout`. There is no
+  log: the transcript keeps the code whole and this tail.
   Its `details` (`CodemodeDetails`) hold `calls`, `{ tool, ok, ms }` in the order made, the first
   200, those that never ran included as failed, and `more`, how many came after; `external` once
   a call that ran read outside content, by `readsOutside` or as any MCP call's answer does; `end`,
@@ -828,9 +830,9 @@ What it adds to pi:
   event is shown. A gate pause, or a result that carries `refused`, fails it with
   `NESTED_NEEDS_OWNER`, so the run never pauses on one and `pauseOnRefused` is never asked; a
   block is an error result with its text, and `terminate` never leaves it. Once the task's spend
-  has reached its next spend pause, a call fails before it runs. The caller's signal stops it
-  (`Stopped before it finished.`); the run's own abort throws. Its result says whether the tool
-  ran (`ran`).
+  has reached its next spend pause, or a request couldn't be counted (the run's own pause checks,
+  `spend` and `unpriced`), a call fails before it runs. The caller's signal stops it (`Stopped
+  before it finished.`); the run's own abort throws. Its result says whether the tool ran (`ran`).
 - **Work in the background** (`TaskRequest.background`, a `TaskBackground`: `running()` and
   `takeEnded()`): before each request the loop stores the lines `takeEnded()` gives as `notice`
   entries, which the worker reads as user lines. A run that would end while something still runs

@@ -877,6 +877,38 @@ describe("runTask's nested calls", () => {
     ]);
     expect(mind.requests).toHaveLength(1);
   });
+
+  test("a nested call fails once a request couldn't be counted, as a review that reported no usage", async () => {
+    const meter = new FakeMeter();
+    const reviewed = tool("fetch", async () => {
+      meter.uncounted = "No usage was reported for test/model at openrouter";
+      return result("page");
+    });
+    const got: TaskNestedResult[] = [];
+    const mind = new ScriptedMind([calls([call("c1", "script")]), says("never asked")]);
+    const request = taskRequest(mind, {
+      meter,
+      tools: [
+        reviewed,
+        scripting(
+          [
+            ["fetch", {}],
+            ["fetch", {}],
+          ],
+          got,
+        ),
+      ],
+      limits: { contextTokens: 128_000, spendPauseUsd: 1 },
+    });
+    expect((await drain(request)).outcome).toMatchObject({ status: "paused", reason: "unpriced" });
+    expect(got.map(({ ran, result }) => [ran, result.content])).toEqual([
+      [true, "page"],
+      [
+        false,
+        "The task reached its spend pause: the owner has to continue it before this call can run.",
+      ],
+    ]);
+  });
 });
 
 describe("completeText", () => {
