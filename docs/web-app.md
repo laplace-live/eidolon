@@ -1070,7 +1070,9 @@ tools.
     head in a box, a cut head marked "…", and **Show All**, which reads the call from the task's
     transcript and shows each argument whole, escaped all the same; what each answer does, and,
     under No Web or once the task has read outside content, that tools always allowed ask again.
-    **Deny**, **Always Allow This Tool** and **Run Once**;
+    **Deny**, **Always Allow This Tool** and **Run Once**. A read of a server's resources asks the
+    same, as **Let it run read_mcp_resource on <server>?**, with no hint and its `server` and `uri`
+    as the arguments ([assistant.md](assistant.md#mcp-servers));
   - for its folder's own skills, as a run starts, **This folder has 2 skills of its own. Trust
     them?** ("…1 skill… Trust it?" for one): the folder as it lies on disk; a warning line that its
     `.agents/skills` holds them and that a skill can have a task run commands or send data off this
@@ -1098,7 +1100,8 @@ tools.
     the lines it was told (hers with their prefix) and the runtime's notices (a command's end, with
     a terminal icon), pauses, compaction as a divider, and its end. A `bash` or `powershell`
     row's head starts with the command's `#id`, as `bash_output` and `bash_kill` name it; an MCP
-    row reads `server · tool`. A `codemode` row's head is the start of its code, and it opens
+    row reads `server · tool`, and a `read_mcp_resource` row's head is `server · uri`. A
+    `codemode` row's head is the start of its code, and it opens
     before its result is in too: **Show Code**, closed at first, holds the whole code, its hidden
     characters spelled out; once the result is stored, "It called these tools:" lists the
     script's calls in the order made (`transcript.ts` reads them from the result's `details`), each
@@ -1200,9 +1203,9 @@ tools.
     server's tool descriptions and that, unlike a web page, they don't make a grant ask again;
     each server with its description and command line as `mcp.json` writes it, an **Enabled**
     switch, its **Always Allowed** tools as chips whose × takes one back ("Stop Always Allowing
-    <tool>"), each `${NAME}` it needs that isn't set, and its problem; a switch or a chip is
-    refused while `mcp.json` doesn't parse or is a link; a file that doesn't parse says no server
-    starts until it is fixed; with none, where
+    <tool>"), a read's Always as `read_mcp_resource`, each `${NAME}` it needs that isn't set, and
+    its problem; a switch or a chip is refused while `mcp.json` doesn't parse or is a link; a file
+    that doesn't parse says no server starts until it is fixed; with none, where
     `mcp.json` goes and an example with `npx` and `docker run -i --rm --init` (`mcp-card.tsx`).
     The list is read again on focus, since the file is edited by hand.
 - **Settings → Skills** (`skills-card.tsx`) lists the owner's skills from the data home's folder

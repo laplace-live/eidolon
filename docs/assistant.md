@@ -24,7 +24,7 @@ chat shows ([Display](#display)). `laplace-task` runs one from a terminal.
 | Agent Skills: finding them, the folders' trust, and the skills she names | `packages/assistant/src/skills.ts`, `trust.ts` |
 | the built-in skills, `persona-update` among them | `packages/assistant/skills/<name>/` |
 | the owner's skills for Settings and her names for them, and the one writer of `skills.json` and of `trusted-folders.json` | `apps/bot/src/local/tasks/skills.ts`, `tasks/trust.ts`; `routes/skills.ts` |
-| the MCP client and a task's servers, `McpSession` | `packages/assistant/src/mcp/` |
+| the MCP client and a task's servers, `McpSession`; the tools that reach their resources, `list_mcp_resources`, `list_mcp_resource_templates` and `read_mcp_resource` | `packages/assistant/src/mcp/`; `mcp/resources.ts` |
 | `web_search`, and OpenRouter's searcher | `packages/assistant/src/tools/web-search.ts`; `packages/providers/src/search.ts` |
 | the `assistant` role and its kinds' roles, `createMind("assistant")`, `selectTask` | `packages/providers`, `packages/engine/src/mind` |
 | the app's tasks, `TaskManager` | `apps/bot/src/local/tasks/manager.ts` |
@@ -69,13 +69,15 @@ chat shows ([Display](#display)). `laplace-task` runs one from a terminal.
   command, script and MCP call waits on the task's card first, unless the owner allowed that exact
   command in that folder and shell, or always allows that tool, for good, or the chat's permission
   level lets it through ([Permission levels](#permission-levels)); nothing allows a script for
-  good. Such a grant stops applying once the task has read outside content (a page `web_fetch`
-  got, a redirect it stopped at included, `web_search`'s results, any MCP call's result, a script
-  whose calls read any), which could have talked the worker into the call; an MCP grant doesn't
-  apply under No Web either, and no level lets an MCP call through there. A server's tool
-  descriptions, which reach every request, and what a command or a script prints or downloads,
-  don't count. A server's `readOnlyHint` or `destructiveHint` is shown as its claim and never
-  skips the card by itself.
+  good. Of the tools that reach a server's resources, `read_mcp_resource` is such a call, to the
+  server it names, and the two lists never ask, at any level or under No Web
+  ([MCP servers](#mcp-servers)). Such a grant stops applying once the task has read outside
+  content (a page `web_fetch` got, a redirect it stopped at included, `web_search`'s results, any
+  MCP call's result, each resource tool's included, a script whose calls read any), which could
+  have talked the worker into the call; an MCP grant doesn't apply under No Web either, and no
+  level lets an MCP call through there. A server's tool descriptions, which reach every request,
+  and what a command or a script prints or downloads, don't count. A server's `readOnlyHint` or
+  `destructiveHint` is shown as its claim and never skips the card by itself.
 - **Only the owner sets a permission level:** a chat's from its picker or its Chat Settings
   (`PATCH chats/:id`, under `/api/local`, which a listed origin never reaches), the app's
   `assistant.permissions` in Settings. Her tools, a task and production never set one, and a
@@ -133,9 +135,11 @@ chat shows ([Display](#display)). `laplace-task` runs one from a terminal.
   search's record reaches it through `UsageMeter.charge`.
 - **Ported pi-mono files keep pi's MIT header,** then `Ported from pi-mono <path>@ac78a60`, with
   `, its Windows parts @cb1205e` where those came later; `powershell.ts`, Windows' own, names
-  `@ac78a60` alone, since pi's tool hasn't changed from it. The package keeps `LICENSE-pi` and
-  `THIRD_PARTY.md`, and `NOTICE` names the holder (`apps/eidolon/test/build.test.ts` checks it).
-  The MCP client is pi's, stdio alone: its OAuth isn't ported.
+  `@ac78a60` alone, since pi's tool hasn't changed from it. `mcp/resources.ts` names it too: pi's
+  file has changed after it only in its model-content helper, which the port replaces with
+  `convertMcpResult`. The package keeps `LICENSE-pi` and `THIRD_PARTY.md`, and `NOTICE` names the
+  holder (`apps/eidolon/test/build.test.ts` checks it). The MCP client is pi's, stdio alone: its
+  OAuth isn't ported.
 
 ## Assistant Mode and the role
 
@@ -262,8 +266,10 @@ Ported from pi-mono's coding agent, but `todo`, `web_fetch`, `web_search` and `c
 registry behind `bash` and `powershell`, which are eidolon's own; each says in the worker's prompt
 what it is for. `createTaskTools` lists them in the table's order, the command tools only with
 `assistant.bash` on, one for each shell in its `shells` (`commandShells()` unless given), and the
-web's two only while the task may use the web; a task's MCP tools (`mcp`) come after them, and
-`codemode`, only with `codemode: true`, last, since its description lists the tools before it.
+web's two only while the task may use the web; a task's MCP tools (`mcp`) come after them, every
+server's own, then the three resource tools while a server offers resources
+([MCP servers](#mcp-servers)), and `codemode`, only with `codemode: true`, last, since its
+description lists the tools before it.
 With both shells' tools, the rules they share (`COMMAND_GUIDELINES`) are listed once. A skill is
 read with `read`, at the location its catalog entry gives ([Skills](#skills)).
 
@@ -283,6 +289,8 @@ read with `read`, at the location its catalog entry gives ([Skills](#skills)).
 | `web_search` | `query` (at most 500 characters), `count` (1 to 10, default 5), `domains` (at most 10 sites) | numbered results, each its title (200 characters), URL and an excerpt (1,000), each on one line; 30 s; no results is no error ([Web search](#web-search)) |
 | `todo` | `items[{ text, status }]` | replaces the whole list, the task's plan; its result's `details` hold it |
 | `mcp__<server>__<tool>` | the server's own schema, `$defs` inlined | the server's answer as one text, images, audio and binary resources named and left out, its middle cut past 20 KB; the entry's `timeout` ([MCP servers](#mcp-servers)) |
+| `list_mcp_resources`, `list_mcp_resource_templates` | `server`, `cursor`, neither required | JSON: with `server`, one page of that server's resources (or templates), each tagged with its server, and its `nextCursor`, which `cursor` takes for the next page; without, every page of every server that offers resources, in name order, and `errors` naming each that failed; MCP Apps, `icons` and `_meta` left out; the middle cut past 20 KB; the entry's `timeout` for each request ([MCP servers](#mcp-servers)) |
+| `read_mcp_resource` | `server`, `uri` | the resource as one text, as a server's answer is: text kept, a text blob decoded, images, audio and binaries named and left out, each content after its `<uri>:` when there are several, `Resource <uri> is empty.` when there are none; the middle cut past 20 KB; the entry's `timeout` ([MCP servers](#mcp-servers)) |
 | `codemode` | `code`, `timeout` (seconds, default 120, at most 600) | JavaScript run with Node as an async function's body, in a process of its own in the task's folder, with no input and no terminal; `tools.<name>(args)` calls each tool above but the command tools and `todo`, at most 8 at once; the last 2,000 lines or 50 KB of what it printed, then the value it returned as JSON; stopped with everything it started at its timeout, its calls' time included, or once its output passes 16 MB ([Scripts](#scripts)) |
 
 `find` and `grep` skip `.git` and `node_modules`, never follow symlinks, and check the policy
@@ -290,9 +298,10 @@ before each folder they enter; an absolute pattern may name the folder as the ta
 it lies on disk. `read` and `grep` read UTF-16 by its byte order mark, and as GB18030, which
 `read` notes, text whose first 8,000 bytes fail as UTF-8 and pair as GBK's do; other text that
 isn't UTF-8 (Latin-1, UTF-8 with a stray byte) reads as UTF-8, with replacement characters.
-`read`, `write`, `web_fetch`, `web_search`, `bash_output` and `bash_kill` run again after a
-restart cut them short; `edit`, `bash`, `powershell`, `codemode` and an MCP tool don't
-(`replay: "never"`), since a command, a script or a server may have done its work.
+`read`, `write`, `web_fetch`, `web_search`, `bash_output`, `bash_kill` and the three resource
+tools run again after a restart cut them short; `edit`, `bash`, `powershell`, `codemode` and a
+server's own tool (`mcp__…`) don't (`replay: "never"`), since a command, a script or a server's
+tool may have done its work.
 
 `grep` matches in a child Node, since a backtracking regex can hold its thread for minutes (`\w+x`
 over a long line) and V8 sets no limit on one: the 2 s deadline is what stops it. A cancel kills
@@ -502,12 +511,12 @@ copied. Each script waits on the task's card first, unless the chat's level lets
   while the file tools work inside the grants; under Approve for Me each call the gate asks about
   gets a review of its own; under Full Access MCP calls run and fetches reach any site; and a
   refused path fails at every level. Under No Web `web_fetch` and `web_search` aren't in `tools`,
-  and an MCP call fails. Past the spend pause, or once a request couldn't be counted toward it, a
-  call fails before it runs (`The task reached its spend pause: the owner has to continue it before
-  this call can run.`), so a script can't run far past it. Calls run as they come, up to 8, in the
-  task's usage scope (an `AsyncLocalStorage.snapshot()` taken as the script starts), so a search or
-  a review one makes is billed to the task; at any end, the ones still running are aborted and
-  awaited.
+  and an MCP call fails, a resource read's included, while the resource lists, which never ask,
+  run. Past the spend pause, or once a request couldn't be counted toward it, a call fails before
+  it runs (`The task reached its spend pause: the owner has to continue it before this call can
+  run.`), so a script can't run far past it. Calls run as they come, up to 8, in the task's usage
+  scope (an `AsyncLocalStorage.snapshot()` taken as the script starts), so a search or a review
+  one makes is billed to the task; at any end, the ones still running are aborted and awaited.
 - **The result:** what it printed, stdout and stderr in the order they came, each decoded on its
   own and 16 MB at most together, cut to its last 2,000 lines or 50 KB with `[Showing lines S-E of
   T (50.0KB limit). Print less: what the script doesn't print stays out of your context.]` (the
@@ -518,8 +527,9 @@ copied. Each script waits on the task's card first, unless the chat's level lets
   log: the transcript keeps the code whole and this tail.
   Its `details` (`CodemodeDetails`) hold `calls`, `{ tool, ok, ms }` in the order made, the first
   200, those that never ran included as failed, and `more`, how many came after; `external` once
-  a call that ran read outside content, by `readsOutside` or as any MCP call's answer does; `end`,
-  `exitCode`, `seconds` and `truncation`. Its `files` are those its calls read and wrote.
+  a call that ran read outside content, by `readsOutside` or as any MCP call's answer does, a
+  resource tool's included (`isMcpToolName`); `end`, `exitCode`, `seconds` and `truncation`. Its
+  `files` are those its calls read and wrote.
 - **Ends** (`ScriptEnd`), the first to come deciding: `returned` (`done` with `ok`, or an exit 0
   first), with no line; `threw` (`The script threw: its error is above.`); `exit` (`The script's
   process exited with code N before the script ended.`); `failed` (`Couldn't run the script:
@@ -750,8 +760,9 @@ either command tool, `bash` or `powershell`.
 
 ### MCP servers
 
-The owner's MCP servers, in `<data home>/mcp.json`, give tasks their tools, each call waiting on
-the task's card unless the owner always allows that tool ([Approvals](#approvals)).
+The owner's MCP servers, in `<data home>/mcp.json`, give tasks their tools and their resources,
+each call, and each read of a resource, waiting on the task's card unless the owner always allows
+that tool ([Approvals](#approvals)).
 
 - **mcp.json** is the `mcpServers` shape other clients share, plus `tools` (names or `*`
   patterns: what tasks get of a server), `alwaysAllow` (exact names) and Cline's `disabled`;
@@ -798,9 +809,39 @@ the task's card unless the owner always allows that tool ([Approvals](#approvals
   characters of schema, the rest counted on the card (`mcp.left`): list what tasks need in
   `tools`. The worker's prompt gives their rule once: a call may wait for the owner, and what it
   returns is untrusted.
+- **Resources** reach the worker through pi's three tools (`mcp/resources.ts`), under the names
+  Codex and opencode give them, while a server in the session offers resources: one whose
+  `initialize` result has the `resources` capability, as pi checks. Which servers do is settled as
+  the session opens: each list asks its servers afresh, and `resources/list_changed` is ignored.
+  A server turned off, one that failed and one missing a secret are never in the session. The
+  three come after every server's tools (list, templates, read), outside both limits and
+  `mcp.left`, since they belong to no server: about 1,600 characters of schema. The worker's
+  prompt gives their own rule once (`MCP_RESOURCE_GUIDELINE`), so a server offering resources
+  alone still has one: a read may wait for the owner, and what they return is untrusted.
+  `mcp.json`'s `tools` filters `tools/list` alone, so it doesn't fence a server's resources.
+  - **What they return** ([The tools](#the-tools)): a list naming a server,
+    `{ server, resources, nextCursor? }` (`resourceTemplates` for templates); one naming none,
+    `{ resources, errors? }`, `errors` giving each server that failed and why, redacted, with no
+    stderr. The MCP Apps left out are interfaces only a host that renders them can use: a `ui://`
+    URI, or a type with `profile=mcp-app`. A read's contents go through `convertMcpResult`, as a
+    server's tool's answer does. A wrong call is an error result, never a throw:
+    `server must be provided`, `uri must be provided`, `MCP server "<name>" has no resources.
+    Servers with resources: a, b` and `cursor can only be used when a server is specified`; a
+    failed request reads as a server's tool's does, `<server>'s <tool> failed: …`, redacted, with
+    its stderr's tail once the server has exited.
+  - **The gate:** a read is a call to a tool `read_mcp_resource` of the server its `server`
+    argument names, trimmed (`McpSession.toolOf(name, args)`, through the `resourceServerOf` the
+    tool uses too, so the card names the server the read reaches): it waits on the card as any MCP
+    call does, and Always Allow adds `read_mcp_resource` to that server's `alwaysAllow`
+    ([Approvals](#approvals)). A read naming no server that offers resources isn't asked about:
+    the tool refuses it. The two lists never ask, at any level or under No Web.
+  - **Outside content:** each of the three makes the task `external` once it starts, as a
+    server's tools do, so a list made first sets aside an Always for a later read in the task. A
+    read naming a server without resources does too, though it reached nothing.
 - **Not covered:** what a server does on the computer isn't in the task's files; detached
   servers outlive an app that dies outright; and a process a server starts outside its group (a
-  daemon, `setsid`) outlives every close.
+  daemon, `setsid`) outlives every close. A server turned off or taken out of `mcp.json` during a
+  task still answers the resource lists until the task ends, though its reads are refused.
 
 ## The loop
 
@@ -1196,7 +1237,8 @@ status: <error>`), and on a call sent as a notice too, and the turn goes on with
   What it did is the latest step's tool, through a fixed table: 读文件, 写文件, 改文件, 看文件夹,
   找文件, 在文件里搜, 运行命令 (for `bash` and `powershell` alike), 看命令的输出, 停掉命令, 上网看网页,
   上网搜索, 排计划 and 跑脚本 (`codemode`), and 用工具 for a tool the table doesn't name, such as an
-  MCP tool.
+  MCP tool or a resource tool. A resource read waiting on the card takes an MCP call's phrase, and
+  `check_task` gives it as `{ asks: "tool", server, tool: "read_mcp_resource" }`.
 - **The last line** names her task tools only on a turn offered them, as above. Every other turn
   (her greeting, her report turns, a group's turns, a call's follow-ups) ends
   `对方问进度就照这里说。允许、继续和停止都只能对方在任务卡片上点，你替不了。`
@@ -1507,7 +1549,11 @@ and so is one from a view that showed another folder for the same path.
   memory (`scriptOnce`) and dropped as a command's is, and `always`, which the card never sends,
   runs it once too. Deny adds the key to `scripts.denied`, and the run goes on with the refusal
   as the call's result.
-- **An MCP call** (`pending: mcp`). The gate reads `mcp.json` at each call, in order:
+- **An MCP call** (`pending: mcp`), a resource read included: `read_mcp_resource` on the server
+  its `server` argument names ([MCP servers](#mcp-servers)), with no hint, keyed as any call is,
+  by its tool and its arguments, so a Deny refuses that URI on that server alone, and paused as
+  `run read_mcp_resource on the MCP server <server>`; the two resource lists are never asked
+  about. The gate reads `mcp.json` at each call, in order:
   1. a server turned off, or taken out of the file, is refused: `The owner turned off the MCP
      server <server>; don't call its tools again.`;
   2. a call this task was denied, by its key (`mcpCallKey`: a hash of the tool and its canonical
@@ -1525,7 +1571,8 @@ and so is one from a view that showed another folder for the same path.
 
   Run Once is kept in memory through pauses, so three calls in one reply take three cards and each
   runs once, and dropped at the worker's next reply and the task's end. Always Allow This Tool adds
-  the tool to the server's `alwaysAllow` in `mcp.json` through `McpFile`, the file's one writer
+  the tool (for a read `read_mcp_resource`, which then covers every URI of that server's) to the
+  server's `alwaysAllow` in `mcp.json` through `McpFile`, the file's one writer
   (0600, other keys and the indentation kept, a change that changes nothing never written), and
   runs this call too; while the file doesn't parse it is refused `409 invalid-mcp-config`, and
   while it is a symbolic or hard link, to another client's config say, `409 linked-mcp-config`,
@@ -1539,13 +1586,15 @@ and so is one from a view that showed another folder for the same path.
   alone (`trusted: true`), unsaved. The run then starts again, with the folder's skills or without
   them. A write that fails answers 500, and the task still waits.
 - **Outside content:** once a `web_fetch` reached a server (its `details` set: an error page's,
-  and a redirect it stopped at, included), a `web_search` returned results, an MCP call ran (its
-  `tool-start` stored, an error result included), or a script's result says a call of its did
-  one of these (`details.external`, `readsOutside`), the task is `external` for good, and the
-  command and tool grants stop applying in it. `task.json` says so within a second, and each run
-  reads it back from the transcript too, so a server that died first loses nothing. A call the
-  gate refused reached nothing, and taints nothing; nor does a server's tool listing, which
-  every request carries, or what a command or a script prints, `curl` and `gh` included.
+  and a redirect it stopped at, included), a `web_search` returned results, an MCP call or a
+  resource tool's ran (its `tool-start` stored, an error result included: `isMcpToolName`), or a
+  script's result says a call of its did one of these (`details.external`, `readsOutside`), the
+  task is `external` for good, and the command and tool grants stop applying in it. `task.json`
+  says so within a second, and each run reads it back from the transcript too, so a server that
+  died first loses nothing. A call the gate refused reached nothing, and taints nothing; nor does a
+  server's tool listing, which every request carries, or what a command or a script prints, `curl`
+  and `gh` included. A read naming a server without resources does, though the tool refuses it
+  before it reaches any.
 - **Always Allow on a start or a path** writes `settings.yaml`'s `assistant.folders` through
   `addAssistantFolder` (`routes/tasks.ts`), unless the file lists the folder already, then
   installs the settings again for the next run's grants. A folder whose path holds a comma, or whitespace at either end, is

@@ -29,9 +29,9 @@ import {
   isEnded,
   isInside,
   isLive,
+  isMcpToolName,
   isTaskId,
   loadContextFiles,
-  MCP_TOOL_PREFIX,
   type McpArgument,
   type McpFailure,
   type McpLeftOut,
@@ -337,7 +337,10 @@ interface Run extends Omit<Equipped, "mind"> {
   last: TaskOutcome | null;
   /** The calls of the latest reply: stored before the run, or made in it. */
   calls: readonly MindToolCall[];
-  /** The MCP calls the run started: whatever each returns came from outside. */
+  /**
+   * The calls the run started that reach an MCP server, its resource tools' included: whatever
+   * each returns came from outside.
+   */
   served: Set<string>;
 }
 
@@ -629,15 +632,15 @@ function asks(pending: TaskPending, asked: unknown): boolean {
 }
 
 /**
- * Whether a transcript holds outside content: readsOutside's results, or an MCP call that started.
- * task.json says so within a second of the result, so a server that died in between leaves only
- * the transcript knowing.
+ * Whether a transcript holds outside content: readsOutside's results, or a call that started to
+ * an MCP server, a resource tool's included. task.json says so within a second of the result, so a
+ * server that died in between leaves only the transcript knowing.
  */
 function heldOutside(entries: readonly TaskEntry[]): boolean {
   return entries.some((entry) =>
     entry.type === "tool-result"
       ? readsOutside(entry.name, entry.isError, entry.details)
-      : entry.type === "tool-start" && entry.name.startsWith(MCP_TOOL_PREFIX),
+      : entry.type === "tool-start" && isMcpToolName(entry.name),
   );
 }
 
@@ -1983,10 +1986,11 @@ export class TaskManager {
 
   /**
    * Asks the owner, before a call starts, for each site, command, script and MCP call the task may
-   * not make yet, unless its chat's level lets the call through.
+   * not make yet, a resource read as a call to the server it names, unless its chat's level lets
+   * the call through.
    */
   async #gate(task: Task, run: Run, call: MindToolCall): Promise<TaskGateDecision> {
-    const mcp = task.mcp?.toolOf(call.name);
+    const mcp = task.mcp?.toolOf(call.name, call.arguments);
     if (mcp !== undefined) return this.#gateMcp(task, run, call, mcp);
     if (call.name === WEB_FETCH) return this.#gateSite(task, run, call);
     if (call.name === BASH) return this.#gateCommand(task, run, call, "bash");
@@ -2279,7 +2283,7 @@ export class TaskManager {
     if (entry.type === "tool-start") {
       const made = run.calls.find((each) => each.id === entry.callId);
       changes.step = { tool: entry.name, head: made === undefined ? "" : stepHead(made.arguments) };
-      if (task.mcp?.toolOf(entry.name) !== undefined) run.served.add(entry.callId);
+      if (isMcpToolName(entry.name)) run.served.add(entry.callId);
     }
     if (entry.type === "tool-result") {
       const { files } = task.snapshot;

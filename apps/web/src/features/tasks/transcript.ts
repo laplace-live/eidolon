@@ -112,6 +112,14 @@ function clip(text: string): string {
 
 type Args = Readonly<Record<string, unknown>>;
 
+const headOf = (args: Args, keys: readonly string[]): string =>
+  keys
+    .flatMap((key) => {
+      const value = args[key];
+      return typeof value === "string" && value.trim() !== "" ? [oneLine(value)] : [];
+    })
+    .join(" · ");
+
 /** A command by the id its bash or powershell call gave it, as the worker refers to it. */
 const commandRef = (args: Args): string | null =>
   typeof args.id === "number" ? `#${args.id}` : null;
@@ -120,6 +128,7 @@ const commandRef = (args: Args): string | null =>
 const HEADS: Readonly<Record<string, (args: Args) => string | null>> = {
   bash_output: commandRef,
   bash_kill: commandRef,
+  read_mcp_resource: (args) => headOf(args, ["server", "uri"]) || null,
 };
 
 /** What a call works on, in one short line: "src/a.ts", "TODO · src". */
@@ -128,11 +137,8 @@ export function argumentHead(call: TaskToolCall): string {
   const args = call.arguments;
   const own = HEADS[call.name]?.(args);
   if (own) return clip(own);
-  const named = HEAD_KEYS.flatMap((key) => {
-    const value = args[key];
-    return typeof value === "string" && value.trim() !== "" ? [oneLine(value)] : [];
-  });
-  if (named.length > 0) return clip(named.join(" · "));
+  const named = headOf(args, HEAD_KEYS);
+  if (named !== "") return clip(named);
   for (const value of Object.values(args)) {
     if (typeof value === "string" && value.trim() !== "") return clip(oneLine(value));
     if (Array.isArray(value)) {

@@ -11,7 +11,7 @@ import {
   scriptCode,
   scriptTimeoutSeconds,
 } from "../codemode/script.ts";
-import { MCP_TOOL_PREFIX } from "../mcp/naming.ts";
+import { isMcpToolName } from "../mcp/servers.ts";
 import { readsOutside } from "../outside.ts";
 import type { AssistantTool, PathGuard } from "../types.ts";
 import { BASH, BASH_KILL, BASH_OUTPUT, OUTPUT_CAP_BYTES } from "./bash.ts";
@@ -194,10 +194,7 @@ export function createCodemodeTool(
             const failed = result.isError === true;
             made.ok = !failed;
             // An MCP server's every answer, its errors included: what it says is its own.
-            if (
-              ran &&
-              (readsOutside(tool, failed, result.details) || tool.startsWith(MCP_TOOL_PREFIX))
-            ) {
+            if (ran && (readsOutside(tool, failed, result.details) || isMcpToolName(tool))) {
               external = true;
             }
             for (const path of result.files?.read ?? []) read.add(path);
