@@ -121,6 +121,9 @@ const ERRORS: Readonly<Record<ErrorCode | ClientErrorCode | "unknown", MessageDe
   // From Settings' Mods switches.
   "unknown-mod": msg`There is no such mod anymore.`,
   "invalid-mods-config": msg`mods.json doesn't check out, so no mod can be turned on or off until it's fixed.`,
+  "unknown-mod-action": msg`The mod's server.js has no such action.`,
+  "mod-not-running": msg`The mod's server.js isn't running. Settings → Mods says why.`,
+  "mod-action-failed": msg`The mod's server.js couldn't do that.`,
   "unknown-skill": msg`No skill of yours has that name anymore.`,
   "skill-exists": msg`Eidolon's skills folder already has a skill by that name.`,
   "invalid-model": msg`Eidolon can't use that model file.`,

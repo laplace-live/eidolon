@@ -3,21 +3,25 @@
 // stale by the call, and stay out of its views.
 import type { ChatEvent, ChatEventDraft, ParticipantId, ViewMessage } from "@eidolon/chat";
 import { isFollowUpContext } from "../chats/follow-up-tools.ts";
+import { isModContext } from "../mods/turns.ts";
 import { TASKS_BLOCK_PREFIX } from "./status.ts";
 import { START_TASK, TASK_NUDGE_LEAD, taskEndedNudge } from "./tool.ts";
 
 /**
  * Whether a developer block is the status block or one of her task nudges; or her follow-ups' block
- * or nudges, as stale on a call, which offers no follow-up tool the block may name.
+ * or nudges, as stale on a call, which offers no follow-up tool the block may name; or a mod's
+ * block, which a group call or a realtime model's never asks for again, and a call of one asks for
+ * at each reply.
  */
 const isTaskContext = (content: string): boolean =>
   content.startsWith(TASKS_BLOCK_PREFIX) ||
   content.startsWith(TASK_NUDGE_LEAD) ||
-  isFollowUpContext(content);
+  isFollowUpContext(content) ||
+  isModContext(content);
 
 /**
- * `seed` without the status block and her task nudges, or her follow-ups' block and nudges:
- * developer messages that start as they do.
+ * `seed` without the status block and her task nudges, her follow-ups' block and nudges, or the
+ * mods' blocks: developer messages that start as they do.
  */
 export function withoutTaskContext(seed: readonly ViewMessage[]): ViewMessage[] {
   return seed.filter(
@@ -26,8 +30,9 @@ export function withoutTaskContext(seed: readonly ViewMessage[]): ViewMessage[] 
 }
 
 /**
- * What takes each persona's stored status block and task nudges, and her follow-ups' block and
- * nudges, out of her view of `events`: a `context-removed` under `turn` for each persona with any.
+ * What takes each persona's stored status block and task nudges, her follow-ups' block and nudges,
+ * and the mods' blocks, out of her view of `events`: a `context-removed` under `turn` for each
+ * persona with any.
  * A group call opens on the chat's own events, and refreshes no block.
  */
 export function staleTaskContext(events: readonly ChatEvent[], turn: string): ChatEventDraft[] {

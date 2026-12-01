@@ -77,6 +77,8 @@ import type {
   TaskSnapshot,
 } from "../api.ts";
 import { localViewer } from "../identity.ts";
+import type { ModServers } from "../mods/servers.ts";
+import { modsProvider, modTools } from "../mods/turns.ts";
 import { herStart, staleTaskContext, untoldEnds, withoutTaskContext } from "../tasks/calls.ts";
 import { herTaskTools } from "../tasks/her-tools.ts";
 import type { TaskManager } from "../tasks/manager.ts";
@@ -196,6 +198,12 @@ export interface ChatRunnerOptions {
     | "cancel"
     | "snapshotsOf"
   >;
+  /**
+   * The mods' server halves. Each turn of hers gets the text the running ones give her; her
+   * answers to the viewer's lines in a chat, typed or spoken, get their tools too. A call gets
+   * their text alone. Without them, none of it.
+   */
+  readonly mods?: Pick<ModServers, "context" | "tools" | "runTool">;
   /**
    * ms since the epoch, which spaces a call's milestones and times her follow-ups. Default:
    * Date.now.
@@ -385,6 +393,7 @@ export class ChatRunner {
   readonly #answer: ChatAnswer;
   readonly #hear: ChatHear;
   readonly #tasks: ChatRunnerOptions["tasks"];
+  readonly #mods: ChatRunnerOptions["mods"];
   readonly #now: () => number;
   readonly #holdMs: number;
   /** Her follow-ups being taken as fired, which shutdown waits for. */
@@ -409,6 +418,7 @@ export class ChatRunner {
     this.#answer = options.answer ?? engineAnswer;
     this.#hear = options.hear ?? engineHear;
     this.#tasks = options.tasks;
+    this.#mods = options.mods;
     this.#now = options.now ?? Date.now;
     this.#holdMs = options.holdMs ?? HOLD_MS;
     this.followUps = new FollowUps({
@@ -804,11 +814,15 @@ export class ChatRunner {
       const seedMessages: ViewMessage[] = withoutTaskContext(
         callSeed(log, persona, localViewer().uname ?? ""),
       );
+      const mods = this.#mods;
       if (this.#tasks === undefined) {
         return {
           persona,
           seedMessages,
           onTranscript: (line: TranscriptLine) => this.#callLine(id, chat, call, line),
+          ...(mods === undefined
+            ? {}
+            : { extras: () => ({ providers: [modsProvider(mods, id, { call: true })] }) }),
         };
       }
       const { participants } = summarize(log.header, log.events);
@@ -821,8 +835,14 @@ export class ChatRunner {
         seedMessages,
         onTranscript: (line: TranscriptLine) => this.#callLine(id, chat, call, line),
         onContext: (content: string) => this.#recorded(call, content),
-        extras: (answers: boolean) =>
-          this.#handed(id, chat, answers && call.tasks ? { persona, call } : null),
+        extras: (answers: boolean) => {
+          const handed = this.#handed(id, chat, answers && call.tasks ? { persona, call } : null);
+          if (mods === undefined) return handed;
+          return {
+            ...handed,
+            providers: [modsProvider(mods, id, { call: true }), ...(handed.providers ?? [])],
+          };
+        },
         outside: call.outside,
       };
     });
@@ -1433,12 +1453,22 @@ export class ChatRunner {
   #textExtras(id: string, chat: Chat, answering: Answering | null, answers: boolean): TurnExtras {
     const tasks = this.#handed(id, chat, answering);
     const tools = answers && this.followUps.enabled();
-    const handed = [...(tasks.tools ?? []), ...(tools ? followUpTools(this.followUps, id) : [])];
+    const mods = this.#mods;
+    const handed = [
+      ...(tasks.tools ?? []),
+      ...(tools ? followUpTools(this.followUps, id) : []),
+      ...(answers && mods !== undefined ? modTools(mods, id) : []),
+    ];
     return {
       ...(tasks.background === undefined ? {} : { background: tasks.background }),
       ...(handed.length > 0 ? { tools: handed } : {}),
-      // Each puts its block just before the owner's line: the status block, put last, stays nearest.
-      providers: [followUpsProvider(this.followUps, id, { tools }), ...(tasks.providers ?? [])],
+      // Each puts its block just before the owner's line: the status block, put last, stays nearest,
+      // and the mods', put first, farthest.
+      providers: [
+        ...(mods === undefined ? [] : [modsProvider(mods, id)]),
+        followUpsProvider(this.followUps, id, { tools }),
+        ...(tasks.providers ?? []),
+      ],
     };
   }
 

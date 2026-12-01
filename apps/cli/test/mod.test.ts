@@ -64,7 +64,7 @@ describe("list", () => {
         `mods: ${MODS()}`,
         "",
         `clock  on   ${Buffer.byteLength(modScaffold("clock"))} B`,
-        "gone   on   there is no mods/gone/main.js",
+        "gone   on   there is no mods/gone/main.js or server.js",
         "notes  off  56 B",
         "       The last page to run it found, in main.error:",
         "         SyntaxError: Unexpected token",
@@ -333,6 +333,130 @@ describe("shared mods", () => {
       'laplace-mod: --from names "main", which can move: name the commit',
     );
     expect(existsSync(MODS())).toBe(false);
+  });
+});
+
+describe("a mod with a server.js", () => {
+  const SERVER = 'export default function setup(mod) { mod.context(() => "下雨了"); }\n';
+
+  /** A folder outside the data home holding `files`, as a task's folder would. */
+  function folder(files: Readonly<Record<string, string>>): string {
+    const path = join(
+      tmpdir(),
+      `eidolon-mod-${process.pid}-${Math.random().toString(36).slice(2)}`,
+    );
+    mkdirSync(path, { recursive: true });
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(path, name), text);
+    return path;
+  }
+
+  test("add takes a folder's main.js and server.js, and the next replaces both", async () => {
+    const both = await mod(
+      "add",
+      "weather",
+      folder({ "main.js": SOURCE, "server.js": SERVER }),
+      "--on",
+    );
+    expect(both).toEqual({
+      code: 0,
+      out: `weather: on\nWrote ${MAIN("weather")} and ${join(MODS(), "weather", "server.js")}: it runs now.\n`,
+      err: "",
+    });
+    expect(readFileSync(join(MODS(), "weather", "server.js"), "utf8")).toBe(SERVER);
+    writeFileSync(join(MODS(), "weather", "main.error"), "SyntaxError: x\n");
+    writeFileSync(join(MODS(), "weather", "server.error"), "Error: boom\n");
+    const listed = await mod("list");
+    expect(listed.out).toContain(
+      `weather  on   main.js ${SOURCE.length} B, server.js ${Buffer.byteLength(SERVER)} B\n`,
+    );
+    expect(listed.out).toContain(
+      "Its server.js, as the local server last ran it, in server.error:\n           Error: boom\n",
+    );
+    // A folder of server.js alone: main.js goes, with what went wrong with each.
+    const alone = await mod("add", "weather", folder({ "server.js": SERVER }));
+    expect(alone.out).toBe(
+      `Replaced ${join(MODS(), "weather", "server.js")}: it runs now.\n` +
+        `Removed ${MAIN("weather")}, which the folder doesn't have.\n`,
+    );
+    expect(existsSync(MAIN("weather"))).toBe(false);
+    expect(existsSync(join(MODS(), "weather", "main.error"))).toBe(false);
+    expect(existsSync(join(MODS(), "weather", "server.error"))).toBe(false);
+    expect((await mod("list")).out).toContain(
+      `weather  on   server.js ${Buffer.byteLength(SERVER)} B\n`,
+    );
+    // A file still means main.js, which leaves server.js be, and running.
+    expect((await mod("add", "weather", file(SOURCE))).out).toBe(
+      `Replaced ${MAIN("weather")}: it runs now.\n`,
+    );
+    expect(readFileSync(join(MODS(), "weather", "server.js"), "utf8")).toBe(SERVER);
+  });
+
+  test("add refuses a folder whose half isn't a file, and changes nothing", async () => {
+    await mod("add", "weather", folder({ "main.js": SOURCE, "server.js": SERVER }));
+    const odd = folder({ "main.js": SOURCE });
+    mkdirSync(join(odd, "server.js"));
+    expect(await mod("add", "weather", odd)).toEqual({
+      code: 2,
+      out: "",
+      err: `laplace-mod: ${join(odd, "server.js")} is not a file\nNothing was written.\n`,
+    });
+    expect(readFileSync(join(MODS(), "weather", "server.js"), "utf8")).toBe(SERVER);
+  });
+
+  test("add refuses a folder with neither file, or a server.js that doesn't parse", async () => {
+    const empty = folder({ "README.md": "hi" });
+    expect(await mod("add", "weather", empty)).toEqual({
+      code: 2,
+      out: "",
+      err: `laplace-mod: ${empty} holds no main.js or server.js\nNothing was written.\n`,
+    });
+    const broken = await mod(
+      "add",
+      "weather",
+      folder({ "main.js": SOURCE, "server.js": "export default {\n" }),
+    );
+    expect(broken.code).toBe(2);
+    expect(broken.err).toMatch(/server\.js doesn't parse as a module:\n/);
+    expect(existsSync(join(MODS(), "weather"))).toBe(false);
+  });
+
+  test("add --from refuses a lone main.js over a mod with a server.js", async () => {
+    await mod(
+      "add",
+      "weather",
+      folder({ "main.js": SOURCE, "server.js": SERVER }),
+      "--from",
+      FROM(COMMIT, "weather"),
+    );
+    const lone = await mod("add", "weather", file(SOURCE), "--from", FROM(NEWER, "weather"));
+    expect(lone).toEqual({
+      code: 2,
+      out: "",
+      err: "laplace-mod: weather has a server.js: add the mod's folder from there, not its main.js alone\nNothing was written.\n",
+    });
+    // Made here, a lone main.js still replaces just that.
+    await mod("add", "local", folder({ "main.js": SOURCE, "server.js": SERVER }));
+    expect((await mod("add", "local", file(SOURCE))).code).toBe(0);
+  });
+
+  test("show --server prints server.js, and add --from keeps its hash", async () => {
+    const from = folder({ "main.js": SOURCE, "server.js": SERVER });
+    await mod("add", "weather", from, "--from", FROM(COMMIT, "weather"));
+    expect((await mod("show", "weather", "--server")).out).toBe(SERVER);
+    expect(JSON.parse(readFileSync(join(MODS(), "weather", "origin.json"), "utf8"))).toEqual({
+      from: FROM(COMMIT, "weather"),
+      sha256: hashOf(SOURCE),
+      serverSha256: hashOf(SERVER),
+    });
+    const json = JSON.parse((await mod("show", "weather", "--server", "--json")).out);
+    expect(json).toMatchObject({
+      path: join(MODS(), "weather", "server.js"),
+      hash: hashOf(SERVER),
+    });
+    expect(await mod("list", "--server")).toMatchObject({ code: 2 });
+    expect((await mod("show", "nobody", "--server")).err).toBe(
+      "laplace-mod: there is no mods/nobody/server.js: `eidolon mod` lists the mods\n",
+    );
   });
 });
 

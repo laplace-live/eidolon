@@ -1,9 +1,10 @@
 // laplace-mod (`eidolon mod`): lists, makes, shows, turns on and off, and removes the local app's
-// mods, code in the data home's ui/mods folder that the app's open windows run while ui/mods.json
-// turns it on, and adds the ones people share on GitHub, each pinned to the commit it came from.
-// Her task's command that changes a mod always waits for the owner's OK on its card.
+// mods, code in the data home's ui/mods folder that the app's open windows (main.js) and the local
+// server (server.js) run while ui/mods.json turns it on, and adds the ones people share on GitHub,
+// each pinned to the commit it came from. Her task's command that changes a mod always waits for
+// the owner's OK on its card.
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, type Stats, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { errorText, jsRuntime } from "@eidolon/config";
 import {
@@ -12,11 +13,13 @@ import {
   listMods,
   MAX_MOD_BYTES,
   MOD_MAIN,
+  MOD_SERVER,
   MODS_FILE,
+  type ModFile,
+  type ModFound,
   type ModOriginFound,
   type ModsFile,
   modFound,
-  modHash,
   modNameProblem,
   modOriginText,
   modScaffold,
@@ -25,6 +28,7 @@ import {
   readModSource,
   readMods,
   removeMod,
+  removeModFile,
   sameModFolder,
   writeModOrigin,
   writeModSource,
@@ -38,27 +42,31 @@ const PROG = "laplace-mod";
 const ACTIONS = ["list", "new", "add", "show", "on", "off", "remove"] as const;
 type Action = (typeof ACTIONS)[number];
 
-const USAGE = `usage: ${PROG} [-h] [--on] [--all] [--from URL] [--json]
+const USAGE = `usage: ${PROG} [-h] [--on] [--all] [--server] [--from URL] [--json]
                    [{list,new,add,show,on,off,remove}] [values ...]
 `;
 
 const HELP = `${USAGE}
 List or change the local app's mods: code in the data home's ui/mods folder,
 mods/<name>/main.js, that every open window of the app runs while ui/mods.json
-turns it on, and runs again as soon as it is saved.
+turns it on, and mods/<name>/server.js, which the local server runs and which
+gives her text and tools; each runs again as soon as it is saved.
 
 positional arguments:
   {list,new,add,show,on,off,remove}
                         What to do (default: list)
   values                new, on, off, remove: NAMEs; show: the NAME whose
                         main.js to print; add: NAME and the FILE to copy in
-                        as its main.js
+                        as its main.js, or a FOLDER whose main.js and
+                        server.js become the mod's
 
 options:
   -h, --help            show this help message and exit
   --on                  new, add: turn the mod on too
   --all                 off: every mod, whatever mods.json holds
-  --from URL            add: the FILE's folder on GitHub, at the commit read:
+  --server              show: print its server.js instead
+  --from URL            add: the FILE's or FOLDER's folder on GitHub, at the
+                        commit read:
                         https://github.com/<owner>/<repo>/tree/<commit>/<folder>
   --json                Write JSON to stdout
 `;
@@ -79,6 +87,7 @@ export const MOD_PARSER: ParserSpec = {
     { dest: "values", flags: [], kind: "store", nargs: "*" },
     { dest: "on", flags: ["--on"], kind: "store_true" },
     { dest: "all", flags: ["--all"], kind: "store_true" },
+    { dest: "server", flags: ["--server"], kind: "store_true" },
     { dest: "from", flags: ["--from"], kind: "store" },
     { dest: "json", flags: ["--json"], kind: "store_true" },
   ],
@@ -130,17 +139,29 @@ function list(run: UiRun): number {
   }
   run.out();
   const width = Math.max(...mods.map((mod) => mod.name.length));
+  const indent = " ".repeat(width + 2);
   for (const mod of mods) {
     const state = mod.on ? "on " : "off";
-    const what = mod.problem ?? sizeText(mod.size ?? 0);
-    run.out(`${mod.name.padEnd(width)}  ${state}  ${what}`);
-    if (mod.origin !== null) run.out(`${" ".repeat(width + 2)}${fromText(mod.origin)}`);
+    run.out(`${mod.name.padEnd(width)}  ${state}  ${filesText(mod)}`);
+    if (mod.origin !== null) run.out(`${indent}${fromText(mod.origin)}`);
     if (mod.error !== null) {
-      run.out(`${" ".repeat(width + 2)}The last page to run it found, in main.error:`);
-      for (const line of mod.error.split("\n")) run.out(`${" ".repeat(width + 4)}${line}`);
+      run.out(`${indent}The last page to run it found, in main.error:`);
+      for (const line of mod.error.split("\n")) run.out(`${indent}  ${line}`);
+    }
+    if (mod.server?.error) {
+      run.out(`${indent}Its server.js, as the local server last ran it, in server.error:`);
+      for (const line of mod.server.error.split("\n")) run.out(`${indent}  ${line}`);
     }
   }
   return read.problem === null ? 0 : 1;
+}
+
+/** `2.0 KiB`, or `main.js 2.0 KiB, server.js 1.1 KiB`: its files, or why one can't run. */
+function filesText(mod: ModFound): string {
+  if (mod.server === null) return mod.problem ?? sizeText(mod.size ?? 0);
+  const main = mod.problem ?? (mod.size === null ? null : `main.js ${sizeText(mod.size)}`);
+  const server = mod.server.problem ?? `server.js ${sizeText(mod.server.size ?? 0)}`;
+  return main === null ? server : `${main}, ${server}`;
 }
 
 /** Each of `names` a mod can't be named after, as problems. */
@@ -198,6 +219,73 @@ function syntaxProblem(source: string, file: string): string | null {
     .replace(/^\[stdin\]/, file);
 }
 
+/** What `add` copies in: a file as main.js, or a folder's main.js and server.js. */
+interface Sources {
+  /** Each of the mod's files, its source, or null where the folder has none. */
+  readonly files: Readonly<Record<ModFile, string | null>>;
+  /** Whether it was a folder, which replaces both: a half it lacks goes. */
+  readonly folder: boolean;
+}
+
+/** `path` read whole, under the limit, and parsed: its source, or why not. */
+function readSource(path: string, problems: string[]): string | null {
+  let source: string;
+  try {
+    const size = statSync(resolve(path)).size;
+    if (size > MAX_MOD_BYTES) {
+      problems.push(`${path} is over ${MAX_MOD_BYTES / 1024 / 1024} MiB`);
+      return null;
+    }
+    source = readFileSync(resolve(path), "utf8");
+  } catch (error) {
+    problems.push(`${path} can't be read: ${errorText(error)}`);
+    return null;
+  }
+  const syntax = syntaxProblem(source, path);
+  if (syntax !== null) problems.push(`${path} doesn't parse as a module:\n${syntax}`);
+  return source;
+}
+
+function readSources(path: string, problems: string[]): Sources | null {
+  let stat: Stats;
+  try {
+    stat = statSync(resolve(path));
+  } catch (error) {
+    problems.push(`${path} can't be read: ${errorText(error)}`);
+    return null;
+  }
+  if (!stat.isDirectory()) {
+    const main = readSource(path, problems);
+    return main === null
+      ? null
+      : { files: { [MOD_MAIN]: main, [MOD_SERVER]: null }, folder: false };
+  }
+  const files = { [MOD_MAIN]: null, [MOD_SERVER]: null } as Record<ModFile, string | null>;
+  for (const file of [MOD_MAIN, MOD_SERVER] as const) {
+    const inside = join(path, file);
+    // Only a file that isn't there is a half the folder lacks, which adding it removes.
+    let found: Stats;
+    try {
+      found = statSync(resolve(inside));
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "ENOENT") continue;
+      problems.push(`${inside} can't be read: ${errorText(error)}`);
+      return null;
+    }
+    if (!found.isFile()) {
+      problems.push(`${inside} is not a file`);
+      return null;
+    }
+    files[file] = readSource(inside, problems);
+    if (files[file] === null) return null;
+  }
+  if (files[MOD_MAIN] === null && files[MOD_SERVER] === null) {
+    problems.push(`${path} holds no ${MOD_MAIN} or ${MOD_SERVER}`);
+    return null;
+  }
+  return { files, folder: true };
+}
+
 function add(
   run: UiRun,
   values: readonly string[],
@@ -206,21 +294,14 @@ function add(
 ): number {
   const [name, file, ...rest] = values;
   if (name === undefined || file === undefined || rest.length > 0) {
-    return refuse(run, PROG, ["add takes a NAME and the FILE to copy in as its main.js"]);
+    return refuse(run, PROG, [
+      "add takes a NAME and the FILE to copy in as its main.js, or a FOLDER with its main.js and server.js",
+    ]);
   }
   const problems = badNames([name]);
   const origin = from === undefined ? null : parseModOrigin(from);
   if (origin !== null && "problem" in origin) problems.push(origin.problem);
-  let source: string | null = null;
-  try {
-    const size = statSync(resolve(file)).size;
-    if (size > MAX_MOD_BYTES) problems.push(`${file} is over ${MAX_MOD_BYTES / 1024 / 1024} MiB`);
-    else source = readFileSync(resolve(file), "utf8");
-  } catch (error) {
-    problems.push(`${file} can't be read: ${errorText(error)}`);
-  }
-  const syntax = source === null ? null : syntaxProblem(source, file);
-  if (syntax !== null) problems.push(`${file} doesn't parse as a module:\n${syntax}`);
+  const sources = readSources(file, problems);
   const existing = findMods(run.dir).find((mod) => mod.name === name);
   if (origin !== null && !("problem" in origin) && existing !== undefined) {
     // Someone's mod never takes the place of one made here, or of one from another folder.
@@ -233,34 +314,66 @@ function add(
     if (taken !== null) {
       problems.push(`${taken}: add this one under another name, or remove that one first`);
     }
+    // origin.json keeps the hash of each file added from there: a main.js alone would vouch for a
+    // server.js it never brought.
+    if (taken === null && sources !== null && !sources.folder && existing.server !== null) {
+      problems.push(
+        `${name} has a server.js: add the mod's folder from there, not its main.js alone`,
+      );
+    }
   }
-  if (problems.length > 0 || source === null) return refuse(run, PROG, problems);
+  if (problems.length > 0 || sources === null) return refuse(run, PROG, problems);
   const before = turnOn ? current(run) : EMPTY_MODS;
   if (before === null) return 1;
-  writeModSource(name, source, run.dir);
+  const folder = join(modsDir(run.dir), name);
+  const paths: string[] = [];
+  const removed: string[] = [];
+  for (const each of [MOD_MAIN, MOD_SERVER] as const) {
+    const source = sources.files[each];
+    if (source !== null) {
+      writeModSource(name, source, run.dir, each);
+      paths.push(join(folder, each));
+    } else if (sources.folder) {
+      if (existsSync(join(folder, each))) removed.push(join(folder, each));
+      removeModFile(name, each, run.dir);
+    }
+  }
   if (origin !== null && !("problem" in origin)) {
-    writeModOrigin(name, origin, modHash(source), run.dir);
+    const written = modFound(name, run.dir);
+    writeModOrigin(
+      name,
+      origin,
+      { main: written.hash, server: written.server?.hash ?? null },
+      run.dir,
+    );
   }
   if (turnOn && !before.on.includes(name)) save(run, before, [...before.on, name]);
-  const path = join(modsDir(run.dir), name, MOD_MAIN);
+  const path = paths[0] as string;
   const now = modFound(name, run.dir);
   const replaced = existing !== undefined;
   const on = isOn(run, name);
   if (run.json) {
-    run.out(JSON.stringify({ path, replaced, on, origin: now.origin }, null, 2));
+    run.out(JSON.stringify({ path, paths, removed, replaced, on, origin: now.origin }, null, 2));
   } else {
+    // The mod as it stands now: a lone main.js leaves a server.js it had running too.
+    const runs = now.server === null ? "the app's open windows run it" : "it runs";
     run.out(
-      `${replaced ? "Replaced" : "Wrote"} ${path}${on ? ": the app's open windows run it now." : "."}`,
+      `${replaced ? "Replaced" : "Wrote"} ${paths.join(" and ")}${on ? `: ${runs} now.` : "."}`,
     );
+    for (const gone of removed) run.out(`Removed ${gone}, which the folder doesn't have.`);
     if (now.origin !== null) run.out(fromText(now.origin));
-    if (!on) run.out(`\`eidolon mod on ${name}\` runs it in the app's open windows.`);
+    const where = now.server === null ? " in the app's open windows" : "";
+    if (!on) run.out(`\`eidolon mod on ${name}\` runs it${where}.`);
   }
   return 0;
 }
 
-/** Prints `name`'s main.js as it is, or with `--json`, with what `eidolon mod` lists of it. */
-function show(run: UiRun, write: (text: string) => void, name: string): number {
-  const read = readModSource(name, run.dir);
+/**
+ * Prints `name`'s main.js, or its server.js, as it is, or with `--json`, with what `eidolon mod`
+ * lists of it.
+ */
+function show(run: UiRun, write: (text: string) => void, name: string, file: ModFile): number {
+  const read = readModSource(name, run.dir, file);
   if ("problem" in read) {
     run.err(`${PROG}: ${read.problem}: \`eidolon mod\` lists the mods`);
     return 1;
@@ -274,9 +387,9 @@ function show(run: UiRun, write: (text: string) => void, name: string): number {
     JSON.stringify(
       {
         name,
-        path: join(modsDir(run.dir), name, MOD_MAIN),
+        path: join(modsDir(run.dir), name, file),
         on: isOn(run, name),
-        hash: mod.hash,
+        hash: read.hash,
         origin: mod.origin,
         source: read.source,
       },
@@ -365,6 +478,7 @@ export async function modMain(argv: readonly string[], deps: CommandDeps = {}): 
   if (ns.on === true && action !== "new" && action !== "add")
     return usage("--on goes with new or add");
   if (ns.all === true && action !== "off") return usage("--all goes with off");
+  if (ns.server === true && action !== "show") return usage("--server goes with show");
   const from = typeof ns.from === "string" ? ns.from : undefined;
   if (from !== undefined && action !== "add") return usage("--from goes with add");
   if (action === "show" && values.length !== 1) return usage("show takes one NAME, such as notes");
@@ -379,7 +493,7 @@ export async function modMain(argv: readonly string[], deps: CommandDeps = {}): 
     case "add":
       return add(run, values, ns.on === true, from);
     case "show":
-      return show(run, io.stdout, values[0] as string);
+      return show(run, io.stdout, values[0] as string, ns.server === true ? MOD_SERVER : MOD_MAIN);
     case "on":
       return turnOn(run, values);
     case "off":

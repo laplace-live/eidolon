@@ -184,6 +184,7 @@ export const PERSONA_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** The admin API's literal path words, which the server refuses as ids: they would read as routes. */
 export const RESERVED_IDS: ReadonlySet<string> = new Set([
   "accounts",
+  "actions",
   "active",
   "api",
   "approve",
@@ -238,6 +239,7 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set([
   "start",
   "status",
   "stop",
+  "store",
   "subspace",
   "tasks",
   "typing",

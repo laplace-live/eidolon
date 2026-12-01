@@ -1,7 +1,7 @@
 // Settings' Mods: every mod in the data home's ui/mods folder, each with its switch, which writes
-// mods.json, what the last page to run it found wrong, and where one someone shared came from;
-// safe mode, and the way back from it. The folder is this computer's, whichever server the app
-// talks to.
+// mods.json, what the last page to run it found wrong, how this computer runs its server.js, the
+// tools that gives her and what it last told her, and where one someone shared came from; safe
+// mode, and the way back from it. The folder is this computer's, whichever server the app talks to.
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useMutation } from "@tanstack/react-query";
 import { PuzzleIcon, ShieldCheckIcon } from "lucide-react";
@@ -11,7 +11,7 @@ import { SectionCard } from "@/components/section-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { call, type UiMod, type UiModOrigin } from "@/lib/api";
+import { call, type UiMod, type UiModOrigin, type UiModServer } from "@/lib/api";
 import { toastError } from "@/lib/feedback";
 import { leaveSafeMode, reloadInSafeMode, safeMode } from "@/lib/safe-mode";
 
@@ -44,6 +44,52 @@ function OriginLine({ origin }: { readonly origin: UiModOrigin }) {
   );
 }
 
+/** What went wrong with one of a mod's files, as its error file keeps it. */
+function ErrorText({ text }: { readonly text: string }) {
+  return (
+    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/50 p-3 font-mono text-muted-foreground text-xs">
+      {text}
+    </pre>
+  );
+}
+
+/** How this computer runs a mod's server.js: its state, the tools it gives her, what it last said. */
+function ServerLines({ server }: { readonly server: UiModServer }) {
+  const { t } = useLingui();
+  const state =
+    server.problem ??
+    {
+      off: t`Its server.js runs while the mod is on.`,
+      starting: t`Its server.js is starting…`,
+      running: t`Its server.js runs on this computer.`,
+      failed: t`Its server.js failed:`,
+    }[server.state];
+  return (
+    <>
+      <span className="text-muted-foreground text-sm">{state}</span>
+      {server.state === "running" && server.tools.length > 0 && (
+        <span className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
+          {t`Her tools:`}
+          {server.tools.map((tool) => (
+            <code key={tool} className="rounded bg-muted px-1.5 py-0.5 font-mono">
+              {tool}
+            </code>
+          ))}
+        </span>
+      )}
+      {server.error !== null && <ErrorText text={server.error} />}
+      {server.context !== null && (
+        <details className="text-muted-foreground text-xs">
+          <summary className="cursor-pointer select-none">{t`What It Last Told Her`}</summary>
+          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/50 p-3 font-mono">
+            {server.context}
+          </pre>
+        </details>
+      )}
+    </>
+  );
+}
+
 function ModRow({
   mod,
   loading,
@@ -57,6 +103,8 @@ function ModRow({
 }) {
   const { t } = useLingui();
   const name = mod.name;
+  // A mod of server.js alone has no page half to say anything of.
+  const paged = mod.hash !== null || mod.problem !== null;
   const state =
     mod.problem ??
     (!mod.on
@@ -73,21 +121,18 @@ function ModRow({
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="break-all font-medium font-mono text-sm">{name}</span>
-          <span className="text-muted-foreground text-sm">{state}</span>
+          {paged && <span className="text-muted-foreground text-sm">{state}</span>}
+          {mod.server !== null && <ServerLines server={mod.server} />}
           {mod.origin !== null && <OriginLine origin={mod.origin} />}
         </div>
         <Switch
           checked={mod.on}
-          disabled={busy || (mod.hash === null && !mod.on)}
+          disabled={busy || (mod.hash === null && mod.server?.hash == null && !mod.on)}
           onCheckedChange={onSwitch}
           aria-label={t`Run ${name}`}
         />
       </div>
-      {mod.error !== null && (
-        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/50 p-3 font-mono text-muted-foreground text-xs">
-          {mod.error}
-        </pre>
-      )}
+      {mod.error !== null && <ErrorText text={mod.error} />}
     </li>
   );
 }
@@ -109,10 +154,10 @@ export function ModsCard() {
       description={
         <Trans>
           Code in the ui/mods folder of Eidolon's data home, which every window of the app runs
-          while it's on, and runs again whenever it's saved. A mod can do anything you can in the
-          app, approve a task's command included: turn on only mods you trust. Ask her for one, or
-          point an agent at the AGENTS.md in the ui folder. People share mods on GitHub under the
-          topic{" "}
+          while it's on, and runs again whenever it's saved; a mod's server.js runs on this computer
+          instead, and can give her text and tools. A mod can do anything you can in the app,
+          approve a task's command included: turn on only mods you trust. Ask her for one, or point
+          an agent at the AGENTS.md in the ui folder. People share mods on GitHub under the topic{" "}
           <a href={SHARED_MODS} target="_blank" rel="noreferrer noopener">
             eidolon-mod
           </a>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { UiMod } from "./api";
+import { bumpHostMutationEpoch, type UiMod } from "./api";
 import {
   describeError,
   modsView,
@@ -23,6 +23,7 @@ const mod = (name: string, hash: string, extra: Partial<UiMod> = {}): UiMod => (
   hash,
   problem: null,
   error: null,
+  server: null,
   origin: null,
   ...extra,
 });
@@ -312,6 +313,213 @@ describe("syncMods", () => {
     await settle();
     expect(fetch).not.toHaveBeenCalled();
     expect(modsView().loading).toEqual([]);
+  });
+});
+
+describe("a mod's store and server.js", () => {
+  test("reads, sets and follows its store, and calls its server.js's actions", async () => {
+    let live: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const stored: unknown[] = [];
+    const fetched = vi.mocked(globalThis.fetch);
+    const fallback = fetched.getMockImplementation();
+    fetched.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/local/mods/counter/store" && (init?.method ?? "GET") === "GET") {
+        return Response.json({ value: { count: 1 } });
+      }
+      if (url === "/api/local/mods/counter/store" && init?.method === "PUT") {
+        const { value } = JSON.parse(String(init.body)) as { value: unknown };
+        stored.push(value);
+        return Response.json({ value });
+      }
+      if (url === "/api/local/mods/live") {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            live = controller;
+          },
+        });
+        return new Response(body, { headers: { "content-type": "application/x-ndjson" } });
+      }
+      if (url === "/api/local/mods/counter/actions/add" && init?.method === "POST") {
+        expect(JSON.parse(String(init.body))).toEqual({ input: { by: 2 } });
+        return Response.json({ value: 5 });
+      }
+      if (url === "/api/local/mods/counter/actions/fail") {
+        return Response.json(
+          { error: { code: "mod-action-failed", message: "Error: can't do that" } },
+          { status: 422 },
+        );
+      }
+      return (fallback as typeof fetch)(input, init);
+    });
+    sources.counter = "export default function setup(app) { globalThis.counterApp = app; }";
+    syncMods([mod("counter", "c".repeat(64))], null, true);
+    await settle();
+    const app = (globalThis as { counterApp?: Record<string, never> }).counterApp as unknown as {
+      store: {
+        get(): unknown;
+        load(): Promise<unknown>;
+        set(value: unknown): Promise<void>;
+        subscribe(listener: (value: unknown) => void): () => void;
+      };
+      call(name: string, input?: unknown): Promise<unknown>;
+    };
+
+    expect(app.store.get()).toBeUndefined();
+    expect(await app.store.load()).toEqual({ count: 1 });
+    expect(app.store.get()).toEqual({ count: 1 });
+
+    const heard: unknown[] = [];
+    app.store.subscribe((value) => heard.push(value));
+    await vi.waitFor(() => expect(live).not.toBeNull());
+    const line = (value: unknown) =>
+      (live as unknown as ReadableStreamDefaultController<Uint8Array>).enqueue(
+        new TextEncoder().encode(`${JSON.stringify({ name: "counter", value })}\n`),
+      );
+    line({ count: 1 });
+    line({ count: 2 });
+    await vi.waitFor(() => expect(heard).toEqual([{ count: 2 }]));
+
+    await app.store.set({ count: 3 });
+    expect(stored).toEqual([{ count: 3 }]);
+    expect(app.store.get()).toEqual({ count: 3 });
+    expect(heard).toEqual([{ count: 2 }, { count: 3 }]);
+
+    expect(await app.call("add", { by: 2 })).toBe(5);
+    await expect(app.call("fail")).rejects.toThrow("Error: can't do that");
+
+    // The mod stopped, its listener goes with it, and with no mod listening the stream closes.
+    syncMods([], null, true);
+    await vi.waitFor(() => expect(() => line({ count: 4 })).toThrow());
+    expect(heard).toEqual([{ count: 2 }, { count: 3 }]);
+    delete (globalThis as { counterApp?: unknown }).counterApp;
+  });
+
+  test("two sets at once leave the later one's value, whichever answer comes first", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const fetched = vi.mocked(globalThis.fetch);
+    const fallback = fetched.getMockImplementation();
+    fetched.mockImplementation(async (input, init) => {
+      if (String(input) === "/api/local/mods/counter/store" && init?.method === "PUT") {
+        const { value } = JSON.parse(String(init.body)) as { value: unknown };
+        return new Promise<Response>((resolve) => {
+          answers.push(() => resolve(Response.json({ value })));
+        });
+      }
+      return (fallback as typeof fetch)(input, init);
+    });
+    sources.counter = "export default function setup(app) { globalThis.counterApp = app; }";
+    syncMods([mod("counter", "c".repeat(64))], null, true);
+    await settle();
+    const store = (
+      (globalThis as { counterApp?: unknown }).counterApp as {
+        store: { get(): unknown; set(value: unknown): Promise<void> };
+      }
+    ).store;
+    // In order: the first answer, then the second.
+    const first = store.set({ count: 1 });
+    const second = store.set({ count: 2 });
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[0]?.(new Response());
+    answers[1]?.(new Response());
+    await Promise.all([first, second]);
+    expect(store.get()).toEqual({ count: 2 });
+    // Out of order: the later set's answer first, then the earlier one's, which is older.
+    const third = store.set({ count: 3 });
+    const fourth = store.set({ count: 4 });
+    await vi.waitFor(() => expect(answers).toHaveLength(4));
+    answers[3]?.(new Response());
+    answers[2]?.(new Response());
+    await Promise.all([third, fourth]);
+    expect(store.get()).toEqual({ count: 4 });
+    delete (globalThis as { counterApp?: unknown }).counterApp;
+  });
+
+  test("two mods' loads at once each keep their own answer", async () => {
+    const answers = new Map<string, (response: Response) => void>();
+    const fetched = vi.mocked(globalThis.fetch);
+    const fallback = fetched.getMockImplementation();
+    fetched.mockImplementation(async (input, init) => {
+      const store = String(input).match(/^\/api\/local\/mods\/([a-z])\/store$/);
+      if (store !== null) {
+        return new Promise<Response>((resolve) => {
+          answers.set(store[1] as string, resolve);
+        });
+      }
+      return (fallback as typeof fetch)(input, init);
+    });
+    sources.a = "export default function setup(app) { globalThis.aApp = app; }";
+    sources.b = "export default function setup(app) { globalThis.bApp = app; }";
+    syncMods([mod("a", "a".repeat(64)), mod("b", "b".repeat(64))], null, true);
+    await settle();
+    type Loads = { store: { load(): Promise<unknown> } };
+    const apps = globalThis as { aApp?: unknown; bApp?: unknown };
+    const loadingA = (apps.aApp as Loads).store.load();
+    const loadingB = (apps.bApp as Loads).store.load();
+    await vi.waitFor(() => expect(answers.size).toBe(2));
+    answers.get("a")?.(Response.json({ value: { mod: "a" } }));
+    expect(await loadingA).toEqual({ mod: "a" });
+    answers.get("b")?.(Response.json({ value: { mod: "b" } }));
+    expect(await loadingB).toEqual({ mod: "b" });
+    delete apps.aApp;
+    delete apps.bApp;
+  });
+
+  test("drops an answer older than a value it heard, and follows another host's stores after a switch", async () => {
+    const lives: ReadableStreamDefaultController<Uint8Array>[] = [];
+    let answer: ((response: Response) => void) | null = null;
+    const fetched = vi.mocked(globalThis.fetch);
+    const fallback = fetched.getMockImplementation();
+    fetched.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/local/mods/counter/store") {
+        return new Promise<Response>((resolve) => {
+          answer = resolve;
+        });
+      }
+      if (url === "/api/local/mods/live") {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            lives.push(controller);
+          },
+        });
+        return new Response(body, { headers: { "content-type": "application/x-ndjson" } });
+      }
+      return (fallback as typeof fetch)(input, init);
+    });
+    sources.counter = "export default function setup(app) { globalThis.counterApp = app; }";
+    syncMods([mod("counter", "c".repeat(64))], null, true);
+    await settle();
+    const app = (globalThis as { counterApp?: unknown }).counterApp as {
+      store: {
+        get(): unknown;
+        load(): Promise<unknown>;
+        subscribe(listener: (value: unknown) => void): () => void;
+      };
+    };
+    const heard: unknown[] = [];
+    app.store.subscribe((value) => heard.push(value));
+    await vi.waitFor(() => expect(lives).toHaveLength(1));
+    const loading = app.store.load();
+    await vi.waitFor(() => expect(answer).not.toBeNull());
+    (lives[0] as ReadableStreamDefaultController<Uint8Array>).enqueue(
+      new TextEncoder().encode(`${JSON.stringify({ name: "counter", value: { count: 2 } })}\n`),
+    );
+    await vi.waitFor(() => expect(heard).toEqual([{ count: 2 }]));
+    // The load was asked before the stream said 2: its 1 is older.
+    (answer as unknown as (response: Response) => void)(Response.json({ value: { count: 1 } }));
+    expect(await loading).toEqual({ count: 2 });
+    expect(app.store.get()).toEqual({ count: 2 });
+
+    bumpHostMutationEpoch();
+    expect(app.store.get()).toBeUndefined();
+    expect(heard).toEqual([{ count: 2 }, undefined]);
+    await vi.waitFor(() => expect(lives).toHaveLength(2));
+    (lives[1] as ReadableStreamDefaultController<Uint8Array>).enqueue(
+      new TextEncoder().encode(`${JSON.stringify({ name: "counter", value: { count: 9 } })}\n`),
+    );
+    await vi.waitFor(() => expect(app.store.get()).toEqual({ count: 9 }));
+    delete (globalThis as { counterApp?: unknown }).counterApp;
   });
 });
 
