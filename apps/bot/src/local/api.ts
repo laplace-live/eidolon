@@ -109,6 +109,10 @@ export const LOCAL_ROUTES = [
   "GET /api/local/ui/mods/:name/main.js",
   "PUT /api/local/ui/mods/:name",
   "PUT /api/local/ui/mods/:name/error",
+  "GET /api/local/mods/live",
+  "GET /api/local/mods/:name/store",
+  "PUT /api/local/mods/:name/store",
+  "POST /api/local/mods/:name/actions/:action",
   "GET /api/local/subspace",
   "POST /api/local/subspace/active",
   "POST /api/local/subspace/servers",
@@ -183,6 +187,9 @@ export const ERROR_CODES = [
   "linked-mcp-config",
   "unknown-mod",
   "invalid-mods-config",
+  "unknown-mod-action",
+  "mod-not-running",
+  "mod-action-failed",
   "unknown-skill",
   "skill-exists",
   "invalid-model",
@@ -1409,6 +1416,24 @@ export interface LocalApi {
   "GET /api/local/ui/mods/:name/main.js": Endpoint<undefined, Raw<"text">, { readonly v?: string }>;
   "PUT /api/local/ui/mods/:name": Endpoint<UiModChange, UiState>;
   "PUT /api/local/ui/mods/:name/error": Endpoint<UiModError, UiState>;
+  /**
+   * Each mod's store as this server keeps it, a line each, then each change: the stores of the
+   * server the app talks to, under Subspace too.
+   */
+  "GET /api/local/mods/live": Endpoint<undefined, Raw<"ndjson">>;
+  /** A mod's store; 404 unknown-mod without its folder. */
+  "GET /api/local/mods/:name/store": Endpoint<undefined, ModStoreValue>;
+  /**
+   * Sets a mod's store, which its server.js hears: 400 bad-request for anything but `{value}`,
+   * 413 payload-too-large over 1 MiB of JSON, 404 unknown-mod without its folder.
+   */
+  "PUT /api/local/mods/:name/store": Endpoint<ModStoreValue, ModStoreValue>;
+  /**
+   * Runs one of a mod's server.js's actions: 404 unknown-mod, or unknown-mod-action for one it
+   * didn't register; 503 mod-not-running when its server.js isn't running; 422 mod-action-failed
+   * when the action throws or takes over 10 s, its message the detail.
+   */
+  "POST /api/local/mods/:name/actions/:action": Endpoint<ModActionRequest, ModActionResponse>;
   "GET /api/local/subspace": Endpoint<undefined, SubspaceStateResponse>;
   "POST /api/local/subspace/active": Endpoint<SubspaceActiveRequest, SubspaceStateResponse>;
   "POST /api/local/subspace/servers": Endpoint<SubspacePairRequest, SubspacePairResponse>;
@@ -2261,8 +2286,50 @@ export interface UiMod {
   readonly problem: string | null;
   /** What a page found wrong with this main.js, as its main.error keeps it; null for nothing yet. */
   readonly error: string | null;
+  /** Its server.js, which the local server runs; null without one. */
+  readonly server: UiModServer | null;
   /** Where it was added from, when someone shared it, as its origin.json says; null otherwise. */
   readonly origin: UiModOrigin | null;
+}
+
+/** A mod's server.js, and how this computer's local server runs it. */
+export interface UiModServer {
+  /** Its SHA-256; null when it can't be read. */
+  readonly hash: string | null;
+  /** Why it can't be run: too big, or unreadable. */
+  readonly problem: string | null;
+  /** What went wrong with this server.js as the server ran it, as its server.error keeps it. */
+  readonly error: string | null;
+  /**
+   * "off" while the mod is off, "starting" until it has set up, "running", or "failed": it threw
+   * as it set up, or crashed three times in a minute, which `error` says.
+   */
+  readonly state: "off" | "starting" | "running" | "failed";
+  /** The tools it gives her, by the names she calls them. */
+  readonly tools: readonly string[];
+  /** The last text it gave one of her turns; null before any, or when it gave none. */
+  readonly context: string | null;
+}
+
+/** GET and PUT mods/:name/store: the mod's value, null before one is set. */
+export interface ModStoreValue {
+  readonly value: unknown;
+}
+
+/** One line of GET mods/live: a mod's store as it stands, null once it has none. */
+export interface ModStoreLine {
+  readonly name: string;
+  readonly value: unknown;
+}
+
+/** POST mods/:name/actions/:action: what the action is given. */
+export interface ModActionRequest {
+  readonly input?: unknown;
+}
+
+/** What the action answered. */
+export interface ModActionResponse {
+  readonly value: unknown;
 }
 
 /** A shared mod's folder on GitHub at the commit `eidolon mod add --from` took it from. */

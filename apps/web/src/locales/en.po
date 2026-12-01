@@ -1772,8 +1772,8 @@ msgid "Cloudflare TURN Key ID"
 msgstr "Cloudflare TURN Key ID"
 
 #: src/features/settings/mods-card.tsx
-msgid "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder. People share mods on GitHub under the topic <0>eidolon-mod</0>: give her one's link, and she reads it before she adds it."
-msgstr "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder. People share mods on GitHub under the topic <0>eidolon-mod</0>: give her one's link, and she reads it before she adds it."
+msgid "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved; a mod's server.js runs on this computer instead, and can give her text and tools. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder. People share mods on GitHub under the topic <0>eidolon-mod</0>: give her one's link, and she reads it before she adds it."
+msgstr "Code in the ui/mods folder of Eidolon's data home, which every window of the app runs while it's on, and runs again whenever it's saved; a mod's server.js runs on this computer instead, and can give her text and tools. A mod can do anything you can in the app, approve a task's command included: turn on only mods you trust. Ask her for one, or point an agent at the AGENTS.md in the ui folder. People share mods on GitHub under the topic <0>eidolon-mod</0>: give her one's link, and she reads it before she adds it."
 
 #: src/components/settings-form/labels.ts
 msgid "Code, web pages and small programs."
@@ -3004,6 +3004,10 @@ msgstr "Her tasks ask you before working outside your folders, visiting a site, 
 msgid "Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold."
 msgstr "Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold."
 
+#: src/features/settings/mods-card.tsx
+msgid "Her tools:"
+msgstr "Her tools:"
+
 #: src/features/setup/new-persona.tsx
 msgid "Her Voice"
 msgstr "Her Voice"
@@ -3515,6 +3519,22 @@ msgstr "Its messages and photos are deleted from this computer. What she remembe
 #: src/components/settings-form/field.tsx
 msgid "Its path has a comma, a line break or a space at an end. Rename the folder, or use Allow Once when a task asks for it."
 msgstr "Its path has a comma, a line break or a space at an end. Rename the folder, or use Allow Once when a task asks for it."
+
+#: src/features/settings/mods-card.tsx
+msgid "Its server.js failed:"
+msgstr "Its server.js failed:"
+
+#: src/features/settings/mods-card.tsx
+msgid "Its server.js is starting…"
+msgstr "Its server.js is starting…"
+
+#: src/features/settings/mods-card.tsx
+msgid "Its server.js runs on this computer."
+msgstr "Its server.js runs on this computer."
+
+#: src/features/settings/mods-card.tsx
+msgid "Its server.js runs while the mod is on."
+msgstr "Its server.js runs while the mod is on."
 
 #: src/features/tasks/labels.ts
 msgid "Its spend couldn't be counted."
@@ -7163,6 +7183,18 @@ msgstr "The mod {mod} isn't on, failed to start, or has no page called {page}. S
 msgid "The mod {name} failed."
 msgstr "The mod {name} failed."
 
+#: src/lib/labels.ts
+msgid "The mod's server.js couldn't do that."
+msgstr "The mod's server.js couldn't do that."
+
+#: src/lib/labels.ts
+msgid "The mod's server.js has no such action."
+msgstr "The mod's server.js has no such action."
+
+#: src/lib/labels.ts
+msgid "The mod's server.js isn't running. Settings → Mods says why."
+msgstr "The mod's server.js isn't running. Settings → Mods says why."
+
 #: src/features/studio/models-section.tsx
 msgid "The model and voice {name} talks with. Her speech recognition, chat and voice settings don't apply while it's on."
 msgstr "The model and voice {name} talks with. Her speech recognition, chat and voice settings don't apply while it's on."
@@ -8207,6 +8239,10 @@ msgstr "What it already finished is kept, so resuming it later picks up where it
 #: src/features/settings/new-skill-dialog.tsx
 msgid "What it does and when to use it: a task picks a skill by this alone."
 msgstr "What it does and when to use it: a task picks a skill by this alone."
+
+#: src/features/settings/mods-card.tsx
+msgid "What It Last Told Her"
+msgstr "What It Last Told Her"
 
 #: src/features/settings/desktop-card.tsx
 msgid "What LAPLACE Eidolon can add to this computer, each only when you choose it."

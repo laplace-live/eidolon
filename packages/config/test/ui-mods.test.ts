@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   EMPTY_MODS,
   findMods,
+  isModActionName,
   isModName,
+  isModToolName,
   MAX_MOD_BYTES,
   type ModOrigin,
   modErrorText,
@@ -16,12 +18,14 @@ import {
   modScaffold,
   modsGuide,
   modsText,
+  modToolName,
   modTypes,
   parseModOrigin,
   parseMods,
   readModSource,
   readMods,
   removeMod,
+  removeModFile,
   sameModFolder,
   writeModOrigin,
   writeModSource,
@@ -107,14 +111,16 @@ describe("the mods folder", () => {
         size: 25,
         problem: null,
         error: null,
+        server: null,
         origin: null,
       },
       {
         name: "empty",
         hash: null,
         size: null,
-        problem: "there is no mods/empty/main.js",
+        problem: "there is no mods/empty/main.js or server.js",
         error: null,
+        server: null,
         origin: null,
       },
       {
@@ -123,6 +129,7 @@ describe("the mods folder", () => {
         size: 18,
         problem: null,
         error: "TypeError: setup is not a function",
+        server: null,
         origin: null,
       },
     ]);
@@ -140,7 +147,10 @@ describe("the mods folder", () => {
         '"../ui" can\'t name a mod: write lowercase letters, digits and hyphens, at most 40, a ' +
         "letter or digit at each end",
     });
-    expect(readModSource("missing", dir)).toEqual({ problem: "there is no mods/missing/main.js" });
+    expect(readModSource("missing", dir)).toEqual({
+      problem: "there is no mods/missing/main.js",
+      missing: true,
+    });
     writeFileSync(join(dir, "mods", "clock", "main.js"), " ".repeat(MAX_MOD_BYTES + 1));
     expect(readModSource("clock", dir)).toEqual({ problem: "clock/main.js is over 1 MiB" });
   });
@@ -169,6 +179,69 @@ describe("the mods folder", () => {
     expect(findMods(dir)).toEqual([]);
     expect(removeMod("clock", dir)).toBe(false);
     expect(removeMod("..", dir)).toBe(false);
+  });
+});
+
+describe("a mod's server.js", () => {
+  const SERVER = "export default () => {};\n";
+
+  test("is found beside main.js, or alone, with what went wrong with it", () => {
+    writeModSource("weather", SERVER, dir, "server.js");
+    expect(modFound("weather", dir)).toEqual({
+      name: "weather",
+      hash: null,
+      size: null,
+      problem: null,
+      error: null,
+      server: { hash: hashOf(SERVER), size: 25, problem: null, error: null },
+      origin: null,
+    });
+    const errorFile = join(dir, "mods", "weather", "server.error");
+    writeFileSync(errorFile, modErrorText("Error: boom", hashOf(SERVER), "server.js"));
+    expect(modFound("weather", dir).server?.error).toBe("Error: boom");
+    // One about a main.js, or another server.js, says nothing of this one.
+    writeFileSync(errorFile, modErrorText("Error: boom", hashOf(SERVER), "main.js"));
+    expect(modFound("weather", dir).server?.error).toBeNull();
+    writeModSource("weather", "export default 1;\n", dir);
+    expect(modFound("weather", dir)).toMatchObject({ hash: hashOf("export default 1;\n") });
+    expect(readModSource("weather", dir, "server.js")).toEqual({
+      source: SERVER,
+      hash: hashOf(SERVER),
+    });
+    writeFileSync(join(dir, "mods", "weather", "server.js"), " ".repeat(MAX_MOD_BYTES + 1));
+    expect(modFound("weather", dir).server).toEqual({
+      hash: null,
+      size: null,
+      problem: "weather/server.js is over 1 MiB",
+      error: null,
+    });
+    removeModFile("weather", "server.js", dir);
+    removeModFile("weather", "main.js", dir);
+    expect(modFound("weather", dir)).toMatchObject({
+      problem: "there is no mods/weather/main.js or server.js",
+      server: null,
+    });
+  });
+
+  test("names each tool by what she calls it, and takes plain names alone", () => {
+    expect(modToolName("weather", "umbrella")).toBe("mod__weather__umbrella");
+    expect(modToolName("my-mod", "open_it")).toBe("mod__my_mod__open_it");
+    const long = modToolName(`a${"b".repeat(38)}c`, "d".repeat(40));
+    expect(long).toHaveLength(64);
+    expect(long).toMatch(/^mod__abbb.*_[0-9a-f]{8}$/);
+    expect(modToolName(`a${"b".repeat(38)}c`, "e".repeat(40))).not.toBe(long);
+    for (const name of ["umbrella", "set_day", "a1", "a".repeat(40)]) {
+      expect(isModToolName(name), name).toBe(true);
+    }
+    for (const name of ["Umbrella", "a__b", "_a", "a_", "a-b", "1a", "a".repeat(41), ""]) {
+      expect(isModToolName(name), name).toBe(false);
+    }
+    for (const name of ["close", "set-day", "setDay", "a_b"]) {
+      expect(isModActionName(name), name).toBe(true);
+    }
+    for (const name of ["1a", "a b", "", "a/b", "a".repeat(41)]) {
+      expect(isModActionName(name), name).toBe(false);
+    }
   });
 });
 
@@ -218,7 +291,7 @@ describe("where a shared mod came from", () => {
   test("an origin.json beside main.js says where it came from, and whether it changed since", () => {
     writeModSource("notes", "export default 1;\n", dir);
     const origin = parseModOrigin(FOLDER) as ModOrigin;
-    writeModOrigin("notes", origin, modHash("export default 1;\n"), dir);
+    writeModOrigin("notes", origin, { main: modHash("export default 1;\n"), server: null }, dir);
     expect(JSON.parse(readFileSync(join(dir, "mods", "notes", "origin.json"), "utf8"))).toEqual({
       from: FOLDER,
       sha256: hashOf("export default 1;\n"),
@@ -228,6 +301,26 @@ describe("where a shared mod came from", () => {
     expect(modFound("notes", dir).origin).toEqual({ ...origin, changed: true });
     expect(modOriginText(origin)).toBe("someone/eidolon-mods/notes at 0123456");
     expect(modOriginText({ ...origin, path: "" })).toBe("someone/eidolon-mods at 0123456");
+  });
+
+  test("an origin.json keeps server.js's hash too, and says when either changed", () => {
+    writeModSource("notes", "export default 1;\n", dir);
+    writeModSource("notes", "export default 2;\n", dir, "server.js");
+    const origin = parseModOrigin(FOLDER) as ModOrigin;
+    const hashes = { main: hashOf("export default 1;\n"), server: hashOf("export default 2;\n") };
+    writeModOrigin("notes", origin, hashes, dir);
+    expect(JSON.parse(readFileSync(join(dir, "mods", "notes", "origin.json"), "utf8"))).toEqual({
+      from: FOLDER,
+      sha256: hashes.main,
+      serverSha256: hashes.server,
+    });
+    expect(modFound("notes", dir).origin).toEqual({ ...origin, changed: false });
+    writeModSource("notes", "export default 3;\n", dir, "server.js");
+    expect(modFound("notes", dir).origin).toEqual({ ...origin, changed: true });
+    // A mod of server.js alone, from where someone shared it.
+    removeModFile("notes", "main.js", dir);
+    writeModOrigin("notes", origin, { main: null, server: hashOf("export default 3;\n") }, dir);
+    expect(modFound("notes", dir).origin).toEqual({ ...origin, changed: false });
   });
 
   test("an origin.json that doesn't check out names no origin", () => {

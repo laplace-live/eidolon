@@ -1,7 +1,8 @@
-// The local app's mods on this computer: <data home>/ui/mods/<name>/main.js, code the app's pages
-// run, each only while ui/mods.json turns it on, which `eidolon mod` writes and the local server
-// lists to the app's pages. A subpath of its own (@eidolon/config/ui-mods), so production never
-// loads it.
+// The local app's mods on this computer: <data home>/ui/mods/<name>/, with main.js, code the app's
+// pages run, and server.js, code the local server runs in a child of its own, which gives her text
+// and tools; each only while ui/mods.json turns it on, which `eidolon mod` writes and the local
+// server lists to the app's pages. A subpath of its own (@eidolon/config/ui-mods), so production
+// never loads it.
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, rmSync, type Stats, statSync } from "node:fs";
 import { join } from "node:path";
@@ -14,10 +15,24 @@ export const MODS_DIR = "mods";
 export const MODS_FILE = "mods.json";
 /** Why the local server last found mods.json wanting, beside it until it checks out again. */
 export const MODS_ERROR_FILE = "mods.error";
-/** A mod's code, an ES module whose default export sets it up. */
+/** A mod's code for the app's pages, an ES module whose default export sets it up. */
 export const MOD_MAIN = "main.js";
 /** What the last page to run a mod's main.js found wrong with it, beside it, as the server wrote it. */
 export const MOD_ERROR = "main.error";
+/** A mod's code for the local server, its server half: an ES module whose default export sets it up. */
+export const MOD_SERVER = "server.js";
+/** What went wrong with a mod's server.js as the local server last ran it, beside it. */
+export const MOD_SERVER_ERROR = "server.error";
+/** What a mod keeps, one JSON value its server.js and its pages read and set. */
+export const MOD_STORE = "store.json";
+/** A store is state, not a database: its JSON's limit. */
+export const MAX_MOD_STORE_BYTES = 1024 * 1024;
+/** A mod's two files, each with the file that keeps what went wrong with it. */
+export type ModFile = typeof MOD_MAIN | typeof MOD_SERVER;
+const ERROR_FILES: Readonly<Record<ModFile, string>> = {
+  [MOD_MAIN]: MOD_ERROR,
+  [MOD_SERVER]: MOD_SERVER_ERROR,
+};
 /** The API a mod gets, as TypeScript, in the mods folder: `import("../eidolon")` from a main.js. */
 export const MOD_TYPES = "eidolon.d.ts";
 /** Where a mod someone shared came from, beside its main.js: `eidolon mod add --from` writes it. */
@@ -43,6 +58,38 @@ export function modNameProblem(name: string): string | null {
   return isModName(name)
     ? null
     : `${JSON.stringify(name)} can't name a mod: write lowercase letters, digits and hyphens, at most 40, a letter or digit at each end`;
+}
+
+/**
+ * A tool's name as a server.js registers it: what the providers take, `[A-Za-z0-9_-]`, kept to
+ * lowercase and single underscores, so `mod__<mod>__<tool>` reads back one way.
+ */
+export const MOD_TOOL_NAME = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+export const MAX_MOD_TOOL_NAME_CHARS = 40;
+/** An action's name, a path segment of its route. */
+export const MOD_ACTION_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
+// Providers take at most 64 characters for a tool's name.
+const MAX_FULL_TOOL_NAME = 64;
+
+/** Whether a server.js can register a tool under `name`. */
+export function isModToolName(name: string): boolean {
+  return name.length <= MAX_MOD_TOOL_NAME_CHARS && MOD_TOOL_NAME.test(name);
+}
+
+/** Whether a server.js can register an action under `name`. */
+export function isModActionName(name: string): boolean {
+  return MOD_ACTION_NAME.test(name);
+}
+
+/**
+ * `mod__<mod>__<tool>`, the name she calls mod `mod`'s tool `tool` by: the mod's hyphens as
+ * underscores, as MCP tools' are, shortened with a hash of both when it runs past 64.
+ */
+export function modToolName(mod: string, tool: string): string {
+  const name = `mod__${mod.replace(/-/g, "_")}__${tool}`;
+  if (name.length <= MAX_FULL_TOOL_NAME) return name;
+  const hash = createHash("sha256").update(`${mod}\0${tool}`).digest("hex").slice(0, 8);
+  return `${name.slice(0, MAX_FULL_TOOL_NAME - hash.length - 1)}_${hash}`;
 }
 
 /** `<home>/ui/mods`. */
@@ -164,7 +211,7 @@ export function modOriginText(origin: ModOrigin): string {
   return `${origin.repo}${origin.path === "" ? "" : `/${origin.path}`} at ${origin.commit.slice(0, 7)}`;
 }
 
-/** main.js's SHA-256, hex: of its UTF-8 bytes, which a page loads it by. */
+/** A mod file's SHA-256, hex: of its UTF-8 bytes, which a page loads main.js by. */
 export function modHash(source: string | Buffer): string {
   return createHash("sha256").update(source).digest("hex");
 }
@@ -176,48 +223,76 @@ export interface ModFound {
   readonly hash: string | null;
   /** main.js's size in bytes; null without one. */
   readonly size: number | null;
-  /** Why main.js can't be loaded; null when it can. */
+  /**
+   * Why main.js can't be loaded; null when it can, and when there is none but a server.js: a mod
+   * may be its server half alone.
+   */
   readonly problem: string | null;
   /** What main.error says: the last page to run this main.js found it wanting. */
   readonly error: string | null;
+  /** Its server.js; null without one. */
+  readonly server: ModServerFound | null;
   /** Where it was added from, when someone shared it; null for a mod made here. */
   readonly origin: ModOriginFound | null;
 }
 
-/** `name`'s main.js read whole, or why it can't be served. */
+/** A mod's server.js, as the server finds it. */
+export interface ModServerFound {
+  /** Its SHA-256, hex; null when it can't be read. */
+  readonly hash: string | null;
+  /** Its size in bytes; null when it can't be read. */
+  readonly size: number | null;
+  /** Why it can't be run; null when it can. */
+  readonly problem: string | null;
+  /** What server.error says went wrong with this server.js as the local server ran it. */
+  readonly error: string | null;
+}
+
+/** `name`'s main.js, or its `file`, read whole, or why not: `missing` without one. */
 export function readModSource(
   name: string,
   dir: string = uiDir(),
-): { readonly source: string; readonly hash: string } | { readonly problem: string } {
+  file: ModFile = MOD_MAIN,
+):
+  | { readonly source: string; readonly hash: string }
+  | { readonly problem: string; readonly missing?: true } {
   const problem = modNameProblem(name);
   if (problem !== null) return { problem };
-  const path = join(modsDir(dir), name, MOD_MAIN);
+  const path = join(modsDir(dir), name, file);
   try {
     const stat = statSync(path);
-    if (!stat.isFile()) return { problem: `${name}/${MOD_MAIN} is not a file` };
+    if (!stat.isFile()) return { problem: `${name}/${file} is not a file` };
     if (stat.size > MAX_MOD_BYTES) {
-      return { problem: `${name}/${MOD_MAIN} is over ${MAX_MOD_BYTES / 1024 / 1024} MiB` };
+      return { problem: `${name}/${file} is over ${MAX_MOD_BYTES / 1024 / 1024} MiB` };
     }
     const bytes = readFileSync(path);
     return { source: bytes.toString("utf8"), hash: modHash(bytes) };
   } catch (error) {
     if ((error as { code?: unknown }).code === "ENOENT") {
-      return { problem: `there is no ${MODS_DIR}/${name}/${MOD_MAIN}` };
+      return { problem: `there is no ${MODS_DIR}/${name}/${file}`, missing: true };
     }
-    return { problem: `${name}/${MOD_MAIN} can't be read: ${errorText(error)}` };
+    return { problem: `${name}/${file} can't be read: ${errorText(error)}` };
   }
 }
 
-// main.error's last line: the main.js it is about, so one saved since starts with none.
-const ERROR_ABOUT = /^main\.js sha256:([0-9a-f]{64})$/;
+// An error file's last line: the file it is about, so one saved since starts with none.
+const ERROR_ABOUT = /^(main|server)\.js sha256:([0-9a-f]{64})$/;
 
-/** main.error's text: what a page found wrong with the main.js `hash` names, and that hash. */
-export function modErrorText(message: string, hash: string): string {
-  return `${message.trim().slice(0, MAX_MOD_ERROR_CHARS)}\nmain.js sha256:${hash}\n`;
+/** An error file's last line: the version of `file` it is about. */
+export function modErrorAbout(file: ModFile, hash: string): string {
+  return `${file} sha256:${hash}`;
 }
 
-/** What the main.error at `path` says of the main.js `hash` names: null for none, or another's. */
-function readError(path: string, hash: string | null): string | null {
+/**
+ * main.error's text, or `file`'s error file's: what went wrong with the version `hash` names, and
+ * that hash.
+ */
+export function modErrorText(message: string, hash: string, file: ModFile = MOD_MAIN): string {
+  return `${message.trim().slice(0, MAX_MOD_ERROR_CHARS)}\n${modErrorAbout(file, hash)}\n`;
+}
+
+/** What the error file at `path` says of the `file` `hash` names: null for none, or another's. */
+function readError(path: string, hash: string | null, file: ModFile): string | null {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -225,34 +300,49 @@ function readError(path: string, hash: string | null): string | null {
     return null;
   }
   const lines = text.trimEnd().split("\n");
-  const about = ERROR_ABOUT.exec(lines.at(-1) ?? "")?.[1];
-  if (about !== undefined) {
-    if (about !== hash) return null;
+  const about = ERROR_ABOUT.exec(lines.at(-1) ?? "");
+  if (about !== null) {
+    if (`${about[1]}.js` !== file || about[2] !== hash) return null;
     lines.pop();
   }
   const message = lines.join("\n").trim();
   return message === "" ? null : message.slice(0, MAX_MOD_ERROR_CHARS);
 }
 
-/** Each mod folder in ui/mods, by name; files and folders a mod can't be named after are left out. */
-export function findMods(dir: string = uiDir()): ModFound[] {
-  let entries: string[];
+/** Each mod folder's name in ui/mods, sorted, leaving out what a mod can't be named after. */
+export function modNames(dir: string = uiDir()): string[] {
   try {
-    entries = readdirSync(modsDir(dir), { withFileTypes: true })
+    return readdirSync(modsDir(dir), { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && isModName(entry.name))
       .map((entry) => entry.name)
       .sort();
   } catch {
     return [];
   }
-  return entries.map((name) => modFound(name, dir));
+}
+
+/** Each mod folder in ui/mods, by name. */
+export function findMods(dir: string = uiDir()): ModFound[] {
+  return modNames(dir).map((name) => modFound(name, dir));
+}
+
+/** A mod's files as added from where someone shared it: main.js's hash and server.js's. */
+export interface ModHashes {
+  readonly main: string | null;
+  readonly server: string | null;
+}
+
+/** A hash origin.json holds, or null for none; undefined when it holds something else. */
+function storedHash(value: unknown): string | null | undefined {
+  if (value === undefined) return null;
+  return typeof value === "string" && SHA256.test(value) ? value : undefined;
 }
 
 /**
- * What the origin.json at `path` says, and whether the main.js `hash` names is still the one added
- * from there; null for none, or one that doesn't check out.
+ * What the origin.json at `path` says, and whether the files `hashes` names are still the ones
+ * added from there; null for none, or one that doesn't check out.
  */
-function readOrigin(path: string, hash: string | null): ModOriginFound | null {
+function readOrigin(path: string, hashes: ModHashes): ModOriginFound | null {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -261,22 +351,47 @@ function readOrigin(path: string, hash: string | null): ModOriginFound | null {
   }
   const json = parseUiJson(MOD_ORIGIN, text);
   if ("problem" in json || !isPlainObject(json.value)) return null;
-  const { from, sha256 } = json.value;
-  if (typeof from !== "string" || typeof sha256 !== "string" || !SHA256.test(sha256)) return null;
+  const { from } = json.value;
+  // sha256 is main.js's, as it was before server.js; a mod added with neither names nothing.
+  const main = storedHash(json.value.sha256);
+  const server = storedHash(json.value.serverSha256);
+  if (typeof from !== "string" || main === undefined || server === undefined) return null;
+  if (main === null && server === null) return null;
   const origin = parseModOrigin(from);
-  return "problem" in origin ? null : { ...origin, changed: sha256 !== hash };
+  if ("problem" in origin) return null;
+  return { ...origin, changed: main !== hashes.main || server !== hashes.server };
+}
+
+/** `name`'s `file` as the server finds it, with what its error file says; `missing` without one. */
+function fileFound(
+  name: string,
+  dir: string,
+  file: ModFile,
+): ModServerFound & { readonly missing: boolean } {
+  const read = readModSource(name, dir, file);
+  const hash = "hash" in read ? read.hash : null;
+  const error = readError(join(modsDir(dir), name, ERROR_FILES[file]), hash, file);
+  return "problem" in read
+    ? { hash, size: null, problem: read.problem, error, missing: read.missing === true }
+    : { hash, size: Buffer.byteLength(read.source), problem: null, error, missing: false };
 }
 
 /** `name`'s folder as the server finds it, whether or not there is one. */
 export function modFound(name: string, dir: string = uiDir()): ModFound {
-  const read = readModSource(name, dir);
-  const hash = "hash" in read ? read.hash : null;
-  const folder = join(modsDir(dir), name);
-  const error = readError(join(folder, MOD_ERROR), hash);
-  const origin = readOrigin(join(folder, MOD_ORIGIN), hash);
-  return "problem" in read
-    ? { name, hash: null, size: null, problem: read.problem, error, origin }
-    : { name, hash: read.hash, size: Buffer.byteLength(read.source), problem: null, error, origin };
+  const { missing, ...main } = fileFound(name, dir, MOD_MAIN);
+  const { missing: noServer, ...server } = fileFound(name, dir, MOD_SERVER);
+  const origin = readOrigin(join(modsDir(dir), name, MOD_ORIGIN), {
+    main: main.hash,
+    server: noServer ? null : server.hash,
+  });
+  return {
+    name,
+    ...main,
+    // A mod of server.js alone has no page half to miss.
+    problem: !missing ? main.problem : noServer ? `${main.problem} or ${MOD_SERVER}` : null,
+    server: noServer ? null : server,
+    origin,
+  };
 }
 
 /** A mod as `eidolon mod` and the app list it, and whether mods.json turns it on. */
@@ -297,25 +412,41 @@ export function listMods(on: readonly string[], dir: string = uiDir()): ModListe
 }
 
 /**
- * Writes where `name`'s main.js came from: `origin`, with the hash of the main.js it had there, so
- * a main.js changed here since shows as changed.
+ * Writes where `name`'s files came from: `origin`, with the hashes of the main.js and server.js it
+ * had there, so a file changed here since shows the mod as changed.
  */
 export function writeModOrigin(
   name: string,
   origin: ModOrigin,
-  sha256: string,
+  hashes: ModHashes,
   dir: string = uiDir(),
 ): void {
-  const text = `${JSON.stringify({ from: origin.url, sha256 }, null, 2)}\n`;
-  writeUiFile(join(modsDir(dir), name), MOD_ORIGIN, text);
+  const json = {
+    from: origin.url,
+    ...(hashes.main === null ? {} : { sha256: hashes.main }),
+    ...(hashes.server === null ? {} : { serverSha256: hashes.server }),
+  };
+  writeUiFile(join(modsDir(dir), name), MOD_ORIGIN, `${JSON.stringify(json, null, 2)}\n`);
 }
 
-/** Writes `source` as `name`'s main.js, making its folder. */
-export function writeModSource(name: string, source: string, dir: string = uiDir()): void {
+/** Writes `source` as `name`'s main.js, or its `file`, making its folder. */
+export function writeModSource(
+  name: string,
+  source: string,
+  dir: string = uiDir(),
+  file: ModFile = MOD_MAIN,
+): void {
   const folder = join(modsDir(dir), name);
-  writeUiFile(folder, MOD_MAIN, source);
+  writeUiFile(folder, file, source);
   // An error the last version left says nothing of this one.
-  removeUiFile(folder, MOD_ERROR);
+  removeUiFile(folder, ERROR_FILES[file]);
+}
+
+/** Removes `name`'s `file`, and what went wrong with it. */
+export function removeModFile(name: string, file: ModFile, dir: string = uiDir()): void {
+  const folder = join(modsDir(dir), name);
+  removeUiFile(folder, file);
+  removeUiFile(folder, ERROR_FILES[file]);
 }
 
 /** Removes `name`'s folder: whether there was one. */
@@ -362,10 +493,11 @@ export default function setup(app) {
 `;
 }
 
-/** The API a mod's main.js gets, as TypeScript: ui/mods/eidolon.d.ts, written at each start. */
+/** The API a mod's main.js and server.js get, as TypeScript: ui/mods/eidolon.d.ts, written at each start. */
 export function modTypes(version: string): string {
   return `// The API a mod gets from LAPLACE Eidolon ${version}. Eidolon writes this file again each time it
-// starts; a main.js names it with \`/** @type {import("../eidolon").Setup} */\`.
+// starts; a main.js names it with \`/** @type {import("../eidolon").Setup} */\`, a server.js with
+// \`/** @type {import("../eidolon").ServerSetup} */\`.
 import type * as React from "react";
 
 /**
@@ -405,6 +537,29 @@ export interface EidolonApp {
   api<T = unknown>(route: string, input?: ApiInput): Promise<T>;
   /** Runs \`cleanup\` when the mod stops: turned off, saved again, or its page closed. */
   onStop(cleanup: () => void): void;
+  /**
+   * The mod's store, the one its server.js keeps: one JSON value, saved in its store.json, the
+   * same in every window. Under Subspace it is the store on the server the app talks to.
+   */
+  readonly store: AppStore;
+  /** The store's value as a React hook: the component renders again whenever it changes. */
+  useStore<T = unknown>(): T | undefined;
+  /**
+   * Runs the action the mod's server.js registered as \`name\`, with \`input\`, and resolves to its
+   * answer; rejects when there's no server.js running, or the action throws.
+   */
+  call<T = unknown>(name: string, input?: unknown): Promise<T>;
+}
+
+export interface AppStore {
+  /** The value as this page last heard it: undefined before it has, and when none was set. */
+  get<T = unknown>(): T | undefined;
+  /** Asks the server for the value now. */
+  load<T = unknown>(): Promise<T | undefined>;
+  /** Sets it, for every window and the server.js, which hears it through its subscribe. */
+  set(value: unknown): Promise<void>;
+  /** Calls \`listener\` with each value it changes to; returns what stops that. */
+  subscribe(listener: (value: unknown) => void): () => void;
 }
 
 export interface ApiInput {
@@ -449,6 +604,70 @@ export interface EidolonUi {
   readonly Separator: React.ComponentType<{ readonly orientation?: "horizontal" | "vertical"; readonly className?: string }>;
   readonly Textarea: React.ComponentType<React.TextareaHTMLAttributes<HTMLTextAreaElement>>;
 }
+
+/**
+ * A mod's server.js is an ES module whose default export sets up its server half, once each time
+ * the local server starts it: as Eidolon starts, when the mod is turned on, and again whenever
+ * server.js is saved. It runs in a Node process of its own, whatever window is open or none, and
+ * stops with the mod: what it registers goes with it. It can read its own folder and reach the
+ * network; it can't write files, read others, or start programs.
+ */
+export type ServerSetup = (mod: EidolonMod) => void | Promise<void>;
+
+export interface EidolonMod {
+  /** The mod's name: its folder's. */
+  readonly name: string;
+  /** The app's version. */
+  readonly version: string;
+  /** What the mod keeps: one JSON value, saved in its store.json, which its pages read live. */
+  readonly store: ModStore;
+  /**
+   * Gives her text at each of her turns: what \`provide\` returns, when it isn't empty, goes into
+   * what she reads, just before the owner's last line, as \`模组 <name>：\` and the text, at most
+   * 2,000 characters. Write it to her, in her language. A turn waits at most 1.5 s for it.
+   */
+  context(provide: (turn: ModTurn) => string | null | undefined | Promise<string | null | undefined>): void;
+  /**
+   * A tool she may call while she answers the owner in a chat, named \`mod__<name>__<tool>\` to
+   * her. \`run\` gets her arguments and resolves to what she reads back, within 10 s; what it
+   * throws she reads as an error.
+   */
+  tool<I = Record<string, unknown>>(tool: ModTool, run: (input: I, turn: ModTurn) => unknown): void;
+  /** What the mod's pages can ask of it, with \`app.call(name, input)\`: \`run\`'s answer, within 10 s. */
+  action<I = unknown>(name: string, run: (input: I) => unknown): void;
+  /** Writes to Eidolon's log, under the mod's name, as console.log does. */
+  log(...values: unknown[]): void;
+}
+
+export interface ModStore {
+  /** The value as last set; undefined before any was. */
+  get<T = unknown>(): T | undefined;
+  /** Sets it: anything JSON.stringify takes, at most 1 MiB of JSON; the pages see it at once. */
+  set(value: unknown): void;
+  /** Calls \`listener\` with each value one of the mod's pages sets; returns what stops that. */
+  subscribe(listener: (value: unknown) => void): () => void;
+}
+
+/** The turn of hers that asks: which persona she is, in which chat. */
+export interface ModTurn {
+  readonly persona: { readonly id: string; readonly name: string };
+  readonly chat: { readonly id: string };
+  /** Her time zone, an IANA name such as "Asia/Shanghai". */
+  readonly timeZone: string;
+}
+
+export interface ModTool {
+  /** Lowercase letters, digits and single underscores, a letter first, at most 40. */
+  readonly name: string;
+  /** What it does and when to call it, written for her. */
+  readonly description: string;
+  /** Its arguments, as a JSON Schema object; none without. */
+  readonly parameters?: {
+    readonly type: "object";
+    readonly properties: Readonly<Record<string, unknown>>;
+    readonly required?: readonly string[];
+  };
+}
 `;
 }
 
@@ -457,7 +676,7 @@ export function modsGuide(): string {
   return `## mods
 
 Code the app runs, for what theme.json and layout.json can't do: a page of its own, a section on
-Home, more CSS. Each mod is \`mods/<name>/main.js\` (lowercase letters, digits and hyphens), an ES
+Home, more CSS, and, from a server.js, what she reads and tools she calls. Each mod is \`mods/<name>/main.js\` (lowercase letters, digits and hyphens), an ES
 module whose default export gets the app's API, which \`mods/eidolon.d.ts\` describes:
 
 \`\`\`js
@@ -484,29 +703,65 @@ export default function setup(app) {
   of its address, which runs no mods in that window: View → Reload without Mods in the desktop app
   on macOS, its tray menu on Windows.
 
+### Her side: server.js
+
+A mod can also have \`mods/<name>/server.js\`, which the local server runs in a Node process of its
+own while the mod is on, whether a window is open or not: a simulation that keeps going, text she
+reads at each of her turns, tools she can call, all kept in a store the mod's pages read too.
+
+\`\`\`js
+// @ts-check
+/** @type {import("../eidolon").ServerSetup} */
+export default function setup(mod) {
+  mod.context((turn) => \`现在 \${turn.persona.name} 那边在下雨。\`);
+  mod.tool(
+    { name: "umbrella", description: "打开伞", parameters: { type: "object", properties: {} } },
+    () => {
+      mod.store.set({ open: true });
+      return { ok: true };
+    },
+  );
+  mod.action("close", () => mod.store.set({ open: false }));
+}
+\`\`\`
+
+- \`mod.context(fn)\`: what \`fn(turn)\` returns goes into each turn of hers, just before the owner's
+  last line, as \`模组 <name>：\` and the text, at most 2,000 characters. Write it to her, in her
+  language; nothing leaves it out. A turn waits at most 1.5 s for it.
+- \`mod.tool(spec, fn)\`: a tool she gets as \`mod__<name>__<tool>\` while she answers the owner in a
+  chat; \`fn(input, turn)\` answers within 10 s.
+- \`mod.store\`: one JSON value, at most 1 MiB, saved in \`mods/<name>/store.json\`; a main.js reads
+  it with \`app.useStore()\` and \`app.store\`, and asks server.js with \`app.call(action, input)\`.
+- It can read its own folder and reach the network, nothing more: no writing files, no other
+  folders, no programs, none of the app's keys. \`console.log\` goes to Eidolon's log.
+- What went wrong with it, a throw while it set up, a crash, lands in \`mods/<name>/server.error\`,
+  and in Settings → Mods, with the tools it gives her and the last text it gave her. A crash starts
+  it again, until its third in a minute.
+
 \`eidolon mod\` (\`pnpm laplace-mod\` in a checkout) lists the mods with what each page found wrong
 and where each that someone shared came from; \`eidolon mod new <name>\` starts one, \`eidolon mod
-show <name>\` prints its main.js, \`eidolon mod on <name>\` and \`off\` turn them on and off,
-\`eidolon mod add <name> <file>\` copies a file in as a mod's main.js, and \`eidolon mod remove
-<name>\` deletes one.
+show <name>\` prints its main.js (\`--server\` its server.js), \`eidolon mod on <name>\` and \`off\`
+turn them on and off, \`eidolon mod add <name> <file>\` copies a file in as a mod's main.js, or a
+folder's main.js and server.js, and \`eidolon mod remove <name>\` deletes one.
 
 ### Mods other people made
 
-People share mods on GitHub: a folder holding the mod as \`mods/<name>/main.js\`, a \`RECIPE.md\`
-(the brief to build it from scratch) and a \`preview.png\`, in a repository with the topic
-\`${MOD_TOPIC}\`, which lists them at ${MOD_TOPIC_URL}. Asked to add one, from a link to its
-folder:
+People share mods on GitHub: a folder holding the mod as \`mods/<name>/main.js\` (and
+\`server.js\` when it has one), a \`RECIPE.md\` (the brief to build it from scratch) and a
+\`preview.png\`, in a repository with the topic \`${MOD_TOPIC}\`, which lists them at
+${MOD_TOPIC_URL}. Asked to add one, from a link to its folder:
 
 1. Clone the repository outside this folder and take the commit you have (\`git rev-parse HEAD\`).
-   Run nothing from it: the mod is its main.js, and nothing else in the repository.
-2. Read the recipe and the whole main.js before adding anything. Tell the person what it adds,
-   each local API route it calls and what that changes, and anything it shows from outside the
-   app. Don't add one that answers a task's card, or does what its recipe doesn't say.
+   Run nothing from it: the mod is its main.js and server.js, and nothing else in the repository.
+2. Read the recipe, the whole main.js and the whole server.js before adding anything. Tell the
+   person what it adds, each local API route it calls and what that changes, what it tells her
+   and the tools it gives her, what it fetches from the network, and anything it shows from
+   outside the app. Don't add one that answers a task's card, or does what its recipe doesn't say.
 3. Add it under its folder's name, unless \`eidolon mod\` lists a mod by that name: then choose
    another.
 
    \`\`\`sh
-   eidolon mod add <name> <clone>/<folder>/mods/<name>/main.js --on \\
+   eidolon mod add <name> <clone>/<folder>/mods/<name> --on \\
      --from https://github.com/<owner>/<repo>/tree/<commit>/<folder>
    \`\`\`
 
@@ -518,7 +773,8 @@ folder:
 To update one, read what changed since the commit \`eidolon mod\` shows, then add it again from the
 newer commit, which replaces any change made to it here.
 
-To share one, put \`eidolon mod show <name>\`'s output in a folder as \`mods/<name>/main.js\`,
+To share one, put \`eidolon mod show <name>\`'s output in a folder as \`mods/<name>/main.js\`
+(and \`eidolon mod show <name> --server\`'s as \`server.js\` beside it),
 write its \`RECIPE.md\`, add a screenshot as \`preview.png\`, push the folder to a public GitHub
 repository (one can hold several) and give the repository the topic \`${MOD_TOPIC}\`. A RECIPE.md is
 the brief another agent builds the mod from, with an empty folder:
@@ -526,7 +782,8 @@ the brief another agent builds the mod from, with an empty folder:
 1. \`# Name\`, one paragraph of what the person sees, \`![Name](preview.png)\`.
 2. **What you see:** where it shows (a page, a section on Home), its parts, their colors and type.
 3. **How it behaves:** what each click does, what it loads and when, what it keeps.
-4. **Built from:** the \`app\` calls, each local API route and why, the components it uses.
+4. **Built from:** the \`app\` and \`mod\` calls, each local API route and why, the components it
+   uses, what server.js tells her and the tools it gives her.
 5. **Watch out:** what tripped the build up, its limits, what it assumes about the setup.
 6. **Done when:** checks that prove a build works.
 `;

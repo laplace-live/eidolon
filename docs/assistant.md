@@ -480,12 +480,15 @@ enum, so every task offers `skill`. Production never loads them: it has no assis
   `bash` it stops.
 - **`ui-mod`** writes a mod, a `main.js` every open window of the app runs
   ([web-app.md](web-app.md#mods)), for what a theme or the layout can't do: a page of its own, a
-  section on Home, more CSS. It writes the file in the task's folder against the API the skill
-  lists, installs it with one `eidolon mod add <name> ./main.js --on`, which asks the owner at
-  every permission level and refuses a file that doesn't parse, then runs `eidolon mod` again for
-  what a window found wrong with it. It reports what the mod adds, that it runs with the app's
-  power, and how to turn it off. Given a link to a mod someone shared, it clones the repository,
-  runs nothing from it, reads the recipe and main.js, and tells the owner what it calls before
+  section on Home, more CSS; and, when the brief needs her side, a `server.js` the local server
+  runs, which gives her text at each turn and tools ([web-app.md](web-app.md#her-side-serverjs)).
+  It writes the files in the task's folder against the API the skill lists, installs them with
+  one `eidolon mod add <name> ./main.js --on` (a folder for both), which asks the owner at every
+  permission level and refuses a file that doesn't parse, then runs `eidolon mod` again for what
+  a window or the server found wrong with it. It reports what the mod adds, what it tells her and
+  the tools it gives her, that it runs with the app's power, and how to turn it off. Given a link
+  to a mod someone shared, it clones the repository, runs nothing from it, reads the recipe,
+  main.js and server.js, and tells the owner what it calls before
   adding it with `--from` at the commit it read; asked to share one, it copies it out with
   `eidolon mod show`, writes its `RECIPE.md`, and publishes only when the owner asks. Without
   `bash` it stops.

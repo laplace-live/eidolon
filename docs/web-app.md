@@ -252,7 +252,8 @@ server log's line that holds what went wrong, and the app shows it beside the de
 | Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `POST chats/:id/typing`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
 | Tasks | `GET tasks?chat=`, `GET tasks/:id`, `GET tasks/:id/events?after=`, `POST tasks/:id/approve`, `POST tasks/:id/continue`, `DELETE tasks/:id` | The app's tasks, which she starts in a chat with `start_task`, and the answers and Stop of each one's card; no route starts, steers or deletes a task ([assistant.md](assistant.md#the-routes)) |
 | Commands and MCP | `GET assistant/commands`, `DELETE assistant/commands/:id`, `GET mcp`, `PUT mcp/servers/:name` | The commands tasks run without asking, and taking one back; the MCP servers `mcp.json` gives tasks, never an `env` value or a secret, and turning one on or off or taking back a tool's Always, which only a card adds ([assistant.md](assistant.md#the-routes)) |
-| Look | `GET ui`, `GET ui/live`, `GET ui/mods/:name/main.js`, `PUT ui/mods/:name`, `PUT ui/mods/:name/error` | `{theme, themeProblem, layout, layoutProblem, mods, modsProblem}`: `ui/theme.json` and `ui/layout.json` as each last checked out, every mod, and why a file doesn't check out now; `live` streams it as NDJSON at once and at each change; a mod's main.js, turning one on or off, and what a page found wrong with one ([The look](#the-look), [Mods](#mods)) |
+| Look | `GET ui`, `GET ui/live`, `GET ui/mods/:name/main.js`, `PUT ui/mods/:name`, `PUT ui/mods/:name/error` | `{theme, themeProblem, layout, layoutProblem, mods, modsProblem}`: `ui/theme.json` and `ui/layout.json` as each last checked out, every mod with how this computer runs its server.js, and why a file doesn't check out now; `live` streams it as NDJSON at once and at each change; a mod's main.js, turning one on or off, and what a page found wrong with one ([The look](#the-look), [Mods](#mods)) |
+| Mods | `GET mods/live`, `GET`, `PUT mods/:name/store`, `POST mods/:name/actions/:action` | Each mod's store, a line each and then each change; reading and setting one (`{value}`, at most 1 MiB of JSON); running an action its server.js registered (`{input}` → `{value}`). Outside `ui`, so under Subspace these are the active server's ([Her side: server.js](#her-side-serverjs)) |
 
 The bot's own routes stay, behind the guard: `POST /api/offer` and `/api/offer/preflight` take
 the session and call as [the local viewer](#the-local-viewer-and-memory), with no quota;
@@ -502,7 +503,8 @@ default export gets the app's API: `page`, `section`, `style`, `toast`, `navigat
 local API with the page's session), `onStop`, the app's `React` and some of its components
 (`app.ui`). The server writes the API as TypeScript to `ui/mods/eidolon.d.ts` at each start, and
 the folder's `AGENTS.md` says how mods work; `@eidolon/config/ui-mods`
-(`packages/config/src/ui-mods.ts`) holds both and the folder's rules.
+(`packages/config/src/ui-mods.ts`) holds both and the folder's rules. A mod can also have a
+`server.js`, which the local server runs, giving her text and tools ([below](#her-side-serverjs)).
 
 - **On only while `ui/mods.json` turns it on** (`{"on": ["notes"]}`, in the order mods load). A
   `mods.json` that doesn't check out keeps the mods it last turned on, with `ui/mods.error`, as
@@ -511,17 +513,18 @@ the folder's `AGENTS.md` says how mods work; `@eidolon/config/ui-mods`
   `ui-mod` skill ([assistant.md](assistant.md#the-built-in-skills)). `pnpm laplace-mod`
   (`eidolon mod`) lists them with what a page found wrong; `new` writes a first main.js; `add
   <name> <file>` copies one in after Node checks it parses as a module (`node --check`, saying
-  where it doesn't); `on`, `off` (`--all` whatever `mods.json` holds) and `remove`. A task's
+  where it doesn't), and `add <name> <folder>` a folder's `main.js` and `server.js`, either of
+  which it may lack, removing what it lacks; `show <name> --server` prints a server.js; `on`, `off` (`--all` whatever `mods.json` holds) and `remove`. A task's
   command that could change a mod asks the owner at every permission level, unreviewed, and never
   for good ([assistant.md](assistant.md#approvals)).
-- **Shared mods** live on GitHub: a folder holding `mods/<name>/main.js`, a `RECIPE.md` (the
+- **Shared mods** live on GitHub: a folder holding `mods/<name>/main.js` (and `server.js`), a `RECIPE.md` (the
   brief to build it from scratch) and a `preview.png`, in a repository with the topic
   `eidolon-mod`, which lists them. `eidolon mod show <name>` prints a mod to share. Adding one is
   an agent reading it first: the folder's `AGENTS.md` and the `ui-mod` skill have it clone the
   repository, run nothing from it, read the recipe and main.js, and tell the owner what it does,
   before `eidolon mod add <name> <file> --from <folder URL at a commit>`. `--from` takes a commit,
-  never a branch, writes `ui/mods/<name>/origin.json` (the folder, and the hash of the main.js
-  added from it), and won't replace a mod made here or one from another folder. `eidolon mod` and
+  never a branch, writes `ui/mods/<name>/origin.json` (the folder, and the hashes of the main.js
+  and server.js added from it), and won't replace a mod made here or one from another folder. `eidolon mod` and
   Settings → Mods show where each came from, and whether its main.js changed here since.
 - **How a page runs one** (`lib/mods.ts`): `GET /api/local/ui/mods/:name/main.js` with the session's
   proof, then `import()` from a `blob:` URL, which the app's policy allows and which an import of
@@ -548,6 +551,58 @@ the folder's `AGENTS.md` says how mods work; `@eidolon/config/ui-mods`
   without mods; a task under Full Access writing a mod by a way the gate doesn't recognize, which
   a command run as the owner can; Tailwind classes the app's own pages don't use, which a mod
   styles with `app.style()`.
+
+### Her side: server.js
+
+`<data home>/ui/mods/<name>/server.js` is the mod's server half: an ES module whose default export
+gets `mod` (eidolon.d.ts's `EidolonMod`) and keeps running while the mod is on, whatever window is
+open or none, so a simulation goes on, and she gets its text and tools wherever she runs.
+
+- **What it registers:** `mod.context(fn)`, text for each turn of hers; `mod.tool(spec, fn)`, a
+  tool she calls as `mod__<name>__<tool>` (the name's hyphens as underscores, shortened with a
+  hash past 64 characters); `mod.action(name, fn)`, what the mod's pages ask; `mod.store`, one
+  JSON value; `mod.log` and `console.*`, Eidolon's log under `[mod <name>]`, 120 lines a minute.
+- **How it runs** (`apps/bot/src/local/mods/servers.ts`, `ModServers`): the ui folder hands it
+  each list it finds, and each mod `mods.json` turns on with a `server.js` gets a child of its
+  own, `jsRuntime()` (Electron's Node in the desktop app) with `--permission`, read access to
+  the mod's folder by its real path (the ES loader resolves a module's path one part at a time,
+  and a link on the way, macOS's `/var` among them, is a read the model refuses), no
+  writes, child processes, workers, addons, WASI or inspector, `--max-old-space-size=128`, and
+  an environment of `TZ`, `LANG`, `LC_ALL` and Windows' `SystemRoot` alone. The bootstrap
+  (`mods/child.ts`) is plain JS run with `--input-type=module -e`, so no bundle ships a file for
+  it; it talks over Node's IPC channel and exits as the channel closes. Measured on Node 24.22 and
+  Electron 45.5's Node: home reads and spawns are refused, the folder is read, the network stays
+  open (Node 24 has no network flag), and Node's docs call the model a seat belt for trusted
+  code: the owner's approval of every mod change is still the gate.
+- **Its life:** saved again, it stops and starts anew; turned off or the app stopping, it stops
+  (SIGTERM, then SIGKILL after 2 s). A throw as it sets up, or 10 s without finishing, leaves it
+  failed until it is saved again or turned off and on; a crash after that starts it again, after
+  1 s and then 2 s, and the third within a minute leaves it failed. What went wrong lands in
+  `ui/mods/<name>/server.error`, its last line `server.js sha256:<hash>` as main.error's is;
+  a run that sets up takes it back. Settings → Mods shows each server half's state, its tools,
+  its error and the last text it gave her (`UiMod.server`).
+- **Her turns** (`mods/turns.ts`): the runner hands every turn of hers in a chat (an answer, a
+  greeting, a report, a follow-up) and on a call of one the `Mods` provider, first, so its
+  blocks sit farthest from the owner's line: each running mod's text, trimmed and cut at 2,000
+  characters, as a developer block `模组 <name>：` and the text, just before the view's last
+  user message, replaced every turn as the status block of her tasks is
+  ([chat.md](chat.md#the-format)). A turn waits 1.5 s for it, a call's reply 400 ms; a mod that
+  fails or misses it is left out and logged. A call's seed and a group call's opening drop the
+  blocks the chat stored, as they do the status block: a group call, or one on a realtime model,
+  asks for none. Its tools go only to her answers to the owner's lines in a chat, as her
+  follow-up tools do, never to a report, a follow-up or a call; each call waits 10 s, and what
+  the tool throws, or a mod that stopped, she reads as `{error}`.
+- **Its store** is `ui/mods/<name>/store.json` (at most 1 MiB of JSON, written 250 ms after a
+  change), which the ui folder's poll doesn't follow. The server keeps it and counts its changes:
+  a set from the child names the last count it heard, and one made before a page's set reached it
+  gets the value that stands back. Pages follow every store over `GET mods/live` (one stream for
+  all of a page's mods, opened while one listens and the page shows) and read them with
+  `app.store` and `app.useStore()`, which `lib/mod-stores.ts` keeps; `app.call(action, input)`
+  runs an action (`POST mods/:name/actions/:action`, 404 `unknown-mod-action`, 503
+  `mod-not-running`, 422 `mod-action-failed` with the mod's own message).
+- **Under Subspace** the `mods/` routes are the active server's, where her side runs, while a page
+  runs only this computer's main.js: a host never sends code to another computer's page. Her
+  side needs the mod on the host; its panel needs it on the computer that shows it.
 
 ## In the desktop app
 
