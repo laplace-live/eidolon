@@ -67,8 +67,8 @@ export const TASK_PROFILES = ["quick", "coding", "research"] as const satisfies 
 export type TaskProfile = (typeof TASK_PROFILES)[number];
 
 /**
- * What a task waits on the owner for: to start, a path outside its grants, a site, a command, or
- * a call to an MCP server's tool.
+ * What a task waits on the owner for: to start, a path outside its grants, a site, a command, a
+ * call to an MCP server's tool, or trust in its folder's own skills.
  */
 export type TaskPending = (
   | { readonly kind: "start" }
@@ -110,6 +110,13 @@ export type TaskPending = (
       readonly args: readonly McpArgument[];
       /** What the server claims of the tool, which never decides anything. */
       readonly hint?: "read-only" | "destructive";
+    }
+  | {
+      readonly kind: "trust";
+      /** The folder's realpath when asked: the answer is saved for it. */
+      readonly folder: string;
+      /** SkillCatalog.folderSkills. */
+      readonly skills: number;
     }
 ) & {
   /** Approve for Me's review asked rather than let it through: the risk it named, or `failed`. */
@@ -188,6 +195,11 @@ export interface TaskSnapshot {
   readonly profile?: TaskProfile;
   /** The owner's skills she named for it, whose SKILL.md each run's prompt carries whole. */
   readonly skills?: readonly string[];
+  /**
+   * Its folder's own skills load for the rest of the task, unsaved: it ran under Full Access, or a
+   * trust question was answered `once`.
+   */
+  readonly trusted?: true;
   /** The commands the owner refused it, which it may not run again. */
   readonly bash?: { readonly denied: readonly string[] };
   /**
@@ -265,6 +277,8 @@ function isPending(value: unknown): boolean {
         ) &&
         (value.hint === undefined || value.hint === "read-only" || value.hint === "destructive")
       );
+    case "trust":
+      return isString(value.folder) && Number.isInteger(value.skills);
     default:
       return false;
   }
@@ -361,6 +375,7 @@ function isSnapshot(value: unknown): value is TaskSnapshot {
     (value.web === undefined || isWebAccess(value.web)) &&
     (value.profile === undefined || isOneOf(TASK_PROFILES, value.profile)) &&
     (value.skills === undefined || isStrings(value.skills)) &&
+    (value.trusted === undefined || value.trusted === true) &&
     (value.bash === undefined || (isPlainObject(value.bash) && isStrings(value.bash.denied))) &&
     (value.paths === undefined || (isPlainObject(value.paths) && isStrings(value.paths.denied))) &&
     (value.background === undefined || isBackground(value.background)) &&

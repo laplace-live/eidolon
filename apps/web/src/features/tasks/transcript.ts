@@ -99,11 +99,6 @@ function clip(text: string): string {
 
 type Args = Readonly<Record<string, unknown>>;
 
-const texts = (...values: readonly unknown[]): string[] =>
-  values.flatMap((value) =>
-    typeof value === "string" && value.trim() !== "" ? [oneLine(value)] : [],
-  );
-
 /** A command by the id its bash call gave it, as the worker refers to it. */
 const commandRef = (args: Args): string | null =>
   typeof args.id === "number" ? `#${args.id}` : null;
@@ -112,8 +107,6 @@ const commandRef = (args: Args): string | null =>
 const HEADS: Readonly<Record<string, (args: Args) => string | null>> = {
   bash_output: commandRef,
   bash_kill: commandRef,
-  // The skill, then the file of its folder it reads.
-  skill: (args) => texts(args.name, args.path).join(" · ") || null,
 };
 
 /** What a call works on, in one short line: "src/a.ts", "TODO · src". */

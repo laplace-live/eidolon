@@ -18,6 +18,7 @@ import {
   skillSwitchesPath,
   type TaskSnapshot,
   tasksDir,
+  trustedFoldersPath,
   writeSnapshot,
 } from "@eidolon/assistant";
 import { dataHome, sharedSkillsDir } from "@eidolon/config";
@@ -218,7 +219,6 @@ describe("laplace-task", () => {
       { source: "task", session: id },
     ]);
     const [first] = mind.requests;
-    // skill, for the built-in skills, which every task lists.
     expect(first?.tools.map((tool) => tool.name)).toEqual([
       "read",
       "write",
@@ -226,7 +226,6 @@ describe("laplace-task", () => {
       "ls",
       "find",
       "grep",
-      "skill",
       "todo",
     ]);
     expect(first?.system).toContain("<brief>\nGoal: Write hello.txt\n");
@@ -801,7 +800,6 @@ describe("laplace-task", () => {
       "ls",
       "find",
       "grep",
-      "skill",
       "web_fetch",
       "todo",
     ]);
@@ -871,29 +869,56 @@ describe("laplace-task", () => {
     }
   });
 
-  test("laplace-task lists the data home's and the folder's skills, and offers skill after grep", async () => {
+  test("laplace-task lists the folder's own skills only with --trust, or once the app trusts it or a folder above it", async () => {
     const owner = join(dataHome(), "skills");
+    const own = join(folder, ".agents", "skills");
     writeSkill(owner, "owner-style", "How the owner likes pages laid out");
-    writeSkill(join(folder, ".agents", "skills"), "repo-build", "How this folder builds");
-    try {
+    writeSkill(own, "repo-build", "How this folder builds");
+    const entry = (dir: string, name: string, from: string, description: string) =>
+      `<skill name="${name}" from="${from}" location="${join(realpathSync(dir), name, "SKILL.md")}">${description}</skill>`;
+    const catalog = async (argv: readonly string[]) => {
       const mind = scripted([says("Done.")]);
-      const io = captureIo();
       expect(
-        await taskMain(["--folder", folder, "Make a page"], {
-          ...io.io,
-          createMind: mind.createMind,
-          confirm: null,
-        }),
+        await taskMain(argv, { ...captureIo().io, createMind: mind.createMind, confirm: null }),
       ).toBe(0);
-      const tools = mind.requests[0]?.tools.map((tool) => tool.name) ?? [];
-      expect(tools.slice(5, 7)).toEqual(["grep", "skill"]);
-      const system = mind.requests[0]?.system ?? "";
-      expect(system).toContain(
-        '<skill name="owner-style" from="owner">How the owner likes pages laid out</skill>',
+      return mind.requests[0]?.system ?? "";
+    };
+    // As the app saves an answer, Trust or Don't Trust.
+    const save = (answered: string, trusted: boolean) =>
+      writeFileSync(
+        trustedFoldersPath(dataHome()),
+        JSON.stringify({
+          v: 1,
+          folders: [
+            {
+              id: "0199e0a4-7c5e-7000-8000-000000000001",
+              folder: realpathSync(answered),
+              trusted,
+              addedAt: Date.now(),
+              task: "0199e0a4-7c5e-7000-8000-000000000000",
+            },
+          ],
+        }),
       );
-      expect(system).toContain(
-        '<skill name="repo-build" from="folder">How this folder builds</skill>',
+    try {
+      const undecided = await catalog(["--folder", folder, "Make a page"]);
+      expect(undecided).toContain(
+        entry(owner, "owner-style", "owner", "How the owner likes pages laid out"),
       );
+      expect(undecided).not.toContain("repo-build");
+      const listed = entry(own, "repo-build", "folder", "How this folder builds");
+      expect(await catalog(["--trust", "--folder", folder, "Make a page"])).toContain(listed);
+      save(work, true);
+      expect(await catalog(["--folder", folder, "Make a page"])).toContain(listed);
+      save(folder, false);
+      expect(await catalog(["--folder", folder, "Make a page"])).not.toContain("repo-build");
+      expect(await catalog(["--trust", "--folder", folder, "Make a page"])).toContain(listed);
+      const leftOut = (why: string) =>
+        `Leaving out the task folder's own skills (1): ${why}. --trust loads them for this run`;
+      expect(logs.records.filter(([, text]) => text.startsWith("Leaving out"))).toEqual([
+        ["WARNING", leftOut("it isn't trusted")],
+        ["WARNING", leftOut(`you chose not to trust ${realpathSync(folder)}`)],
+      ]);
     } finally {
       rmSync(owner, { recursive: true, force: true });
     }
@@ -913,12 +938,10 @@ describe("laplace-task", () => {
       }),
     ).toBe(0);
     const system = mind.requests[0]?.system ?? "";
-    expect(system).toContain(
-      '<skill name="persona-update" from="builtin">Find a persona\'s new streams</skill>',
-    );
-    expect(system).toContain(
-      `<skill name="persona-update">\nSkill persona-update (built into Eidolon), in ${realpathSync(join(builtinSkills, "persona-update"))}.`,
-    );
+    const location = join(realpathSync(join(builtinSkills, "persona-update")), "SKILL.md");
+    const tag = `<skill name="persona-update" from="builtin" location="${location}">`;
+    expect(system).toContain(`${tag}Find a persona's new streams</skill>`);
+    expect(system).toContain(`${tag}\n${readFileSync(location, "utf8")}\n</skill>`);
   });
 
   test("--skill carries an owner's skill whole in every run's prompt, kept for --resume; one switched off or unknown is a usage error", async () => {
@@ -943,12 +966,13 @@ describe("laplace-task", () => {
       ]);
       const run = (argv: readonly string[], mind: ReturnType<typeof scripted>) =>
         taskMain(argv, { ...captureIo().io, createMind: mind.createMind, confirm: null });
+      const location = join(realpathSync(sharedSkillsDir()), "ship", "SKILL.md");
       const carried = (mind: ReturnType<typeof scripted>) => {
         const system = mind.requests[0]?.system ?? "";
         const block = system.slice(system.indexOf("<requested_skills>"));
         return (
           block.startsWith("<requested_skills>\nThe owner asked for these skills") &&
-          block.includes('<skill name="ship">') &&
+          block.includes(`<skill name="ship" from="owner" location="${location}">`) &&
           block.includes("The ship steps.")
         );
       };
@@ -982,7 +1006,7 @@ describe("laplace-task", () => {
         .filter(([level]) => level === "WARNING")
         .map(([, text]) => text);
       expect(warnings).toContain("skills.json isn't JSON, so no skill is switched off");
-      expect(mind.requests[0]?.system).toContain('<skill name="ship" from="owner">');
+      expect(mind.requests[0]?.system).toContain('<skill name="ship" from="owner" location="');
     } finally {
       rmSync(sharedSkillsDir(), { recursive: true, force: true });
       rmSync(skillSwitchesPath(dataHome()), { force: true });
@@ -1440,6 +1464,7 @@ describe("parseTaskArgs", () => {
       model: null,
       web: "off",
       skills: [],
+      trust: false,
       json: true,
     });
     const named = parseTaskArgs([
@@ -1468,6 +1493,7 @@ describe("parseTaskArgs", () => {
       id: id.toLowerCase(),
       model: { account: "openai", model: "gpt-5" },
       web: null,
+      trust: false,
       json: false,
     });
     expect(usageError(["--resume", "../x"])).toBe("argument --resume: no task '../x'");
@@ -1494,6 +1520,16 @@ describe("parseTaskArgs", () => {
     expect(usageError(["--web", "ask", "--folder", "/tmp/x", "x"])).toBe(
       "argument --web: invalid choice: 'ask' (choose from any, off)",
     );
+  });
+
+  test("--trust goes with a new task or with --resume", () => {
+    expect(parseTaskArgs(["--trust", "--folder", "/tmp/x", "x"])).toMatchObject({
+      kind: "new",
+      trust: true,
+    });
+    expect(
+      parseTaskArgs(["--resume", "0199e0a4-7c5e-7000-8000-000000000000", "--trust"]),
+    ).toMatchObject({ kind: "resume", trust: true });
   });
 
   test("-h says it ignores Assistant Mode, and how it exits", () => {

@@ -77,9 +77,13 @@ export {
   type SkillScan,
   type SkillSource,
   scanSkills,
+  skillGrants,
+  skillLocation,
   skillNames,
   skillSwitchesPath,
   skillsDir,
+  type TaskSkills,
+  taskSkills,
   validateName,
 } from "./skills.ts";
 export { createTaskTools, type TaskToolsOptions } from "./task-tools.ts";
@@ -110,7 +114,6 @@ export type { LsDetails } from "./tools/ls.ts";
 export { withFileMutationQueue } from "./tools/mutation-queue.ts";
 export { expandPath, pathExists, resolveReadPath, resolveToCwd } from "./tools/path.ts";
 export { bashOffered, killProcessTree, shellEnv } from "./tools/shell.ts";
-export { createSkillTool, type TaskSkills, taskSkills } from "./tools/skill.ts";
 export { TODO_STATUSES, type TodoDetails, type TodoItem, type TodoStatus } from "./tools/todo.ts";
 export {
   DEFAULT_MAX_BYTES,
@@ -165,4 +168,5 @@ export {
   transcriptPath,
   writeSnapshot,
 } from "./transcript.ts";
+export { readTrustedFolders, type TrustedFolder, trustedFoldersPath, trustOf } from "./trust.ts";
 export { type AssistantTool, type PathGuard, PathRefused } from "./types.ts";

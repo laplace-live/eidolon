@@ -330,15 +330,6 @@ describe("commands, MCP tools and the runtime's notices", () => {
     expect(toolLabel("read", { server: "x", tool: "y" })).toBe("read");
   });
 
-  test("a skill's row names the skill, then the file of it it reads", () => {
-    const head = (args: Record<string, unknown>) =>
-      argumentHead({ id: "s", name: "skill", arguments: args });
-    expect(head({ name: "house-style" })).toBe("house-style");
-    expect(head({ name: "house-style", path: "references/forms.md" })).toBe(
-      "house-style · references/forms.md",
-    );
-  });
-
   test("a call's arguments are kept whole, and found by its id, the latest call's when ids repeat", () => {
     const content = "x".repeat(3000);
     const view = reduceTranscript(

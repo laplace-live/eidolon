@@ -480,6 +480,14 @@ describe("check_task", () => {
       [
         {
           status: "paused",
+          pending: { kind: "trust", folder: "/Users/me/site", skills: 2 },
+          pause: { reason: "approval", detail: "trust its folder's own skills" },
+        },
+        { asks: "trust", skills: 2 },
+      ],
+      [
+        {
+          status: "paused",
           pause: { reason: "stall", detail: "The same calls 3 turns running:\nls ." },
         },
         { asks: "continue", reason: "stall", detail: "The same calls 3 turns running:\nls ." },

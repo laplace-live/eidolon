@@ -121,6 +121,14 @@ describe("the block", () => {
       [
         {
           status: "paused",
+          pending: { kind: "trust", folder: "/Users/me/site", skills: 2 },
+          pause: { reason: "approval", detail: "trust its folder's own skills" },
+        },
+        "停着，任务卡片在问对方要不要信任任务文件夹自带的技能，对方答了才接着做",
+      ],
+      [
+        {
+          status: "paused",
           spentUsd: 1.2,
           pause: { reason: "spend", detail: "Spent $1.20; it pauses at every $1.00." },
         },
@@ -184,10 +192,10 @@ describe("the block", () => {
     for (const [tool, action] of Object.entries(actions)) {
       expect(only({ step: { tool, head: "x" } })).toContain(`：正在做，刚才在${action}。`);
     }
-    // Any other, a skill or a tool of an MCP server, by no name of its own.
-    for (const tool of ["skill", "mcp__github__create_issue"]) {
-      expect(only({ step: { tool, head: "x" } })).toContain("：正在做，刚才在用工具。");
-    }
+    // Any other, such as an MCP server's tool, by no name of its own.
+    expect(only({ step: { tool: "mcp__github__create_issue", head: "x" } })).toContain(
+      "：正在做，刚才在用工具。",
+    );
   });
 
   test("how many of a running task's commands run in the background, never which", () => {
@@ -357,6 +365,11 @@ describe("the block", () => {
         },
         pause: { reason: "approval", detail: `run ${S}_tool on the MCP server ${S}-server` },
         mcp: { denied: [], failed: [{ server: `${S}-down`, error: `${S} failed` }] },
+      },
+      {
+        status: "paused",
+        pending: { kind: "trust", folder: `/x/${S}`, skills: 1 },
+        pause: { reason: "approval", detail: "trust its folder's own skills" },
       },
       { status: "paused", pause: { reason: "stall", detail: `The same calls: read ${S}` } },
       { status: "paused", pause: { reason: "spend", detail: `Spent ${S}` } },

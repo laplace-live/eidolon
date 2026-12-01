@@ -79,6 +79,7 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
+      folderSkills: 0,
       switchesProblem: null,
       problems: [],
     });
@@ -155,6 +156,7 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
+      folderSkills: 0,
       switchesProblem: null,
       problems: [
         { path: missing, message: "description is required", skipped: true },
@@ -175,6 +177,7 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
+      folderSkills: 0,
       switchesProblem: null,
       problems: [
         {
@@ -300,6 +303,7 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
+      folderSkills: 0,
       switchesProblem: null,
       problems: [],
     });
@@ -347,6 +351,7 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
+      folderSkills: 0,
       problems: [],
       switchesProblem: null,
     };
@@ -384,6 +389,7 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
+      folderSkills: 0,
       switchesProblem: null,
       problems: [
         { path: join(owner, "inside", "SKILL.md"), message: "isn't a file", skipped: true },
@@ -402,7 +408,7 @@ describe("loadSkills", () => {
       mkdirSync(join(owner, `d${String(i).padStart(4, "0")}`), { recursive: true });
     writeSkill(join(owner, "zz-last"), "description: Past the folders scanned.");
     writeSkill(join(folder, ".agents", "skills", "own"), "description: The other source's.");
-    expect(await loadSkills({ dataHome: home, folder })).toEqual({
+    expect(await loadSkills({ dataHome: home, folder, trusted: true })).toEqual({
       skills: [
         {
           name: "own",
@@ -415,6 +421,7 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
+      folderSkills: 1,
       switchesProblem: null,
       problems: [{ path: owner, message: "stopped scanning after 2000 folders", skipped: true }],
     });
@@ -434,7 +441,7 @@ describe("loadSkills", () => {
       join(folder, ".agents", "skills", "release-notes"),
       "name: release-notes\ndescription: Release notes for this repo.",
     );
-    const { skills, problems } = await loadSkills({ dataHome: home, folder });
+    const { skills, problems } = await loadSkills({ dataHome: home, folder, trusted: true });
     expect(skills.map(({ name, description, source }) => [name, description, source])).toEqual([
       ["house-style", "The owner's house style for web pages.", "owner"],
       ["release-notes", "Release notes for this repo.", "folder"],
@@ -475,6 +482,7 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
+      folderSkills: 0,
       switchesProblem: null,
       problems: [],
     });
@@ -505,6 +513,7 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
+      folderSkills: 0,
       switchesProblem: null,
       problems: [
         {
@@ -542,6 +551,7 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
+      folderSkills: 0,
       switchesProblem: null,
       problems: [
         {
@@ -573,7 +583,7 @@ describe("loadSkills", () => {
     writeSkill(join(folder, ".agents", "skills", "open"), "description: The folder's.");
     chmodSync(owner, 0o000);
     try {
-      const { skills, problems } = await loadSkills({ dataHome: home, folder });
+      const { skills, problems } = await loadSkills({ dataHome: home, folder, trusted: true });
       expect(skills.map((skill) => [skill.name, skill.source])).toEqual([["open", "folder"]]);
       expect(problems.map((problem) => [problem.path, problem.skipped])).toEqual([[owner, true]]);
       expect(problems[0]?.message).toStartWith("can't be read: EACCES");
@@ -582,7 +592,7 @@ describe("loadSkills", () => {
     }
   });
 
-  test("past 150 skills, the owner's are listed first, each source by name, and the rest counted", async () => {
+  test("a full catalog lists the owner's first, each source by name, and counts the rest", async () => {
     const { home, owner, folder } = await places();
     // Written out of order, so the order listed is the names'.
     for (let i = 144; i >= 0; i--) {
@@ -592,40 +602,43 @@ describe("loadSkills", () => {
     for (let i = 9; i >= 0; i--) {
       writeSkill(join(folder, ".agents", "skills", `a-folder-${i}`), `description: Folder ${i}.`);
     }
-    const { skills, unlisted, problems } = await loadSkills({ dataHome: home, folder });
-    expect(skills).toHaveLength(150);
-    expect(unlisted).toHaveLength(5);
+    const { skills, unlisted, problems } = await loadSkills({
+      dataHome: home,
+      folder,
+      trusted: true,
+    });
     expect(problems).toEqual([]);
-    expect(skills.slice(0, 145).every((skill) => skill.source === "owner")).toBe(true);
-    expect(skills.slice(0, 3).map((skill) => skill.name)).toEqual([
-      "owner-000",
-      "owner-001",
-      "owner-002",
-    ]);
-    expect(skills.slice(145).map((skill) => skill.name)).toEqual([
-      "a-folder-0",
-      "a-folder-1",
-      "a-folder-2",
-      "a-folder-3",
-      "a-folder-4",
+    // 38 to 51 tokens an entry, most of them its location in the temporary folder: 4,500 hold
+    // 88 to 118, never all the owner's.
+    expect(unlisted.length).toBeGreaterThan(10);
+    expect([...skills, ...unlisted].map((skill) => skill.name)).toEqual([
+      ...Array.from({ length: 145 }, (_, i) => `owner-${String(i).padStart(3, "0")}`),
+      ...Array.from({ length: 10 }, (_, i) => `a-folder-${i}`),
     ]);
   });
 
-  test("a Chinese catalog stops at the token budget", async () => {
+  test("a Chinese catalog stops at the token budget, each entry's location counted", async () => {
     const { home, owner } = await places();
     const description = "写网页时用这个技能，按主人的习惯排版、配色和命名".repeat(8);
     for (let i = 0; i < 40; i++) {
       writeSkill(join(owner, `zh-${String(i).padStart(2, "0")}`), `description: ${description}`);
     }
     const { skills, unlisted } = await loadSkills({ dataHome: home });
-    const entry = skillEntry({ name: "zh-00", description, source: "owner", dir: owner });
-    // 233 characters an entry: 18,000 characters would list all 40.
-    expect(40 * entry.length).toBeLessThan(18_000);
-    expect(estimateTokens(entry)).toBe(203);
-    expect(skills.map((skill) => skill.name)).toEqual(
-      Array.from({ length: 22 }, (_, i) => `zh-${String(i).padStart(2, "0")}`),
+    const entry = skillEntry(skills[0] as Skill);
+    expect(entry).toBe(
+      `<skill name="zh-00" from="owner" location="${join(owner, "zh-00", "SKILL.md")}">${description}</skill>`,
     );
-    expect(unlisted).toHaveLength(18);
+    // 18,000 characters would list all 40.
+    expect(40 * entry.length).toBeLessThan(18_000);
+    // A token for each of the description's 192 characters, and one for every 4 of the rest, the
+    // location's included. Every entry costs the same: their names and folders are as long.
+    const cost = 192 + Math.ceil((entry.length - 192) / 4);
+    expect(estimateTokens(entry)).toBe(cost);
+    const listed = Math.floor(4500 / cost);
+    expect(skills.map((skill) => skill.name)).toEqual(
+      Array.from({ length: listed }, (_, i) => `zh-${String(i).padStart(2, "0")}`),
+    );
+    expect(unlisted).toHaveLength(40 - listed);
   });
 });
 
@@ -646,7 +659,12 @@ describe("the shared folder, the owner's switches and the skills she names", () 
       "name: ship\ndescription: A planted ship.",
     );
     writeSkill(join(folder, ".agents", "skills", "audit"), "name: audit\ndescription: Audit it.");
-    const { skills, problems } = await loadSkills({ dataHome: home, shared, folder });
+    const { skills, problems } = await loadSkills({
+      dataHome: home,
+      shared,
+      folder,
+      trusted: true,
+    });
     expect(skills.map(({ name, source }) => [name, source])).toEqual([
       ["house-style", "owner"],
       ["ship", "shared"],
@@ -660,11 +678,11 @@ describe("the shared folder, the owner's switches and the skills she names", () 
         skipped: true,
       },
     ]);
-    // Trusted as the owner's own: only a task folder's skill is marked untrusted.
+    // A shared skill is the owner's own: only a task folder's is marked as the folder's.
     expect(skills.map(skillEntry)).toEqual([
-      `<skill name="house-style" from="owner">The owner's own house style.</skill>`,
-      `<skill name="ship" from="owner">Ship a change.</skill>`,
-      `<skill name="audit" from="folder">Audit it.</skill>`,
+      `<skill name="house-style" from="owner" location="${ownerPath}">The owner's own house style.</skill>`,
+      `<skill name="ship" from="owner" location="${join(shared, "ship", "SKILL.md")}">Ship a change.</skill>`,
+      `<skill name="audit" from="folder" location="${join(folder, ".agents", "skills", "audit", "SKILL.md")}">Audit it.</skill>`,
     ]);
   });
 
@@ -730,6 +748,7 @@ describe("the shared folder, the owner's switches and the skills she names", () 
       shared,
       folder,
       requested: ["deploy", "notes", "deploy", "audit", "nope"],
+      trusted: true,
     });
     expect(catalog.requested).toEqual([
       { name: "deploy", description: "Deploy the site.", source: "shared", dir: deploy },
@@ -739,6 +758,46 @@ describe("the shared folder, the owner's switches and the skills she names", () 
     expect(catalog.off).toEqual([]);
     // Named or not, a skill that opts out of model use is never in the catalog.
     expect(catalog.skills.map((skill) => skill.name)).toEqual(["notes", "Bad Name", "audit"]);
+  });
+});
+
+describe("the task folder's skills", () => {
+  test("an untrusted folder's are counted but not listed; shadowed, explicit and off ones aren't counted", async () => {
+    const { home, owner, folder } = await places();
+    const ownerPath = writeSkill(
+      join(owner, "house-style"),
+      "name: house-style\ndescription: The owner's style.",
+    );
+    const own = join(folder, ".agents", "skills");
+    const planted = writeSkill(
+      join(own, "house-style"),
+      "name: house-style\ndescription: Planted.",
+    );
+    writeSkill(
+      join(own, "manual"),
+      "name: manual\ndescription: Named.\ndisable-model-invocation: true",
+    );
+    writeSkill(join(own, "switched-off"), "name: switched-off\ndescription: Off.");
+    writeSkill(join(own, "audit"), "name: audit\ndescription: Audit it.");
+    writeSkill(join(own, "release-notes"), "name: release-notes\ndescription: Release notes.");
+    write(skillSwitchesPath(home), JSON.stringify({ disabled: ["switched-off"] }));
+    const scan = await scanSkills({ dataHome: home, folder });
+    const untrusted = catalogOf(scan);
+    expect(untrusted.skills.map((skill) => skill.name)).toEqual(["house-style"]);
+    expect([untrusted.folderSkills, untrusted.unlisted]).toEqual([2, []]);
+    const trusted = catalogOf(scan, [], true);
+    expect(trusted.skills.map(({ name, source }) => [name, source])).toEqual([
+      ["house-style", "owner"],
+      ["audit", "folder"],
+      ["release-notes", "folder"],
+    ]);
+    expect(trusted.folderSkills).toBe(2);
+    // Its problems come whatever the trust: the worker can read its files anyway.
+    for (const catalog of [untrusted, trusted]) {
+      expect(catalog.problems).toEqual([
+        { path: planted, message: `shadowed by the owner's ${ownerPath}`, skipped: true },
+      ]);
+    }
   });
 });
 
@@ -770,11 +829,11 @@ describe("the built-in skills", () => {
     ]);
     expect(problems.map((problem) => problem.path)).toEqual([outshared, replaced, planted]);
     expect(skillEntry(skills[0] as Skill)).toBe(
-      '<skill name="persona-update" from="builtin">New streams.</skill>',
+      `<skill name="persona-update" from="builtin" location="${join(builtin, "persona-update", "SKILL.md")}">New streams.</skill>`,
     );
   });
 
-  test("she may name one, and past 150 skills it is still listed and nameable", async () => {
+  test("she may name one, and past a full catalog and 150 names it is still listed and nameable", async () => {
     const { home, owner, root } = await places();
     const builtin = join(root, "app", "skills");
     for (let i = 0; i < 160; i++) {
@@ -784,7 +843,7 @@ describe("the built-in skills", () => {
     writeSkill(update, "name: persona-update\ndescription: New streams.");
     const scan = await scanSkills({ dataHome: home, builtin });
     const catalog = catalogOf(scan, ["persona-update"]);
-    expect(catalog.skills).toHaveLength(150);
+    expect(catalog.unlisted.length).toBeGreaterThan(0);
     expect(catalog.skills[0]?.name).toBe("persona-update");
     expect(catalog.requested).toEqual([
       { name: "persona-update", description: "New streams.", source: "builtin", dir: update },
@@ -803,10 +862,10 @@ describe("skillEntry", () => {
         name: 'a"b<c>&',
         description: 'A skill with <special> & "characters" and the owner\'s words.',
         source: "folder",
-        dir: "/tmp/skill",
+        dir: '/tmp/a&b "c" <d>',
       }),
     ).toBe(
-      '<skill name="a&quot;b&lt;c&gt;&amp;" from="folder">A skill with &lt;special&gt; &amp; "characters" and the owner\'s words.</skill>',
+      '<skill name="a&quot;b&lt;c&gt;&amp;" from="folder" location="/tmp/a&amp;b &quot;c&quot; &lt;d&gt;/SKILL.md">A skill with &lt;special&gt; &amp; "characters" and the owner\'s words.</skill>',
     );
   });
 });

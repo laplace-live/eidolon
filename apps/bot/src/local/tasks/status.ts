@@ -102,6 +102,9 @@ function pausedPhrase({ pending, pause, spentUsd }: TaskSnapshot): string {
   if (pending?.kind === "mcp") {
     return "停着，任务卡片在问对方能不能用一个外接的工具，对方答了才接着做";
   }
+  if (pending?.kind === "trust") {
+    return "停着，任务卡片在问对方要不要信任任务文件夹自带的技能，对方答了才接着做";
+  }
   switch (pause?.reason) {
     case "spend":
       return `停着，已经花了 ${usd(spentUsd)}，任务卡片在问对方要不要接着做`;

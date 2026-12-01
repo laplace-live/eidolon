@@ -4,18 +4,20 @@
 // Ported from pi-mono packages/coding-agent/src/core/skills.ts@ac78a60 and packages/coding-agent/src/utils/frontmatter.ts@ac78a60
 //
 // The Agent Skills a task may load (agentskills.io): the owner's, in the data home's skills folder
-// and in the folder the owner's agents share, the ones Eidolon ships, and the task folder's own, in
-// its .agents/skills. The worker's prompt lists each one's name and description, and carries whole
-// the ones she named; the skill tool reads the rest. The owner switches skills off by name, in the
-// data home's skills.json.
+// and in the folder the owner's agents share, the ones Eidolon ships, and, once the owner trusts the
+// task's folder, its own, in its .agents/skills. The worker's prompt lists each one's name,
+// description and SKILL.md's location, which read loads, and carries whole the ones she named. The
+// owner switches skills off by name, in the data home's skills.json.
 import type { Dirent } from "node:fs";
 import { open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { errorText, isPlainObject } from "@eidolon/config";
-import { estimateTokens } from "@eidolon/engine";
+import { estimateTokens, type TaskToolContext } from "@eidolon/engine";
 import { parse as parseYaml } from "yaml";
 import { fold, isMissing } from "./policy.ts";
+import { createReadTool } from "./tools/read.ts";
 import { formatSize, sliceHead } from "./tools/truncate.ts";
+import type { PathGuard } from "./types.ts";
 
 export const SKILL_FILE = "SKILL.md";
 
@@ -31,6 +33,8 @@ const MAX_FOLDERS = 2000;
 export const MAX_SKILL_BYTES = 256 * 1024;
 const MAX_LISTED = 150;
 const MAX_CATALOG_TOKENS = 4500;
+// Quarter of 128,000 tokens, used when assistant.contextTokens is 0 (the model's own window).
+const DEFAULT_SKILL_BUDGET_TOKENS = 32_000;
 
 /**
  * The data home's skills folder, the folder the owner's agents share, the skills Eidolon ships,
@@ -54,9 +58,10 @@ export interface SkillProblem {
   readonly skipped: boolean;
 }
 
-/** A skill she named for a task, with its SKILL.md as the skill tool reads it. */
+/** A skill she named for a task, with what the worker's prompt carries for it. */
 export interface RequestedSkill {
   readonly skill: Skill;
+  /** SKILL.md as read reads it, or SKILL_LEFT_TO_LOAD. */
   readonly text: string;
 }
 
@@ -85,7 +90,7 @@ export interface SkillScan {
 export interface SkillCatalog {
   /**
    * The ones the worker's prompt lists, in its order: the built-in ones by name, then the owner's,
-   * then the shared folder's, then the task folder's.
+   * then the shared folder's, then the task folder's, which only a trusted folder's catalog has.
    */
   readonly skills: readonly Skill[];
   /**
@@ -99,6 +104,11 @@ export interface SkillCatalog {
   readonly off: readonly string[];
   /** Found and on, but past 150 skills or 4,500 tokens. */
   readonly unlisted: readonly Skill[];
+  /**
+   * The task folder's own skills that trusting it would list: those that win their name, are on
+   * and don't opt out of model use. 0 without a folder.
+   */
+  readonly folderSkills: number;
   readonly problems: readonly SkillProblem[];
   /** Why skills.json can't be read, which then switches nothing off; null when it reads. */
   readonly switchesProblem: string | null;
@@ -460,12 +470,19 @@ const CATALOG_ORDER: Readonly<Record<SkillSource, number>> = {
 /**
  * `scan`'s catalog for a task's prompt, and the skills that `requested` names. Only an owner's, a
  * shared or a built-in skill can be named, one that opts out of model use included. The built-in
- * ones lead, so however many skills the owner has, none of them is left out.
+ * ones lead, so however many skills the owner has, none of them is left out. The task folder's own
+ * are listed only when `trusted`, and counted either way.
  */
-export function catalogOf(scan: SkillScan, requested: readonly string[] = []): SkillCatalog {
-  const ordered = usable(scan)
+export function catalogOf(
+  scan: SkillScan,
+  requested: readonly string[] = [],
+  trusted = false,
+): SkillCatalog {
+  const offered = usable(scan)
     .filter((found) => !found.explicit)
-    .map((found) => found.skill)
+    .map((found) => found.skill);
+  const ordered = offered
+    .filter((skill) => trusted || skill.source !== "folder")
     .sort((a, b) => CATALOG_ORDER[a.source] - CATALOG_ORDER[b.source] || byName(a.name, b.name));
   const skills: Skill[] = [];
   let tokens = 0;
@@ -495,6 +512,7 @@ export function catalogOf(scan: SkillScan, requested: readonly string[] = []): S
     missing,
     off,
     unlisted: ordered.slice(skills.length),
+    folderSkills: offered.filter((skill) => skill.source === "folder").length,
     problems: scan.problems,
     switchesProblem: scan.switchesProblem,
   };
@@ -502,7 +520,7 @@ export function catalogOf(scan: SkillScan, requested: readonly string[] = []): S
 
 /**
  * The skills a task in `folder` may load, as `scanSkills` finds them, with the skills that
- * `requested` names for its prompt to carry whole.
+ * `requested` names for its prompt to carry whole; the folder's own only when `trusted`.
  */
 export async function loadSkills(options: {
   readonly dataHome: string;
@@ -510,8 +528,9 @@ export async function loadSkills(options: {
   readonly builtin?: string;
   readonly folder?: string;
   readonly requested?: readonly string[];
+  readonly trusted?: boolean;
 }): Promise<SkillCatalog> {
-  return catalogOf(await scanSkills(options), options.requested);
+  return catalogOf(await scanSkills(options), options.requested, options.trusted);
 }
 
 /**
@@ -546,9 +565,73 @@ const FROM: Readonly<Record<SkillSource, string>> = {
   folder: "folder",
 };
 
+export function skillLocation(skill: Skill): string {
+  return join(skill.dir, SKILL_FILE);
+}
+
+/**
+ * `skill`'s name, whose it is and its SKILL.md's location, as the worker's prompt gives them:
+ * escaped, so a name or a path can't close the tag or add to it.
+ */
+export function skillAttributes(skill: Skill): string {
+  const attribute = (value: string) => escapeText(value).replaceAll('"', "&quot;");
+  return `name="${attribute(skill.name)}" from="${FROM[skill.source]}" location="${attribute(skillLocation(skill))}"`;
+}
+
 /** How the worker's prompt lists `skill`: escaped, so its text can't close the list or add to it. */
 export function skillEntry(skill: Skill): string {
-  const name = escapeText(skill.name).replaceAll('"', "&quot;");
-  const from = FROM[skill.source];
-  return `<skill name="${name}" from="${from}">${escapeText(skill.description)}</skill>`;
+  return `<skill ${skillAttributes(skill)}>${escapeText(skill.description)}</skill>`;
+}
+
+/**
+ * The folders of the skills `catalog` lists or carries, which the run's FolderPolicy lets read
+ * reach, whether or not the rest of it would.
+ */
+export function skillGrants(catalog: SkillCatalog): string[] {
+  return [...new Set([...catalog.skills, ...catalog.requested].map((skill) => skill.dir))];
+}
+
+/** What the prompt carries for a named skill its SKILL.md didn't fit beside. */
+export const SKILL_LEFT_TO_LOAD =
+  "Its SKILL.md didn't fit here: read it from its location before you do anything else.";
+
+export interface TaskSkills {
+  /** The named skills whose SKILL.md reads, each with what the worker's prompt carries for it. */
+  readonly requested: readonly RequestedSkill[];
+  /** The named skills whose SKILL.md doesn't read now, and why. */
+  readonly unreadable: readonly SkillProblem[];
+}
+
+/**
+ * What a run's prompt carries for each skill `catalog` names: its SKILL.md as read, under `guard`,
+ * reads it, cut as read cuts a file. Together they fill at most a quarter of `contextTokens` (or
+ * 32,000 tokens when `contextTokens` is 0); a skill past that gets SKILL_LEFT_TO_LOAD. `guard` must
+ * carry skillGrants(catalog), else read refuses them.
+ */
+export async function taskSkills(
+  catalog: SkillCatalog,
+  guard: PathGuard,
+  contextTokens: number,
+): Promise<TaskSkills> {
+  const read = createReadTool(guard);
+  const context: TaskToolContext = { signal: new AbortController().signal, onUpdate: () => {} };
+  const requested: RequestedSkill[] = [];
+  const unreadable: SkillProblem[] = [];
+  let room = contextTokens > 0 ? contextTokens / 4 : DEFAULT_SKILL_BUDGET_TOKENS;
+  for (const skill of catalog.requested) {
+    const path = skillLocation(skill);
+    const { content, isError } = await read.execute({ path }, context);
+    if (isError) {
+      unreadable.push({ path, message: content, skipped: true });
+      continue;
+    }
+    const cost = estimateTokens(content);
+    if (cost > room) {
+      requested.push({ skill, text: SKILL_LEFT_TO_LOAD });
+      continue;
+    }
+    room -= cost;
+    requested.push({ skill, text: content });
+  }
+  return { requested, unreadable };
 }

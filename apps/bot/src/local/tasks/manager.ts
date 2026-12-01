@@ -29,7 +29,6 @@ import {
   isLive,
   isTaskId,
   loadContextFiles,
-  loadSkills,
   MCP_TOOL_PREFIX,
   type McpArgument,
   type McpFailure,
@@ -55,6 +54,7 @@ import {
   reviewPrompt,
   type SkillCatalog,
   scanSkills,
+  skillGrants,
   skillNames,
   sliceHead,
   TASK_WEB_MODES,
@@ -132,6 +132,7 @@ import {
   type TaskContinueRequest,
   type TaskModel,
   type TasksQuery,
+  type TrustedFolder,
 } from "../api.ts";
 import { followLines } from "../jobs/events.ts";
 import { ALLOWED_COMMANDS_FILE, AllowedCommands, changesMods } from "./commands.ts";
@@ -140,6 +141,7 @@ import { doneOf } from "./milestones.ts";
 import { insideAny, placeOf } from "./places.ts";
 import { OwnerSkills } from "./skills.ts";
 import { SnapshotFile } from "./snapshot-file.ts";
+import { TrustedFolders } from "./trust.ts";
 
 /** start_task's arguments: OpenClaw's objective, output, write scope and verification. */
 export interface TaskBriefInput {
@@ -225,6 +227,7 @@ type RefusalCode = Extract<
   | "linked-mcp-config"
   | "unknown-skill"
   | "skill-exists"
+  | "unknown-trusted-folder"
 >;
 
 /**
@@ -268,6 +271,12 @@ const ANSWERS: ReadonlySet<unknown> = new Set(["once", "always", "deny"]);
  */
 const REVIEW_TIMEOUT_MS = 60_000;
 const ASK_EACH_SITE: TaskWebAccess = { mode: "ask", hosts: [], denied: [] };
+/** How a run that asks the owner to trust its folder's own skills pauses, before any request. */
+const TRUST_PAUSE: TaskOutcome = {
+  status: "paused",
+  reason: "approval",
+  detail: "trust its folder's own skills",
+};
 
 /** A snapshot's fields to change; one set to undefined is dropped. */
 type Changes = { -readonly [K in keyof TaskSnapshot]?: TaskSnapshot[K] };
@@ -292,8 +301,8 @@ interface Run extends Omit<Equipped, "mind"> {
   /** The server stopping: the manager stops reading, and nothing more is stored. */
   readonly leave: AbortController;
   settled: Promise<void>;
-  /** What the gate paused to ask: a site, a command, or an MCP call. */
-  asked: Extract<TaskPending, { readonly kind: "fetch" | "command" | "mcp" }> | null;
+  /** What the run paused to ask: a site, a command, an MCP call, or trust in its folder's skills. */
+  asked: Extract<TaskPending, { readonly kind: "fetch" | "command" | "mcp" | "trust" }> | null;
   /**
    * The path the latest batch asks about: its first refused, or the one Approve for Me's review
    * asked about, with why.
@@ -342,14 +351,19 @@ interface Task {
 }
 
 /**
- * A run's policy, which a grant its chat's level makes while it runs replaces, so the call the
- * worker makes again finds it.
+ * A run's policy, made again with the task's grants when its chat's level grants a path while it
+ * runs, so the call the worker makes again finds it.
  */
 class RunGuard implements PathGuard {
+  readonly #policyOf: (grants: readonly FolderGrant[]) => FolderPolicy;
   #policy: FolderPolicy;
 
-  constructor(policy: FolderPolicy) {
-    this.#policy = policy;
+  constructor(
+    policyOf: (grants: readonly FolderGrant[]) => FolderPolicy,
+    grants: readonly FolderGrant[],
+  ) {
+    this.#policyOf = policyOf;
+    this.#policy = policyOf(grants);
   }
 
   get folder(): string {
@@ -360,8 +374,9 @@ class RunGuard implements PathGuard {
     return this.#policy.resolve(path, access);
   }
 
-  replace(policy: FolderPolicy): void {
-    this.#policy = policy;
+  /** Throws as FolderPolicy does, keeping the policy it had. */
+  grant(grants: readonly FolderGrant[]): void {
+    this.#policy = this.#policyOf(grants);
   }
 }
 
@@ -578,6 +593,8 @@ function asks(pending: TaskPending, asked: unknown): boolean {
       return asked.call === pending.call && asked.command === pending.command;
     case "mcp":
       return asked.call === pending.call && asked.key === pending.key;
+    case "trust":
+      return asked.folder === pending.folder && asked.skills === pending.skills;
   }
 }
 
@@ -683,6 +700,8 @@ export class TaskManager {
   readonly #stopping = new AbortController();
   /** The commands the owner allowed for good. */
   readonly #allowed: AllowedCommands;
+  /** The owner's answers to trust questions, one for each folder. */
+  readonly #trusted: TrustedFolders;
   /** mcp.json, where Always Allow This Tool goes. */
   readonly #mcpFile: McpFile;
   /** The owner's skills and the built-in ones, and their switches. */
@@ -691,7 +710,7 @@ export class TaskManager {
   readonly #streams = new Set<() => void>();
   #loaded: Promise<void> | null = null;
   #starts: Promise<unknown> = Promise.resolve();
-  #guards: Omit<FolderPolicyOptions, "folder" | "grants"> | null = null;
+  #guards: Omit<FolderPolicyOptions, "folder" | "grants" | "skills"> | null = null;
 
   constructor(options: TaskManagerOptions) {
     this.#dataHome = options.dataHome;
@@ -709,6 +728,7 @@ export class TaskManager {
     this.#permissions = options.permissions ?? (async () => this.#settings().permissions);
     this.#reviewTimeoutMs = options.reviewTimeoutMs ?? REVIEW_TIMEOUT_MS;
     this.#allowed = new AllowedCommands(join(this.#root, ALLOWED_COMMANDS_FILE), this.#now);
+    this.#trusted = new TrustedFolders(options.dataHome, this.#now);
     this.#mcpFile = new McpFile(options.dataHome);
     this.#skills = new OwnerSkills(options.dataHome, options.builtinSkills ?? builtinSkillsDir());
     // Scanned now, so her first turn's start_task can name them.
@@ -789,6 +809,19 @@ export class TaskManager {
       throw new TaskRefused(404, "unknown-command", "No allowed command has that id");
     }
     return this.#allowed.list();
+  }
+
+  /** The owner's answers to tasks' trust questions, newest first. */
+  trustedFolders(): Promise<TrustedFolder[]> {
+    return this.#trusted.list();
+  }
+
+  /** Forgets the answer saved as `id`, answering with the rest: the next task there asks again. */
+  async forgetTrustedFolder(id: string): Promise<TrustedFolder[]> {
+    if (!(await this.#trusted.remove(id))) {
+      throw new TaskRefused(404, "unknown-trusted-folder", "No folder's answer has that id");
+    }
+    return this.#trusted.list();
   }
 
   /** The MCP servers mcp.json gives tasks, as the file stands now. */
@@ -1177,8 +1210,15 @@ export class TaskManager {
     if (problem !== null) throw new TaskRefused(409, "assistant-not-ready", problem);
   }
 
-  /** What every task's policy keeps it from: this app, its data, the owner's keys. */
-  #policy(folder: string, grants: readonly FolderGrant[]): FolderPolicy {
+  /**
+   * What every task's policy keeps it from: this app, its data, the owner's keys, but for reading
+   * `skills`, the run's skill folders.
+   */
+  #policy(
+    folder: string,
+    grants: readonly FolderGrant[],
+    skills: readonly string[] = [],
+  ): FolderPolicy {
     this.#guards ??= {
       home: this.#home,
       dataHome: this.#dataHome,
@@ -1187,7 +1227,7 @@ export class TaskManager {
       // The one load-env.ts reads: from a worktree, its main checkout's.
       dotenv: findDotenv(import.meta.dirname),
     };
-    return new FolderPolicy({ folder, grants, ...this.#guards });
+    return new FolderPolicy({ folder, grants, skills, ...this.#guards });
   }
 
   /** A run's grants: assistant.folders as they stand now, then the task's own. */
@@ -1474,12 +1514,27 @@ export class TaskManager {
       else if (pending.kind === "fetch") changes = this.#answerSite(task, pending.host, answer);
       else if (pending.kind === "command")
         changes = await this.#answerCommand(task, pending, answer);
-      else changes = await this.#answerMcp(task, pending, answer);
+      else if (pending.kind === "mcp") changes = await this.#answerMcp(task, pending, answer);
+      else changes = await this.#answerTrust(task, pending, answer);
       return await this.#run(task, equipped, changes);
     } catch (error) {
       equipped.release();
       throw error;
     }
+  }
+
+  /**
+   * A trust question's answer: Trust and Don't Trust are saved for the folder it names, and decide
+   * for the folders inside it too; `once` trusts it for this task alone, unsaved.
+   */
+  async #answerTrust(
+    task: Task,
+    { folder }: Extract<TaskPending, { readonly kind: "trust" }>,
+    answer: Answer,
+  ): Promise<Changes> {
+    if (answer === "once") return { trusted: true };
+    await this.#trusted.save(folder, answer === "always", task.snapshot.id);
+    return {};
   }
 
   /**
@@ -1687,7 +1742,9 @@ export class TaskManager {
     let outcome: TaskOutcome | null = null;
     try {
       const request = await this.#request(task, run, mind);
-      if (!run.leave.signal.aborted) outcome = await this.#read(task, run, runTask(request));
+      if (!run.leave.signal.aborted) {
+        outcome = request === null ? TRUST_PAUSE : await this.#read(task, run, runTask(request));
+      }
     } catch (error) {
       if (!run.leave.signal.aborted) {
         outcome = { status: "failed", error: errorText(error) };
@@ -1699,10 +1756,11 @@ export class TaskManager {
     await this.#settle(task, run, outcome ?? run.last);
   }
 
-  async #request(task: Task, run: Run, mind: Mind): Promise<TaskRequest> {
+  /** The run's request; null when it asks the owner to trust its folder's own skills first. */
+  async #request(task: Task, run: Run, mind: Mind): Promise<TaskRequest | null> {
     const { id, brief, grants, spendPauseUsd } = task.snapshot;
-    const guard = new RunGuard(this.#policy(brief.folder, this.#grants(grants)));
-    await mkdir(await guard.resolve(brief.folder, "write"), { recursive: true });
+    const policy = this.#policy(brief.folder, this.#grants(grants));
+    await mkdir(await policy.resolve(brief.folder, "write"), { recursive: true });
     const web = webOf(task.snapshot).mode !== "off";
     // A fetch a restart cut short runs again without the gate, which otherwise sets this.
     run.full = (await this.#levelOf(task.snapshot.chat)) === "full";
@@ -1717,20 +1775,32 @@ export class TaskManager {
     const commands = this.offersCommands();
     if (commands) task.jobs ??= await this.#openCommands(task);
     // Read at each run, so a resumed task finds a skill added since, and none switched off since.
-    const skills = await loadSkills({
-      ...this.#skills.folders(),
-      folder: brief.folder,
-      requested: task.snapshot.skills ?? [],
-    });
-    const named = await taskSkills(skills, guard, this.#settings().contextTokens);
-    logSkills(id, skills, named);
+    const scan = await scanSkills({ ...this.#skills.folders(), folder: brief.folder });
+    const requested = task.snapshot.skills ?? [];
+    let catalog = catalogOf(scan, requested);
+    if (catalog.folderSkills > 0) {
+      const trusted = await this.#trusts(
+        task,
+        run,
+        await placeOf(brief.folder),
+        catalog.folderSkills,
+      );
+      if (trusted === null) return null;
+      if (trusted) catalog = catalogOf(scan, requested, true);
+    }
+    const skills = skillGrants(catalog);
+    const guard = new RunGuard(
+      (all) => this.#policy(brief.folder, this.#grants(all), skills),
+      grants,
+    );
+    const named = await taskSkills(catalog, guard, this.#settings().contextTokens);
+    logSkills(id, catalog, named);
     const mcp = await this.#mcpOf(task, run, guard);
     const tools = [
       ...createTaskTools(guard, {
         ...(web ? { web: site } : {}),
         ...(search === undefined ? {} : { search }),
         ...(commands && task.jobs !== null ? { bash: task.jobs } : {}),
-        skills: named.loadable,
       }),
       // Last, so the built-ins keep their place in the provider's prompt cache.
       ...(mcp?.tools ?? []),
@@ -1748,7 +1818,7 @@ export class TaskManager {
         brief,
         tools,
         contextFiles,
-        skills: skills.skills,
+        skills: catalog.skills,
         requested: named.requested,
         date: taskDate(new Date(this.#now())),
       }),
@@ -1781,6 +1851,30 @@ export class TaskManager {
       ...(task.jobs === null ? {} : { background: task.jobs.forRun(left) }),
       signal: run.cancel.signal,
     };
+  }
+
+  /**
+   * Whether the run loads the `count` skills in its folder's own .agents/skills, the folder lying
+   * at `place`; null once it asks the owner, unreviewed.
+   */
+  async #trusts(task: Task, run: Run, place: string, count: number): Promise<boolean | null> {
+    const saved = await this.#trusted.decision(place);
+    if (saved !== null) {
+      if (!saved.trusted) {
+        logger.info(
+          `Task ${task.snapshot.id}: leaving out its folder's own skills (${count}): the owner chose not to trust ${saved.folder}`,
+        );
+      }
+      return saved.trusted;
+    }
+    if (task.snapshot.trusted === true) return true;
+    // As #request read the level just now.
+    if (run.full) {
+      await this.#change(task, { trusted: true }, true);
+      return true;
+    }
+    run.asked = { kind: "trust", folder: place, skills: count };
+    return null;
   }
 
   /**
@@ -1996,10 +2090,10 @@ export class TaskManager {
     guard: RunGuard,
     grants: readonly FolderGrant[],
   ): Promise<boolean> {
-    const { grants: before, brief, inbox } = task.snapshot;
+    const { grants: before, inbox } = task.snapshot;
     const all = [...before, ...grants.filter((grant) => !holds(before, grant))];
     try {
-      guard.replace(this.#policy(brief.folder, this.#grants(all)));
+      guard.grant(all);
     } catch (error) {
       logger.warning(`Task ${task.snapshot.id} asks instead: ${errorText(error)}`);
       return false;

@@ -6,12 +6,12 @@
 // both ways, a call inside a chat that outlives its page, a video call with her model, a task she
 // starts, checks, steers and reports in a chat, a second she stops, a third shown in each of the
 // chat's displays and stopped with /stop, a fourth she starts by voice on a call there, a coding
-// task on the kind's own model that reads the owner's skill and runs commands its card allows once,
-// denies and allows for good, one moving to the background, and two whose workers call a fake MCP
-// server's tool. The keys are fake, so the providers refuse them for free, and the embeddings, the
-// chats' replies, the director's decisions, the voice messages' speech, the calls' hearing, mind
-// and voice and the tasks' workers come from a fake server, so nothing is billed. Online, one
-// task's worker fetches example.com.
+// task on the kind's own model whose folder's own skill its card asks to trust, that reads the
+// owner's skill and runs commands its card allows once, denies and allows for good, one moving to
+// the background, and two whose workers call a fake MCP server's tool. The keys are fake, so the
+// providers refuse them for free, and the embeddings, the chats' replies, the director's
+// decisions, the voice messages' speech, the calls' hearing, mind and voice and the tasks' workers
+// come from a fake server, so nothing is billed. Online, one task's worker fetches example.com.
 // --call instead places a real call from the call page with the .env's keys, which bills them.
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import {
@@ -435,6 +435,9 @@ const SKILL_DESCRIPTION = "How the smoke's tasks keep their notes";
 const SKILL_BODY = "Write what each command printed into ran.txt, one line each.";
 /** A skill in the shared folder, which Settings lists as shared and switches off. */
 const SHARED_SKILL = "smoke-shared";
+/** A skill in the task's own folder, which its catalog lists once the owner trusts the folder. */
+const FOLDER_SKILL = "smoke-folder";
+const FOLDER_SKILL_DESCRIPTION = "How the smoke's task folder wants its commands run";
 /**
  * Each appends a line to ran.txt in the task's folder, so the file tells which of them ran. The
  * first comes padded, as a worker talked into it could pad one: what it runs is below what its
@@ -647,6 +650,8 @@ interface TaskPlaces {
   readonly call: string;
   /** The coding task's, which runs commands. */
   readonly commands: string;
+  /** The owner's skill's SKILL.md in the data home, where its catalog locates it. */
+  readonly skill: string;
   /** The MCP tasks'. */
   readonly mcp: string;
   readonly mcp2: string;
@@ -969,7 +974,7 @@ interface WorkerCall {
 /** The tools task's calls in order, each made once the one before has its result. */
 function toolsCalls(places: TaskPlaces): readonly WorkerCall[] {
   return [
-    { name: "skill", args: { name: SKILL_NAME } },
+    { name: "read", args: { path: places.skill } },
     // Run Once, then the same command again, which asks again and is denied.
     { name: "bash", args: { command: ONCE_COMMAND } },
     { name: "bash", args: { command: ONCE_COMMAND } },
@@ -5670,17 +5675,19 @@ async function kindsWalk(walk: Walk): Promise<void> {
 
 /**
  * A coding task she starts in the task's chat: its card names the kind, and it runs on the kind's
- * model. Its worker reads the owner's skill, then runs commands: the first asks on the card, which
- * says that more of it is below what its box shows, and Run Once runs it; the same command asks
- * again and is denied; the next is allowed for good and then runs unasked, until the worker reads
- * a page, after which it asks again, saying why; the last moves to the background, which the card
- * lists, and its end wakes the task. Then Settings' Allowed Commands lists the one allowed for
- * good, and Remove takes it back.
+ * model. Its folder holds a skill of its own, which the card asks to trust once the start is
+ * allowed; trusted, its catalog lists it beside the owner's, each with its location. Its worker
+ * reads the owner's skill there, then runs commands: the first asks on the card, which says that
+ * more of it is below what its box shows, and Run Once runs it; the same command asks again and is
+ * denied; the next is allowed for good and then runs unasked, until the worker reads a page, after
+ * which it asks again, saying why; the last moves to the background, which the card lists, and its
+ * end wakes the task. Then Settings' Allowed Commands lists the one allowed for good, and Remove
+ * takes it back; Folder Trust lists the folder as trusted, and Forget takes that back.
  */
 async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
   const { page, checks, origin, home } = walk;
   const { workers } = walk.embeddings.seen;
-  const { commands: folder, fetch: site } = walk.embeddings.places;
+  const { commands: folder, fetch: site, skill: location } = walk.embeddings.places;
   const skill = join(home, "skills", SKILL_NAME);
   mkdirSync(skill, { recursive: true });
   writeFileSync(
@@ -5693,6 +5700,13 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
     join(shared, "SKILL.md"),
     `---\nname: ${SHARED_SKILL}\ndescription: A skill the owner's agents share\n---\nShare it.\n`,
   );
+  const folderSkill = join(folder, ".agents", "skills", FOLDER_SKILL);
+  mkdirSync(folderSkill, { recursive: true });
+  writeFileSync(
+    join(folderSkill, "SKILL.md"),
+    `---\nname: ${FOLDER_SKILL}\ndescription: ${FOLDER_SKILL_DESCRIPTION}\n---\nRun each once.\n`,
+  );
+  const place = realpathSync(folder);
   if (new URL(page.url()).pathname !== `/chats/${chat.id}`) {
     await page.goto(`${origin}/chats/${chat.id}`);
   }
@@ -5708,6 +5722,7 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
   const modelShown = await shows(card.getByText(CODING_MODEL), 5_000);
   const waiting = await taskOf(walk, task);
   const start = await answerCard(walk, card, task, "once", (pending) => pending.kind === "start");
+  const trust = await answerCard(walk, card, task, "always", (pending) => pending.kind === "trust");
   const isCommand = (command: string) => (pending: TaskPending) =>
     pending.kind === "command" && pending.command === command;
   const first = await poll(
@@ -5734,18 +5749,27 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
   );
 
   const [loading, loaded] = mine();
-  const entry = `<skill name="${SKILL_NAME}" from="owner">${SKILL_DESCRIPTION}</skill>`;
-  const catalog = systemOf(loading).includes(entry);
+  const trustAsked = JSON.stringify({ kind: "trust", folder: place, skills: 1 });
+  const located = join(place, ".agents", "skills", FOLDER_SKILL, "SKILL.md");
+  const entries = [
+    `<skill name="${SKILL_NAME}" from="owner" location="${location}">${SKILL_DESCRIPTION}</skill>`,
+    `<skill name="${FOLDER_SKILL}" from="folder" location="${located}">${FOLDER_SKILL_DESCRIPTION}</skill>`,
+  ];
+  const catalog = entries.filter((entry) => systemOf(loading).includes(entry)).length;
   const read = toolResults(mine())[0] ?? "";
   checks.add(
     "skill read",
-    offers(loading, "skill") &&
-      catalog &&
+    JSON.stringify(trust.pending) === trustAsked &&
+      trust.status === 200 &&
+      offers(loading, "read") &&
+      catalog === entries.length &&
       read.includes(SKILL_BODY) &&
       lastContent(loaded).includes(SKILL_BODY),
-    `the worker's first request ${offers(loading, "skill") ? "offered" : "didn't offer"} skill, ` +
-      `its prompt ${catalog ? "listing" : "not listing"} the owner's ${SKILL_NAME}; the skill's ` +
-      `load read it ${quote(read, 160)}, with no question on the card`,
+    `the card asked ${trust.pending === null ? "no trust question" : JSON.stringify(trust.pending)}, ` +
+      `and Trust answered ${trust.status}; the worker's first request ` +
+      `${offers(loading, "read") ? "offered" : "didn't offer"} read, its prompt listing ${catalog} ` +
+      `of the owner's ${SKILL_NAME} and the folder's ${FOLDER_SKILL} with their locations; its ` +
+      `read of ${quote(location, 160)} answered ${quote(read, 160)}`,
   );
 
   const once = first?.pending !== undefined && isCommand(ONCE_COMMAND)(first.pending);
@@ -5963,7 +5987,7 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
       .getByRole("button", { name: new RegExp(`^${escapeRegExp(state)}: ${tool}(?!_)`) })
       .count();
   const rows = await Promise.all([
-    step(done, "skill"),
+    step(done, "read"),
     step(done, "bash"),
     step(t("en", "Failed"), "bash"),
     step(done, "bash_output"),
@@ -5980,7 +6004,7 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
     JSON.stringify(rows) === JSON.stringify([1, ranCount, 1, 1]) &&
       notice &&
       said(reported, "persona", TOOLS_REPORT),
-    `Show Steps lists skill, bash done, bash failed and bash_output ${JSON.stringify(rows)} ` +
+    `Show Steps lists read, bash done, bash failed and bash_output ${JSON.stringify(rows)} ` +
       `times, ${notice ? "with" : "without"} the notice of the long command's end; her report ` +
       `${said(reported, "persona", TOOLS_REPORT) ? "is" : "isn't"} in the chat`,
   );
@@ -6054,6 +6078,37 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
       `shared ${SHARED_SKILL}, ${badges ? "each with" : "without"} its source; switching ` +
       `${SHARED_SKILL} off answered ${switched}, the switch ${unchecked ? "turned" : "stayed"} ` +
       `off, and skills.json (${modeOf(switches)}) holds ${quote(textOf(switches), 80)}`,
+  );
+
+  const answer = page.locator("li[data-trusted-folder]").filter({ hasText: place });
+  const answerShown = await shows(answer, 15_000);
+  // Exactly: "Not Trusted" holds "Trusted".
+  const trusted =
+    answerShown && (await shows(answer.getByText(t("en", "Trusted"), { exact: true }), 5_000));
+  const forgetting = page.waitForResponse(
+    (response) =>
+      response.request().method() === "DELETE" &&
+      response.url().startsWith(`${origin}/api/local/assistant/trusted-folders/`),
+  );
+  await answer.getByRole("button", { name: t("en", "Forget"), exact: true }).click();
+  const forgot = (await forgetting).status();
+  const forgotten = await answer
+    .waitFor({ state: "detached", timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  const trustFile = join(home, "tasks", "trusted-folders.json");
+  const kept = JSON.parse(textOf(trustFile) || "{}") as { folders?: unknown[] };
+  checks.add(
+    "trusted folders",
+    trusted &&
+      forgot === 200 &&
+      forgotten &&
+      kept.folders?.length === 0 &&
+      modeOf(trustFile) === "0600",
+    `Settings' Folder Trust ${answerShown ? "lists" : "doesn't list"} ${place}, ` +
+      `${trusted ? "Trusted" : "not as Trusted"}; Forget answered ${forgot} and the row ` +
+      `${forgotten ? "went" : "stayed"}; trusted-folders.json (${modeOf(trustFile)}) holds ` +
+      `${kept.folders?.length ?? "no list of"} answer(s)`,
   );
 }
 
@@ -6428,6 +6483,8 @@ async function smoke(options: Options): Promise<Checks> {
     third: join(run.temp, "task-third"),
     call: join(run.temp, "task-call"),
     commands: join(run.temp, "task-commands"),
+    // On disk, as the scan finds a skill: macOS's temporary folder lies behind /var's link.
+    skill: join(realpathSync(run.temp), relative(run.temp, home), "skills", SKILL_NAME, "SKILL.md"),
     mcp: join(run.temp, "task-mcp"),
     mcp2: join(run.temp, "task-mcp-again"),
     auto: join(run.temp, "task-auto"),

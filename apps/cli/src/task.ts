@@ -13,6 +13,7 @@ import {
   createTaskTools,
   type FolderGrant,
   FolderPolicy,
+  type FolderPolicyOptions,
   GrantRefused,
   isEnded,
   isTaskId,
@@ -22,7 +23,9 @@ import {
   openTaskStore,
   PathRefused,
   readSnapshot,
+  readTrustedFolders,
   scanSkills,
+  skillGrants,
   skillNames,
   type TaskSnapshot,
   type TaskStatus,
@@ -30,6 +33,7 @@ import {
   taskLockKey,
   taskSkills,
   tasksDir,
+  trustOf,
   type WebAccess,
   writeSnapshot,
 } from "@eidolon/assistant";
@@ -68,8 +72,8 @@ import { type CliIo, type CommandDeps, reportExit, resolveIo } from "./io.ts";
 const PROG = "laplace-task";
 
 const USAGE = `usage: laplace-task [-h] [--folder FOLDER] [--allow PATH] [--web {any,off}]
-                    [--model ACCOUNT/MODEL] [--skill NAME] [--deliverable TEXT]
-                    [--check TEXT] [--resume ID] [--json]
+                    [--model ACCOUNT/MODEL] [--skill NAME] [--trust]
+                    [--deliverable TEXT] [--check TEXT] [--resume ID] [--json]
                     [goal]
 `;
 
@@ -100,6 +104,9 @@ options:
                         agents share, or one built into Eidolon, that the task
                         follows from its start, as if she had named it; repeat
                         for more
+  --trust               Load the skills in the task folder's .agents/skills
+                        for this run, as if you trusted the folder in the app;
+                        without it, only a folder you trusted there gets them
   --deliverable TEXT    What the task should leave in the folder (default:
                         whatever the goal asks for)
   --check TEXT          How the task should check its work (default: that
@@ -126,6 +133,7 @@ const PARSER: ParserSpec = {
     { dest: "web", flags: ["--web"], kind: "store", choices: ["any", "off"] },
     { dest: "model", flags: ["--model"], kind: "store" },
     { dest: "skill", flags: ["--skill"], kind: "append" },
+    { dest: "trust", flags: ["--trust"], kind: "store_true" },
     { dest: "deliverable", flags: ["--deliverable"], kind: "store" },
     { dest: "check", flags: ["--check"], kind: "store" },
     { dest: "resume", flags: ["--resume"], kind: "store" },
@@ -165,6 +173,8 @@ export type TaskArgs =
       readonly web: WebChoice;
       /** The skills of the owner's it follows from its start, as if she had named them. */
       readonly skills: readonly string[];
+      /** This run loads the folder's own skills, even where the owner chose not to trust it. */
+      readonly trust: boolean;
       readonly json: boolean;
     }
   | {
@@ -173,6 +183,7 @@ export type TaskArgs =
       readonly model: ModelChoice | null;
       /** Null: `any` if the task had it, else `off`. */
       readonly web: WebChoice | null;
+      readonly trust: boolean;
       readonly json: boolean;
     };
 
@@ -195,6 +206,7 @@ export function parseTaskArgs(argv: readonly string[]): TaskArgs {
   const ns = parseArgs(PARSER, argv);
   const model = ns.model === null ? null : modelChoice(ns.model as string);
   const web = ns.web as WebChoice | null;
+  const trust = ns.trust as boolean;
   const json = ns.json as boolean;
   const resume = ns.resume as string | null;
   if (resume !== null) {
@@ -214,7 +226,7 @@ export function parseTaskArgs(argv: readonly string[]): TaskArgs {
     if (!isTaskId(resume.toLowerCase())) {
       throw parserError(PARSER, `argument --resume: no task ${pyRepr(resume)}`);
     }
-    return { kind: "resume", id: resume.toLowerCase(), model, web, json };
+    return { kind: "resume", id: resume.toLowerCase(), model, web, trust, json };
   }
   const goal = ns.goal as string | null;
   const folder = ns.folder as string | null;
@@ -238,6 +250,7 @@ export function parseTaskArgs(argv: readonly string[]): TaskArgs {
     model,
     web: web ?? "off",
     skills: [...new Set(((ns.skill as string[] | null) ?? []).map((name) => pyStrip(name)))],
+    trust,
     json,
   };
 }
@@ -361,7 +374,8 @@ interface Prepared {
 
 /**
  * The task's request on `brief`. A folder no task may write, or a mind it can't have, is refused
- * before the folder is made.
+ * before the folder is made. The folder's own skills load with `trust`, else only once the owner
+ * trusted it, or a folder above it, in the app.
  */
 async function equip(
   id: string,
@@ -371,23 +385,23 @@ async function equip(
   meter: UsageMeter,
   web: WebChoice,
   named: readonly string[],
+  trust: boolean,
   deps: TaskDeps,
 ): Promise<Omit<TaskRequest, "store" | "limits" | "signal">> {
   const home = homedir();
-  let policy: FolderPolicy;
+  const options: FolderPolicyOptions = {
+    folder: brief.folder,
+    grants,
+    home,
+    dataHome: dataHome(),
+    // EIDOLON_APP_ROOT's package, or this checkout.
+    appRoot: shippedPath(".", "."),
+    // The one load-env.ts reads: from a worktree, its main checkout's.
+    dotenv: findDotenv(import.meta.dirname),
+  };
   let folder: string;
   try {
-    policy = new FolderPolicy({
-      folder: brief.folder,
-      grants,
-      home,
-      dataHome: dataHome(),
-      // EIDOLON_APP_ROOT's package, or this checkout.
-      appRoot: shippedPath(".", "."),
-      // The one load-env.ts reads: from a worktree, its main checkout's.
-      dotenv: findDotenv(import.meta.dirname),
-    });
-    folder = await policy.resolve(brief.folder, "write");
+    folder = await new FolderPolicy(options).resolve(brief.folder, "write");
   } catch (error) {
     if (error instanceof GrantRefused || error instanceof PathRefused) {
       throw parserError(PARSER, error.message);
@@ -406,12 +420,31 @@ async function equip(
     throw parserError(PARSER, `${brief.folder} can't be the task's folder: ${errorText(error)}`);
   }
   const search = web === "any" ? roleSearcher(meter.charge) : undefined;
+  // --trust wins over a saved Don't Trust, as pi's --approve does.
+  const saved = trust ? null : await readTrustedFolders(options.dataHome);
+  if (saved !== null && saved.problem !== null) {
+    logger.warning(visible(`trusted-folders.json ${saved.problem}, so no folder is trusted`));
+  }
+  const answer = saved === null ? null : trustOf(saved.folders, folder);
+  const trusted = trust || answer?.trusted === true;
   const skills = await loadSkills({
     ...skillFolders(deps),
     folder: brief.folder,
     requested: named,
+    trusted,
   });
-  const { loadable, requested, unreadable } = await taskSkills(
+  if (!trusted && skills.folderSkills > 0) {
+    const why = answer === null ? "it isn't trusted" : `you chose not to trust ${answer.folder}`;
+    logger.warning(
+      visible(
+        `Leaving out the task folder's own skills (${skills.folderSkills}): ${why}. ` +
+          "--trust loads them for this run",
+      ),
+    );
+  }
+  // Only now are the run's skills known, whose folders read may reach.
+  const policy = new FolderPolicy({ ...options, skills: skillGrants(skills) });
+  const { requested, unreadable } = await taskSkills(
     skills,
     policy,
     assistantSettings().contextTokens,
@@ -431,7 +464,6 @@ async function equip(
   const tools = createTaskTools(policy, {
     ...(web === "any" ? { web: ANY_SITE } : {}),
     ...(search === undefined ? {} : { search }),
-    skills: loadable,
   });
   const system = buildTaskPrompt({
     brief,
@@ -471,7 +503,7 @@ async function newTask(
   const skills = await namedSkills(args.skills, deps);
   const id = newTaskId();
   const meter = new UsageMeter(model);
-  const equipped = await equip(id, brief, grants, model, meter, args.web, skills, deps);
+  const equipped = await equip(id, brief, grants, model, meter, args.web, skills, args.trust, deps);
   const dir = join(tasksDir(), id);
   const release = acquireLock(taskLockKey(id), PROG);
   try {
@@ -539,6 +571,7 @@ async function resumedTask(
       meter,
       web,
       found.skills ?? [],
+      args.trust,
       deps,
     );
     const chosen = args.web && { web: { mode: args.web, hosts: [], denied: [] } };
