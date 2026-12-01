@@ -1,7 +1,12 @@
 // The secrets this process holds, hidden in each tool result before the transcript or the model
 // gets it: a command never gets them (shellEnv), but can still print them, as `ps eww <server pid>`
 // does. `[REDACTED:<name>]` is Alma's form.
-import { accountEntries, CREDENTIALS, envEntries } from "@eidolon/config";
+import {
+  accountEntries,
+  CREDENTIALS,
+  envVariablesStartingWith,
+  fileVariables,
+} from "@eidolon/config";
 
 /** dsh's SENSITIVE_ENV_PATTERN. */
 const SECRET_NAME = /KEY|PASSWORD|SECRET|TOKEN/i;
@@ -10,7 +15,9 @@ const MIN_SECRET_CHARS = 8;
 
 export function hideSecrets(text: string): string {
   const held = new Map<string, string>();
-  for (const [name, value] of envEntries()) {
+  // Both values of a variable, whichever wins: the process holds each, and `ps eww` shows the
+  // environment's even where a persona's own file decides it.
+  for (const [name, value] of [...envVariablesStartingWith(""), ...fileVariables()]) {
     if (SECRET_NAME.test(name) || CREDENTIALS.includes(name)) held.set(value, name);
   }
   for (const { id, apiKey } of accountEntries().values()) {
