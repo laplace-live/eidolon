@@ -1,23 +1,27 @@
-// Her follow-ups: what a persona in a local chat planned to come back to at a time she named, kept
-// in <chats>/follow-ups.json, and handed to the runner as each comes due, which starts her turn once
-// the chat is free. One comes due by the wall clock, which the scheduler checks at least once a
-// minute while any is planned: Node's timers run on a clock that stops while the computer sleeps,
-// so one long timer would fire late by as long as it slept.
+// Her follow-ups: what a persona in a local chat planned to come back to at a time she named, or a
+// mod's server.js planned for her, kept in <chats>/follow-ups.json, and handed to the runner as each
+// comes due, which starts her turn once the chat is free. One comes due by the wall clock, which the
+// scheduler checks at least once a minute while any is planned: Node's timers run on a clock that
+// stops while the computer sleeps, so one long timer would fire late by as long as it slept.
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { replaceJsonFile } from "@eidolon/assistant";
-import { isChatId, type ParticipantId } from "@eidolon/chat";
+import { isChatId, type MessageSource, type ParticipantId } from "@eidolon/chat";
 import { chatFollowUps, errorText, isPlainObject, logger, outsidePersona } from "@eidolon/config";
+import { isModName } from "@eidolon/config/ui-mods";
 
 const FILE = "follow-ups.json";
 
 /** The soonest a follow-up may be planned, from now. */
 export const FOLLOW_UP_MIN_LEAD_MS = 5 * 60_000;
+/** The soonest a mod's may be: a timer's phase can run a minute, and is planned as it starts. */
+export const MOD_FOLLOW_UP_MIN_LEAD_MS = 10_000;
 /** The furthest a follow-up may be planned, from now. */
 export const FOLLOW_UP_MAX_LEAD_MS = 30 * 24 * 60 * 60_000;
-/** How many of hers a chat may hold still to come. */
+/** How many of hers a chat may hold still to come, and as many again of each mod's for her. */
 export const MAX_PENDING_FOLLOW_UPS = 3;
+export const FOLLOW_UP_NOTE_MAX_CHARS = 200;
 /** Later than this when it could fire, as after the app was closed overnight, one is missed. */
 export const FOLLOW_UP_MISSED_AFTER_MS = 12 * 60 * 60_000;
 /** The most a scheduler sleeps between two looks at the clock. */
@@ -38,12 +42,35 @@ export interface FollowUp {
   readonly persona: ParticipantId;
   /** When it is due, ms since the epoch. */
   readonly at: number;
-  /** What she means to bring up, as she wrote it for herself. */
+  /** What she means to bring up, as she wrote it for herself, or as the mod wrote it for her. */
   readonly note: string;
   readonly createdAt: number;
   readonly status: FollowUpStatus;
   /** When it fired, was missed or was cancelled. */
   readonly endedAt?: number;
+  /** The mod whose server.js planned it; absent when she did. */
+  readonly source?: MessageSource;
+}
+
+/** Whether two follow-ups were planned by the same hand: hers, or one mod's. */
+export function sameSource(a: Pick<FollowUp, "source">, b: Pick<FollowUp, "source">): boolean {
+  return a.source?.name === b.source?.name;
+}
+
+/** A stored source, or undefined when `value` isn't one. */
+function sourceOf(value: unknown): MessageSource | undefined {
+  if (!isPlainObject(value) || value.kind !== "mod") return undefined;
+  return typeof value.name === "string" && isModName(value.name)
+    ? { kind: "mod", name: value.name }
+    : undefined;
+}
+
+/** A follow-up to plan: hers, or a mod's when `source` names one. */
+type FollowUpPlan = Pick<FollowUp, "chat" | "persona" | "at" | "note" | "source">;
+
+/** A note as given, its runs of whitespace one space, trimmed; "" when it isn't text. */
+export function followUpNote(given: unknown): string {
+  return typeof given === "string" ? given.replace(/\s+/g, " ").trim() : "";
 }
 
 /** Why a follow-up couldn't be planned. */
@@ -86,6 +113,8 @@ function followUpOf(value: unknown): FollowUp | null {
   if (!isTime(at) || !isTime(createdAt) || (endedAt !== undefined && !isTime(endedAt))) return null;
   const known = STATUSES.find((each) => each === status);
   if (known === undefined) return null;
+  const source = sourceOf(value.source);
+  if (value.source !== undefined && source === undefined) return null;
   return {
     id,
     chat,
@@ -95,6 +124,7 @@ function followUpOf(value: unknown): FollowUp | null {
     createdAt,
     status: known,
     ...(endedAt === undefined ? {} : { endedAt }),
+    ...(source === undefined ? {} : { source }),
   };
 }
 
@@ -177,31 +207,23 @@ export class FollowUps {
   }
 
   /**
-   * Plans her follow-up in `chat` at `at`, or says why it can't be: sooner than
-   * FOLLOW_UP_MIN_LEAD_MS or further than FOLLOW_UP_MAX_LEAD_MS from now, or she holds
-   * MAX_PENDING_FOLLOW_UPS there already.
+   * Plans her follow-up in `chat` at `at`, a mod's when `source` names one, or says why it can't
+   * be: sooner than FOLLOW_UP_MIN_LEAD_MS (a mod's MOD_FOLLOW_UP_MIN_LEAD_MS) or further than
+   * FOLLOW_UP_MAX_LEAD_MS from now, or MAX_PENDING_FOLLOW_UPS of hers there, or of that mod's for
+   * her, are still to come.
    */
-  async schedule(plan: {
-    readonly chat: string;
-    readonly persona: ParticipantId;
-    readonly at: number;
-    readonly note: string;
-  }): Promise<FollowUp | PlanRefusal> {
+  async schedule(plan: FollowUpPlan): Promise<FollowUp | PlanRefusal> {
     return this.#change(() => this.#schedule(plan));
   }
 
-  async #schedule(plan: {
-    readonly chat: string;
-    readonly persona: ParticipantId;
-    readonly at: number;
-    readonly note: string;
-  }): Promise<FollowUp | PlanRefusal> {
+  async #schedule(plan: FollowUpPlan): Promise<FollowUp | PlanRefusal> {
     await this.#ready();
     const now = this.now();
-    if (plan.at - now < FOLLOW_UP_MIN_LEAD_MS) return { refused: "soon" };
+    const lead = plan.source === undefined ? FOLLOW_UP_MIN_LEAD_MS : MOD_FOLLOW_UP_MIN_LEAD_MS;
+    if (plan.at - now < lead) return { refused: "soon" };
     if (plan.at - now > FOLLOW_UP_MAX_LEAD_MS) return { refused: "far" };
     // Counted and added in one step: two calls in one round mustn't both find room.
-    const hers = this.#pendingIn(plan.chat, plan.persona);
+    const hers = this.#pendingIn(plan.chat, plan.persona).filter((each) => sameSource(each, plan));
     if (hers.length >= MAX_PENDING_FOLLOW_UPS) return { refused: "full", pending: hers };
     const planned: FollowUp = { id: this.#newId(), ...plan, createdAt: now, status: "pending" };
     this.#records.push(planned);
@@ -263,10 +285,10 @@ export class FollowUps {
   }
 
   /**
-   * Takes `due` and every other of hers in its chat due by now as fired, and resolves with those,
-   * soonest first, once that is written: none when `due` is no longer pending, when she is no
-   * longer among `participants` (hers there are forgotten), or when they are off now. One later by
-   * FOLLOW_UP_MISSED_AFTER_MS is marked missed instead.
+   * Takes `due` and every other of hers in its chat due by now, planned by the same hand, as fired,
+   * and resolves with those, soonest first, once that is written: none when `due` is no longer
+   * pending, when she is no longer among `participants` (hers there are forgotten), or when they
+   * are off now. One later by FOLLOW_UP_MISSED_AFTER_MS is marked missed instead.
    */
   async claim(due: FollowUp, participants: readonly ParticipantId[]): Promise<FollowUp[]> {
     return this.#change(() => this.#claim(due, participants));
@@ -286,7 +308,12 @@ export class FollowUps {
     const on = this.enabled();
     const fired: FollowUp[] = [];
     for (const each of this.#records) {
-      const hers = each.status === "pending" && each.chat === chat && each.persona === persona;
+      // One turn tells one hand's: her line is marked as the mod's that set it off.
+      const hers =
+        each.status === "pending" &&
+        each.chat === chat &&
+        each.persona === persona &&
+        sameSource(each, record);
       if (!hers || (each.at > now && each !== record)) continue;
       const missed = !on || now - each.at > FOLLOW_UP_MISSED_AFTER_MS;
       const ended = this.#end(each, missed ? "missed" : "fired");

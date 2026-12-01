@@ -1,4 +1,4 @@
-import type { Attachment, ChatDisplay, ParticipantId } from "@eidolon/chat";
+import type { Attachment, ChatDisplay, MessageSource, ParticipantId } from "@eidolon/chat";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
@@ -12,6 +12,7 @@ import {
   MicIcon,
   PhoneIcon,
   PhoneOffIcon,
+  PuzzleIcon,
   RotateCcwIcon,
   ScanSearchIcon,
   SearchIcon,
@@ -256,6 +257,7 @@ function HerBubble({
   interrupted = false,
   cutOff = false,
   call = false,
+  source,
   onRetry,
   aside,
   autoPlay = false,
@@ -277,6 +279,8 @@ function HerBubble({
   readonly cutOff?: boolean;
   /** Said on a call. */
   readonly call?: boolean;
+  /** The mod that set her line off. */
+  readonly source?: MessageSource;
   readonly onRetry?: (() => void) | null;
   /** Beside her bubble or photos, or beside a badge when nothing else shows. */
   readonly aside?: ReactNode;
@@ -315,8 +319,14 @@ function HerBubble({
           aside={photoAside ? aside : undefined}
         />
       )}
-      {(interrupted || cutOff || sentAsText || (asideBelow && aside)) && (
+      {(interrupted || cutOff || sentAsText || source !== undefined || (asideBelow && aside)) && (
         <div className="flex items-center gap-1">
+          {source !== undefined && (
+            <QuietBadge>
+              <PuzzleIcon aria-hidden data-icon="inline-start" />
+              {t`From the ${ph({ name: source.name })} mod`}
+            </QuietBadge>
+          )}
           {sentAsText && <QuietBadge>{t`Sent as text`}</QuietBadge>}
           {interrupted && <QuietBadge>{t`Interrupted`}</QuietBadge>}
           {cutOff && (
@@ -511,6 +521,7 @@ const Item = memo(function Item({
         interrupted={item.interrupted}
         cutOff={item.cutOff !== null}
         call={item.call}
+        source={item.source}
         onRetry={onRetry}
         autoPlay={autoPlay}
         onAutoPlayEnd={onAutoPlayEnd}

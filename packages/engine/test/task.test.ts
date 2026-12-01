@@ -108,6 +108,47 @@ describe("runTask", () => {
     ]);
   });
 
+  test("a reply saying its next step while its todo list is open gets one notice first", async () => {
+    const todo = tool("todo", async (args) => result("Todo list", { details: args }), {
+      properties: { items: { type: "array" } },
+      openSteps: (details) =>
+        (details as { items: { text: string; status: string }[] }).items.flatMap((item) =>
+          item.status === "done" ? [] : [item.text],
+        ),
+    });
+    const items = [
+      { text: "Find the mods folder", status: "done" },
+      { text: "Write main.js", status: "in_progress" },
+      { text: "Install it", status: "pending" },
+    ];
+    const mind = new ScriptedMind([
+      calls([call("t1", "todo", { items })]),
+      says("Let me use `eidolon mod show` and look at the app's API."),
+      says("Stopped: main.js needs an API this app doesn't have."),
+    ]);
+    const request = taskRequest(mind, { tools: [todo] });
+    const { outcome } = await drain(request);
+    expect(outcome).toEqual({
+      status: "succeeded",
+      report: "Stopped: main.js needs an API this app doesn't have.",
+    });
+    expect(userLines(mind.requests[2]).at(-1)).toMatch(
+      /^Your todo list still has open steps: Write main\.js; Install it\. /,
+    );
+
+    // A restart that stored that reply and no more, as one while it waits on background work.
+    const store = new MemoryStore(
+      ...request.store.list.slice(
+        0,
+        request.store.list.findIndex((e) => e.type === "notice"),
+      ),
+    );
+    const resumed = new ScriptedMind([says("Installed it; the mod runs.")]);
+    const after = await drain(taskRequest(resumed, { store, tools: [todo] }));
+    expect(after.outcome).toEqual({ status: "succeeded", report: "Installed it; the mod runs." });
+    expect(store.types().slice(-4)).toEqual(["resume", "notice", "assistant", "end"]);
+  });
+
   test("starts on a store holding only its brief, and resumes on anything more", async () => {
     const started = taskRequest(new ScriptedMind([says("done")]));
     await drain(started);
