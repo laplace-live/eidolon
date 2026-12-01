@@ -573,7 +573,9 @@ What it adds to pi:
 - **A reply with no calls doesn't end a plan it left open, the first time:** when the worker's last
   `todo` list still has steps not `done`, the loop stores a notice naming them ("Your todo list
   still has open steps: …", saying a reply with no tool call ends the task and is its report) and
-  asks again; the next reply with no calls is the report. deepseek-flash twice ended a task
+  asks again; the next reply with no calls is the report, a compaction, pause or resume between
+  them included. A run resumed from such a reply stored last does the same, and a batch whose
+  results all end the run (`terminate`) gets no notice. deepseek-flash twice ended a task
   "succeeded" on "Let me …" with its plan open.
 - **Steering doesn't wait out a sequential batch:** the calls not yet started get "Skipped to
   process an incoming message." A tool sees it coming through `TaskToolContext.steered()`, so a

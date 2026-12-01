@@ -58,6 +58,8 @@ const INTERRUPTED =
 const SKIPPED = "Skipped to process an incoming message.";
 /** How the open steps' notice starts: a stored one, a resumed run's included, is found by it. */
 const OPEN_STEPS_LEAD = "Your todo list still has open steps";
+/** Entries the worker never reads as a turn: between the notice and its answer, they leave it told. */
+const BOOKKEEPING: ReadonlySet<TaskEntry["type"]> = new Set(["compaction", "pause", "resume"]);
 
 type EntryOf<T extends TaskEntry["type"]> = Extract<TaskEntry, { readonly type: T }>;
 
@@ -353,7 +355,8 @@ class TaskRun {
       unfinished(tail.entry.finishReason) === null &&
       !this.#request.inbox.hasSteering() &&
       (await this.#takeFollowUps()) === 0 &&
-      !(await this.#waitBackground())
+      !(await this.#waitBackground()) &&
+      !(await this.#remindOpenSteps(tail.entry))
     ) {
       return { status: "succeeded", report: tail.entry.text };
     }
@@ -390,7 +393,7 @@ class TaskRun {
       const why = turn.batch === null ? unfinished(turn.assistant.finishReason) : null;
       if (why !== null) return { status: "failed", error: why.error };
       if (await this.#waitBackground()) continue;
-      if (await this.#remindOpenSteps(turn.assistant)) continue;
+      if (turn.batch === null && (await this.#remindOpenSteps(turn.assistant))) continue;
       return { status: "succeeded", report: turn.assistant.text };
     }
   }
@@ -398,11 +401,12 @@ class TaskRun {
   /**
    * Stores a notice naming the open steps of the worker's latest plan (TaskTool.openSteps) when
    * `assistant`, a reply with no calls, would end the run, unless that notice is the entry just
-   * before it: true when it stored one. deepseek-flash ends tasks on "Let me …" with its plan open.
+   * before it but for bookkeeping: true when it stored one. deepseek-flash ends tasks on "Let me …"
+   * with its plan open.
    */
   async #remindOpenSteps(assistant: EntryOf<"assistant">): Promise<boolean> {
     const before = this.#entries.filter((entry) => entry.seq < assistant.seq);
-    const last = before.at(-1);
+    const last = before.findLast((entry) => !BOOKKEEPING.has(entry.type));
     if (last?.type === "notice" && last.text.startsWith(OPEN_STEPS_LEAD)) return false;
     const plan = before.findLast(
       (entry): entry is EntryOf<"tool-result"> =>
