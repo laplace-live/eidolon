@@ -56,6 +56,8 @@ const INTERRUPTED =
   "Interrupted by a restart before its result was recorded; check the files before trying again.";
 /** OpenClaw's result for a sequential call steering skipped. */
 const SKIPPED = "Skipped to process an incoming message.";
+/** How the open steps' notice starts: a stored one, a resumed run's included, is found by it. */
+const OPEN_STEPS_LEAD = "Your todo list still has open steps";
 
 type EntryOf<T extends TaskEntry["type"]> = Extract<TaskEntry, { readonly type: T }>;
 
@@ -388,8 +390,36 @@ class TaskRun {
       const why = turn.batch === null ? unfinished(turn.assistant.finishReason) : null;
       if (why !== null) return { status: "failed", error: why.error };
       if (await this.#waitBackground()) continue;
+      if (await this.#remindOpenSteps(turn.assistant)) continue;
       return { status: "succeeded", report: turn.assistant.text };
     }
+  }
+
+  /**
+   * Stores a notice naming the open steps of the worker's latest plan (TaskTool.openSteps) when
+   * `assistant`, a reply with no calls, would end the run, unless that notice is the entry just
+   * before it: true when it stored one. deepseek-flash ends tasks on "Let me …" with its plan open.
+   */
+  async #remindOpenSteps(assistant: EntryOf<"assistant">): Promise<boolean> {
+    const before = this.#entries.filter((entry) => entry.seq < assistant.seq);
+    const last = before.at(-1);
+    if (last?.type === "notice" && last.text.startsWith(OPEN_STEPS_LEAD)) return false;
+    const plan = before.findLast(
+      (entry): entry is EntryOf<"tool-result"> =>
+        entry.type === "tool-result" &&
+        !entry.isError &&
+        this.#tool(entry.name)?.openSteps !== undefined,
+    );
+    const open = plan === undefined ? [] : (this.#tool(plan.name)?.openSteps?.(plan.details) ?? []);
+    if (open.length === 0) return false;
+    await this.#append({
+      type: "notice",
+      text:
+        `${OPEN_STEPS_LEAD}: ${open.join("; ")}. A reply with no tool call ends the task, and ` +
+        "is its report. Make the next step's call now; if you can't go on, reply with the " +
+        "report: what you did, what is left, and why.",
+    });
+    return true;
   }
 
   /**

@@ -104,6 +104,35 @@ describe("runTask", () => {
     ]);
   });
 
+  test("a reply saying its next step while its todo list is open gets one notice first", async () => {
+    const todo = tool("todo", async (args) => result("Todo list", { details: args }), {
+      properties: { items: { type: "array" } },
+      openSteps: (details) =>
+        (details as { items: { text: string; status: string }[] }).items.flatMap((item) =>
+          item.status === "done" ? [] : [item.text],
+        ),
+    });
+    const items = [
+      { text: "Find the mods folder", status: "done" },
+      { text: "Write main.js", status: "in_progress" },
+      { text: "Install it", status: "pending" },
+    ];
+    const mind = new ScriptedMind([
+      calls([call("t1", "todo", { items })]),
+      says("Let me use `eidolon mod show` and look at the app's API."),
+      says("Stopped: main.js needs an API this app doesn't have."),
+    ]);
+    const request = taskRequest(mind, { tools: [todo] });
+    const { outcome } = await drain(request);
+    expect(outcome).toEqual({
+      status: "succeeded",
+      report: "Stopped: main.js needs an API this app doesn't have.",
+    });
+    expect(userLines(mind.requests[2]).at(-1)).toMatch(
+      /^Your todo list still has open steps: Write main\.js; Install it\. /,
+    );
+  });
+
   test("starts on a store holding only its brief, and resumes on anything more", async () => {
     const started = taskRequest(new ScriptedMind([says("done")]));
     await drain(started);
