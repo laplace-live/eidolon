@@ -425,7 +425,8 @@ and `description` the worker's prompt lists, and whose body and files the worker
   can't be named. The folder's are called untrusted there, and the file text the prompt quotes
   can't open or close `<skills>`, `<skill>` or `<requested_skills>`.
   `disable-model-invocation: true` leaves a skill out of it, and `allowed-tools` grants nothing.
-- **The skills she names** ([`start_task`](#start_task)'s `skills`), only the owner's and the
+- **The skills she names** ([`start_task`](#start_task)'s `skills`): the ones the owner names,
+  and the built-in ones her hint names for the app's own mods and look; only the owner's and the
   built-in ones, 150 at most by name, the built-in ones kept, which Settings marks past them: the
   task keeps their names (`task.json`'s `skills`), and
   each run's prompt carries each one's `SKILL.md` as `skill` answers for it, cut at 2,000 lines or
@@ -742,7 +743,14 @@ a group or realtime call, `/call` and production's chat endpoint never offer the
   看着没风险的直接运行，有风险的运行前要对方在聊天里的任务卡片上点允许。"; under `full`,
   "这个聊天里对方给了完全权限，命令运行前不用对方点允许。" (the description's: "……有风险的要对方在
   聊天里的任务卡片上点允许才会运行。" and "……命令不用对方点允许，直接运行。"). Without commands
-  there is nothing of theirs to approve, and the texts are the same at every level.
+  there is nothing of theirs to approve, and the texts are the same at every level. While the
+  built-in `ui-mod` or `customize-ui` skill is on, the hint ends by naming the app she and the
+  owner chat in, as their medium rather than where she is, since without it she takes "an Eidolon
+  mod" for a mod of whatever else the owner names: "你和对方聊天用的这个应用叫 LAPLACE Eidolon
+  （也叫 Eidolon）。对方说 Eidolon 的模组（mod），是给这个应用自己加东西：……对方要做或要装这种
+  模组，就调用 start_task，goal 里写明是给 Eidolon 这个应用做的，skills 填 ui-mod。对方要改这个
+  应用的配色或侧边栏，就调用 start_task，skills 填 customize-ui。", each sentence only while its
+  skill is on.
 - **Deleting a chat** stops its live tasks, after any `start_task` call the manager is still
   answering.
 

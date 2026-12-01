@@ -155,10 +155,27 @@ describe("her text for start_task", () => {
         type: "array",
         items: { type: "string", enum: ["house-style", "ship"] },
         description:
-          "对方点名要你用的技能（skill），照这里的名字填，可以填几个；" +
-          "对方没点名就不填，后台干活时会自己挑合适的",
+          "对方点名要你用的技能（skill），或者提示里说了该填的，照这里的名字填，可以填几个；" +
+          "不然就不填，后台干活时会自己挑合适的",
       });
     }
+  });
+
+  test("the hint names the app she lives in, and the built-in skills that change it while they're on", () => {
+    const app = "你和对方聊天用的这个应用叫 LAPLACE Eidolon（也叫 Eidolon）。";
+    const mods =
+      "对方说 Eidolon 的模组（mod），是给这个应用自己加东西：一个页面、主页上的一块、样式，" +
+      "或者用 server.js 每次给你一段话和几个工具；对方要做或要装这种模组，就调用 start_task，" +
+      "goal 里写明是给 Eidolon 这个应用做的，skills 填 ui-mod。";
+    const look = "对方要改这个应用的配色或侧边栏，就调用 start_task，skills 填 customize-ui。";
+    const hint = (skills: string[]) => assistantPromptHint({ ...COMMANDS, skills });
+    expect(hint(["customize-ui", "persona-update", "ui-mod"])).toBe(
+      `${assistantPromptHint(COMMANDS)}${app}${mods}${look}`,
+    );
+    expect(hint(["ui-mod"]).endsWith(`${HINT_TAIL}${app}${mods}`)).toBe(true);
+    expect(hint(["customize-ui"]).endsWith(`${HINT_TAIL}${app}${look}`)).toBe(true);
+    // Switched off, they go unnamed.
+    expect(hint(["persona-update"])).toBe(assistantPromptHint(COMMANDS));
   });
 });
 
