@@ -395,6 +395,46 @@ describe("a mod's store and server.js", () => {
     delete (globalThis as { counterApp?: unknown }).counterApp;
   });
 
+  test("two sets at once leave the later one's value, whichever answer comes first", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const fetched = vi.mocked(globalThis.fetch);
+    const fallback = fetched.getMockImplementation();
+    fetched.mockImplementation(async (input, init) => {
+      if (String(input) === "/api/local/mods/counter/store" && init?.method === "PUT") {
+        const { value } = JSON.parse(String(init.body)) as { value: unknown };
+        return new Promise<Response>((resolve) => {
+          answers.push(() => resolve(Response.json({ value })));
+        });
+      }
+      return (fallback as typeof fetch)(input, init);
+    });
+    sources.counter = "export default function setup(app) { globalThis.counterApp = app; }";
+    syncMods([mod("counter", "c".repeat(64))], null, true);
+    await settle();
+    const store = (
+      (globalThis as { counterApp?: unknown }).counterApp as {
+        store: { get(): unknown; set(value: unknown): Promise<void> };
+      }
+    ).store;
+    // In order: the first answer, then the second.
+    const first = store.set({ count: 1 });
+    const second = store.set({ count: 2 });
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[0]?.(new Response());
+    answers[1]?.(new Response());
+    await Promise.all([first, second]);
+    expect(store.get()).toEqual({ count: 2 });
+    // Out of order: the later set's answer first, then the earlier one's, which is older.
+    const third = store.set({ count: 3 });
+    const fourth = store.set({ count: 4 });
+    await vi.waitFor(() => expect(answers).toHaveLength(4));
+    answers[3]?.(new Response());
+    answers[2]?.(new Response());
+    await Promise.all([third, fourth]);
+    expect(store.get()).toEqual({ count: 4 });
+    delete (globalThis as { counterApp?: unknown }).counterApp;
+  });
+
   test("two mods' loads at once each keep their own answer", async () => {
     const answers = new Map<string, (response: Response) => void>();
     const fetched = vi.mocked(globalThis.fetch);

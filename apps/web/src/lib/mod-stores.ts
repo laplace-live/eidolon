@@ -10,12 +10,32 @@ const values = new Map<string, unknown>();
 const listeners = new Map<string, Set<(value: unknown) => void>>();
 let following: AbortController | null = null;
 /**
- * Each store's count of values heard, and the host switches: an answer to a request made before
- * either moved on is older than what the page has, and is dropped.
+ * What makes a request's answer older than what the page has, and dropped: a host switch, a line
+ * the stream sent for that store since it asked, or the answer to a request of that store's made
+ * after it, taken already. The stream sends a store's values in the order the server set them.
  */
-const heardCounts = new Map<string, number>();
 let hosts = 0;
-const asOf = (name: string): string => `${hosts}:${heardCounts.get(name) ?? 0}`;
+let requests = 0;
+const streamed = new Map<string, number>();
+const answered = new Map<string, number>();
+
+interface Asked {
+  readonly id: number;
+  readonly hosts: number;
+  readonly streamed: number;
+}
+
+function ask(name: string): Asked {
+  return { id: ++requests, hosts, streamed: streamed.get(name) ?? 0 };
+}
+
+/** Takes `value`, `asked`'s answer for `name`, unless it is older than what the page has. */
+function answer(name: string, asked: Asked, value: unknown): void {
+  if (asked.hosts !== hosts || asked.streamed !== (streamed.get(name) ?? 0)) return;
+  if ((answered.get(name) ?? 0) > asked.id) return;
+  answered.set(name, asked.id);
+  heard(name, value);
+}
 
 function listening(): boolean {
   for (const set of listeners.values()) if (set.size > 0) return true;
@@ -32,9 +52,10 @@ function sync(): void {
   if (wanted && following === null) {
     const controller = new AbortController();
     following = controller;
-    void followLines<ModStoreLine>("GET /api/local/mods/live", controller.signal, (line) =>
-      heard(line.name, line.value),
-    );
+    void followLines<ModStoreLine>("GET /api/local/mods/live", controller.signal, (line) => {
+      streamed.set(line.name, (streamed.get(line.name) ?? 0) + 1);
+      heard(line.name, line.value);
+    });
   } else if (!wanted && following !== null) {
     following.abort();
     following = null;
@@ -57,7 +78,6 @@ subscribeHostMutationEpoch(() => {
 
 /** Takes `value` as `name`'s store: none is undefined, as a mod reads it. */
 function heard(name: string, value: unknown): void {
-  heardCounts.set(name, (heardCounts.get(name) ?? 0) + 1);
   const next = value === null ? undefined : value;
   if (values.has(name) && JSON.stringify(values.get(name)) === JSON.stringify(next)) return;
   values.set(name, next);
@@ -80,19 +100,19 @@ export function modStore(name: string): unknown {
 }
 
 export async function loadModStore(name: string): Promise<unknown> {
-  const asked = asOf(name);
+  const asked = ask(name);
   const { value } = await call("GET /api/local/mods/:name/store", { params: { name } });
-  if (asOf(name) === asked) heard(name, value);
+  answer(name, asked, value);
   return modStore(name);
 }
 
 export async function setModStore(name: string, value: unknown): Promise<void> {
-  const asked = asOf(name);
-  const answer = await call("PUT /api/local/mods/:name/store", {
+  const asked = ask(name);
+  const set = await call("PUT /api/local/mods/:name/store", {
     params: { name },
     body: { value: value === undefined ? null : value },
   });
-  if (asOf(name) === asked) heard(name, answer.value);
+  answer(name, asked, set.value);
 }
 
 /** Calls `listener` with each value `name`'s store changes to, until what this returns runs. */
