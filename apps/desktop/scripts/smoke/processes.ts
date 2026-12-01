@@ -15,6 +15,8 @@ export interface ProcessRow {
   readonly ppid: number;
   /** Its command line, which tells it from a later process given the same pid. */
   readonly command: string;
+  /** Windows only: when it started, as a FILETIME: past 2^53, but a double keeps the order. */
+  readonly started?: number;
 }
 
 /** Strips PowerShell 7's module path so Windows PowerShell 5.1 doesn't stall loading it (electron-builder#7127). */
@@ -117,11 +119,12 @@ export async function runCommandOutput(
   return stdout;
 }
 
-// Windows PowerShell's own output is UTF-16 unless told otherwise; tabs can't appear in a pid.
+// Windows PowerShell's own output is UTF-16 unless told otherwise; tabs can't appear in a pid. The
+// System Idle Process has no CreationDate.
 const WINDOWS_TABLE =
   "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n" +
   "Get-CimInstance Win32_Process | ForEach-Object { " +
-  '"$($_.ProcessId)`t$($_.ParentProcessId)`t$(if ($_.CommandLine) { $_.CommandLine } else { $_.Name })" }';
+  '"$($_.ProcessId)`t$($_.ParentProcessId)`t$(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() })`t$(if ($_.CommandLine) { $_.CommandLine } else { $_.Name })" }';
 
 function tableCommand(
   platform: NodeJS.Platform,
@@ -141,10 +144,19 @@ function tableCommand(
 export function parseTable(text: string, platform: NodeJS.Platform): ProcessRow[] {
   const rows: ProcessRow[] = [];
   for (const line of text.split(/\r?\n/)) {
-    const match =
-      platform === "win32"
-        ? /^(\d+)\t(\d+)\t(.*)$/.exec(line)
-        : /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (platform === "win32") {
+      const match = /^(\d+)\t(\d+)\t(\d*)\t(.*)$/.exec(line);
+      if (match === null) continue;
+      const [, pid, ppid, started, command] = match;
+      rows.push({
+        pid: Number(pid),
+        ppid: Number(ppid),
+        command: command.trim(),
+        ...(started === "" ? {} : { started: Number(started) }),
+      });
+      continue;
+    }
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (match === null) continue;
     rows.push({ pid: Number(match[1]), ppid: Number(match[2]), command: match[3].trim() });
   }
@@ -182,12 +194,20 @@ function processTableSync(platform: NodeJS.Platform = process.platform): Process
 
 /** Every process under `roots` in `table`, the roots left out, parents before children. */
 export function descendants(table: readonly ProcessRow[], roots: Iterable<number>): ProcessRow[] {
+  const started = new Map(table.map((row) => [row.pid, row.started]));
+  // Windows keeps a dead parent's pid as ParentProcessId and reuses pids (Win32_Process's docs), so
+  // csrss.exe, wininit.exe and winlogon.exe name whatever holds their finished smss.exe's pid now,
+  // and stopping them takes Windows down. A child starts no earlier than its parent.
+  const under = (row: ProcessRow): boolean => {
+    const parent = started.get(row.ppid);
+    return row.started === undefined || (parent !== undefined && parent <= row.started);
+  };
   const inside = new Set(roots);
   const found: ProcessRow[] = [];
   for (let grew = true; grew; ) {
     grew = false;
     for (const row of table) {
-      if (inside.has(row.ppid) && !inside.has(row.pid)) {
+      if (inside.has(row.ppid) && !inside.has(row.pid) && under(row)) {
         inside.add(row.pid);
         found.push(row);
         grew = true;
