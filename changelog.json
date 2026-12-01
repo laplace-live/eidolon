@@ -2,6 +2,25 @@
   "schema": 1,
   "releases": [
     {
+      "date": "2026-12-01T11:52:44.755Z",
+      "versions": {
+        "laplace-eidolon": "0.28.1",
+        "@laplace.live/eidolon": "0.28.1",
+        "laplace-eidolon-desktop": "0.17.1"
+      },
+      "items": [
+        {
+          "kind": "fix",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "She knows Eidolon's own mods, and mod add takes a shared mod's folder"
+        }
+      ]
+    },
+    {
       "date": "2026-12-01T02:15:40.434Z",
       "versions": {
         "laplace-eidolon": "0.28.0",

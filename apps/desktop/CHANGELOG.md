@@ -1,5 +1,11 @@
 # laplace-eidolon-desktop
 
+## 0.17.1
+
+### Patch Changes
+
+- 8129319: She knows Eidolon's own mods, and mod add takes a shared mod's folder
+
 ## 0.17.0
 
 ### Minor Changes
