@@ -416,10 +416,25 @@ describe("a mod with a server.js", () => {
       sha256: hashOf(SOURCE),
       serverSha256: hashOf(SERVER),
     });
-    // Its mods/ holds another name: nothing of it is taken.
-    expect((await mod("add", "clock", share)).err).toBe(
-      `laplace-mod: ${share} holds no main.js or server.js, nor mods/clock/ with them\nNothing was written.\n`,
-    );
+    // A name taken here: its only mod goes in under another.
+    expect((await mod("add", "weather-2", share)).code).toBe(0);
+    expect(readFileSync(join(MODS(), "weather-2", "server.js"), "utf8")).toBe(SERVER);
+  });
+
+  test("add takes the mod a shared folder holds by its name, and names them when there are several", async () => {
+    const share = folder({ "RECIPE.md": "# Two" });
+    for (const name of ["radio", "weather"]) {
+      mkdirSync(join(share, "mods", name), { recursive: true });
+      writeFileSync(join(share, "mods", name, "server.js"), `// ${name}\n${SERVER}`);
+    }
+    expect((await mod("add", "radio", share)).code).toBe(0);
+    expect(readFileSync(join(MODS(), "radio", "server.js"), "utf8")).toBe(`// radio\n${SERVER}`);
+    expect(await mod("add", "clock", share)).toEqual({
+      code: 2,
+      out: "",
+      err: `laplace-mod: ${share} holds radio, weather in mods/: add one by its name, or pass its folder\nNothing was written.\n`,
+    });
+    expect(existsSync(join(MODS(), "clock"))).toBe(false);
   });
 
   test("add refuses a folder with neither file, or a server.js that doesn't parse", async () => {
@@ -427,7 +442,7 @@ describe("a mod with a server.js", () => {
     expect(await mod("add", "weather", empty)).toEqual({
       code: 2,
       out: "",
-      err: `laplace-mod: ${empty} holds no main.js or server.js, nor mods/weather/ with them\nNothing was written.\n`,
+      err: `laplace-mod: ${empty} holds no main.js or server.js, nor a mod in mods/\nNothing was written.\n`,
     });
     const broken = await mod(
       "add",
