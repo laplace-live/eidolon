@@ -58,6 +58,27 @@ const COMMAND_APPROVAL: Readonly<Record<PermissionLevel, string>> = {
   full: "这个聊天里对方给了完全权限，命令不用对方点允许，直接运行。",
 };
 
+/**
+ * What her hint says of the app she and the owner chat in, while the built-in skills that change it
+ * are on: she otherwise takes "an Eidolon mod" for a mod of whatever else the owner names, and
+ * briefs a task to build it there, or to search the disk for something called eidolon. It names
+ * the app as their medium, never as where she is, which her role keeps.
+ */
+function appHint(skills: readonly string[]): string {
+  const mods = skills.includes("ui-mod");
+  const look = skills.includes("customize-ui");
+  if (!mods && !look) return "";
+  return (
+    "你和对方聊天用的这个应用叫 LAPLACE Eidolon（也叫 Eidolon）。" +
+    (mods
+      ? "对方说 Eidolon 的模组（mod），是给这个应用自己加东西：一个页面、主页上的一块、样式，" +
+        "或者用 server.js 每次给你一段话和几个工具；对方要做或要装这种模组，就调用 start_task，" +
+        "goal 里写明是给 Eidolon 这个应用做的，skills 填 ui-mod。"
+      : "") +
+    (look ? "对方要改这个应用的配色或侧边栏，就调用 start_task，skills 填 customize-ui。" : "")
+  );
+}
+
 /** What her hint says of a command's approval, at each level. */
 const HINT_APPROVAL: Readonly<Record<PermissionLevel, string>> = {
   ask: "每条命令运行前都要对方在聊天里的任务卡片上点允许（对方选过始终允许的除外）。",
@@ -121,8 +142,8 @@ function startTaskSchema({
               type: "array",
               items: { type: "string", enum: [...skills] },
               description:
-                "对方点名要你用的技能（skill），照这里的名字填，可以填几个；" +
-                "对方没点名就不填，后台干活时会自己挑合适的",
+                "对方点名要你用的技能（skill），或者提示里说了该填的，照这里的名字填，可以填几个；" +
+                "不然就不填，后台干活时会自己挑合适的",
             },
           }),
     },
@@ -218,7 +239,11 @@ export function startedOf(task: Pick<TaskSnapshot, "id" | "status">): StartTaskS
 }
 
 /** Her persona-prefix line for start_task, naming what her tasks can do. */
-export function assistantPromptHint({ commands, permissions = "ask" }: TaskAbilities): string {
+export function assistantPromptHint({
+  commands,
+  skills = [],
+  permissions = "ask",
+}: TaskAbilities): string {
   const what = commands
     ? "你能直接用这台电脑做事：写代码、做网页、写和改文件、上网查资料，" +
       "还能运行命令和程序（跑测试、装依赖、用 git、删除或移动文件），都是你自己动手。" +
@@ -232,7 +257,8 @@ export function assistantPromptHint({ commands, permissions = "ask" }: TaskAbili
   return (
     `${what}别为这些调用 ${START_TASK}。调用后看返回的 status：running 是已经开始了，说一句交给你了就行；` +
     "awaiting-approval 是还没开始，得对方在聊天里的任务卡片上点了允许才开始，要跟对方说一声。" +
-    "交出去的事别再调用一次，做完了结果会自己回来。"
+    "交出去的事别再调用一次，做完了结果会自己回来。" +
+    appHint(skills)
   );
 }
 
