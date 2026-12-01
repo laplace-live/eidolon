@@ -1,5 +1,15 @@
 # @laplace.live/eidolon-sdk
 
+## 0.7.0
+
+### Minor Changes
+
+- 71f9ef1: Run PSD2Live and WebGPU VRM avatar stages in an OffscreenCanvas worker
+
+### Patch Changes
+
+- 6711d1f: Load VRM avatars about a third faster and halve their CPU per frame
+
 ## 0.6.0
 
 ### Minor Changes
