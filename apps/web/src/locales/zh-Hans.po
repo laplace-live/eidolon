@@ -1805,8 +1805,8 @@ msgid "Coding tasks run on Assistant Mode's model for now"
 msgstr "编程任务暂时使用助手模式的模型"
 
 #: src/features/settings/commands-card.tsx
-msgid "Commands a task runs without asking, each only in its folder and only exactly as written, unless the task has fetched a page, searched the web or called an MCP server; what its own commands download doesn't count. Always in This Folder on a task's card adds one."
-msgstr "任务无需询问就能运行的命令，每条只在它的文件夹里、只按原样生效；任务抓取过网页、搜索过网络或调用过 MCP 服务器后仍会询问，它自己运行的命令下载的内容不算在内。在任务卡片上选择「在这个文件夹里始终允许」就会加到这里。"
+msgid "Commands a task runs without asking, each only in its folder and its shell, and only exactly as written, unless the task has fetched a page, searched the web or called an MCP server; what its own commands download doesn't count. Always in This Folder on a task's card adds one."
+msgstr "任务无需询问就能运行的命令，每条只在它的文件夹里、用它的 shell、只按原样生效；任务抓取过网页、搜索过网络或调用过 MCP 服务器后仍会询问，它自己运行的命令下载的内容不算在内。在任务卡片上选择「在这个文件夹里始终允许」就会加到这里。"
 
 #: src/features/settings/permissions-card.tsx
 msgid "Commands and MCP servers started by Assistant Mode inherit LAPLACE Eidolon's macOS privacy access. Only grant these when a skill or tool uses them."
@@ -3449,8 +3449,8 @@ msgid "It replaces the environment's style by this name, which <0>{replacing}</0
 msgstr "它会替换环境变量 <0>{replacing}</0> 设置的同名风格。"
 
 #: src/features/tasks/cards.tsx
-msgid "It runs in this folder:"
-msgstr "它在这个文件夹里运行："
+msgid "It runs in {shell} in this folder:"
+msgstr "它在这个文件夹里用 {shell} 运行："
 
 #: src/features/settings/mods-card.tsx
 msgid "It runs no mods, whatever is turned on below."
@@ -4643,8 +4643,8 @@ msgid "On"
 msgstr "开"
 
 #: src/components/settings-form/labels.ts
-msgid "On, a task may ask to run commands on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good. Off, no task starts one. On Windows, commands need Git Bash, or Cygwin's or MSYS2's bash on your PATH."
-msgstr "开启后，任务可以请求在这台电脑上运行命令，每条都要你在任务卡片上同意，除非你在它的文件夹里始终允许过这条命令。关闭后，任务不会再开始运行命令。在 Windows 上，运行命令需要 Git Bash，或者 PATH 中有 Cygwin 或 MSYS2 的 bash。"
+msgid "On, a task may ask to run commands on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good. Off, no task starts one. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
+msgstr "开启后，任务可以请求在这台电脑上运行命令，每条都要你在任务卡片上同意，除非你在它的文件夹里始终允许过这条命令。关闭后，任务不会再开始运行命令。在 Windows 上，命令在 PowerShell 里运行；装了 Git Bash，或者 PATH 中有 Cygwin 或 MSYS2 的 bash 时，也能在 bash 里运行。"
 
 #: src/features/settings/mods-card.tsx
 msgid "On, and failed in a window:"
@@ -8211,8 +8211,8 @@ msgid "Waiting for your OK to run {tool} on {server}"
 msgstr "等你同意它运行 {server} 的 {tool}"
 
 #: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to run a command in {folder}"
-msgstr "等你同意它在 {folder} 里运行一条命令"
+msgid "Waiting for your OK to run a {shell} command in {folder}"
+msgstr "等你同意它在 {folder} 里运行一条 {shell} 命令"
 
 #: src/features/tasks/cards.tsx
 msgid "Waiting for your OK to spend more than {spent}"

@@ -99,7 +99,7 @@ function clip(text: string): string {
 
 type Args = Readonly<Record<string, unknown>>;
 
-/** A command by the id its bash call gave it, as the worker refers to it. */
+/** A command by the id its bash or powershell call gave it, as the worker refers to it. */
 const commandRef = (args: Args): string | null =>
   typeof args.id === "number" ? `#${args.id}` : null;
 
@@ -164,9 +164,11 @@ export function toolLabel(name: string, details?: unknown): string {
   return `${match[1]} · ${match[2]}`;
 }
 
-/** A bash call's command id, which its result's details give: the id bash_output reads it by. */
+const COMMAND_TOOLS: ReadonlySet<string> = new Set(["bash", "powershell"]);
+
+/** A command tool's command id, from its result's details: the id bash_output reads it by. */
 function commandIdOf(name: string, details: unknown): number | null {
-  if (name !== "bash" || typeof details !== "object" || details === null) return null;
+  if (!COMMAND_TOOLS.has(name) || typeof details !== "object" || details === null) return null;
   const { id } = details as { readonly id?: unknown };
   return typeof id === "number" ? id : null;
 }

@@ -89,6 +89,8 @@ export type TaskPending = (
       readonly call: string;
       /** As it would run: trimmed, and otherwise as the worker wrote it. */
       readonly command: string;
+      /** The shell it would run in: absent for bash. */
+      readonly shell?: "powershell";
       /** The seconds it may run once started, its time in the background included. */
       readonly timeout: number;
       /** Always in This Folder allows it, but not in a task that has read outside content. */
@@ -200,8 +202,10 @@ export interface TaskSnapshot {
    * trust question was answered `once`.
    */
   readonly trusted?: true;
-  /** The commands the owner refused it, which it may not run again. */
+  /** The bash commands the owner refused it, which it may not run again. */
   readonly bash?: { readonly denied: readonly string[] };
+  /** The PowerShell commands the owner refused it, which it may not run again. */
+  readonly powershell?: { readonly denied: readonly string[] };
   /**
    * The paths the owner refused it: no permission level grants a folder that holds one or lies in
    * one without asking again.
@@ -259,6 +263,7 @@ function isPending(value: unknown): boolean {
       return (
         isString(value.call) &&
         isString(value.command) &&
+        (value.shell === undefined || value.shell === "powershell") &&
         isNumber(value.timeout) &&
         (value.granted === undefined || value.granted === true) &&
         (value.mods === undefined || value.mods === true)
@@ -327,6 +332,8 @@ const isWebAccess = (value: unknown): boolean =>
 const isChat = (value: unknown): boolean =>
   isPlainObject(value) && [value.id, value.persona, value.call].every(isString);
 
+const isDenials = (value: unknown): boolean => isPlainObject(value) && isStrings(value.denied);
+
 const isBackground = (value: unknown): boolean =>
   Array.isArray(value) &&
   value.every(
@@ -376,8 +383,9 @@ function isSnapshot(value: unknown): value is TaskSnapshot {
     (value.profile === undefined || isOneOf(TASK_PROFILES, value.profile)) &&
     (value.skills === undefined || isStrings(value.skills)) &&
     (value.trusted === undefined || value.trusted === true) &&
-    (value.bash === undefined || (isPlainObject(value.bash) && isStrings(value.bash.denied))) &&
-    (value.paths === undefined || (isPlainObject(value.paths) && isStrings(value.paths.denied))) &&
+    (value.bash === undefined || isDenials(value.bash)) &&
+    (value.powershell === undefined || isDenials(value.powershell)) &&
+    (value.paths === undefined || isDenials(value.paths)) &&
     (value.background === undefined || isBackground(value.background)) &&
     (value.external === undefined || value.external === true) &&
     (value.mcp === undefined || isMcp(value.mcp)) &&

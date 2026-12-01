@@ -18,6 +18,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  type BashOperations,
   newTaskId,
   openTaskStore,
   REVIEW_SYSTEM,
@@ -2123,7 +2124,11 @@ describe("commands", () => {
   const pending = (
     id: string,
     command: string,
-    more: { readonly timeout?: number; readonly granted?: true } = {},
+    more: {
+      readonly shell?: "powershell";
+      readonly timeout?: number;
+      readonly granted?: true;
+    } = {},
   ): TaskPending => ({ kind: "command", call: id, command, timeout: 120, ...more });
   /** Commands that move to the background after 0.3 s rather than 10. */
   const quick = () => manager({ bash: { yieldMs: 300, pollMs: 50 } });
@@ -2234,6 +2239,7 @@ describe("commands", () => {
       {
         id: expect.any(String),
         folder: realpathSync(folder),
+        shell: "bash",
         command: "echo hi",
         addedAt: clock,
         task: first.id,
@@ -2270,6 +2276,54 @@ describe("commands", () => {
     expect(toolMessages(minds.for("Deny")[2]).at(-1)).toEqual(["b2", refusal]);
     expect(types(id)).not.toContain("tool-start");
     expect(ended.bash).toEqual({ denied: ["echo nope"] });
+  });
+
+  test("PowerShell's commands ask, are allowed for good and are refused apart from bash's", async () => {
+    settings = { ...settings, folders: [work] };
+    const folder = join(work, "shells");
+    const ran: string[] = [];
+    const powershell: BashOperations = {
+      exec: async (command, _cwd, { onData }) => {
+        ran.push(command);
+        onData(Buffer.from("passed\n"));
+        return { exitCode: 0 };
+      },
+    };
+    minds.script("Shells", [
+      calls([call("p1", "powershell", { command: "npm test" })]),
+      calls([bash("b1", "npm test")]),
+      calls([call("p2", "powershell", { command: "npm test" })]),
+      says("Done."),
+    ]);
+    const tasks = manager({ shells: ["bash", "powershell"], bash: { operations: { powershell } } });
+    await tasks.boot();
+    const { id } = await tasks.start({ goal: "Shells", folder }, ORIGIN);
+    const asked = (await reach(tasks, id, "paused")).pending;
+    expect(asked).toEqual(pending("p1", "npm test", { shell: "powershell" }));
+    expect(tools(minds.for("Shells")[0])).toContain("powershell");
+
+    await tasks.approve(id, { answer: "always", pending: asked });
+    // Its grant allows nothing in bash.
+    expect((await reach(tasks, id, "paused")).pending).toEqual(pending("b1", "npm test"));
+    expect(toolMessages(minds.for("Shells")[1])).toEqual([["p1", "passed\n"]]);
+    expect(await tasks.allowedCommands()).toEqual([
+      {
+        id: expect.any(String),
+        folder: realpathSync(folder),
+        shell: "powershell",
+        command: "npm test",
+        addedAt: clock,
+        task: id,
+      },
+    ]);
+
+    // Nor does bash's Deny refuse it in PowerShell, where its grant runs it unasked.
+    await tasks.approve(id, { answer: "deny" });
+    const ended = await reach(tasks, id, "succeeded");
+    expect(ended.bash).toEqual({ denied: ["npm test"] });
+    expect(ended).not.toHaveProperty("powershell");
+    expect(toolMessages(minds.for("Shells")[3]).at(-1)).toEqual(["p2", "passed\n"]);
+    expect(ran).toEqual(["npm test", "npm test"]);
   });
 
   test("an answer naming another call's command, or another command, is refused", async () => {
@@ -3562,7 +3616,7 @@ describe("permission levels", () => {
     const [first, second] = minds.reviewed;
     expect(first).toContain(JSON.stringify({ kind: "start", folder }));
     expect(second).toContain(
-      JSON.stringify({ kind: "command", command: "printf ok > ok.txt", folder }),
+      JSON.stringify({ kind: "command", shell: "bash", command: "printf ok > ok.txt", folder }),
     );
     expect(second).toContain("The task has read outside content: no.");
     // Three reviews and two worker requests so far, each the task's own.

@@ -1,5 +1,5 @@
 // Settings' Allowed Commands: what Always in This Folder on a task's card granted, each command in
-// its folder, exactly as written, with Remove, after which it asks again.
+// its folder and its shell, exactly as written, with Remove, after which it asks again.
 
 import { useLingui } from "@lingui/react/macro";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,6 +7,7 @@ import { ErrorAlert } from "@/components/error-alert";
 import { FieldSkeletons, SectionCard } from "@/components/section-card";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { shellName } from "@/features/tasks/labels";
 import { CommandText } from "@/features/tasks/parts";
 import { call } from "@/lib/api";
 import { toastError } from "@/lib/feedback";
@@ -36,7 +37,7 @@ export function AllowedCommandsCard() {
   return (
     <SectionCard
       title={t`Allowed Commands`}
-      description={t`Commands a task runs without asking, each only in its folder and only exactly as written, unless the task has fetched a page, searched the web or called an MCP server; what its own commands download doesn't count. Always in This Folder on a task's card adds one.`}
+      description={t`Commands a task runs without asking, each only in its folder and its shell, and only exactly as written, unless the task has fetched a page, searched the web or called an MCP server; what its own commands download doesn't count. Always in This Folder on a task's card adds one.`}
     >
       {commands.isPending ? (
         <FieldSkeletons rows={2} />
@@ -56,8 +57,9 @@ export function AllowedCommandsCard() {
               >
                 <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1.5">
                   <CommandText command={entry.command} className="max-h-32" sized />
+                  {/* Each in its own element: the smoke finds them by their whole text. */}
                   <p className="wrap-anywhere font-mono text-muted-foreground text-xs">
-                    {entry.folder}
+                    <span>{shellName(entry.shell)}</span> · <span>{entry.folder}</span>
                   </p>
                 </div>
                 <Button

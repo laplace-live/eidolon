@@ -190,6 +190,7 @@ jobs:
           node apps/desktop/scripts/test-on-electron.ts packages/assistant/test/shell.test.ts \
             packages/assistant/test/mcp-stdio.test.ts packages/assistant/test/eidolon-command.test.ts \
             packages/assistant/test/path.test.ts packages/assistant/test/bash-windows.test.ts \
+            packages/assistant/test/powershell.test.ts \
             packages/ingest/test/limit.test.ts \
             -t "Windows|its children, when the host exits without closing it"
           node apps/desktop/scripts/test-on-electron.ts apps/cli/test/cli.test.ts -t relayStopMessages

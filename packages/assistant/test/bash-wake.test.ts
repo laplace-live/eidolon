@@ -16,7 +16,7 @@ import {
   type TaskStore,
 } from "@eidolon/engine";
 import { afterAll, describe, expect, test } from "vitest";
-import { createBashTools } from "../src/tools/bash.ts";
+import { createBashKillTool, createBashOutputTool, createBashTool } from "../src/tools/bash.ts";
 import { BashJobs } from "../src/tools/jobs.ts";
 import { bashOffered } from "../src/tools/shell.ts";
 import { openTaskStore } from "../src/transcript.ts";
@@ -92,7 +92,11 @@ function request(
     id: "task-1",
     mind,
     system: "You do the work.",
-    tools: createBashTools(folderGuard(task.folder), jobs),
+    tools: [
+      createBashTool(folderGuard(task.folder), jobs),
+      createBashOutputTool(jobs),
+      createBashKillTool(jobs),
+    ],
     store: more.store ?? openTaskStore(task.dir),
     inbox: { hasSteering: () => false, takeSteering: () => [], takeFollowUps: () => [] },
     meter: {

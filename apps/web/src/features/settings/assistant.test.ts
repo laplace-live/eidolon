@@ -207,7 +207,7 @@ describe("Assistant Folders in the desktop app", () => {
 });
 
 describe("Allowed Commands", () => {
-  test("lists each command whole and escaped, with its folder and Remove", () => {
+  test("lists each command whole and escaped, with its shell, its folder and Remove", () => {
     const commands = [
       {
         id: "0190f5c8-0000-7000-8000-00000000c001",
@@ -215,6 +215,14 @@ describe("Allowed Commands", () => {
         command: "npm test\u202E",
         addedAt: 2,
         task: "0190f5c8-0000-7000-8000-00000000a001",
+      },
+      {
+        id: "0190f5c8-0000-7000-8000-00000000c002",
+        folder: "C:\\Users\\me\\site",
+        shell: "powershell",
+        command: "npm test",
+        addedAt: 3,
+        task: "0190f5c8-0000-7000-8000-00000000a002",
       },
     ];
     const markup = render(createElement(AllowedCommandsCard), [
@@ -224,7 +232,9 @@ describe("Allowed Commands", () => {
     expect(markup).toContain("npm test");
     expect(markup).toContain("\\u{202E}</mark>");
     expect(markup).not.toContain("\u202E");
-    expect(text(markup)).toContain("/Users/me/site Remove");
+    // An entry from before PowerShell names no shell: it is bash's.
+    expect(text(markup)).toContain("bash · /Users/me/site Remove");
+    expect(text(markup)).toContain("PowerShell · C:\\Users\\me\\site Remove");
   });
 
   test("says when there are none, and how one is added", () => {

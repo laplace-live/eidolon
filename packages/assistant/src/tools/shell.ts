@@ -3,9 +3,9 @@
 //
 // Ported from pi-mono packages/coding-agent/src/utils/shell.ts@ac78a60, its Windows parts @cb1205e
 //
-// The shell a task's commands run in, the environment they get, and the kill that takes a command
-// with everything it started. On Windows commands run in Git Bash, as pi's do, and an MCP server
-// gets the same environment.
+// The shells a task's commands run in, the environment they get, and the kill that takes a command
+// with everything it started. On Windows commands run in PowerShell, and in Git Bash where it is
+// found, as pi's do, and an MCP server gets the same environment.
 import { accessSync, constants } from "node:fs";
 import { delimiter, isAbsolute, join, resolve, sep } from "node:path";
 import { killTree, which } from "@eidolon/config";
@@ -17,6 +17,13 @@ export interface ShellConfig {
   readonly args: readonly string[];
 }
 
+/** The shells a task's commands run in, each with its own tool of that name. */
+export const COMMAND_SHELLS = ["bash", "powershell"] as const;
+
+export type CommandShell = (typeof COMMAND_SHELLS)[number];
+
+// access rather than stat: Node's stat rejects the Store build's runnable app-execution aliases
+// (nodejs/node#36790).
 function shellPathExists(path: string): boolean {
   try {
     accessSync(path, constants.F_OK);
@@ -50,11 +57,22 @@ export function windowsBash(path: string, env: NodeJS.ProcessEnv = process.env):
 // Looked up once, as pi does: a Git installed later shows after the app's next start.
 let foundWindowsBash: string | null | undefined;
 
-/** Whether a task may run commands on `platform`: on Windows, only in a bash it finds. */
+/** Whether a task may run commands in bash on `platform`: on Windows, only in a bash it finds. */
 export function bashOffered(platform: NodeJS.Platform = process.platform): boolean {
   if (platform !== "win32") return platform === "darwin" || platform === "linux";
   if (foundWindowsBash === undefined) foundWindowsBash = windowsBash(process.env.PATH ?? "");
   return foundWindowsBash !== null;
+}
+
+/**
+ * The shells a task's commands may run in on `platform`: bash on macOS and Linux; on Windows
+ * PowerShell, after a bash bashOffered finds.
+ */
+export function commandShells(
+  platform: NodeJS.Platform = process.platform,
+): readonly CommandShell[] {
+  if (platform === "win32") return bashOffered(platform) ? ["bash", "powershell"] : ["powershell"];
+  return bashOffered(platform) ? ["bash"] : [];
 }
 
 /**
@@ -74,6 +92,38 @@ export function getShellConfig(path: string): ShellConfig {
   const bash = which("bash", path);
   if (bash !== null) return { shell: bash, args: ["-c"] };
   return { shell: which("sh", path) ?? "/bin/sh", args: ["-c"] };
+}
+
+export const POWERSHELL_ARGS = [
+  "-NoProfile",
+  "-NonInteractive",
+  "-ExecutionPolicy",
+  "Bypass",
+  "-Command",
+] as const;
+
+/**
+ * The PowerShell Windows commands run in, PowerShell 7 first as pi's order has it: pwsh.exe in an
+ * absolute folder of `path`, the PATH a command gets, then in Program Files, else Windows
+ * PowerShell 5.1 by its full path, whether or not it is there. Never `where` or a bare name, which
+ * would find a program in the folder the command starts in.
+ */
+export function getPowerShellConfig(
+  path: string,
+  env: NodeJS.ProcessEnv = process.env,
+): ShellConfig {
+  const pwsh = [
+    ...path
+      .split(delimiter)
+      .filter((folder) => isAbsolute(folder))
+      .map((folder) => join(folder, "pwsh.exe")),
+    ...(env.ProgramFiles ? [join(env.ProgramFiles, "PowerShell", "7", "pwsh.exe")] : []),
+  ].find(shellPathExists);
+  const system = env.SystemRoot ?? "C:\\Windows";
+  return {
+    shell: pwsh ?? join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    args: POWERSHELL_ARGS,
+  };
 }
 
 /**
@@ -101,7 +151,9 @@ const PASSED: ReadonlySet<string> = new Set([
 /**
  * What a Windows program needs of the environment that libuv doesn't add back, in any case, as
  * Windows matches names: npx's cache is under LOCALAPPDATA, Go's os.UserConfigDir reads APPDATA,
- * and cmd.exe finds a .cmd through PATHEXT.
+ * cmd.exe and PowerShell find a .cmd through PATHEXT, and an owner who opted out of PowerShell's
+ * telemetry stays out. PSModulePath stays out: each PowerShell builds its own, and PowerShell 7's,
+ * inherited from a terminal, breaks Windows PowerShell 5.1's built-in modules.
  */
 const PASSED_ON_WINDOWS: ReadonlySet<string> = new Set([
   "SYSTEMROOT",
@@ -131,6 +183,7 @@ const PASSED_ON_WINDOWS: ReadonlySet<string> = new Set([
   "NUMBER_OF_PROCESSORS",
   "PROCESSOR_ARCHITECTURE",
   "OS",
+  "POWERSHELL_TELEMETRY_OPTOUT",
 ]);
 
 /** A command's PATH when none of the server's is left: the system's own, which only root writes. */

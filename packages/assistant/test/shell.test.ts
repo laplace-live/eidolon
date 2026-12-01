@@ -4,15 +4,18 @@
 // Ported from pi-mono packages/coding-agent/test/shell-kill-process-tree.test.ts@ac78a60
 //
 // pi's tree kill, on a stubbed process.kill; then the environment a command gets: the names it keeps
-// and the PATH it runs with, which no folder a task may write can lead.
+// and the PATH it runs with, which no folder a task may write can lead; then the shells it runs in.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, type Mock, test, vi } from "vitest";
 import { createLocalBashOperations } from "../src/tools/bash.ts";
 import {
   bashOffered,
+  commandShells,
+  getPowerShellConfig,
   getShellConfig,
   killProcessTree,
+  POWERSHELL_ARGS,
   shellEnv,
   windowsBash,
 } from "../src/tools/shell.ts";
@@ -145,6 +148,8 @@ describe("shellEnv", () => {
       LocalAppData: "C:\\Users\\t\\AppData\\Local",
       USERPROFILE: "C:\\Users\\t",
       "ProgramFiles(x86)": "C:\\Program Files (x86)",
+      POWERSHELL_TELEMETRY_OPTOUT: "1",
+      PSModulePath: "C:\\Program Files\\PowerShell\\7\\Modules",
       OPENROUTER_API_KEY: "sk-or-secret",
       NODE_OPTIONS: "--require x",
     };
@@ -158,6 +163,7 @@ describe("shellEnv", () => {
       LocalAppData: "C:\\Users\\t\\AppData\\Local",
       USERPROFILE: "C:\\Users\\t",
       "ProgramFiles(x86)": "C:\\Program Files (x86)",
+      POWERSHELL_TELEMETRY_OPTOUT: "1",
       TERM: "dumb",
     });
     // Elsewhere those names are nobody's.
@@ -319,13 +325,59 @@ describe("on Windows, the bash commands run in", () => {
   });
 });
 
+describe("on Windows, the PowerShell commands run in", () => {
+  test("is pwsh.exe in a PATH folder, then in Program Files, else 5.1 by its full path", async () => {
+    const root = await tempFolder();
+    const pwsh = (folder: string): string => {
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "pwsh.exe"), "");
+      return join(folder, "pwsh.exe");
+    };
+    const programFiles = join(root, "Program Files");
+    const installed = pwsh(join(programFiles, "PowerShell", "7"));
+    const onPath = pwsh(join(root, "tools"));
+    pwsh(root);
+    const system = join(root, "Windows");
+    const env = { ProgramFiles: programFiles, SystemRoot: system };
+    const config = (shell: string) => ({ shell, args: [...POWERSHELL_ARGS] });
+    const path = [join(root, "none"), join(root, "tools")].join(delimiter);
+    expect(getPowerShellConfig(path, env)).toEqual(config(onPath));
+    // An empty or relative folder is the one a command starts in, which the task may write.
+    const cwd = process.cwd();
+    process.chdir(root);
+    try {
+      expect(getPowerShellConfig(["", ".", "tools"].join(delimiter), env)).toEqual(
+        config(installed),
+      );
+    } finally {
+      process.chdir(cwd);
+    }
+    expect(getPowerShellConfig("", { SystemRoot: system })).toEqual(
+      config(join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")),
+    );
+  });
+});
+
 describe("bashOffered", () => {
-  test("offers commands on macOS and Linux, and on Windows only with a bash to run them in", () => {
+  test("offers bash on macOS and Linux, and on Windows only where it finds one", () => {
     expect(["darwin", "linux", "freebsd"].map((p) => bashOffered(p as NodeJS.Platform))).toEqual([
       true,
       true,
       false,
     ]);
     expect(bashOffered("win32")).toBe(windowsBash(process.env.PATH ?? "") !== null);
+  });
+});
+
+describe("commandShells", () => {
+  test("is bash on macOS and Linux, and on Windows PowerShell, after a bash it finds", () => {
+    expect(["darwin", "linux", "freebsd"].map((p) => commandShells(p as NodeJS.Platform))).toEqual([
+      ["bash"],
+      ["bash"],
+      [],
+    ]);
+    expect(commandShells("win32")).toEqual(
+      bashOffered("win32") ? ["bash", "powershell"] : ["powershell"],
+    );
   });
 });

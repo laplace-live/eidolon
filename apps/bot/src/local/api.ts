@@ -1806,6 +1806,8 @@ export type TaskPending = (
        * invisible characters a page shows escaped.
        */
       readonly command: string;
+      /** The shell it would run in, on Windows: absent for bash. */
+      readonly shell?: "powershell";
       /** The seconds it may run once started, its time in the background included. */
       readonly timeout: number;
       /**
@@ -1978,8 +1980,10 @@ export interface TaskSnapshot {
    * Access, or its trust question was answered `once`.
    */
   readonly trusted?: true;
-  /** The commands the owner refused it on its card: it may not run them again. */
+  /** The bash commands the owner refused it on its card: it may not run them again. */
   readonly bash?: { readonly denied: readonly string[] };
+  /** The PowerShell commands the owner refused it on its card: it may not run them again. */
+  readonly powershell?: { readonly denied: readonly string[] };
   /**
    * The paths the owner refused it on its card: no permission level grants a folder that holds one
    * or lies in one without asking again.
@@ -2132,15 +2136,20 @@ export interface TaskContinueRequest {
   readonly spendPauseUsd?: number;
 }
 
+/** The shells a task's commands run in: bash, and PowerShell on Windows. */
+export type CommandShell = "bash" | "powershell";
+
 /**
  * A command the owner allowed for good from a task's card: every task in `folder` runs exactly
- * this command there without asking, until one has read outside content.
+ * this command there in its shell without asking, until one has read outside content.
  */
 export interface AllowedCommand {
   /** A UUIDv7. */
   readonly id: string;
   /** Absolute, as the folder lies on disk: no subfolder is allowed with it. */
   readonly folder: string;
+  /** Absent on older entries, which are bash's: a grant in one shell allows nothing in another. */
+  readonly shell?: CommandShell;
   /** Exactly as it runs: a command that differs by a character asks. */
   readonly command: string;
   /** ms since the epoch. */

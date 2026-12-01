@@ -29,6 +29,7 @@ const ACTIONS: Readonly<Record<string, string>> = {
   find: "找文件",
   grep: "在文件里搜",
   bash: "运行命令",
+  powershell: "运行命令",
   bash_output: "看命令的输出",
   bash_kill: "停掉命令",
   web_fetch: "上网看网页",
