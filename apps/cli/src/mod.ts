@@ -4,7 +4,7 @@
 // each pinned to the commit it came from. Her task's command that changes a mod always waits for
 // the owner's OK on its card.
 import { spawnSync } from "node:child_process";
-import { readFileSync, type Stats, statSync } from "node:fs";
+import { existsSync, readFileSync, type Stats, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { errorText, jsRuntime } from "@eidolon/config";
 import {
@@ -263,10 +263,18 @@ function readSources(path: string, problems: string[]): Sources | null {
   const files = { [MOD_MAIN]: null, [MOD_SERVER]: null } as Record<ModFile, string | null>;
   for (const file of [MOD_MAIN, MOD_SERVER] as const) {
     const inside = join(path, file);
+    // Only a file that isn't there is a half the folder lacks, which adding it removes.
+    let found: Stats;
     try {
-      if (!statSync(resolve(inside)).isFile()) continue;
-    } catch {
-      continue;
+      found = statSync(resolve(inside));
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "ENOENT") continue;
+      problems.push(`${inside} can't be read: ${errorText(error)}`);
+      return null;
+    }
+    if (!found.isFile()) {
+      problems.push(`${inside} is not a file`);
+      return null;
     }
     files[file] = readSource(inside, problems);
     if (files[file] === null) return null;
@@ -319,12 +327,14 @@ function add(
   if (before === null) return 1;
   const folder = join(modsDir(run.dir), name);
   const paths: string[] = [];
+  const removed: string[] = [];
   for (const each of [MOD_MAIN, MOD_SERVER] as const) {
     const source = sources.files[each];
     if (source !== null) {
       writeModSource(name, source, run.dir, each);
       paths.push(join(folder, each));
     } else if (sources.folder) {
+      if (existsSync(join(folder, each))) removed.push(join(folder, each));
       removeModFile(name, each, run.dir);
     }
   }
@@ -343,14 +353,16 @@ function add(
   const replaced = existing !== undefined;
   const on = isOn(run, name);
   if (run.json) {
-    run.out(JSON.stringify({ path, paths, replaced, on, origin: now.origin }, null, 2));
+    run.out(JSON.stringify({ path, paths, removed, replaced, on, origin: now.origin }, null, 2));
   } else {
-    const runs = sources.files[MOD_SERVER] === null ? "the app's open windows run it" : "it runs";
+    // The mod as it stands now: a lone main.js leaves a server.js it had running too.
+    const runs = now.server === null ? "the app's open windows run it" : "it runs";
     run.out(
       `${replaced ? "Replaced" : "Wrote"} ${paths.join(" and ")}${on ? `: ${runs} now.` : "."}`,
     );
+    for (const gone of removed) run.out(`Removed ${gone}, which the folder doesn't have.`);
     if (now.origin !== null) run.out(fromText(now.origin));
-    const where = sources.files[MOD_SERVER] === null ? " in the app's open windows" : "";
+    const where = now.server === null ? " in the app's open windows" : "";
     if (!on) run.out(`\`eidolon mod on ${name}\` runs it${where}.`);
   }
   return 0;

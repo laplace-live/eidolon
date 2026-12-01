@@ -234,11 +234,14 @@ process.on("message", (message) => {
   } else if (message.t === "store" && message.seq > seq) {
     seq = message.seq;
     store = message.value ?? undefined;
+    // A listener's throw, or an async one's rejection, is the mod's to hear, not a crash.
+    const threw = (error) => console.error("A store listener threw:", describe(error));
     for (const listener of [...listeners]) {
       try {
-        listener(structuredClone(store));
+        const result = listener(structuredClone(store));
+        if (typeof result?.then === "function") result.then(undefined, threw);
       } catch (error) {
-        console.error("A store listener threw:", describe(error));
+        threw(error);
       }
     }
   } else if (message.t === "ack" && message.seq > seq) {

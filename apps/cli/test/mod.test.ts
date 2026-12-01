@@ -374,15 +374,32 @@ describe("a mod with a server.js", () => {
     );
     // A folder of server.js alone: main.js goes, with what went wrong with each.
     const alone = await mod("add", "weather", folder({ "server.js": SERVER }));
-    expect(alone.out).toBe(`Replaced ${join(MODS(), "weather", "server.js")}: it runs now.\n`);
+    expect(alone.out).toBe(
+      `Replaced ${join(MODS(), "weather", "server.js")}: it runs now.\n` +
+        `Removed ${MAIN("weather")}, which the folder doesn't have.\n`,
+    );
     expect(existsSync(MAIN("weather"))).toBe(false);
     expect(existsSync(join(MODS(), "weather", "main.error"))).toBe(false);
     expect(existsSync(join(MODS(), "weather", "server.error"))).toBe(false);
     expect((await mod("list")).out).toContain(
       `weather  on   server.js ${Buffer.byteLength(SERVER)} B\n`,
     );
-    // A file still means main.js, which leaves server.js be.
-    await mod("add", "weather", file(SOURCE));
+    // A file still means main.js, which leaves server.js be, and running.
+    expect((await mod("add", "weather", file(SOURCE))).out).toBe(
+      `Replaced ${MAIN("weather")}: it runs now.\n`,
+    );
+    expect(readFileSync(join(MODS(), "weather", "server.js"), "utf8")).toBe(SERVER);
+  });
+
+  test("add refuses a folder whose half isn't a file, and changes nothing", async () => {
+    await mod("add", "weather", folder({ "main.js": SOURCE, "server.js": SERVER }));
+    const odd = folder({ "main.js": SOURCE });
+    mkdirSync(join(odd, "server.js"));
+    expect(await mod("add", "weather", odd)).toEqual({
+      code: 2,
+      out: "",
+      err: `laplace-mod: ${join(odd, "server.js")} is not a file\nNothing was written.\n`,
+    });
     expect(readFileSync(join(MODS(), "weather", "server.js"), "utf8")).toBe(SERVER);
   });
 

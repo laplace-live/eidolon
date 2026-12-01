@@ -483,15 +483,15 @@ enum, so every task offers `skill`. Production never loads them: it has no assis
   section on Home, more CSS; and, when the brief needs her side, a `server.js` the local server
   runs, which gives her text at each turn and tools ([web-app.md](web-app.md#her-side-serverjs)).
   It writes the files in the task's folder against the API the skill lists, installs them with
-  one `eidolon mod add <name> ./main.js --on` (a folder for both), which asks the owner at every
-  permission level and refuses a file that doesn't parse, then runs `eidolon mod` again for what
-  a window or the server found wrong with it. It reports what the mod adds, what it tells her and
-  the tools it gives her, that it runs with the app's power, and how to turn it off. Given a link
-  to a mod someone shared, it clones the repository, runs nothing from it, reads the recipe,
-  main.js and server.js, and tells the owner what it calls before
-  adding it with `--from` at the commit it read; asked to share one, it copies it out with
-  `eidolon mod show`, writes its `RECIPE.md`, and publishes only when the owner asks. Without
-  `bash` it stops.
+  one `eidolon mod add <name> ./main.js --on`, or `eidolon mod add <name> ./<folder> --on` for
+  both, which asks the owner at every permission level and refuses a file that doesn't parse,
+  then runs `eidolon mod` again for what a window or the server found wrong with it. It reports
+  what the mod adds, what it tells her and the tools it gives her, that it runs with the app's
+  power, and how to turn it off. Given a link to a mod someone shared, it clones the repository,
+  runs nothing from it, reads the recipe, main.js and server.js, and tells the owner what it
+  calls before adding it with `--from` at the commit it read; asked to share one, it copies it
+  out with `eidolon mod show`, writes its `RECIPE.md`, and publishes only when the owner asks.
+  Without `bash` it stops.
 
 ### MCP servers
 

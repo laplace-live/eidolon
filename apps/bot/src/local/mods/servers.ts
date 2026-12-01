@@ -4,6 +4,7 @@
 // goes wrong with one lands in its server.error.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import {
   errorText,
@@ -58,6 +59,8 @@ const SAVE_MS = 250;
 const MAX_LOG_LINES = 120;
 /** What stderr's tail keeps for server.error when a child exits without saying why. */
 const STDERR_TAIL_CHARS = 1_000;
+/** How long an exit waits for the rest of the child's stderr. */
+const STDERR_DRAIN_MS = 500;
 const MAX_TOOL_DESCRIPTION_CHARS = 2_000;
 const MAX_TOOLS = 32;
 const MAX_ACTIONS = 64;
@@ -227,6 +230,13 @@ export class ModServers {
    */
   sync(mods: readonly ModListed[]): void {
     if (this.#stopped) return;
+    // A folder that went takes its store along: a mod added again under its name starts anew.
+    for (const name of [...this.#stores.keys()]) {
+      if (this.#exists(name)) continue;
+      this.#stores.delete(name);
+      clearTimeout(this.#saves.get(name));
+      this.#saves.delete(name);
+    }
     const wanted = mods.filter(
       (mod) => mod.on && mod.server !== null && mod.server.hash !== null && isModName(mod.name),
     );
@@ -531,7 +541,7 @@ export class ModServers {
       return;
     }
     run.child = child;
-    void this.#readStderr(run, child);
+    const drained = this.#readStderr(run, child);
     const store = this.#store(run.name);
     child.send({ t: "init", store: store.value, seq: store.seq });
     run.setupTimer = setTimeout(() => {
@@ -543,7 +553,11 @@ export class ModServers {
       };
       void terminate(child, KILL_MS);
     }, SETUP_MS);
-    void child.exited.then((code) => this.#exited(run, child, code));
+    void child.exited.then(async (code) => {
+      // What it wrote as it died can still be in the pipe after its exit.
+      await Promise.race([drained, delay(STDERR_DRAIN_MS, undefined, { ref: false })]);
+      this.#exited(run, child, code);
+    });
   }
 
   async #readStderr(run: Run, child: Subprocess): Promise<void> {
@@ -556,7 +570,7 @@ export class ModServers {
         run.stderr = (run.stderr + text).slice(-STDERR_TAIL_CHARS);
         const lines = (partial + text).split("\n");
         partial = lines.pop() ?? "";
-        // A child that writes no newline gets its text logged in pieces, never held whole.
+        // A child that writes no newline gets its text logged as it comes, never held.
         if (partial.length > STDERR_TAIL_CHARS) {
           lines.push(partial);
           partial = "";
@@ -594,6 +608,13 @@ export class ModServers {
       }
       case "store": {
         const base = typeof message.base === "number" ? message.base : 0;
+        const current = this.#store(run.name);
+        // A page set it since this child last heard: the child wrote over a value that is gone,
+        // so the page's stands, and the child takes it as its subscribers hear it.
+        if (base < current.foreign) {
+          child.send({ t: "store", value: current.value, seq: current.seq });
+          return;
+        }
         let store: Store;
         try {
           store = this.#set(run.name, message.value);
@@ -601,9 +622,7 @@ export class ModServers {
           this.#log(run, "error", `Its store wasn't set: ${errorText(error)}`);
           return;
         }
-        // A page set it since this child last heard: the child takes the value that stands.
-        if (base < store.foreign) child.send({ t: "store", value: store.value, seq: store.seq });
-        else child.send({ t: "ack", seq: store.seq });
+        child.send({ t: "ack", seq: store.seq });
         return;
       }
       case "reply": {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { UiMod } from "./api";
+import { bumpHostMutationEpoch, type UiMod } from "./api";
 import {
   describeError,
   modsView,
@@ -392,6 +392,63 @@ describe("a mod's store and server.js", () => {
     syncMods([], null, true);
     await vi.waitFor(() => expect(() => line({ count: 4 })).toThrow());
     expect(heard).toEqual([{ count: 2 }, { count: 3 }]);
+    delete (globalThis as { counterApp?: unknown }).counterApp;
+  });
+
+  test("drops an answer older than a value it heard, and follows another host's stores after a switch", async () => {
+    const lives: ReadableStreamDefaultController<Uint8Array>[] = [];
+    let answer: ((response: Response) => void) | null = null;
+    const fetched = vi.mocked(globalThis.fetch);
+    const fallback = fetched.getMockImplementation();
+    fetched.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/local/mods/counter/store") {
+        return new Promise<Response>((resolve) => {
+          answer = resolve;
+        });
+      }
+      if (url === "/api/local/mods/live") {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            lives.push(controller);
+          },
+        });
+        return new Response(body, { headers: { "content-type": "application/x-ndjson" } });
+      }
+      return (fallback as typeof fetch)(input, init);
+    });
+    sources.counter = "export default function setup(app) { globalThis.counterApp = app; }";
+    syncMods([mod("counter", "c".repeat(64))], null, true);
+    await settle();
+    const app = (globalThis as { counterApp?: unknown }).counterApp as {
+      store: {
+        get(): unknown;
+        load(): Promise<unknown>;
+        subscribe(listener: (value: unknown) => void): () => void;
+      };
+    };
+    const heard: unknown[] = [];
+    app.store.subscribe((value) => heard.push(value));
+    await vi.waitFor(() => expect(lives).toHaveLength(1));
+    const loading = app.store.load();
+    await vi.waitFor(() => expect(answer).not.toBeNull());
+    (lives[0] as ReadableStreamDefaultController<Uint8Array>).enqueue(
+      new TextEncoder().encode(`${JSON.stringify({ name: "counter", value: { count: 2 } })}\n`),
+    );
+    await vi.waitFor(() => expect(heard).toEqual([{ count: 2 }]));
+    // The load was asked before the stream said 2: its 1 is older.
+    (answer as unknown as (response: Response) => void)(Response.json({ value: { count: 1 } }));
+    expect(await loading).toEqual({ count: 2 });
+    expect(app.store.get()).toEqual({ count: 2 });
+
+    bumpHostMutationEpoch();
+    expect(app.store.get()).toBeUndefined();
+    expect(heard).toEqual([{ count: 2 }, undefined]);
+    await vi.waitFor(() => expect(lives).toHaveLength(2));
+    (lives[1] as ReadableStreamDefaultController<Uint8Array>).enqueue(
+      new TextEncoder().encode(`${JSON.stringify({ name: "counter", value: { count: 9 } })}\n`),
+    );
+    await vi.waitFor(() => expect(app.store.get()).toEqual({ count: 9 }));
     delete (globalThis as { counterApp?: unknown }).counterApp;
   });
 });
