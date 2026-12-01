@@ -1,4 +1,5 @@
 import { createBashKillTool, createBashOutputTool, createBashTool } from "./tools/bash.ts";
+import { createCodemodeTool } from "./tools/codemode.ts";
 import { createEditTool } from "./tools/edit.ts";
 import { createFindTool } from "./tools/find.ts";
 import { createGrepTool } from "./tools/grep.ts";
@@ -22,12 +23,16 @@ export interface TaskToolsOptions {
   readonly bash?: BashJobs;
   /** The shells whose tools it gets: commandShells(), unless a test offers others. */
   readonly shells?: readonly CommandShell[];
+  /** Its MCP servers' tools, after the built-ins, which keep their place in the prompt cache. */
+  readonly mcp?: readonly AssistantTool[];
+  /** Whether it gets codemode: last, as its description lists the tools before it. */
+  readonly codemode?: boolean;
 }
 
 /** A task's tools, in the order its prompt lists them: each file tool inside what `guard` allows. */
 export function createTaskTools(guard: PathGuard, options: TaskToolsOptions = {}): AssistantTool[] {
-  const { web, search, bash, shells = commandShells() } = options;
-  return [
+  const { web, search, bash, shells = commandShells(), mcp = [], codemode = false } = options;
+  const tools = [
     createReadTool(guard),
     createWriteTool(guard),
     createEditTool(guard),
@@ -45,5 +50,7 @@ export function createTaskTools(guard: PathGuard, options: TaskToolsOptions = {}
     ...(web === undefined ? [] : [createWebFetchTool({ web })]),
     ...(web === undefined || search === undefined ? [] : [createWebSearchTool({ search })]),
     createTodoTool(),
+    ...mcp,
   ];
+  return codemode ? [...tools, createCodemodeTool(guard, tools)] : tools;
 }

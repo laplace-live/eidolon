@@ -406,6 +406,18 @@ describe("TaskWatch", () => {
         }),
       ],
       [
+        "script",
+        asking({
+          kind: "script",
+          call: "call-4",
+          key: "k",
+          head: "await tools.ls({});",
+          chars: 19,
+          lines: 1,
+          timeout: 120,
+        }),
+      ],
+      [
         "trust",
         {
           status: "paused",

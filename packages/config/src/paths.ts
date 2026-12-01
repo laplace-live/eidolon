@@ -34,6 +34,14 @@ export function cliEntry(): string {
   return shippedPath("dist/cli.js", "apps/cli/src/main.ts");
 }
 
+/**
+ * What a task's codemode scripts run in, which Node starts directly: bundled in the package, as
+ * Node strips no types under node_modules.
+ */
+export function codemodeBootstrap(): string {
+  return shippedPath("dist/codemode.js", "packages/assistant/src/codemode/bootstrap.ts");
+}
+
 /** The Agent Skills that ship with Eidolon, which every task may load. */
 export function builtinSkillsDir(): string {
   return shippedPath("skills", "packages/assistant/skills");

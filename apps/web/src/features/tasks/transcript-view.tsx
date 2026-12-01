@@ -1,5 +1,6 @@
 // A task's steps, as its card's Show Steps lays them out: its words, each tool call as a row whose
-// result folds out, and the lines it was told, following the newest while it runs.
+// result folds out, a script's with its code and its own calls, and the lines it was told,
+// following the newest while it runs.
 
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -14,16 +15,24 @@ import {
   type LucideIcon,
   TerminalIcon,
 } from "lucide-react";
-import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
+import { memo, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
-import { formatClock, formatCompact } from "@/lib/format";
+import { cached, formatClock, formatCompact } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useLang } from "@/locales/i18n";
+import { type Lang, useLang } from "@/locales/i18n";
 import { PAUSE_REASONS, TOOL_STATE_TEXT } from "./labels";
 import { type Block, type Inline, parseMarkdown } from "./markdown";
-import { Escaped } from "./parts";
-import { type ToolRow, type ToolState, type TranscriptRow, toolState } from "./transcript";
+import { Escaped, keyed } from "./parts";
+import {
+  type NestedCall,
+  scriptCodeOf,
+  type ToolRow,
+  type ToolState,
+  type TranscriptRow,
+  toolState,
+} from "./transcript";
 
 function InlineText({ parts }: { readonly parts: readonly Inline[] }) {
   return parts.map((part) => {
@@ -151,6 +160,89 @@ function Diff({ diff }: { readonly diff: string }) {
   );
 }
 
+/** A script's code, behind Show Code. */
+function CodeFold({ code }: { readonly code: string }) {
+  const { t } = useLingui();
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-1.5">
+      <CollapsibleTrigger asChild>
+        <Button variant="link" size="xs" className="h-auto self-start p-0">
+          {open ? t`Hide Code` : t`Show Code`}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/40 px-3 py-2 font-mono text-xs leading-relaxed">
+          <Escaped text={code} />
+        </pre>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** How many of a script's calls its row lists; "and N more" counts the rest. */
+const CALLS_SHOWN = 50;
+
+/** A call's time: milliseconds under a second, else seconds to a tenth. */
+function callTime(ms: number, lang: Lang): string {
+  const seconds = ms >= 1000;
+  const format = cached(
+    `call-time:${lang}:${seconds}`,
+    () =>
+      new Intl.NumberFormat(lang, {
+        style: "unit",
+        unit: seconds ? "second" : "millisecond",
+        unitDisplay: "short",
+        maximumFractionDigits: seconds ? 1 : 0,
+      }),
+  );
+  return format.format(seconds ? ms / 1000 : ms);
+}
+
+/** A script's calls to the task's tools, in the order made, each with how it went and its time. */
+function NestedCalls({
+  calls,
+  more,
+}: {
+  readonly calls: readonly NestedCall[];
+  readonly more: number;
+}) {
+  const { t } = useLingui();
+  const lang = useLang();
+  const shown = calls.slice(0, CALLS_SHOWN);
+  const rest = calls.length - shown.length + more;
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-muted-foreground text-xs">{t`It called these tools:`}</p>
+      <ol className="flex flex-col gap-0.5">
+        {keyed(shown, (call) => call.tool).map(({ item, key }) => {
+          const state = item.ok ? "done" : "error";
+          const Icon = STATE_ICONS[state];
+          return (
+            <li
+              key={key}
+              className="flex min-w-0 items-center gap-2 text-xs"
+              data-script-call={item.tool}
+            >
+              <Icon aria-hidden className={cn("size-3.5 shrink-0", STATE_CLASS[state])} />
+              <span className="sr-only">{t(TOOL_STATE_TEXT[state])}: </span>
+              <span className="min-w-0 truncate font-mono" title={item.tool}>
+                {item.label}
+              </span>
+              <span className="shrink-0 text-muted-foreground tabular-nums">
+                {callTime(item.ms, lang)}
+              </span>
+            </li>
+          );
+        })}
+        {rest > 0 && (
+          <li className="text-muted-foreground text-xs">{t`and ${ph({ count: rest })} more`}</li>
+        )}
+      </ol>
+    </div>
+  );
+}
+
 const ToolCall = memo(function ToolCall({
   row,
   running,
@@ -162,7 +254,9 @@ const ToolCall = memo(function ToolCall({
   const state = toolState(row, running);
   const Icon = STATE_ICONS[state];
   const { result } = row;
-  const opens = result !== null || row.unparsed !== null;
+  const code = scriptCodeOf(row);
+  // A script's code shows while it waits or runs too, as its head can't show it.
+  const opens = result !== null || row.unparsed !== null || code !== null;
   return (
     <Collapsible
       className={cn(
@@ -192,6 +286,10 @@ const ToolCall = memo(function ToolCall({
       <CollapsibleContent className="flex flex-col gap-2 border-t px-3 py-2.5">
         {row.unparsed !== null && (
           <p className="text-muted-foreground text-xs">{t`Its arguments couldn't be read, so it never ran.`}</p>
+        )}
+        {code !== null && <CodeFold code={code} />}
+        {result?.calls && result.calls.length + result.more > 0 && (
+          <NestedCalls calls={result.calls} more={result.more} />
         )}
         {result?.diff && <Diff diff={result.diff} />}
         {result && (

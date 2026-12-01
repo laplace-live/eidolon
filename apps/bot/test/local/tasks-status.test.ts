@@ -121,6 +121,22 @@ describe("the block", () => {
       [
         {
           status: "paused",
+          pending: {
+            kind: "script",
+            call: "s1",
+            key: "0123456789abcdef0123456789abcdef",
+            head: "return 1;",
+            chars: 9,
+            lines: 1,
+            timeout: 120,
+          },
+          pause: { reason: "approval", detail: "run a script" },
+        },
+        "停着，任务卡片在问对方能不能运行一段脚本，对方答了才接着做",
+      ],
+      [
+        {
+          status: "paused",
           pending: { kind: "trust", folder: "/Users/me/site", skills: 2 },
           pause: { reason: "approval", detail: "trust its folder's own skills" },
         },
@@ -189,6 +205,7 @@ describe("the block", () => {
       web_fetch: "上网看网页",
       web_search: "上网搜索",
       todo: "排计划",
+      codemode: "跑脚本",
     };
     for (const [tool, action] of Object.entries(actions)) {
       expect(only({ step: { tool, head: "x" } })).toContain(`：正在做，刚才在${action}。`);
@@ -366,6 +383,20 @@ describe("the block", () => {
         },
         pause: { reason: "approval", detail: `run ${S}_tool on the MCP server ${S}-server` },
         mcp: { denied: [], failed: [{ server: `${S}-down`, error: `${S} failed` }] },
+      },
+      {
+        status: "paused",
+        pending: {
+          kind: "script",
+          call: "s1",
+          key: "0123456789abcdef0123456789abcdef",
+          head: `console.log("${S}");`,
+          chars: 24,
+          lines: 1,
+          timeout: 120,
+          mods: true,
+        },
+        pause: { reason: "approval", detail: "run a script" },
       },
       {
         status: "paused",

@@ -3,7 +3,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { webFetchHost } from "@eidolon/assistant";
+import { scriptHead, webFetchHost } from "@eidolon/assistant";
 import { toolCallMessages } from "@eidolon/chat";
 import type { PersonaParts } from "@eidolon/engine";
 import { afterEach, describe, expect, test } from "vitest";
@@ -480,6 +480,22 @@ describe("check_task", () => {
       [
         {
           status: "paused",
+          pending: {
+            kind: "script",
+            call: "s1",
+            key: "0123456789abcdef0123456789abcdef",
+            head: 'console.log(await tools.ls({ path: "." }));',
+            chars: 43,
+            lines: 1,
+            timeout: 120,
+          },
+          pause: { reason: "approval", detail: "run a script" },
+        },
+        { asks: "script", code: 'console.log(await tools.ls({ path: "." }));' },
+      ],
+      [
+        {
+          status: "paused",
           pending: { kind: "trust", folder: "/Users/me/site", skills: 2 },
           pause: { reason: "approval", detail: "trust its folder's own skills" },
         },
@@ -569,7 +585,7 @@ describe("check_task", () => {
     expect(short.morePlan).toBe(3);
   });
 
-  test("stays under 2,000 characters whatever the card asks: a long host, command or tool, or a path of escapes", async () => {
+  test("stays under 2,000 characters whatever the card asks: a long host, command, tool or script, or a path of escapes", async () => {
     const host = `${"a".repeat(2990)}.com`;
     // A host the gate would pause a web_fetch on, whole.
     expect(webFetchHost({ url: `https://${host}/` })).toBe(host);
@@ -578,6 +594,8 @@ describe("check_task", () => {
     const command = `echo ${"好".repeat(4093)}`;
     // A server names its tools as it likes.
     const tool = "工".repeat(3000);
+    // A script's card shows its first 4,000 characters.
+    const code = 'console.log(await tools.read({ path: "notes.txt" }));\n'.repeat(100);
     const cases: Partial<TaskSnapshot>[] = [
       {
         status: "paused",
@@ -610,6 +628,18 @@ describe("check_task", () => {
         pause: { reason: "approval", detail: `read access to ${escaped}` },
         step: { tool: "read", head: `${escaped.slice(0, 120)}…` },
       },
+      {
+        status: "paused",
+        pending: {
+          kind: "script",
+          call: "s1",
+          key: "0123456789abcdef0123456789abcdef",
+          ...scriptHead(code),
+          timeout: 120,
+        },
+        pause: { reason: "approval", detail: "run a script" },
+        step: { tool: "codemode", head: `${code.slice(0, 120)}…` },
+      },
     ];
     for (const overrides of cases) {
       fake = new FakeTasks();
@@ -640,6 +670,12 @@ describe("check_task", () => {
     has(task(cases[0]));
     expect(await call("check_task")).toMatchObject({
       card: { asks: "tool", server: `${"s".repeat(300)}…`, tool: `${"工".repeat(300)}…` },
+    });
+    fake = new FakeTasks();
+    made = 0;
+    has(task(cases[4]));
+    expect(await call("check_task")).toMatchObject({
+      card: { asks: "script", code: `${code.slice(0, 300)}…` },
     });
   });
 });

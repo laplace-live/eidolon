@@ -55,6 +55,15 @@ const mcp: TaskPending = {
   args: [{ name: "title", head: "Bug", chars: 3, lines: 1 }],
 };
 const trust: TaskPending = { kind: "trust", folder: "/Volumes/work/todo", skills: 2 };
+const script: TaskPending = {
+  kind: "script",
+  call: "c11",
+  key: "fedcba9876543210fedcba9876543210",
+  head: 'const notes = await tools.read({ path: "notes.txt" });',
+  chars: 54,
+  lines: 1,
+  timeout: 120,
+};
 
 /** A snapshot with what a test names, the rest as a fresh task's. */
 function task(id: string, status: TaskStatus, more: Partial<TaskSnapshot> = {}): TaskSnapshot {
@@ -147,6 +156,13 @@ describe("waiting on the owner", () => {
     });
     expect(at(mcp)).toEqual({ kind: "mcp", server: "github", tool: "create_issue" });
     expect(waitingFor(task("1", "running", { pending: command }))).toBeNull();
+  });
+
+  test("a script waits on its OK to run in the task's folder, its code kept for the box", () => {
+    const asking = task("1", "paused", { pending: script });
+    expect(needsAnswer(asking)).toBe(true);
+    expect(pauseKind(asking)).toBeNull();
+    expect(waitingFor(asking)).toEqual({ kind: "script", folder: "/Users/me/todo" });
   });
 
   test("a trust question waits on its answer, for the folder as it lay on disk, not on Continue", () => {

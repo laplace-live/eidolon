@@ -80,6 +80,20 @@ describe("reviewPrompt", () => {
     expect(reviewable({ kind: "command", shell: "bash", command, folder: "/x" })).toBe(true);
   });
 
+  test("a script is shown whole, and past 8,000 characters as JSON it isn't reviewed", () => {
+    const code =
+      'const found = await tools.grep({ pattern: "TODO" });\nreturn found.split("\\n").length;';
+    const action = { kind: "script", code, folder: "/tmp/todo" } as const;
+    const lines = reviewPrompt({ brief: BRIEF, external: false, action }).split("\n");
+    expect(lines.at(-3)).toMatch(/^script: a JavaScript program run with Node in `folder`/);
+    expect(lines.at(-2)).toBe("The action:");
+    expect(JSON.parse(lines.at(-1) as string)).toEqual(action);
+    expect(reviewable(action)).toBe(true);
+    expect(reviewable({ ...action, code: "y".repeat(7998) })).toBe(true);
+    expect(reviewable({ ...action, code: "y".repeat(7999) })).toBe(false);
+    expect(reviewable({ ...action, code: "\n".repeat(4000) })).toBe(false);
+  });
+
   test("the system prompt names every risk a verdict may give", () => {
     for (const risk of REVIEW_RISKS) expect(REVIEW_SYSTEM).toContain(`\n- ${risk}: `);
   });

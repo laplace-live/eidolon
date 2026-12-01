@@ -1,9 +1,17 @@
 // runTask beyond pi's loop: a transcript it resumes from, steering that skips a sequential batch,
-// spend, stall and approval pauses, retries, and an outcome the runtime decides.
+// spend, stall and approval pauses, a tool's nested calls, retries, and an outcome the runtime
+// decides.
 import { setTimeout as delay } from "node:timers/promises";
 import { httpError, ProviderHttpError, type UsageRecord, usageRecord } from "@eidolon/providers";
 import { describe, expect, test } from "vitest";
-import { completeText, runTask, type TaskEntry, type TaskEvent } from "../src/task.ts";
+import {
+  completeText,
+  NESTED_NEEDS_OWNER,
+  runTask,
+  type TaskEntry,
+  type TaskEvent,
+  type TaskNestedResult,
+} from "../src/task.ts";
 import {
   anthropicMind,
   BRIEF,
@@ -723,6 +731,151 @@ describe("runTask's pauses", () => {
     );
     expect((await drain(request)).outcome).toEqual({ status: "cancelled" });
     expect(request.store.types().at(-1)).toBe("end");
+  });
+});
+
+describe("runTask's nested calls", () => {
+  /** A tool making `made`'s calls through its context one by one, keeping what each came to. */
+  function scripting(
+    made: readonly (readonly [string, Record<string, unknown>])[],
+    got: TaskNestedResult[],
+  ) {
+    return tool("script", async (_args, context) => {
+      for (const [name, args] of made) got.push(await context.call!(name, args));
+      return result("script ran");
+    });
+  }
+
+  test("a tool's call runs another tool as the worker's own would: validated, gated as nested `c1:1`, heard by afterToolCall, never stored", async () => {
+    const counted: unknown[] = [];
+    const count = tool(
+      "count",
+      async (args) => {
+        counted.push(args.n);
+        return result(`counted ${String(args.n)}`, { files: { read: ["/tmp/todo/n.txt"] } });
+      },
+      { properties: { n: { type: "number" } }, required: ["n"] },
+    );
+    const got: TaskNestedResult[] = [];
+    const gated: [string, boolean][] = [];
+    const heard: string[] = [];
+    const mind = new ScriptedMind([calls([call("c1", "script")]), says("done")]);
+    const request = taskRequest(mind, {
+      tools: [
+        count,
+        scripting(
+          [
+            ["count", { n: "42" }],
+            ["count", {}],
+            ["nope", {}],
+          ],
+          got,
+        ),
+      ],
+      gate: async (made, nested) => {
+        gated.push([made.id, nested]);
+        return null;
+      },
+      afterToolCall: async (made, done) => {
+        heard.push(made.id);
+        return { content: `${done.content}, heard` };
+      },
+    });
+    const { events, outcome } = await drain(request);
+    expect(outcome).toEqual({ status: "succeeded", report: "done" });
+    expect(counted).toEqual([42]);
+    expect(gated).toEqual([
+      ["c1", false],
+      ["c1:1", true],
+    ]);
+    expect(heard).toEqual(["c1:1", "c1"]);
+    expect(got).toEqual([
+      { ran: true, result: { content: "counted 42, heard", files: { read: ["/tmp/todo/n.txt"] } } },
+      {
+        ran: false,
+        result: {
+          content: 'Validation failed for tool "count":\n  - n: missing\n\nReceived arguments:\n{}',
+          isError: true,
+        },
+      },
+      { ran: false, result: { content: "Tool nope not found", isError: true } },
+    ]);
+    expect(storedResults(request.store)).toEqual([["c1", "script ran, heard"]]);
+    expect(request.store.of("tool-start").map((entry) => entry.callId)).toEqual(["c1"]);
+    const shown = events.flatMap((event) => (event.type === "tool" ? [event.callId] : []));
+    expect(new Set(shown)).toEqual(new Set(["c1"]));
+  });
+
+  test("a nested call the gate would pause, or refused a path, fails with NESTED_NEEDS_OWNER, and the run goes on unpaused", async () => {
+    const refusing = tool("write", async () =>
+      result("/etc/hosts is outside the folders this task may write", {
+        isError: true,
+        refused: { path: "/etc/hosts", access: "write" },
+      }),
+    );
+    const got: TaskNestedResult[] = [];
+    const asked: unknown[] = [];
+    const mind = new ScriptedMind([calls([call("c1", "script")]), says("done")]);
+    const request = taskRequest(mind, {
+      tools: [
+        tool("fetch"),
+        refusing,
+        scripting(
+          [
+            ["fetch", { value: "https://example.com" }],
+            ["write", { value: "/etc/hosts" }],
+          ],
+          got,
+        ),
+      ],
+      gate: async (made) => (made.name === "fetch" ? { pause: "fetch from example.com" } : null),
+      pauseOnRefused: async (refused) => {
+        asked.push(...refused);
+        return true;
+      },
+    });
+    expect((await drain(request)).outcome).toEqual({ status: "succeeded", report: "done" });
+    expect(got).toEqual([
+      { ran: false, result: { content: NESTED_NEEDS_OWNER, isError: true } },
+      { ran: true, result: { content: NESTED_NEEDS_OWNER, isError: true } },
+    ]);
+    expect(asked).toEqual([]);
+    expect(request.store.types()).not.toContain("pause");
+  });
+
+  test("a nested call fails once the spend pause is due, and the run pauses before its next request", async () => {
+    const meter = new FakeMeter();
+    const search = tool("search", async () => {
+      meter.spent += 0.6;
+      return result("results");
+    });
+    const got: TaskNestedResult[] = [];
+    const mind = new ScriptedMind([calls([call("c1", "script")]), says("never asked")]);
+    const request = taskRequest(mind, {
+      meter,
+      tools: [
+        search,
+        scripting(
+          [
+            ["search", {}],
+            ["search", {}],
+            ["search", {}],
+          ],
+          got,
+        ),
+      ],
+      limits: { contextTokens: 128_000, spendPauseUsd: 1 },
+    });
+    expect((await drain(request)).outcome).toMatchObject({ status: "paused", reason: "spend" });
+    expect(got.map(({ ran, result }) => [ran, result.content])).toEqual([
+      [true, "results"],
+      [true, "results"],
+      [
+        false,
+        "The task reached its spend pause: the owner has to continue it before this call can run.",
+      ],
+    ]);
+    expect(mind.requests).toHaveLength(1);
   });
 });
 

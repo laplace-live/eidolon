@@ -1782,7 +1782,7 @@ export type ReviewReason =
 
 /**
  * What a task waits on the owner for: to start, a path outside its grants, a site, a command, a
- * call to an MCP server's tool, or trust in its folder's own skills.
+ * call to an MCP server's tool, a script, or trust in its folder's own skills.
  */
 export type TaskPending = (
   | { readonly kind: "start" }
@@ -1838,6 +1838,29 @@ export type TaskPending = (
       readonly args: readonly McpArgument[];
       /** What the server claims of the tool: shown as its claim, and never deciding anything. */
       readonly hint?: "read-only" | "destructive";
+    }
+  | {
+      /** A codemode script: JavaScript run with Node in the task's folder, as the owner. */
+      readonly kind: "script";
+      /** The worker's call that asks, which an answer names with `key`. */
+      readonly call: string;
+      /** A hash of the script's code, which Run Once and Deny hold. */
+      readonly key: string;
+      /**
+       * The code's start, worker-written: 4,000 characters at most, fewer when its JSON would pass
+       * 8 KiB. The whole code is the `code` argument of the transcript's call `call`.
+       */
+      readonly head: string;
+      /** The whole code's length, in UTF-16 units as `head`'s. */
+      readonly chars: number;
+      readonly lines: number;
+      /** The seconds it may run once started, its calls to the task's tools included. */
+      readonly timeout: number;
+      /**
+       * It could change the app's mods, code every window of the app runs: it asks at every level,
+       * unreviewed.
+       */
+      readonly mods?: true;
     }
   | {
       readonly kind: "trust";
@@ -1984,6 +2007,8 @@ export interface TaskSnapshot {
   readonly bash?: { readonly denied: readonly string[] };
   /** The PowerShell commands the owner refused it on its card: it may not run them again. */
   readonly powershell?: { readonly denied: readonly string[] };
+  /** The scripts the owner refused it on its card, by their key: it may not run them again. */
+  readonly scripts?: { readonly denied: readonly string[] };
   /**
    * The paths the owner refused it on its card: no permission level grants a folder that holds one
    * or lies in one without asking again.
@@ -2113,7 +2138,9 @@ export interface TaskApproveRequest {
    * `cancelled` and `denied`; a path, a site, a command or an MCP call with these arguments is
    * refused, and the run goes on. On a trust question, `always` (Trust) and `deny` (Don't Trust)
    * save the answer for the folder it names (GET assistant/trusted-folders); `once` trusts it for
-   * this task alone, unsaved.
+   * this task alone, unsaved. On a script's question, `once` (Run Once) runs it this time only, and
+   * so does `always`, which its card never sends; `deny` refuses it, and the same code again in
+   * this task (`scripts.denied`), and the run goes on.
    */
   readonly answer: "once" | "always" | "deny";
   /**

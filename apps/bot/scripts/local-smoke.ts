@@ -420,8 +420,9 @@ const CODING_MODEL = "fake-coder";
 const WORKER_MODELS: ReadonlySet<string> = new Set([WORKER_MODEL, CODING_MODEL]);
 /**
  * A coding task she starts, whose worker reads an owner's skill, then runs commands: one the card
- * runs once, then denies; one allowed for good, which runs unasked until the task reads a page; and
- * one that moves to the background, whose end wakes the task.
+ * runs once, then a script the card runs once, then the first again, which it denies; one allowed
+ * for good, which runs unasked until the task reads a page; and one that moves to the background,
+ * whose end wakes the task.
  */
 const TOOLS_LINE = "帮我在电脑上跑几条命令，按我的笔记习惯记下来";
 const TOOLS_GOAL = "在文件夹里跑几条命令，按 smoke-style 技能把结果记进 ran.txt";
@@ -452,6 +453,16 @@ const ONCE_COMMAND = [
 const ALWAYS_COMMAND = "printf 'always\\n' >> ran.txt";
 /** Past the 10 s after which a command moves to the background, with time to see it there. */
 const LATE_COMMAND = "sleep 20; printf 'late\\n' >> ran.txt";
+/**
+ * The codemode script run after the first command: through the task's own tools, it lists the
+ * task's folder and reads what that command wrote, and returns what it found.
+ */
+const SCRIPT_CODE = [
+  "const listed = await tools.ls({});",
+  'const ran = await tools.read({ path: "ran.txt" });',
+  'return { listed: listed.includes("ran.txt"), ran: ran.trim() };',
+].join("\n");
+const SCRIPT_RETURNED = 'Returned: {\n  "listed": true,\n  "ran": "once"\n}';
 /** The page the worker fetches before Always is tried again; offline, it fetches none. */
 const FETCH_URL = "https://example.com/";
 /** The block's word on a task whose card asks to run a command, and on one in the background. */
@@ -975,8 +986,10 @@ interface WorkerCall {
 function toolsCalls(places: TaskPlaces): readonly WorkerCall[] {
   return [
     { name: "read", args: { path: places.skill } },
-    // Run Once, then the same command again, which asks again and is denied.
+    // Run Once; a script, Run Once too; then the same command again, which asks again and is
+    // denied.
     { name: "bash", args: { command: ONCE_COMMAND } },
+    { name: "codemode", args: { code: SCRIPT_CODE } },
     { name: "bash", args: { command: ONCE_COMMAND } },
     // Always in This Folder, then the same command, which runs unasked.
     { name: "bash", args: { command: ALWAYS_COMMAND } },
@@ -5678,11 +5691,13 @@ async function kindsWalk(walk: Walk): Promise<void> {
  * model. Its folder holds a skill of its own, which the card asks to trust once the start is
  * allowed; trusted, its catalog lists it beside the owner's, each with its location. Its worker
  * reads the owner's skill there, then runs commands: the first asks on the card, which says that
- * more of it is below what its box shows, and Run Once runs it; the same command asks again and is
- * denied; the next is allowed for good and then runs unasked, until the worker reads a page, after
- * which it asks again, saying why; the last moves to the background, which the card lists, and its
- * end wakes the task. Then Settings' Allowed Commands lists the one allowed for good, and Remove
- * takes it back; Folder Trust lists the folder as trusted, and Forget takes that back.
+ * more of it is below what its box shows, and Run Once runs it; a script asks next, Run Once runs
+ * it, and what its ls and read found comes back; the same command asks again and is denied; the
+ * next is allowed for good and then runs unasked, until the worker reads a page, after which it
+ * asks again, saying why; the last moves to the background, which the card lists, and its end wakes
+ * the task. Show Steps then lists the script's two calls under it. Then Settings' Allowed Commands
+ * lists the one allowed for good, and Remove takes it back; Folder Trust lists the folder as
+ * trusted, and Forget takes that back.
  */
 async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
   const { page, checks, origin, home } = walk;
@@ -5856,6 +5871,51 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
       `${quote(notYet)} before Run Once (${runOnce.status}) and ${quote(afterOnce)} after`,
   );
 
+  const isScript = (asking: TaskPending) => asking.kind === "script";
+  const scripted = await poll(
+    () => taskOf(walk, task),
+    (snapshot) => snapshot?.pending !== undefined && isScript(snapshot.pending),
+    30_000,
+  );
+  const script = scripted?.pending?.kind === "script" ? scripted.pending : null;
+  const scriptAsked = await shows(
+    card.getByText(t("en", "Let it run this script?"), { exact: true }),
+    15_000,
+  );
+  const scriptBar = await shows(
+    bar.getByText(t("en", "Waiting for your OK to run a script in {folder}", { folder }), {
+      exact: true,
+    }),
+    10_000,
+  );
+  const scriptAnswers = await card
+    .locator("[data-answer]")
+    .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-answer")));
+  const scriptRun = await answerCard(walk, card, task, "once", isScript);
+  const scriptAt = toolsCalls(walk.embeddings.places).findIndex((call) => call.name === "codemode");
+  const returned = await poll(
+    async () => toolResults(mine())[scriptAt] ?? "",
+    (text) => text !== "",
+    30_000,
+  );
+  checks.add(
+    "script card",
+    offers(loading, "codemode") &&
+      script?.head === SCRIPT_CODE &&
+      script.timeout === 120 &&
+      scriptAsked &&
+      scriptBar &&
+      JSON.stringify(scriptAnswers) === '["deny","once"]' &&
+      scriptRun.status === 200 &&
+      returned.includes(SCRIPT_RETURNED),
+    `the worker ${offers(loading, "codemode") ? "was" : "wasn't"} offered codemode, and the task ` +
+      `paused on ${script === null ? "no script" : `a script of ${script.chars} characters for ${script.timeout} s`}; ` +
+      `the card ${scriptAsked ? "asks" : "doesn't ask"} to run it, answering ` +
+      `${JSON.stringify(scriptAnswers)}; the waiting bar ${scriptBar ? "names" : "doesn't name"} the ` +
+      `folder; Run Once answered ${scriptRun.status}, and the worker read ` +
+      `${returned === "" ? "no result of it" : quote(returned, 120)}`,
+  );
+
   const deny = await answerCard(
     walk,
     card,
@@ -6012,6 +6072,27 @@ async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
     `Show Steps lists read, bash done, bash failed and bash_output ${JSON.stringify(rows)} ` +
       `times, ${notice ? "with" : "without"} the notice of the long command's end; her report ` +
       `${said(reported, "persona", TOOLS_REPORT) ? "is" : "isn't"} in the chat`,
+  );
+
+  const scriptRow = steps.getByRole("button", {
+    name: new RegExp(`^${escapeRegExp(done)}: codemode`),
+  });
+  const scriptListed = await shows(scriptRow, 5_000);
+  if (scriptListed) await scriptRow.click();
+  const scriptCalls = steps.locator("[data-script-call]");
+  await shows(scriptCalls, 5_000);
+  const called = await scriptCalls.evaluateAll((items) =>
+    items.map((item) => item.getAttribute("data-script-call")),
+  );
+  const codeFold = await shows(
+    steps.getByRole("button", { name: t("en", "Show Code"), exact: true }),
+    5_000,
+  );
+  checks.add(
+    "script steps",
+    scriptListed && JSON.stringify(called) === '["ls","read"]' && codeFold,
+    `Show Steps ${scriptListed ? "lists" : "doesn't list"} the script, whose row lists the calls ` +
+      `${JSON.stringify(called)} ${codeFold ? "under" : "without"} Show Code`,
   );
 
   await page.goto(`${origin}/settings?tab=assistant`);

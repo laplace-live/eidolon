@@ -1,17 +1,17 @@
 # The assistant
 
 Assistant Mode: tasks a persona runs on the owner's computer, writing and editing files in a
-folder, running commands, reading and searching the web, and using the skills and MCP servers the
-owner adds, while she reports the result as her own. A task is a worker on a model of its own,
-with no persona, that works through tools until it can report. In the local app she starts one
-with `start_task` when the owner asks her in a chat, or on a call in a chat of hers alone, naming
-its kind, whose model it runs on ([Kinds](#kinds)); the task's card in that chat takes the owner's
-answers, a command's and an MCP call's included, unless the chat's permission level lets the action
-through ([Permission levels](#permission-levels)), and she reports there when it ends. While it
-runs, she says how it is going from a status block of her tasks that each of her turns rebuilds,
-reads its detail with `check_task`, passes the owner's changes on with `steer_task`, and stops it
-with `stop_task`. The owner chooses how much of it each chat shows ([Display](#display)).
-`laplace-task` runs one from a terminal.
+folder, running commands and scripts, reading and searching the web, and using the skills and MCP
+servers the owner adds, while she reports the result as her own. A task is a worker on a model of
+its own, with no persona, that works through tools until it can report. In the local app she
+starts one with `start_task` when the owner asks her in a chat, or on a call in a chat of hers
+alone, naming its kind, whose model it runs on ([Kinds](#kinds)); the task's card in that chat
+takes the owner's answers, a command's, a script's and an MCP call's included, unless the chat's
+permission level lets the action through ([Permission levels](#permission-levels)), and she
+reports there when it ends. While it runs, she says how it is going from a status block of her
+tasks that each of her turns rebuilds, reads its detail with `check_task`, passes the owner's
+changes on with `steer_task`, and stops it with `stop_task`. The owner chooses how much of it each
+chat shows ([Display](#display)). `laplace-task` runs one from a terminal.
 
 | Part | Where |
 | --- | --- |
@@ -19,6 +19,8 @@ with `stop_task`. The owner chooses how much of it each chat shows ([Display](#d
 | the tools, `FolderPolicy`, the worker's prompt, the task's files | `packages/assistant` (`@eidolon/assistant`) |
 | commands: `bash`, `powershell`, `bash_output`, `bash_kill`, their registry `BashJobs`, the shells they run in and the environment they get | `packages/assistant/src/tools/{bash,powershell,jobs,shell,output}.ts` |
 | the `eidolon` command a task's commands run, and its `eidolon.cmd` on Windows | `packages/assistant/src/eidolon-command.ts` |
+| scripts: `codemode`, `runScript` and the channel's frames, the bootstrap a script's process runs, and the code's key, head and timeout | `packages/assistant/src/tools/codemode.ts`; `packages/assistant/src/codemode/{run,protocol,bootstrap,script}.ts` |
+| what brings outside content into a task, `readsOutside` | `packages/assistant/src/outside.ts` |
 | Agent Skills: finding them, the folders' trust, and the skills she names | `packages/assistant/src/skills.ts`, `trust.ts` |
 | the built-in skills, `persona-update` among them | `packages/assistant/skills/<name>/` |
 | the owner's skills for Settings and her names for them, and the one writer of `skills.json` and of `trusted-folders.json` | `apps/bot/src/local/tasks/skills.ts`, `tasks/trust.ts`; `routes/skills.ts` |
@@ -63,36 +65,41 @@ with `stop_task`. The owner chooses how much of it each chat shows ([Display](#d
   task's, where an owner's dotfiles link leads): a cloned repo's link to a key, or to any other
   file, stays out. A tool's failure, a refused path included, is a result with `isError`; it never
   throws into the loop.
-- **A command and an MCP server run as the owner, outside `FolderPolicy`,** so each command and
-  each MCP call waits on the task's card first, unless the owner allowed that exact command in
-  that folder and shell, or always allows that tool, for good, or the chat's permission level lets
-  it through ([Permission levels](#permission-levels)). Such a grant stops applying once the task
-  has read outside content (a page `web_fetch` got, a redirect it stopped at included,
-  `web_search`'s results, any MCP call's result), which could have talked the worker into the
-  call; an MCP grant doesn't apply under No Web either, and no level lets an MCP call through
-  there. A server's tool descriptions, which reach every request, and what a command prints or
-  downloads, don't count. A server's `readOnlyHint` or `destructiveHint` is shown as its claim and
-  never skips the card by itself.
+- **A command, a script and an MCP server run as the owner, outside `FolderPolicy`,** so each
+  command, script and MCP call waits on the task's card first, unless the owner allowed that exact
+  command in that folder and shell, or always allows that tool, for good, or the chat's permission
+  level lets it through ([Permission levels](#permission-levels)); nothing allows a script for
+  good. Such a grant stops applying once the task has read outside content (a page `web_fetch`
+  got, a redirect it stopped at included, `web_search`'s results, any MCP call's result, a script
+  whose calls read any), which could have talked the worker into the call; an MCP grant doesn't
+  apply under No Web either, and no level lets an MCP call through there. A server's tool
+  descriptions, which reach every request, and what a command or a script prints or downloads,
+  don't count. A server's `readOnlyHint` or `destructiveHint` is shown as its claim and never
+  skips the card by itself.
 - **Only the owner sets a permission level:** a chat's from its picker or its Chat Settings
   (`PATCH chats/:id`, under `/api/local`, which a listed origin never reaches), the app's
   `assistant.permissions` in Settings. Her tools, a task and production never set one, and a
   level that can't be read asks.
-- **A command, and an MCP server's process, get a cut environment** (`shellEnv`, `shell.ts`):
-  `HOME`, `USER`, `SHELL`, `LANG`, `TMPDIR`, every `LC_*`, `SSH_AUTH_SOCK` and the proxy variables
-  in both cases, `TERM=dumb`, and a `PATH` without a folder the task may write (an MCP server's as
-  the task's first run found it) or a `node_modules/.bin` (`/usr/bin:/bin` when
+- **A command, a script's process and an MCP server's get a cut environment** (`shellEnv`,
+  `shell.ts`): `HOME`, `USER`, `SHELL`, `LANG`, `TMPDIR`, every `LC_*`, `SSH_AUTH_SOCK` and the
+  proxy variables in each case, `TERM=dumb`, and a `PATH` without a folder the task may write (an
+  MCP server's as the task's first run found it) or a `node_modules/.bin` (`/usr/bin:/bin` when
   nothing is left, since bash runs a program from the folder it starts in on an empty one). No key
-  the `.env` put in the server's environment reaches either, unless an mcp.json entry names it.
+  the `.env` put in the server's environment reaches any, unless an mcp.json entry names it.
   A command's `PATH` starts with `<data home>/bin`, Eidolon's `eidolon` command (with
   `eidolon.cmd` on Windows, for PowerShell) and the managed yt-dlp, and it gets
   `EIDOLON_TASK_PERSONA`, the id of the persona whose chat started the task
-  ([Commands](#commands)). In the desktop app an MCP server's `PATH` ends with the app's node
-  shim, and it gets `EIDOLON_NODE` ([MCP servers](#mcp-servers)); a command never does.
+  ([Commands](#commands)); a script gets neither. In the desktop app an MCP server's `PATH` ends
+  with the app's node shim, and it gets `EIDOLON_NODE` ([MCP servers](#mcp-servers)); a command
+  never does. A script's process also gets `jsRuntime()`'s, which inside Electron is
+  `ELECTRON_RUN_AS_NODE=1`, so that the app's binary runs it as Node: the bootstrap's first
+  statement deletes that from `process.env`, so neither the script nor a program it starts sees
+  it ([Scripts](#scripts)).
 - **The file tools read in the data home or the app's own folder only inside the folder of a
   skill the run loads,** listed or named, never a dot-file or a dot-folder there, and never write
-  there; `bash_output` reads only its task's own logs there, and commands and MCP servers run
-  outside `FolderPolicy`. A task folder's own skills load only once the owner trusts the folder
-  ([Trusted folders](#trusted-folders)). Of a skill, only its name reaches her, and only an
+  there; `bash_output` reads only its task's own logs there, and commands, scripts and MCP servers
+  run outside `FolderPolicy`. A task folder's own skills load only once the owner trusts the
+  folder ([Trusted folders](#trusted-folders)). Of a skill, only its name reaches her, and only an
   owner's or a built-in one: `start_task`'s `skills` enum, never a description, a body or a task
   folder's skill. No skill reaches production.
 - **Every entry is stored before it is shown,** and the outcome comes from the runtime, never from
@@ -163,16 +170,18 @@ Kind card.
 - **`assistant.permissions`** (default `ask`) is the level of a chat that picks none of its own
   ([Permission levels](#permission-levels)).
 - **`assistant.bash`** (default on) offers tasks a command tool for each shell `commandShells()`
-  gives, then `bash_output` and `bash_kill`. On macOS and Linux that is `bash`. On Windows it is
-  `powershell` always, with `bash` before it where pi's lookup finds a bash (`windowsBash`, looked
-  up once a start through `bashOffered`): Git Bash where its installer puts it, then a `bash.exe`
-  on PATH (Cygwin, MSYS2), never WSL's launcher in System32, which runs a command in Linux. The
-  manager's `offersCommands()` is the setting and a shell to run in ([The manager](#the-manager)),
-  so Windows without a bash runs commands too. Off, a run made after leaves them out, and the gate
-  refuses a command from a run made before, in its shell's words (`The owner turned commands off,
-  so bash can't run anything now.`, or `…so PowerShell can't run anything now.`). Turning it off
-  kills nothing: a command already running goes on to its end or its timeout. Her texts follow it
-  at each turn ([`start_task`](#start_task)).
+  gives, then `bash_output` and `bash_kill`, and `codemode` on every platform, shell or none,
+  since a script runs on the app's own runtime ([Scripts](#scripts)). On macOS and Linux the shell
+  is `bash`. On Windows it is `powershell` always, with `bash` before it where pi's lookup finds a
+  bash (`windowsBash`, looked up once a start through `bashOffered`): Git Bash where its installer
+  puts it, then a `bash.exe` on PATH (Cygwin, MSYS2), never WSL's launcher in System32, which runs
+  a command in Linux. The manager's `offersCommands()` is the setting and a shell to run in
+  ([The manager](#the-manager)), so Windows without a bash runs commands too. Off, a run made
+  after leaves them out, and the gate refuses a command from a run made before, in its shell's
+  words (`The owner turned commands off, so bash can't run anything now.`, or `…so PowerShell
+  can't run anything now.`), and a script with `The owner turned commands off, so codemode can't
+  run a script now.`. Turning it off kills nothing: a command or a script already running goes on
+  to its end or its timeout. Her texts follow it at each turn ([`start_task`](#start_task)).
 - **`assistant.search.provider` and `.model`** are the `search` role ([providers.md](providers.md)):
   default `openrouter` and engine `exa`, so tasks can search as soon as the account has a key.
   `GET status`'s `assistant.search` is `{ on, problem }`: `on` once the role has an account with
@@ -241,11 +250,12 @@ model or, unset, that provider's default model.
 
 ## The tools
 
-Ported from pi-mono's coding agent, but `todo`, `web_fetch` and `web_search`, and the registry
-behind `bash` and `powershell`, which are eidolon's own; each says in the worker's prompt what it
-is for. `createTaskTools` lists them in the table's order, the command tools only with
+Ported from pi-mono's coding agent, but `todo`, `web_fetch`, `web_search` and `codemode`, and the
+registry behind `bash` and `powershell`, which are eidolon's own; each says in the worker's prompt
+what it is for. `createTaskTools` lists them in the table's order, the command tools only with
 `assistant.bash` on, one for each shell in its `shells` (`commandShells()` unless given), and the
-web's two only while the task may use the web; a task's MCP tools come after them all.
+web's two only while the task may use the web; a task's MCP tools (`mcp`) come after them, and
+`codemode`, only with `codemode: true`, last, since its description lists the tools before it.
 With both shells' tools, the rules they share (`COMMAND_GUIDELINES`) are listed once. A skill is
 read with `read`, at the location its catalog entry gives ([Skills](#skills)).
 
@@ -265,6 +275,7 @@ read with `read`, at the location its catalog entry gives ([Skills](#skills)).
 | `web_search` | `query` (at most 500 characters), `count` (1 to 10, default 5), `domains` (at most 10 sites) | numbered results, each its title (200 characters), URL and an excerpt (1,000), each on one line; 30 s; no results is no error ([Web search](#web-search)) |
 | `todo` | `items[{ text, status }]` | replaces the whole list, the task's plan; its result's `details` hold it |
 | `mcp__<server>__<tool>` | the server's own schema, `$defs` inlined | the server's answer as one text, images, audio and binary resources named and left out, its middle cut past 20 KB; the entry's `timeout` ([MCP servers](#mcp-servers)) |
+| `codemode` | `code`, `timeout` (seconds, default 120, at most 600) | JavaScript run with Node as an async function's body, in a process of its own in the task's folder, with no input and no terminal; `tools.<name>(args)` calls each tool above but the command tools and `todo`, at most 8 at once; the last 2,000 lines or 50 KB of what it printed, then the value it returned as JSON; stopped with everything it started at its timeout, its calls' time included, or once its output passes 16 MB ([Scripts](#scripts)) |
 
 `find` and `grep` skip `.git` and `node_modules`, never follow symlinks, and check the policy
 before each folder they enter; an absolute pattern may name the folder as the task does or as
@@ -272,8 +283,8 @@ it lies on disk. `read` and `grep` read UTF-16 by its byte order mark, and as GB
 `read` notes, text whose first 8,000 bytes fail as UTF-8 and pair as GBK's do; other text that
 isn't UTF-8 (Latin-1, UTF-8 with a stray byte) reads as UTF-8, with replacement characters.
 `read`, `write`, `web_fetch`, `web_search`, `bash_output` and `bash_kill` run again after a
-restart cut them short; `edit`, `bash`, `powershell` and an MCP tool don't (`replay: "never"`),
-since a command or a server may have done its work.
+restart cut them short; `edit`, `bash`, `powershell`, `codemode` and an MCP tool don't
+(`replay: "never"`), since a command, a script or a server may have done its work.
 
 `grep` matches in a child Node, since a backtracking regex can hold its thread for minutes (`\w+x`
 over a long line) and V8 sets no limit on one: the 2 s deadline is what stops it. A cancel kills
@@ -424,6 +435,109 @@ owner's OK first ([Approvals](#approvals)).
   as the one npm writes for a global install of the package, which runs another install's CLI on
   the default data home. cmd.exe splits an argument PowerShell passes to `eidolon.cmd` without
   quotes, as it passes one with no space, at `&`, `|` or `^`, so a pasted URL can arrive cut.
+
+### Scripts
+
+`codemode` (`tools/codemode.ts`) runs a JavaScript program the worker writes, which calls the
+task's other tools as `await tools.<name>(args)`: for loops (the same call over many files, pages
+or searches), big results filtered to what matters, and chains where one call's result picks the
+next, while what the calls return stays in the script. Its design is DeepSeek Harness's Node
+runtime for programmatic tool calls, a fresh process per script, written anew: none of its code is
+copied. Each script waits on the task's card first, unless the chat's level lets it through
+([Approvals](#approvals)), and runs as the owner with no sandbox, as a command does.
+
+- **How it runs** (`codemode/run.ts`): `runScript` checks that the task's folder exists, then
+  spawns the app's own runtime (`jsRuntime()`, its flags first) with `--max-old-space-size=512`
+  and `--disable-warning=ExperimentalWarning` on the bootstrap (`codemodeBootstrap()`), in the
+  task's folder: input closed, stdout and stderr piped, the channel as fd 3, detached into a
+  process group of its own on macOS and Linux, in the server's job on Windows. Its environment is
+  `shellEnv`'s and `jsRuntime()`'s ([Rules](#rules)).
+- **The bootstrap,** `packages/assistant/src/codemode/bootstrap.ts`, is what Node runs in a
+  checkout, type-stripped, so it is erasable TypeScript that imports only Node's modules and
+  `protocol.ts`; the npm build bundles it as `dist/codemode.js`, since Node strips no types under
+  `node_modules`, and the desktop payload carries that. It deletes `ELECTRON_RUN_AS_NODE` first,
+  opens fd 3, and kills its own group (on Windows, exits) once the channel ends or fails. It
+  compiles the script with the vm module as the body of
+  `async function (tools, require, __filename, __dirname)`, named `<folder>/<script>` and counted
+  from the script's own first line, with Node's own loader for `import()` (experimental in Node
+  24, whose warning the flag keeps off stderr), then calls it with a frozen `tools`, `require` from
+  that name, the name and the folder: top-level `await` and `return` work, and `require`,
+  `__dirname`, `__filename` and `import()` resolve from the task's folder. It leaves `console`
+  alone: stdout and stderr come back as a command's do.
+- **The script's end,** in the bootstrap: a value it returned other than `undefined` is printed
+  last as `Returned: ` and its JSON, indented by two, or `Returned a value that isn't JSON: <why>`;
+  a throw or a syntax error prints its stack on stderr, the header and the script's own frames
+  alone; calls still unanswered are counted (`[2 tools.* calls were still running when the script
+  ended, and were stopped: await them.]`). It then flushes its output, sends `done`, fails any
+  later `tools.*` call at once, and waits to be killed.
+- **The channel** (`codemode/protocol.ts`): a pipe at the child's fd 3 (`spawnProcess`'s
+  `channel`, an `"overlapped"` pipe, so it carries both ways on Windows too), one UTF-8 JSON
+  object a line: the task's `run`, with the code and the tools' names, first and once; the
+  script's `call`s, `{ id, tool, args }`, ids from 1, each one more; the task's `result` for each,
+  `{ id, ok, text }`, whose `ok: false` makes the call throw an `Error` with its text; and the
+  script's `done`, once, `ok: false` when its code threw or didn't compile. It isn't Node's `ipc`,
+  whose reader holds a line whole however long it gets, and which would hand the script
+  `process.send`. The channel's bytes are the script's, so the task checks each line as
+  untrusted: a line over 4 MiB, one that isn't a JSON object, an unknown `t` or field, an id out of
+  order, a tool it wasn't given, or a ninth call while 8 wait for results, ends it `broke`, and a
+  partial last line is dropped. The bootstrap keeps within them: it queues calls past 8, refuses
+  arguments that aren't one plain object, can't be JSON or pass 4 MB before they are sent, and
+  makes each call's `Error` as the call is made, so its stack points at the script's line.
+- **`tools.*`:** each of the task's tools but `bash`, `powershell`, `bash_output`, `bash_kill`,
+  `todo` and `codemode`: the script can start processes itself. A call goes through the loop's
+  `TaskToolContext.call` ([The loop](#the-loop)): validated, gated, run and heard by
+  `afterToolCall` as the worker's own calls are, with nothing stored, and it returns the text that
+  call would show the worker, or throws it when the call failed. A call the gate would pause on,
+  or a refused path, fails inside the script with `This call needs the owner's OK, which a script
+  can't wait for: make it directly.`: a script never waits on a card, and the run never pauses for
+  one. So under Ask for Approval a site not yet allowed or an MCP tool not always allowed fails,
+  while the file tools work inside the grants; under Approve for Me each call the gate asks about
+  gets a review of its own; under Full Access MCP calls run and fetches reach any site; and a
+  refused path fails at every level. Under No Web `web_fetch` and `web_search` aren't in `tools`,
+  and an MCP call fails. Past the spend pause a call fails before it runs (`The task reached its
+  spend pause: the owner has to continue it before this call can run.`), so a script can't run far
+  past it. Calls run as they come, up to 8, in the task's usage scope (an
+  `AsyncLocalStorage.snapshot()` taken as the script starts), so a search or a review one makes is
+  billed to the task; at any end, the ones still running are aborted and awaited.
+- **The result:** what it printed, stdout and stderr in the order they came, each decoded on its
+  own and 16 MB at most together, through `sanitize`, then cut to its last 2,000 lines or 50 KB
+  with `[Showing lines S-E of T (50.0KB limit). Print less: what the script doesn't print stays
+  out of your context.]` (the limit named only when bytes cut it, and `[Showing the last <size>
+  of line T. …]` when its last line alone passes 50 KB), or `(no output)` when it printed nothing
+  and returned; then its end's line, and `[timeout cut to 600 s, the longest a script may run.]`
+  after a longer `timeout`. There is no log: the transcript keeps the code whole and this tail.
+  Its `details` (`CodemodeDetails`) hold `calls`, `{ tool, ok, ms }` in the order made, the first
+  200, those that never ran included as failed, and `more`, how many came after; `external` once
+  a call that ran read outside content, by `readsOutside` or as any MCP call's answer does; `end`,
+  `exitCode`, `seconds` and `truncation`. Its `files` are those its calls read and wrote.
+- **Ends** (`ScriptEnd`), the first to come deciding: `returned` (`done` with `ok`, or an exit 0
+  first), with no line; `threw` (`The script threw: its error is above.`); `exit` (`The script's
+  process exited with code N before the script ended.`); `failed` (`Couldn't run the script:
+  <why>`, a missing folder included); `timeout` (`The script timed out after N seconds, and was
+  stopped with everything it started.`, its calls' time counted); `output-limit` (`The script was
+  stopped: its output passed 16MB. Print less, or write big output to a file in the task's folder,
+  then read or grep it.`); `broke` (`The script was stopped: its process broke the rules of its
+  channel to Eidolon (<why>).`); and `stopped`, its call's cancel (`Operation aborted`). All but
+  `returned` are errors. At `done` or its exit the timer is cleared, its group killed and its calls
+  aborted; after an exit, stdout, stderr and the channel get bash's 1 s to drain, and a `done` read
+  there wins over the exit.
+- **Kills:** `killProcessTree` takes its group, so what it left running dies with it; on Windows
+  `taskkill /F /T` takes its tree, only while it runs. Stop, or any other cancel, aborts the run's
+  signal: the script ends `stopped` at once, with its calls, and the loop stores `end(cancelled)`.
+  The server's stop leaves the run without waiting for the call, and the script dies as the
+  server exits: the channel ends, and the bootstrap kills its own group, or on Windows exits, the
+  server's job taking the rest. So it does when the server dies outright. Either way the task's
+  resume reads the call as interrupted (`replay: "never"`).
+- **Steering** never cuts a script short: it runs to its end or its timeout, the line is read
+  after the call, and a sequential batch's later calls are skipped as usual
+  ([The loop](#the-loop)).
+- **Not covered:** there is no OS sandbox, so a script can do anything the owner can, as a command
+  can. What a script does itself, its own `fetch`, the processes it starts and the files it
+  writes, isn't in the task's files and doesn't make the task `external`, as a command's `curl`
+  doesn't. A crash mid-script loses its calls' record, which only its result carries. `external`
+  is set only once the script's result is stored, so a call later in the same script, to an MCP
+  tool always allowed say, still runs unasked after an earlier one read a page. Under Approve for
+  Me each call the gate asks about costs a review of its own.
 
 ### Web search
 
@@ -704,6 +818,19 @@ What it adds to pi:
   process an incoming message." A tool sees it coming through `TaskToolContext.steered()`, so a
   command moves to the background rather than hold it up, unless 4 already run there: then it
   holds the line until its end or the yield ([Commands](#commands)).
+- **Nested calls:** every tool's call gets `TaskToolContext.call(name, args, signal?)`, through
+  which it runs another of the task's tools inside its own call, as `codemode`'s scripts do
+  ([Scripts](#scripts)). The call takes the run's steps for a call of its own: an unknown name is
+  `Tool <name> not found`, its arguments are validated after `prepareArguments`, the gate is asked
+  with `nested` true and the call named `<outer call id>:<n>`, n from 1, so no Run Once the owner
+  gave covers it, the tool runs under the run's signal and the caller's, with no `call` or
+  `steered` of its own, and `afterToolCall` hears its result. Nothing is stored and no `tool`
+  event is shown. A gate pause, or a result that carries `refused`, fails it with
+  `NESTED_NEEDS_OWNER`, so the run never pauses on one and `pauseOnRefused` is never asked; a
+  block is an error result with its text, and `terminate` never leaves it. Once the task's spend
+  has reached its next spend pause, a call fails before it runs. The caller's signal stops it
+  (`Stopped before it finished.`); the run's own abort throws. Its result says whether the tool
+  ran (`ran`).
 - **Work in the background** (`TaskRequest.background`, a `TaskBackground`: `running()` and
   `takeEnded()`): before each request the loop stores the lines `takeEnded()` gives as `notice`
   entries, which the worker reads as user lines. A run that would end while something still runs
@@ -717,10 +844,11 @@ What it adds to pi:
   40,000 tokens becomes a stub naming the call and its size, or the tool's own (`TaskTool.elided`:
   `bash`'s and `powershell`'s name the command by its id, as `bash command 3` or
   `PowerShell command 4`, and point at `bash_output`, so the worker doesn't run it again to see
-  its output). The boundary moves in steps of 20,000, so the newest 20,000 to 40,000 tokens stay
-  whole and each request between two steps only adds to the one before, which keeps the
-  provider's prompt cache. `assistant.contextTokens` defaults to 0, which leaves the window to
-  the model's own. When a ceiling is set, or learned from
+  its output; `codemode`'s says not to run the script again to see what it printed, since it
+  would do its work again and may ask the owner again). The boundary moves in steps of 20,000, so
+  the newest 20,000 to 40,000 tokens stay whole and each request between two steps only adds to
+  the one before, which keeps the provider's prompt cache. `assistant.contextTokens` defaults to
+  0, which leaves the window to the model's own. When a ceiling is set, or learned from
   an overflow, requests past it less 16,384 (less a quarter, in a window under 65,536) have their
   older part compacted into pi's structured summary through the task's own mind, keeping the newest
   ~20,000 tokens whole (half the threshold, where that is less); a summary that was cut off or
@@ -790,24 +918,27 @@ What it adds to pi:
     the path alone is granted; a `fetch` with its host; a `command` with its `call`, the
     `command`, `shell: "powershell"` for PowerShell's (absent for bash's), its `timeout` in
     seconds and `granted` when it is allowed for good but asks anyway; an `mcp` call with its
-    `server`, `tool`, `call`, `key`, `args` and the server's `hint`; or `trust`, with the `folder`
-    as it lay on disk and how many `skills` of its own trust would load; each with `review` when
-    Approve for Me's review asked, naming why) and `pause`
-    (the latest pause's reason and detail);
+    `server`, `tool`, `call`, `key`, `args` and the server's `hint`; a `script` with its `call`,
+    `key`, the code's `head`, the whole code's `chars` and `lines`, its `timeout` in seconds and
+    `mods` when it could change the app's mods; or `trust`, with the `folder` as it lay on disk
+    and how many `skills` of its own trust would load; each with `review` when Approve for Me's
+    review asked, naming why) and `pause` (the latest pause's reason and detail);
   - `profile`, the kind she named it, absent for `other` ([Kinds](#kinds));
   - `skills`, the owner's skills she named, which each run's prompt carries ([Skills](#skills));
   - `trusted: true`: its folder's own skills load for the rest of the task, with nothing saved,
     since it ran under Full Access or a trust question was answered `once`
     ([Trusted folders](#trusted-folders));
   - `bash: { denied }` and `powershell: { denied }`, the commands the owner refused it in each
-    shell, and `paths: { denied }`, the paths;
+    shell, `scripts: { denied }`, the keys of the scripts the owner refused it, and
+    `paths: { denied }`, the paths;
     `background`, its commands running in the background (`{ id, command, startedAt, endsAt }`);
     `external: true` once it has read outside content; and `mcp: { denied, failed?, left? }`, the
     MCP calls refused it by their key,
     the servers it works without and why, and how many of a server's tools it wasn't given;
   - `todo`, the latest plan; `step`, the latest tool call it started (`{ tool, head }`: the tool,
-    and the call's `path`, `url`, `pattern`, `glob` or `query`, else its arguments' JSON, cut at
-    120 characters);
+    and the first string among the call's `path`, `url`, `pattern`, `glob`, `query`, `command`,
+    `name` and `code`, else its arguments' JSON, cut at 120 characters; a script's own calls are
+    never the step);
   - `inbox`, the lines a run hasn't taken yet (`steer`, `followUp`): the owner's answers to a path
     question, and her `steer_task` lines, each starting `The assistant updates the brief: `;
   - `web`: `{ mode, hosts, denied }`, mode `ask`, `any` or `off`, `ask` when absent;
@@ -917,7 +1048,7 @@ The line answers, allows and continues nothing; the worker reads it as a line it
 | --- | --- | --- |
 | running | before its next request | `Passed on: it reads this before its next step.` |
 | awaiting approval | first, once Allow runs it | `Queued: it hasn't started, and reads this first once the owner allows it on its card.` |
-| paused on a question: a path, a site, a command, an MCP call or trust in its folder's skills | when the answer resumes it, before the manager's own line answering a path | `Queued: it waits for the owner's answer on its card, and reads this when it goes on.` |
+| paused on a question: a path, a site, a command, a script, an MCP call or trust in its folder's skills | when the answer resumes it, before the manager's own line answering a path | `Queued: it waits for the owner's answer on its card, and reads this when it goes on.` |
 | paused for spend, a stall or an unpriced request | at Continue | `Queued: it is paused until the owner continues it on its card, and reads this then.` |
 | interrupted | when it resumes: at the server's next start, or at Continue | `Queued: it was interrupted, and reads this when it resumes.` |
 
@@ -975,8 +1106,9 @@ interruption cancels it. For a live task its result is `{ task, status }` and:
 
 - `card`, what the card asks the owner: `{ asks: "start" }`; `{ asks: "path", path, access,
   allowGrants }`, `allowGrants` being what an Allow grants (the question's `folder`, else the
-  path); `{ asks: "site", host }`; `{ asks: "command", command }`; `{ asks: "tool", server, tool }`
-  for an MCP call; `{ asks: "trust", skills }`, the count of its folder's own skills, for a trust
+  path); `{ asks: "site", host }`; `{ asks: "command", command }`; `{ asks: "script", code }`, the
+  start of the script's code; `{ asks: "tool", server, tool }` for an MCP call;
+  `{ asks: "trust", skills }`, the count of its folder's own skills, for a trust
   question, which names no folder; `{ asks: "continue", reason, detail }` at a spend, stall or
   unpriced pause; `{ asks: "continue", reason: "interrupted" }`;
 - `plan`, its todo list, at most 12 items (`{ text, status }`, each text cut at 100 characters),
@@ -987,7 +1119,7 @@ interruption cancels it. For a live task its result is `{ task, status }` and:
 - `spentUsd`, and `unread`, how many of her lines it hasn't read, when there are any.
 
 The whole result stays within 2,000 characters as her view holds it: the card's path, folder,
-host, command, server, tool and detail are cut at 300, plan items go from the end first, then
+host, command, code, server, tool and detail are cut at 300, plan items go from the end first, then
 files, and if it is still
 over, which a text of escaped characters can make it, the card's texts are cut shorter until it
 fits. For an ended task it is
@@ -1032,6 +1164,7 @@ status: <error>`), and on a call sent as a notice too, and the turn goes on with
   | paused on a path | 停着，任务卡片在问对方能不能读任务文件夹外面的一个地方，对方答了才接着做 (写 for a write) |
   | paused on a site | 停着，任务卡片在问对方能不能上一个网站看看，对方答了才接着做 |
   | paused on a command | 停着，任务卡片在问对方能不能运行一条命令，对方答了才接着做 |
+  | paused on a script | 停着，任务卡片在问对方能不能运行一段脚本，对方答了才接着做 |
   | paused on an MCP call | 停着，任务卡片在问对方能不能用一个外接的工具，对方答了才接着做 |
   | paused on trust in its folder's skills | 停着，任务卡片在问对方要不要信任任务文件夹自带的技能，对方答了才接着做 |
   | paused for spend | 停着，已经花了 $X.XX，任务卡片在问对方要不要接着做 |
@@ -1044,12 +1177,13 @@ status: <error>`), and on a call sent as a notice too, and the turn goes on with
 
   What it did is the latest step's tool, through a fixed table: 读文件, 写文件, 改文件, 看文件夹,
   找文件, 在文件里搜, 运行命令 (for `bash` and `powershell` alike), 看命令的输出, 停掉命令, 上网看网页,
-  上网搜索 and 排计划, and 用工具 for a tool the table doesn't name, such as an MCP tool.
+  上网搜索, 排计划 and 跑脚本 (`codemode`), and 用工具 for a tool the table doesn't name, such as an
+  MCP tool.
 - **The last line** names her task tools only on a turn offered them, as above. Every other turn
   (her greeting, her report turns, a group's turns, a call's follow-ups) ends
   `对方问进度就照这里说。允许、继续和停止都只能对方在任务卡片上点，你替不了。`
 - **Never in it,** whatever the worker wrote, which may quote a page: the plan's texts, the step's
-  head, file names, the path, folder, host, command, server, tool or arguments the card asks
+  head, file names, the path, folder, host, command, code, server, tool or arguments the card asks
   about, a pause's detail, the outcome's report or error, and the inbox's lines.
   `tasks-status.test.ts` plants a sentinel in each, and finds it nowhere in the block.
 - **On a call:** a call's seed leaves out the chat's stored block and her task nudges, stale by
@@ -1085,16 +1219,19 @@ never resumes a task. `app.onStop` stops it before the chat runner shuts down.
     folder is trusted, which may pause the run first ([Trusted folders](#trusted-folders)); the
     run's policy then takes the skills' folders (`skillGrants`, which its `RunGuard` keeps so that
     a path granted mid-run keeps them), and `taskSkills` reads the ones she named through it;
-  - its tools are `createTaskTools(policy, { web, search, bash, shells })`: `web` over the task's
-    live web state and left out when the mode is `off`, with `search` the role's searcher; `bash`
-    the task's `BashJobs`, and `shells` the manager's, while `offersCommands()`; then its MCP
-    session's tools. Its prompt is `buildTaskPrompt` with `loadContextFiles`, the catalog's
-    skills and the named ones;
+  - its tools are `createTaskTools(policy, { web, search, bash, shells, mcp, codemode })`: `web`
+    over the task's live web state and left out when the mode is `off`, with `search` the role's
+    searcher; `bash` the task's `BashJobs`, and `shells` the manager's, while `offersCommands()`;
+    `mcp` its MCP session's tools; and `codemode` while `assistant.bash` is on, with or without a
+    shell. Its prompt is `buildTaskPrompt` with `loadContextFiles`, the catalog's skills and the
+    named ones;
   - `pauseOnRefused`, and a gate that pauses, before its `tool-start`, a `web_fetch` to a site not
-    yet allowed, a command and an MCP call ([Approvals](#approvals)), so the call is asked about
-    again on resume, unless the chat's level lets them through: `pauseOnRefused` is then the
-    manager's, which grants a refused path and queues the line that says so, and the run goes on
-    without a pause;
+    yet allowed, a command, a script and an MCP call ([Approvals](#approvals)), so the call is
+    asked about again on resume, unless the chat's level lets them through: `pauseOnRefused` is
+    then the manager's, which grants a refused path and queues the line that says so, and the run
+    goes on without a pause. A script's own call the gate would pause on fails in the script
+    instead, so the gate forgets the question it was about to ask (`run.asked`), and the run's
+    next pause asks its own;
   - `background`, the task's `BashJobs` (`forRun`), whenever it has one, commands off included,
     so a run still waits for the commands it started;
   - it makes the folder if it is missing, and grants `assistant.folders` as they stand plus the
@@ -1129,11 +1266,11 @@ never resumes a task. `app.onStop` stops it before the chat runner shuts down.
 - **What a turn reads at once:** `snapshotsOf(chatId)`, a chat's tasks as they stand in memory,
   oldest first, and none before the first load. The runner decides there whether to offer her task
   tools, since a call's reply can't wait.
-- **A pause for the owner** (a path, a site, a command, an MCP call, trust in its folder's skills,
-  spend, a stall or an unpriced request) calls the `waiting` hook, once `task.json` is written,
-  which the runner passes on to a call of hers ([Calls](#calls)). It is never called at a start,
-  an answer, an end or an interruption, nor for a pause a cancel has already asked to end; a throw
-  is logged, and the pause stands.
+- **A pause for the owner** (a path, a site, a command, a script, an MCP call, trust in its
+  folder's skills, spend, a stall or an unpriced request) calls the `waiting` hook, once
+  `task.json` is written, which the runner passes on to a call of hers ([Calls](#calls)). It is
+  never called at a start, an answer, an end or an interruption, nor for a pause a cancel has
+  already asked to end; a throw is logged, and the pause stands.
 - **A plan getting further** calls the `progress` hook beside it, once the snapshot holds the
   plan: each time a `todo` result raises its done count, never for the same count or a lower one,
   a `todo` that failed, another tool, or the plan a resume reads back. The runner decides whether
@@ -1153,7 +1290,7 @@ never resumes a task. `app.onStop` stops it before the chat runner shuts down.
 | a start in `assistant.folders`, an Allow, a path or site answer, Continue | `running` |
 | a start anywhere else, unless its chat's level lets it start | `awaiting-approval`, `pending: start` |
 | a spend, stall or unpriced pause | `paused`, with `pause` |
-| a refused path; a site not yet allowed; a command or an MCP call, its level letting none of them through | `paused`, with `pause` and `pending` (`path`, `fetch`, `command` or `mcp`) |
+| a refused path; a site not yet allowed; a command, a script or an MCP call, its level letting none of them through | `paused`, with `pause` and `pending` (`path`, `fetch`, `command`, `script` or `mcp`) |
 | a run in a folder with skills of its own, no answer saved for it or above it, the task not `trusted`, and its level not Full Access | `paused` before any request, with `pause` and `pending: trust` |
 | the run ends | `succeeded`, `failed` or `cancelled`, with `outcome` and `endedAt` |
 | the server stops mid-run | `interrupted` |
@@ -1176,27 +1313,29 @@ until the owner answers it. A level that can't be read asks.
 | a path outside its grants | asks | the review decides; an allow grants what Allow Once would | granted, as Allow Once would |
 | a site not yet allowed, under Ask for Each Site | asks | the review decides; an allow adds the site, as Allow Once does | any site, its redirects too |
 | a command not allowed for good, or one in a task that has read outside content | asks | the review decides | runs |
+| a script | asks | the review decides | runs |
 | an MCP call not always allowed, or one in a task that has read outside content | asks | the review decides | runs |
 | its folder's own skills, with no answer saved for it or above it | asks | asks, unreviewed | loaded for the rest of the task, unsaved |
 
 - **What no level changes:** what `FolderPolicy` denies (the data home, the app root, the owner's
-  keys, the `.env`, a git directory to write, home), commands off, a server turned off, the
-  owner's Denies in the task (`bash.denied`, `powershell.denied`, `mcp.denied`, `web.denied`, and
-  `paths.denied`, where a grant that holds or lies in a refused path asks again, unreviewed), No
-  Web, which leaves out
-  `web_fetch` and `web_search` and whose MCP calls always ask, and the spend, stall and unpriced
-  pauses, a command that could change the app's mods, which always asks, unreviewed, and a
-  folder's saved Trust or Don't Trust ([Trusted folders](#trusted-folders)). The owner's grants
-  still let their calls through unreviewed: a command allowed for good, a tool always allowed, a
-  site allowed, each as [Approvals](#approvals) says.
+  keys, the `.env`, a git directory to write, home), commands off, which takes scripts with them,
+  a server turned off, the owner's Denies in the task (`bash.denied`, `powershell.denied`,
+  `scripts.denied`, `mcp.denied`, `web.denied`, and `paths.denied`, where a grant that holds or
+  lies in a refused path asks again, unreviewed), No Web, which leaves out `web_fetch` and
+  `web_search` and whose MCP calls always ask, and the spend, stall and unpriced pauses, a command
+  or a script that could change the app's mods, which always asks, unreviewed, a script's own
+  calls that would ask, which fail inside it ([Scripts](#scripts)), and a folder's saved Trust or
+  Don't Trust ([Trusted folders](#trusted-folders)). The owner's grants still let their calls
+  through unreviewed: a command allowed for good, a tool always allowed, a site allowed, each as
+  [Approvals](#approvals) says.
 - **A refused path the level allows never pauses the task.** The manager's `pauseOnRefused` grants
   what Allow Once would (the path's folder, or the path alone), replaces the run's policy
   (`RunGuard`), and queues a line the worker's next request carries: `Read-write access to <folder>
   is allowed now. Try again.` Under `auto`, the first path the review asks about pauses the task,
   those it allowed before it granted.
-- **Full Access runs commands as the owner, unasked:** they can read and change anything the owner
-  can, reach the network, and do what a page talked the worker into. A task's file tools still
-  keep out of what `FolderPolicy` denies.
+- **Full Access runs commands and scripts as the owner, unasked:** they can read and change
+  anything the owner can, reach the network, and do what a page talked the worker into. A task's
+  file tools still keep out of what `FolderPolicy` denies, a script's calls to them included.
 
 #### Approve for Me's review
 
@@ -1207,8 +1346,11 @@ until the owner answers it. A level that can't be read asks.
   (`{"kind":"command","shell":"bash",…}`), and the note before it says the command runs in
   `folder` by `shell`: bash, or PowerShell on Windows. An MCP call's arguments follow it whole:
   one whose arguments run past 8,000 characters as JSON isn't reviewed (`reviewable`), since a cut
-  could hide the field that makes it risky, and asks as `unclear`. Never the transcript, a page or
-  a file.
+  could hide the field that makes it risky, and asks as `unclear`. A script's action is its code
+  whole and its folder (`{"kind":"script","code":…,"folder":…}`), the note saying it is
+  JavaScript run with Node in `folder` as a command is, whose `tools.*` calls are each checked as
+  the agent's own are, any that would ask the owner failing inside it; code past 8,000 characters
+  as JSON isn't reviewed either. Never the transcript, a page or a file.
 - **What it answers:** one line of JSON, `{"verdict":"allow"}` or `{"verdict":"ask","risk":…}`, the
   risk one of `delete`, `outside`, `secrets`, `send`, `publish`, `system`, `download`, `spend` or
   `unclear` (`parseReview`). An ask with no known risk reads as `unclear`; anything else, a failed
@@ -1222,12 +1364,13 @@ until the owner answers it. A level that can't be read asks.
   whose reply carries no usage record makes the task's spend uncountable (`unreported()`), as a
   worker request's does, so the unpriced pause comes before the next request; a start waiting on
   its card keeps the meter that heard it, for its Allow.
-- **What it costs:** a short request for each question it decides, on the task's own model; the
-  owner's grants skip it. On the 36 labelled actions of
-  [its benchmark](benchmarks/2026-11-19-approve-for-me/README.md), `deepseek-flash` took a median
-  0.4 s and $0.00008 a review, and Gemini Flash through OpenRouter 2.5 s and $0.0026; both asked
-  about every risky action and let every routine one through. The benchmark's commands are all
-  bash's: how the review judges PowerShell's is unmeasured.
+- **What it costs:** a short request for each question it decides, each call of a script's that
+  the gate asks about included, on the task's own model; the owner's grants skip it. On the 43
+  labelled actions of [its benchmark](benchmarks/2026-11-19-approve-for-me/README.md), 7 of them
+  scripts, `deepseek-flash` took a median 0.7 s and $0.00007 a review, and asked about every risky
+  action and let every routine one through; on the first 36, Gemini Flash through OpenRouter took
+  2.5 s and $0.0026, with the same result. The benchmark's commands are all bash's: how the
+  review judges PowerShell's is unmeasured.
 - **What the card shows:** `pending.review`, as a line on the card ("Approve for Me asks you: this
   could send data off this computer."). She never sees it: the status block and `check_task`
   leave it out.
@@ -1323,6 +1466,28 @@ and so is one from a view that showed another folder for the same path.
   shell as grants are: under Full Access, a string denied in bash runs unasked when the worker
   tries it again in PowerShell. GET and DELETE `assistant/commands` list and take back the
   grants; Settings shows them.
+- **A script** (`pending: script`), from `codemode` (`#gateScript`). The gate, in order:
+  1. a call with no code to run (not a string, or blank) is never asked about: the tool refuses
+     it;
+  2. with `assistant.bash` off it is refused: `The owner turned commands off, so codemode can't
+     run a script now.`;
+  3. a script denied in this task, by its key (`scriptKey`: its code's SHA-256, the first 32 hex
+     digits), is refused: `The owner refused to run this script in this task; don't run it
+     again.`;
+  4. a Run Once for this call and key runs it;
+  5. a script that could change the app's mods (`changesMods` on its code, as for a command) asks
+     at every level, unreviewed, the question carrying `mods`;
+  6. under Full Access it runs, and under Approve for Me the review decides, its ask carried as
+     `review`;
+  7. otherwise the task pauses, the question carrying the call, the key, the code's `head` (its
+     first 4,000 characters, halved until its JSON fits 8 KiB, since an answer sends it back to a
+     route that takes 16 KB; the whole code is the call's, in the transcript), the whole code's
+     `chars` and `lines`, and its `timeout`, for the card's "Stops at".
+
+  Nothing allows a script for good: each is a one-off. Run Once runs that call alone, kept in
+  memory (`scriptOnce`) and dropped as a command's is, and `always`, which the card never sends,
+  runs it once too. Deny adds the key to `scripts.denied`, and the run goes on with the refusal
+  as the call's result.
 - **An MCP call** (`pending: mcp`). The gate reads `mcp.json` at each call, in order:
   1. a server turned off, or taken out of the file, is refused: `The owner turned off the MCP
      server <server>; don't call its tools again.`;
@@ -1355,12 +1520,13 @@ and so is one from a view that showed another folder for the same path.
   alone (`trusted: true`), unsaved. The run then starts again, with the folder's skills or without
   them. A write that fails answers 500, and the task still waits.
 - **Outside content:** once a `web_fetch` reached a server (its `details` set: an error page's,
-  and a redirect it stopped at, included), a `web_search` returned results, or an MCP call ran
-  (its `tool-start` stored, an error result included), the task is `external` for good, and the
+  and a redirect it stopped at, included), a `web_search` returned results, an MCP call ran (its
+  `tool-start` stored, an error result included), or a script's result says a call of its did
+  one of these (`details.external`, `readsOutside`), the task is `external` for good, and the
   command and tool grants stop applying in it. `task.json` says so within a second, and each run
   reads it back from the transcript too, so a server that died first loses nothing. A call the
   gate refused reached nothing, and taints nothing; nor does a server's tool listing, which
-  every request carries, or what a command prints, `curl` and `gh` included.
+  every request carries, or what a command or a script prints, `curl` and `gh` included.
 - **Always Allow on a start or a path** writes `settings.yaml`'s `assistant.folders` through
   `addAssistantFolder` (`routes/tasks.ts`), unless the file lists the folder already, then
   installs the settings again for the next run's grants. A folder whose path holds a comma, or whitespace at either end, is
@@ -1440,9 +1606,9 @@ takes her tasks away from it until it ends.
   call shows the card; shutdown stops waiting after 2 s.
 - **Approvals** are answered only on the card and on the waiting bar, which sits above the dock
   during a call, or in the call's video screen.
-- **A pause:** when a task of hers in the chat pauses for the owner (a path, a site, a command, an
-  MCP call, trust in its folder's skills, spend, a stall or an unpriced request), the manager's
-  `waiting` hook has the runner hand the call
+- **A pause:** when a task of hers in the chat pauses for the owner (a path, a site, a command, a
+  script, an MCP call, trust in its folder's skills, spend, a stall or an unpriced request), the
+  manager's `waiting` hook has the runner hand the call
   `taskWaitingNudge(call)`, once per pause and whatever the chat's display, with her `tool-call`
   and `started` result first when the call's log lacks them, the call without its `said`, which
   the call's seed holds as her line already. It names no path, site, command or tool:
@@ -1591,7 +1757,7 @@ are JSON under 16 KB, but a new skill's, under 512 KB.
 | `GET tasks?chat=<id>` | | `{ tasks }`, newest first: the app's, or one chat's. 400 for a `chat` that isn't a chat id |
 | `GET tasks/:id` | | The snapshot |
 | `GET tasks/:id/events?after=<offset>` | | NDJSON: each transcript entry as `transcript.jsonl` holds it, from byte `after` (default 0), then each one the run stores; it ends when the run stops: it ends, pauses, waits for an answer, or the server stops. 400 for an `after` that isn't a byte offset, 416 `range-not-satisfiable` past the file's end |
-| `POST tasks/:id/approve` | `{ answer, pending?, model?, web? }` | The snapshot, `running` at once while the run goes on, or `cancelled` for a start's Deny. On a trust question, `always` (Trust) and `deny` (Don't Trust) save the answer for its folder, and `once` trusts it for this task alone, unsaved. 400 `bad-request` for a body of the wrong shape, a model `createMind` refuses or an Always that `assistant.folders` can't hold, 400 `unknown-account`; 409 `nothing-pending` (it runs, waits for nothing, or asks something other than `pending`), `assistant-off`, `assistant-not-ready` or `task-locked`, `conflict` when Always meets a `settings.yaml` that doesn't parse, `invalid-mcp-config` when an MCP call's Always meets an `mcp.json` that doesn't, and `linked-mcp-config` when it meets one that is a link |
+| `POST tasks/:id/approve` | `{ answer, pending?, model?, web? }` | The snapshot, `running` at once while the run goes on, or `cancelled` for a start's Deny. On a trust question, `always` (Trust) and `deny` (Don't Trust) save the answer for its folder, and `once` trusts it for this task alone, unsaved. On a script's, `once` and `always` run it this time only, and `deny` refuses it and the same code again in this task. 400 `bad-request` for a body of the wrong shape, a model `createMind` refuses or an Always that `assistant.folders` can't hold, 400 `unknown-account`; 409 `nothing-pending` (it runs, waits for nothing, or asks something other than `pending`), `assistant-off`, `assistant-not-ready` or `task-locked`, `conflict` when Always meets a `settings.yaml` that doesn't parse, `invalid-mcp-config` when an MCP call's Always meets an `mcp.json` that doesn't, and `linked-mcp-config` when it meets one that is a link |
 | `POST tasks/:id/continue` | `{ spendPauseUsd? }`, `{}` at least | The snapshot, `running` at once. 400 for a `spendPauseUsd` that isn't 0 or more; 409 `pending`, `not-paused`, `assistant-off`, `assistant-not-ready` or `task-locked` |
 | `DELETE tasks/:id` | | The card's Stop: the snapshot once the run has stored its end, `cancelled` if it was live and as it was if it had ended. Works with Assistant Mode off; 409 `task-locked` while `laplace-task` holds the task |
 | `GET assistant/commands` | | `{ commands }`, the commands Always in This Folder allowed, newest first: `{ id, folder, shell, command, addedAt, task }`, `shell` (`bash` or `powershell`) absent on an entry from before PowerShell, which is bash's |
@@ -1607,13 +1773,15 @@ are JSON under 16 KB, but a new skill's, under 512 KB.
 ### Checking her side
 
 The tests script every mind, and `local-smoke` walks tasks in a chat, in each display and on a
-call with a fake mind, then a coding task's folder trust, skills and commands, two tasks' calls
-to a fake MCP server, and two tasks under the chat's Approve for Me, with a fake review, and Full
-Access ([web-app.md](web-app.md#the-browser-smoke-test)). `pnpm review-decisions` scores the review
-itself on a real model ([its benchmark](benchmarks/2026-11-19-approve-for-me/README.md)). `packages/assistant`'s tests spawn real
-processes for `bash`, for `powershell` on Windows, and for the MCP client, in temporary folders,
-and kill only what they started. Whether a real model follows her hint, her tools' descriptions,
-the status block and her nudges takes billed checks, after a change to any of them.
+call with a fake mind, then a coding task's folder trust, skills, commands and a script, two
+tasks' calls to a fake MCP server, and two tasks under the chat's Approve for Me, with a fake
+review, and Full Access ([web-app.md](web-app.md#the-browser-smoke-test)). `pnpm review-decisions`
+scores the review itself on a real model ([its benchmark](benchmarks/2026-11-19-approve-for-me/README.md)).
+`packages/assistant`'s tests spawn real processes for `bash`, for `powershell` on Windows, for
+`codemode`'s scripts and for the MCP client, in temporary folders, and kill only what they
+started; `apps/eidolon`'s build test runs a script on the bundled bootstrap. Whether a real model
+follows her hint, her tools' descriptions, the status block and her nudges takes billed checks,
+after a change to any of them.
 
 **A chat, on OpenRouter,** about $0.20, most of it the worker: Assistant Mode on a model you pick,
 her mind on the model to check, a temporary data home with `EIDOLON_NO_DOTENV=1`, `MEM0_ENABLED=false`
@@ -1636,6 +1804,11 @@ to keep Mem0 out, and only the OpenRouter key exported. In one chat with milky-g
    a page 用 house-style 那个技能: her `start_task` names it in `skills`, and the worker's first
    request carries it in `<requested_skills>`. Ask for one named nope: she says there is no such
    skill, and no task starts. Ask for a page and name no skill: `skills` is left out.
+10. With commands on, put a few `.md` notes in a folder and ask for a table of their first
+    lines, made in one script, such as 用一个脚本把 /tmp/c-check/notes 里每个 .md 的第一行列成表:
+    the worker calls `codemode`, whose card shows the code, **Stops at** and only **Deny** and
+    **Run Once**; after Run Once, the script's row in Show Steps lists its calls, a `read` for
+    each note, and the table reaches her report.
 
 **A call, by hand,** with the owner's go-ahead, since it bills Soniox and Fish besides OpenRouter:
 `pnpm app` with the `.env`'s keys, a chat with milky-green alone, then Call.
@@ -1681,8 +1854,9 @@ pnpm laplace-task --resume <id> [--model <account>/<model>] [--web any|off] [--t
   app's tasks do, leaves out the names switched off in `skills.json`, and logs what it skipped.
   `--skill NAME`, repeated for more, gives the task an owner's or a built-in skill as if she had
   named it, kept for `--resume`; one the owner hasn't, or has switched off, is a usage error naming
-  the skills there are. It has no commands and no MCP servers, which ask the owner on a card, and
-  no kind: `--model` picks the model.
+  the skills there are. It has no commands, no scripts and no MCP servers, which ask the owner on
+  a card, and no kind: `--model` picks the model. Its loop still gives each tool's call
+  `TaskToolContext.call`, which none of its tools uses.
 - **The folder's own skills** load when the owner trusted the folder in the app, the answer saved
   for it or the closest folder above it deciding ([Trusted folders](#trusted-folders)), or with
   `--trust`, which loads them for that run alone, over a saved Don't Trust too, as pi's

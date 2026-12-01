@@ -4,7 +4,7 @@ import { type Serializable, type StdioOptions, spawn, spawnSync } from "node:chi
 import { existsSync } from "node:fs";
 import { constants } from "node:os";
 import { join, resolve } from "node:path";
-import { Readable, type Writable } from "node:stream";
+import { type Duplex, Readable, type Writable } from "node:stream";
 import { which } from "./which.ts";
 
 export type StdioTarget = "ignore" | "pipe" | "inherit" | number; // a number is an open fd
@@ -25,6 +25,11 @@ export interface SpawnOptions {
   readonly timeout?: number;
   /** Opens a JSON IPC channel; each message the child sends arrives here. */
   readonly ipc?: (message: unknown) => void;
+  /**
+   * A duplex pipe as the child's fd 3 ("overlapped": both ways on Windows) for a protocol the
+   * caller bounds itself. Not with `ipc`.
+   */
+  readonly channel?: boolean;
 }
 
 export interface Subprocess {
@@ -32,6 +37,8 @@ export interface Subprocess {
   readonly stdout: ReadableStream<Uint8Array> | null;
   readonly stderr: ReadableStream<Uint8Array> | null;
   readonly stdin: Writable | null;
+  /** This end of the `channel` pipe; null without one. */
+  readonly channel: Duplex | null;
   /** Resolves once it has exited: its exit code, or 128 + the signal's number. Never rejects. */
   readonly exited: Promise<number>;
   readonly exitCode: number | null;
@@ -83,7 +90,8 @@ export function spawnProcess(
     options.stdout ?? "pipe",
     options.stderr ?? "inherit",
   ];
-  const { ipc } = options;
+  const { ipc, channel } = options;
+  if (channel === true) stdio.push("overlapped");
   if (ipc !== undefined) stdio.push("ipc");
   const child = spawn(command, args, {
     cwd: options.cwd,
@@ -111,6 +119,7 @@ export function spawnProcess(
     stdout: webStream(child.stdout),
     stderr: webStream(child.stderr),
     stdin: child.stdin,
+    channel: channel === true ? (child.stdio[3] as Duplex) : null,
     exited,
     get exitCode() {
       return child.exitCode;

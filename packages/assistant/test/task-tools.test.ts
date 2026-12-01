@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
+  type AssistantTool,
   BashJobs,
   buildTaskPrompt,
   createTaskTools,
@@ -168,5 +169,79 @@ describe("a task's command tools", () => {
     const bash = tools.find((tool) => tool.schema.name === "bash");
     for (const rule of bash?.guidelines ?? []) expect(prompt).toContain(`- ${rule}`);
     expect(bash?.guidelines.length).toBe(7);
+  });
+});
+
+describe("a task's codemode", () => {
+  const guard: PathGuard = { folder: "/tmp/task", resolve: async (path) => path };
+  const web = { allows: () => false };
+  const search: WebSearcher = async () => ({ results: [], engine: "exa", searches: 1 });
+  const said = `Search the owner's notes by ${"keyword, ".repeat(20)}`;
+  const mcp: AssistantTool = {
+    schema: {
+      name: "mcp__notes__search",
+      description: `${said}\nAt most 20 hits.`,
+      properties: {},
+      required: [],
+    },
+    snippet: "",
+    guidelines: [],
+    replay: "never",
+    execute: async () => ({ content: "" }),
+  };
+  let jobs: BashJobs;
+  let records: string;
+
+  beforeAll(async () => {
+    records = mkdtempSync(join(tmpdir(), "task-tools-codemode-"));
+    jobs = await BashJobs.open(records);
+  });
+
+  afterAll(() => {
+    rmSync(records, { recursive: true, force: true });
+  });
+
+  test("comes only with codemode: true, last, after the MCP tools", () => {
+    const names = (options: TaskToolsOptions) =>
+      createTaskTools(guard, options).map((tool) => tool.schema.name);
+    expect(names({ mcp: [mcp] })).not.toContain("codemode");
+    expect(names({ mcp: [mcp], codemode: true })).toEqual([
+      "read",
+      "write",
+      "edit",
+      "ls",
+      "find",
+      "grep",
+      "todo",
+      "mcp__notes__search",
+      "codemode",
+    ]);
+  });
+
+  test("lists every tool but the commands, todo and itself, in their order, the same for the same tools", () => {
+    const options: TaskToolsOptions = {
+      bash: jobs,
+      shells: ["bash", "powershell"],
+      web,
+      search,
+      mcp: [mcp],
+      codemode: true,
+    };
+    const codemode = createTaskTools(guard, options).at(-1) as AssistantTool;
+    expect(codemode.schema.description.split("The tools it can call:\n")[1]).toBe(
+      [
+        "tools.read: Read file contents",
+        "tools.write: Create or overwrite files",
+        "tools.edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
+        "tools.ls: List directory contents",
+        "tools.find: Find files by glob pattern (respects .gitignore)",
+        "tools.grep: Search file contents for patterns (respects .gitignore)",
+        "tools.web_fetch: Fetch a web page as readable text",
+        "tools.web_search: Search the web: titles, links and excerpts",
+        // An MCP tool's description's first line, cut at 120 characters.
+        `tools.mcp__notes__search: ${said.slice(0, 120)}`,
+      ].join("\n"),
+    );
+    expect(createTaskTools(guard, options).at(-1)?.schema).toEqual(codemode.schema);
   });
 });

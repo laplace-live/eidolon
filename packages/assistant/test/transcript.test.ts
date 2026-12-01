@@ -332,6 +332,36 @@ describe("task.json", () => {
     }
   });
 
+  test("its script question, and the scripts it was refused, read back", async () => {
+    const dir = taskDir();
+    const asked = {
+      kind: "script",
+      call: "call_4",
+      key: "0123456789abcdef0123456789abcdef",
+      head: 'for (const path of ["a.md", "b.md"]) console.log(await tools.read({ path }));',
+      chars: 77,
+      lines: 1,
+      timeout: 120,
+    } as const;
+    const snapshots: TaskSnapshot[] = [
+      {
+        ...snapshot("t1"),
+        status: "paused",
+        pending: asked,
+        scripts: { denied: ["fedcba9876543210fedcba9876543210"] },
+      },
+      {
+        ...snapshot("t1"),
+        status: "paused",
+        pending: { ...asked, timeout: 600, mods: true, review: "unclear" },
+      },
+    ];
+    for (const value of snapshots) {
+      await writeSnapshot(dir, value);
+      expect(await readSnapshot(dir)).toEqual(value);
+    }
+  });
+
   test("its trust question, as a paused task's task.json holds it at boot, and its folder trusted for it, read back", async () => {
     const dir = taskDir();
     const detail = "trust its folder's own skills";
@@ -464,6 +494,11 @@ describe("task.json", () => {
       { ...snapshot("t1"), mcp: { denied: [], left: [{ server: "fs", count: 1.5 }] } },
       { ...snapshot("t1"), pending: { kind: "trust", folder: "/Users/me/todo" } },
       { ...snapshot("t1"), trusted: false },
+      {
+        ...snapshot("t1"),
+        pending: { kind: "script", call: "c", head: "ls", chars: 2, lines: 1, timeout: 120 },
+      },
+      { ...snapshot("t1"), scripts: { denied: "k" } },
     ];
     for (const value of wrong) {
       writeFileSync(path, JSON.stringify(value));

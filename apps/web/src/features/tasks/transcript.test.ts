@@ -6,6 +6,7 @@ import {
   EMPTY_TRANSCRIPT,
   latestStep,
   reduceTranscript,
+  scriptCodeOf,
   type ToolRow,
   type TranscriptRow,
   toolLabel,
@@ -342,6 +343,52 @@ describe("commands, MCP tools and the runtime's notices", () => {
     ]);
     // Only an MCP tool's name is read so, whatever another tool's details hold.
     expect(toolLabel("read", { server: "x", tool: "y" })).toBe("read");
+  });
+
+  test("a script's row starts with its code, and its result lists the calls it kept, and how many more it made", () => {
+    const code = "// List, then read\nconst listed = await tools.ls({});\nreturn listed;";
+    // Its details keep the first 200.
+    const calls = [
+      { tool: "mcp__github__create_issue", ok: false, ms: 1250 },
+      ...Array.from({ length: 199 }, () => ({ tool: "ls", ok: true, ms: 3 })),
+    ];
+    const view = reduceTranscript(
+      EMPTY_TRANSCRIPT,
+      entries(
+        {
+          type: "assistant",
+          text: "",
+          calls: [{ id: "s", name: "codemode", arguments: { timeout: 60, code } }],
+        },
+        {
+          type: "tool-result",
+          callId: "s",
+          name: "codemode",
+          content: 'Returned: ".agents/\\nran.txt"',
+          isError: false,
+          details: { calls, more: 4, end: "returned", seconds: 1.4 },
+        },
+        {
+          type: "assistant",
+          text: "",
+          calls: [{ id: "r", name: "read", arguments: { path: "ran.txt" } }],
+        },
+        { type: "tool-result", callId: "r", name: "read", content: "once", isError: false },
+      ),
+    );
+    const [script, read] = tools(view.rows);
+    expect([script?.label, script?.head]).toEqual([
+      "codemode",
+      "// List, then read const listed = await tools.ls({}); return listed;",
+    ]);
+    expect(script && scriptCodeOf(script)).toBe(code);
+    expect(script?.result?.calls?.length).toBe(200);
+    expect(script?.result?.calls?.slice(0, 2)).toEqual([
+      { tool: "mcp__github__create_issue", label: "github · create_issue", ok: false, ms: 1250 },
+      { tool: "ls", label: "ls", ok: true, ms: 3 },
+    ]);
+    expect(script?.result?.more).toBe(4);
+    expect([read && scriptCodeOf(read), read?.result?.calls]).toEqual([null, null]);
   });
 
   test("a call's arguments are kept whole, and found by its id, the latest call's when ids repeat", () => {

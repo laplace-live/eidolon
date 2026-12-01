@@ -364,7 +364,7 @@ describe("a call's card", () => {
     });
     expect(started(id)).toEqual([]);
     const offered = minds.for("Ask")[0]?.tools.map((tool) => tool.name);
-    expect(offered?.slice(-3)).toEqual(["todo", ECHO, "mcp__fake__nested"]);
+    expect(offered?.slice(-4)).toEqual(["todo", ECHO, "mcp__fake__nested", "codemode"]);
   });
 
   test("a tool the server says only reads asks all the same", async () => {

@@ -30,8 +30,8 @@ export function waitsOnOwner(task: Pick<TaskSnapshot, "status">): boolean {
 }
 
 /**
- * It waits for the owner's answer: to start, to a path, a site, a command or a tool call, or to
- * trust its folder's own skills.
+ * It waits for the owner's answer: to start, to a path, a site, a command, a script or a tool call,
+ * or to trust its folder's own skills.
  */
 export function needsAnswer(task: Pick<TaskSnapshot, "status" | "pending">): boolean {
   if (task.pending === undefined) return false;
@@ -119,6 +119,7 @@ export type Waiting =
   | Extract<TaskPending, { readonly kind: "path" | "trust" }>
   | { readonly kind: "fetch"; readonly host: string }
   | { readonly kind: "command"; readonly folder: string; readonly shell?: "powershell" }
+  | { readonly kind: "script"; readonly folder: string }
   | { readonly kind: "mcp"; readonly server: string; readonly tool: string }
   | { readonly kind: "spend"; readonly spentUsd: number }
   | { readonly kind: "stall" | "unpriced" | "paused" | "interrupted" };
@@ -138,6 +139,9 @@ export function waitingFor(task: TaskSnapshot): Waiting | null {
       // itself.
       case "command":
         return { kind: "command", folder: task.brief.folder, shell: pending.shell };
+      // A script runs with Node in the task's folder; its card and the bar show its code.
+      case "script":
+        return { kind: "script", folder: task.brief.folder };
       case "mcp":
         return { kind: "mcp", server: pending.server, tool: pending.tool };
     }
