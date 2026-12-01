@@ -33,8 +33,22 @@ const UTF8_OUTPUT_PREFIX =
 const WINDOWS_POWERSHELL_EXIT_SUFFIX =
   '\n;\nif ($?) { exit 0 }\nif (($LASTEXITCODE -eq 0) -and ("$($Error[0].FullyQualifiedErrorId)" -like "NativeCommandError*")) { exit 0 }\nexit 1';
 
-// PowerShell takes a `using` statement only before every other one, so a command's own lead.
-const LEADING_USING = /^(?:\s*using\s+(?:namespace|module|assembly)\b[^\n]*(?:\n|$))+/i;
+/**
+ * Where `command`'s leading `using` statements end, with the comments and blank lines among them:
+ * PowerShell takes them only ahead of every other statement, so the prefix goes after them.
+ */
+function usingEnd(command: string): number {
+  let end = 0;
+  for (let at = 0; at < command.length; ) {
+    const next = command.indexOf("\n", at);
+    const lineEnd = next === -1 ? command.length : next + 1;
+    const line = command.slice(at, lineEnd).trim();
+    if (/^using\s+(?:namespace|module|assembly)\b/i.test(line)) end = lineEnd;
+    else if (line !== "" && !line.startsWith("#")) break;
+    at = lineEnd;
+  }
+  return end;
+}
 
 /** Commands on this computer in the PowerShell getPowerShellConfig finds for a command's PATH. */
 export function createLocalPowerShellOperations(): BashOperations {
@@ -47,9 +61,12 @@ export function createLocalPowerShellOperations(): BashOperations {
         win32.basename(config.shell).toLowerCase() === "powershell.exe" && !command.endsWith("`")
           ? WINDOWS_POWERSHELL_EXIT_SUFFIX
           : "";
-      const using = LEADING_USING.exec(command)?.[0] ?? "";
+      const end = usingEnd(command);
+      // A `using` line may end in a statement of its own, which the prefix mustn't run into.
+      const using =
+        end > 0 && command[end - 1] !== "\n" ? `${command.slice(0, end)}\n` : command.slice(0, end);
       return createLocalShellOperations("PowerShell", () => config).exec(
-        `${using}${UTF8_OUTPUT_PREFIX}${command.slice(using.length)}${suffix}`,
+        `${using}${UTF8_OUTPUT_PREFIX}${command.slice(end)}${suffix}`,
         cwd,
         { ...options, env },
       );

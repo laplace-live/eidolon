@@ -93,19 +93,32 @@ describe.runIf(process.platform === "win32")("powershell on Windows", () => {
     expect(result.content).toBe("héllo €\nBypass\n");
   }, 60_000);
 
-  test("runs a command that starts with a using statement, which must come first", async () => {
-    let output = "";
-    const { exitCode } = await createLocalPowerShellOperations().exec(
-      "using namespace System.Text\n[StringBuilder]::new('pi').Append('-ok').ToString()",
-      await tempFolder(),
-      {
-        onData: (data) => {
-          output += data.toString();
+  test("runs a command that starts with using statements, which must come first", async () => {
+    const build = "[StringBuilder]::new('pi').Append('-ok').ToString()";
+    const results: [number | null, string][] = [];
+    for (const command of [
+      `using namespace System.Text\n${build}`,
+      `using namespace System.Text; ${build}`,
+      `# a comment may come first\nusing namespace System.Text\n${build}`,
+    ]) {
+      let output = "";
+      const { exitCode } = await createLocalPowerShellOperations().exec(
+        command,
+        await tempFolder(),
+        {
+          onData: (data) => {
+            output += data.toString();
+          },
         },
-      },
-    );
-    expect([exitCode, output.trim()]).toEqual([0, "pi-ok"]);
-  }, 60_000);
+      );
+      results.push([exitCode, output.trim()]);
+    }
+    expect(results).toEqual([
+      [0, "pi-ok"],
+      [0, "pi-ok"],
+      [0, "pi-ok"],
+    ]);
+  }, 120_000);
 
   // pi #8842: Windows PowerShell 5.1 turned redirected native stderr into a failed command although
   // the native command exited 0. Both shells must report the exit codes PowerShell 7 reports.
