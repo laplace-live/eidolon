@@ -15,7 +15,7 @@ with `stop_task`. The owner chooses how much of it each chat shows ([Display](#d
 
 | Part | Where |
 | --- | --- |
-| the loop, `runTask`, and its meter, `UsageMeter` | `packages/engine/src/task.ts` and `task/` |
+| the loop, `runTask`, its meter, `UsageMeter`, and the secrets it hides in results, `hideSecrets` | `packages/engine/src/task.ts` and `task/` |
 | the tools, `FolderPolicy`, the worker's prompt, the task's files | `packages/assistant` (`@eidolon/assistant`) |
 | commands: `bash`, `bash_output`, `bash_kill`, their registry `BashJobs`, and the environment they get | `packages/assistant/src/tools/{bash,jobs,shell,output}.ts` |
 | the `eidolon` command a task's commands run | `packages/assistant/src/eidolon-command.ts` |
@@ -87,6 +87,14 @@ with `stop_task`. The owner chooses how much of it each chat shows ([Display](#d
   yt-dlp, and it gets `EIDOLON_TASK_PERSONA`, the id of the persona whose chat started the task
   ([Commands](#commands)). In the desktop app an MCP server's `PATH` ends with the app's node
   shim, and it gets `EIDOLON_NODE` ([MCP servers](#mcp-servers)); a command never does.
+- **A tool's result reaches the model with the app's own keys hidden** (`hideSecrets`,
+  `secrets.ts`), since a command can still print one, as `ps eww <server pid>` does. Before a
+  result's text is stored, each value the environment or the settings files give a variable whose
+  name holds `KEY`, `PASSWORD`, `SECRET` or `TOKEN` (deepseek-harness's test) or that
+  `credentials.json` may hold, both where one wins over the other, 8 characters or more, and each
+  account's key, becomes `[REDACTED:<name>]` (Alma's form). Its `details`, which the model never
+  gets, aren't hidden, nor is any other secret: `mcpSecrets` ([MCP servers](#mcp-servers)),
+  `local-token`, or one in a file the task reads.
 - **The file tools read in the data home or the app's own folder only inside the folder of a
   skill the run loads,** listed or named, never a dot-file or a dot-folder there, and never write
   there; `bash_output` reads only its task's own logs there, and commands and MCP servers run
@@ -589,8 +597,9 @@ the task's card unless the owner always allows that tool ([Approvals](#approvals
   is unset), then `credentials.json`'s `mcpSecrets`; a missing one keeps that server from
   starting and says where to set it. Values of 6 characters or more are hidden as `${NAME}` in
   that server's errors, an error result included, and in its stderr's tail before the tail is
-  cut. A result that isn't an error reaches the worker as the server sent it, since a reference
-  can hold a folder as well as a key. `~` is expanded in `command`, `args` and `cwd`.
+  cut. A result that isn't an error keeps them, since a reference can hold a folder as well as a
+  key: `hideSecrets` doesn't know them ([Rules](#rules)). `~` is expanded in `command`, `args`
+  and `cwd`.
 - **Where it runs:** in `<data home>/mcp/`, 0700 and denied to every task, unless its `cwd` is
   absolute or starts with `~/`; a relative one is refused. Its environment is `shellEnv()`, with
   the PATH a command of the task got when the task's first run started the server (a folder
@@ -649,6 +658,13 @@ What it adds to pi:
   "Interrupted by a restart…" under `never`. A stored reply the output limit cut off has its
   unanswered calls answered as below, never run, and a last reply that can't be the report is
   asked again, with a note after it saying why.
+- **A reply with no calls doesn't end a plan it left open, the first time:** when the worker's last
+  `todo` list still has steps not `done`, the loop stores a notice naming them ("Your todo list
+  still has open steps: …", saying a reply with no tool call ends the task and is its report) and
+  asks again; the next reply with no calls is the report, a compaction, pause or resume between
+  them included. A run resumed from such a reply stored last does the same, and a batch whose
+  results all end the run (`terminate`) gets no notice. deepseek-flash twice ended a task
+  "succeeded" on "Let me …" with its plan open.
 - **Steering doesn't wait out a sequential batch:** the calls not yet started get "Skipped to
   process an incoming message." A tool sees it coming through `TaskToolContext.steered()`, so a
   command moves to the background rather than hold it up, unless 4 already run there: then it
