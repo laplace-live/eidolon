@@ -4,10 +4,12 @@
 // IPC channel, closing with it. Its arguments: server.js's file URL, the mod's name, the version.
 //
 // Messages from the server: {t: "init", store, seq}, {t: "store", value, seq} for a set this
-// process didn't make, {t: "ack", seq} for one it did, and {t: "ask", id, kind: "context" |
-// "tool" | "action", name?, input?, turn?}. To it:
-// {t: "ready", ...declared}, {t: "declare", ...declared}, {t: "store", value, base},
-// {t: "reply", id, ok, value | error}, {t: "log", level, text}, {t: "fail", message, setup}.
+// process didn't make, {t: "ack", seq} for one it did, {t: "ask", id, kind: "context" | "tool" |
+// "action", name?, input?, turn?}, and {t: "result", id, ok, value | error} for a call it made.
+// To it: {t: "ready", ...declared}, {t: "declare", ...declared}, {t: "store", value, base},
+// {t: "reply", id, ok, value | error}, {t: "call", id, name: "followUps.schedule" |
+// "followUps.cancel" | "followUps.pending", args}, {t: "log", level, text},
+// {t: "fail", message, setup}.
 
 import {
   MAX_MOD_ERROR_CHARS,
@@ -111,6 +113,19 @@ function declare() {
   });
 }
 
+let calls = 0;
+const calling = new Map();
+
+// What the server does for the mod, answered by a result; the channel closing ends this process.
+function call(what, args) {
+  return new Promise((resolve, reject) => {
+    const json = JSON.parse(asJson(args, what + "'s arguments"));
+    const id = ++calls;
+    calling.set(id, { resolve, reject });
+    send({ t: "call", id, name: what, args: json });
+  });
+}
+
 const mod = Object.freeze({
   name,
   version,
@@ -179,6 +194,11 @@ const mod = Object.freeze({
     actions.set(action, run);
     declare();
   },
+  followUps: Object.freeze({
+    schedule: (plan) => call("followUps.schedule", [plan]),
+    cancel: (chat, id) => call("followUps.cancel", [chat, id]),
+    pending: (chat) => call("followUps.pending", [chat]),
+  }),
   log: (...values) => console.log(...values),
 });
 
@@ -248,6 +268,12 @@ process.on("message", (message) => {
     seq = message.seq;
   } else if (message.t === "ask") {
     void ask(message);
+  } else if (message.t === "result") {
+    const waiting = calling.get(message.id);
+    if (waiting === undefined) return;
+    calling.delete(message.id);
+    if (message.ok === true) waiting.resolve(message.value ?? null);
+    else waiting.reject(new Error(typeof message.error === "string" ? message.error : "it failed"));
   }
 });
 `;

@@ -38,6 +38,18 @@ describe("todo tool", () => {
     });
   });
 
+  it("leaves the steps not done open", async () => {
+    const { details } = await todo({
+      items: [
+        { text: "Scaffold index.html", status: "done" },
+        { text: "Wire up the filters", status: "in_progress" },
+        { text: "Check it in a browser", status: "pending" },
+      ],
+    });
+
+    expect(todoTool.openSteps?.(details)).toEqual(["Wire up the filters", "Check it in a browser"]);
+  });
+
   it("clears the list with no items", async () => {
     expect(await todo({ items: [] })).toEqual({
       content: "Todo list cleared",

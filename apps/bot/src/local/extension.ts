@@ -20,6 +20,7 @@ import {
   SUBSPACE_REMOTE_HEADER,
   TARGET_HEADER,
 } from "./api.ts";
+import { modFollowUps } from "./chats/mod-follow-ups.ts";
 import type { ChatRunner } from "./chats/runner.ts";
 import { allowedHosts, guardRequest, isApiPath, listedOrigin } from "./guard.ts";
 import { identityHandlers } from "./identity.ts";
@@ -287,6 +288,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
         dir: uiDir(),
         version: manifest.version,
         onChange: () => uiFolder?.republish(),
+        calls: modFollowUps(() => chats()),
       });
       onStop(() => servers.stop());
       const chats = chatRunner({ onStop }, { tasks, mods: servers });

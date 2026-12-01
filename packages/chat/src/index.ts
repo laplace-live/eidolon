@@ -37,6 +37,7 @@ export {
   MAX_PARTICIPANTS,
   MAX_TEXT_FILE_BYTES,
   MAX_VOICE_MS,
+  type MessageSource,
   type ParticipantId,
   PERMISSION_LEVELS,
   type PermissionLevel,

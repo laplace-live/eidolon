@@ -1,7 +1,8 @@
 // The mods' server halves: each mod's server.js in a child of its own, jsRuntime() under Node's
 // permission model, reading its own folder alone, with none of the app's environment. Each gives
-// her the text and tools it registers and keeps its mod's store, which the mod's pages follow; what
-// goes wrong with one lands in its server.error.
+// her the text and tools it registers, plans her follow-ups through what the server hands it, and
+// keeps its mod's store, which the mod's pages follow; what goes wrong with one lands in its
+// server.error.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -141,6 +142,12 @@ interface Store {
   foreign: number;
 }
 
+/**
+ * What a server.js's `mod` calls of the app, `followUps.schedule` say, does for the mod named with
+ * the arguments it gave: what it throws, the mod reads.
+ */
+export type ModCall = (mod: string, args: readonly unknown[]) => Promise<unknown>;
+
 export interface ModServersOptions {
   /** The ui folder. */
   readonly dir: string;
@@ -150,6 +157,8 @@ export interface ModServersOptions {
   readonly onChange?: () => void;
   /** The first restart's wait, doubled at each crash after it. Default 1 s. */
   readonly restartMs?: number;
+  /** By the name a child sends; without it, each call fails. */
+  readonly calls?: ReadonlyMap<string, ModCall>;
 }
 
 /**
@@ -206,6 +215,7 @@ export class ModServers {
   readonly #version: string;
   readonly #onChange: () => void;
   readonly #restartMs: number;
+  readonly #calls: ReadonlyMap<string, ModCall>;
   readonly #runs = new Map<string, Run>();
   /** The mods sync() last ran, in mods.json's order. */
   #order: readonly string[] = [];
@@ -221,6 +231,7 @@ export class ModServers {
     this.#version = options.version;
     this.#onChange = options.onChange ?? (() => {});
     this.#restartMs = options.restartMs ?? RESTART_MS;
+    this.#calls = options.calls ?? new Map();
   }
 
   /**
@@ -638,6 +649,12 @@ export class ModServers {
           );
         return;
       }
+      case "call": {
+        const { id, name, args } = message;
+        if (typeof id !== "number" || typeof name !== "string" || !Array.isArray(args)) return;
+        void this.#answer(run, child, id, name, args);
+        return;
+      }
       case "log": {
         const level =
           message.level === "warn" || message.level === "error" ? message.level : "info";
@@ -674,6 +691,25 @@ export class ModServers {
     if (level === "error") logger.error(line);
     else if (level === "warn") logger.warning(line);
     else logger.info(line);
+  }
+
+  /** Answers a call `run`'s child made of the app, as `{t: "result", id, ok, value | error}`. */
+  async #answer(
+    run: Run,
+    child: Subprocess,
+    id: number,
+    name: string,
+    args: readonly unknown[],
+  ): Promise<void> {
+    let result: Readonly<Record<string, unknown>>;
+    try {
+      const call = this.#calls.get(name);
+      if (call === undefined) throw new Error(`Eidolon has no ${name} for a server.js`);
+      result = { t: "result", id, ok: true, value: await call(run.name, args) };
+    } catch (error) {
+      result = { t: "result", id, ok: false, error: errorText(error) };
+    }
+    if (run.child === child) child.send(result);
   }
 
   /** Asks `run`'s child something, which it answers within `ms`, or rejects. */
