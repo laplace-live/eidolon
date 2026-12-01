@@ -619,8 +619,10 @@ either command tool, `bash` or `powershell`.
   runs nothing from it, reads the recipe, main.js and any server.js, and tells the owner what it
   calls before adding it with `--from` at the commit it read; asked to share one, it copies it
   out with `eidolon mod show`, writes its `RECIPE.md`, and publishes only when the owner asks.
-  One line tells it how its commands read in PowerShell: a backtick continues a line, `;` replaces
-  `&&`, and `| Set-Content -Encoding utf8` replaces `>`. Without a command tool it stops.
+  One line tells it how its commands read in PowerShell: a backtick continues a line,
+  `| Set-Content -Encoding utf8` replaces `>`, and a step after `&&` runs as its own command or
+  inside `if ($LASTEXITCODE -eq 0) { … }`, since `;` would run it after a failed first. Without a
+  command tool it stops.
 
 ### MCP servers
 

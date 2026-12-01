@@ -193,6 +193,9 @@ describe("changesMods", () => {
     "eidolon mod `\r\n  add weather .\\weather --on",
     "eidolon.cmd mod off clock",
     String.raw`Copy-Item main.js $HOME\.laplace\eidolon\ui\mods\clock\main.js`,
+    // PowerShell runs a command in any case, and Windows names a folder in any case.
+    "Eidolon Mod Add clock ./clock.js --on",
+    String.raw`Copy-Item main.js $HOME\.laplace\eidolon\UI\Mods\clock\main.js`,
   ])("asks for %j", (command) => {
     expect(changesMods(command)).toBe(true);
   });

@@ -93,6 +93,20 @@ describe.runIf(process.platform === "win32")("powershell on Windows", () => {
     expect(result.content).toBe("héllo €\nBypass\n");
   }, 60_000);
 
+  test("runs a command that starts with a using statement, which must come first", async () => {
+    let output = "";
+    const { exitCode } = await createLocalPowerShellOperations().exec(
+      "using namespace System.Text\n[StringBuilder]::new('pi').Append('-ok').ToString()",
+      await tempFolder(),
+      {
+        onData: (data) => {
+          output += data.toString();
+        },
+      },
+    );
+    expect([exitCode, output.trim()]).toEqual([0, "pi-ok"]);
+  }, 60_000);
+
   // pi #8842: Windows PowerShell 5.1 turned redirected native stderr into a failed command although
   // the native command exited 0. Both shells must report the exit codes PowerShell 7 reports.
   const stderrExit0 = 'cmd /c "echo progress 1>&2 & exit 0"';
@@ -148,7 +162,8 @@ describe.runIf(process.platform === "win32")("powershell on Windows", () => {
         }
         expect(unfinishedResults).toEqual(unfinished.map((command) => [command, 1, false]));
       },
-      120_000,
+      // Windows PowerShell 5.1 starts slowly on CI's runners: its 19 commands took over 120 s.
+      300_000,
     );
   }
 
