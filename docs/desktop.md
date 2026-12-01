@@ -182,10 +182,10 @@ the install folder), its console hidden, and not detached.
   keeps the IPC channel open for the backend's whole life, so its closing is the trigger. After
   10 s main sends `kill()` (SIGTERM on macOS, TerminateProcess on Windows), after 5 s more, off
   Windows, SIGKILL, and after 5 s more it logs and gives up. It never kills a tree: the server's
-  own stop asks its jobs to stop and ends its commands' and MCP servers' trees, a task's script
-  dies as the server exits, its bootstrap taking its own group down once its channel to the
-  server ends, and a detached job outlives a forced stop, as under npx. No request carries the
-  Bearer once the stop begins, and main never stops a server it attached to.
+  own stop asks its jobs to stop and ends its commands', scripts' and MCP servers' trees; after a
+  forced stop a script's bootstrap takes its own group down once its channel to the server ends,
+  and a detached job outlives it, as under npx. No request carries the Bearer once the stop
+  begins, and main never stops a server it attached to.
 - **If main dies** on macOS, its IPC channel closes and the server stops itself, even one still
   booting; on Windows the backend sits in main's job object and ends with it, without its own
   stop, as under npx's launcher.

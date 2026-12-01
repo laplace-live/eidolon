@@ -1895,7 +1895,16 @@ export class TaskManager {
         if (!nested) return this.#gate(task, run, call);
         // A script's call fails rather than ask, so what its gate would ask stays off the run, whose
         // card a later pause fills: even one landing after the script ended, its review still out.
-        const own = Object.create(run, { asked: { value: null, writable: true } }) as Run;
+        // The level a fetch's gate reads reaches the run, which its web_fetch asks at each hop.
+        const own = Object.create(run, {
+          asked: { value: null, writable: true },
+          full: {
+            get: () => run.full,
+            set: (full: boolean) => {
+              run.full = full;
+            },
+          },
+        }) as Run;
         return this.#gate(task, own, call);
       },
       limits: { contextTokens: this.#settings().contextTokens, spendPauseUsd },

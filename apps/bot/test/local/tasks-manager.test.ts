@@ -2914,6 +2914,34 @@ describe("scripts", () => {
     );
   });
 
+  test("a script's fetch goes by the level its chat has when it fetches, as the worker's own does", async () => {
+    let level: PermissionLevel = "ask";
+    settings = { ...settings, folders: [work] };
+    const open = deferred();
+    const code = 'return await tools.web_fetch({ url: "https://203.0.113.7/" });';
+    minds.script("Raised", [held(open.promise, calls([script("s1", code)])), says("Done.")]);
+    const tasks = manager({ permissions: async () => level });
+    await tasks.boot();
+    const before = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response("The page.", {
+        headers: { "content-type": "text/plain" },
+      })) as unknown as typeof globalThis.fetch;
+    try {
+      const { id } = await tasks.start({ goal: "Raised", folder: join(work, "raised") }, ORIGIN);
+      await until(() => minds.for("Raised").length === 1);
+      // Full Access, chosen as the worker thinks: the run read Ask as it started.
+      level = "full";
+      open.resolve();
+      await reach(tasks, id, "succeeded");
+      expect(toolMessages(minds.for("Raised")[1])).toEqual([
+        ["s1", expect.stringContaining("The page.")],
+      ]);
+    } finally {
+      globalThis.fetch = before;
+    }
+  });
+
   test("a script that could change a mod asks at every level, unreviewed, saying so", async () => {
     let level: PermissionLevel = "full";
     settings = { ...settings, folders: [work] };

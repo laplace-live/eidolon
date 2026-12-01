@@ -524,10 +524,10 @@ copied. Each script waits on the task's card first, unless the chat's level lets
 - **Kills:** `killProcessTree` takes its group, so what it left running dies with it; on Windows
   `taskkill /F /T` takes its tree, only while it runs. Stop, or any other cancel, aborts the run's
   signal: the script ends `stopped` at once, with its calls, and the loop stores `end(cancelled)`.
-  The server's stop leaves the run without waiting for the call, and the script dies as the
-  server exits: the channel ends, and the bootstrap kills its own group, or on Windows exits, the
-  server's job taking the rest. So it does when the server dies outright. Either way the task's
-  resume reads the call as interrupted (`replay: "never"`).
+  The server's stop leaves the run, which aborts the run's signal too: the script is killed the
+  same way, without the call waited for. When the server dies outright, the channel ends, and the
+  bootstrap kills its own group, or on Windows exits, the server's job taking the rest. Either way
+  the task's resume reads the call as interrupted (`replay: "never"`).
 - **Steering** never cuts a script short: it runs to its end or its timeout, the line is read
   after the call, and a sequential batch's later calls are skipped as usual
   ([The loop](#the-loop)).
@@ -1230,8 +1230,9 @@ never resumes a task. `app.onStop` stops it before the chat runner shuts down.
     asked about again on resume, unless the chat's level lets them through: `pauseOnRefused` is
     then the manager's, which grants a refused path and queues the line that says so, and the run
     goes on without a pause. A script's own call the gate would pause on fails in the script
-    instead, so the gate forgets the question it was about to ask (`run.asked`), and the run's
-    next pause asks its own;
+    instead, so the gate keeps the question it was about to ask off the run (`run.asked`), and
+    the run's next pause asks its own; the level a fetch's gate reads still reaches the run
+    (`run.full`), which its `web_fetch` asks at each redirect;
   - `background`, the task's `BashJobs` (`forRun`), whenever it has one, commands off included,
     so a run still waits for the commands it started;
   - it makes the folder if it is missing, and grants `assistant.folders` as they stand plus the
