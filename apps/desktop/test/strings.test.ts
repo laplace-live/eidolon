@@ -69,7 +69,7 @@ describe("STRINGS", () => {
 
   test("a task notification's lines are sentence case, ending with no stop, in both languages", () => {
     const lines = Object.entries(en.notice);
-    expect(lines).toHaveLength(14);
+    expect(lines).toHaveLength(15);
     expect(lines.filter(([, line]) => titleCase(line) === line)).toEqual([]);
     for (const language of LANGUAGES) {
       const stopped = Object.entries(STRINGS[language].notice).filter(([, line]) =>

@@ -405,6 +405,14 @@ describe("TaskWatch", () => {
           args: [],
         }),
       ],
+      [
+        "trust",
+        {
+          status: "paused",
+          pause: { reason: "approval", detail: "trust its folder's own skills" },
+          pending: { kind: "trust", folder: "/Users/t/site", skills: 2 },
+        },
+      ],
       ["spend", { status: "paused", pause: { reason: "spend", detail: "It spent $1.02" } }],
       ["stall", { status: "paused", pause: { reason: "stall", detail: "Three turns alike" } }],
       ["unpriced", { status: "paused", pause: { reason: "unpriced", detail: "No price" } }],
