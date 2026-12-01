@@ -1,8 +1,12 @@
 // runTask beyond pi's loop: a transcript it resumes from, steering that skips a sequential batch,
 // spend, stall and approval pauses, retries, and an outcome the runtime decides.
+import "../../config/test/isolated-guard.ts";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { dataHome, installSettings, resetSettings } from "@eidolon/config";
 import { httpError, ProviderHttpError, type UsageRecord, usageRecord } from "@eidolon/providers";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { completeText, runTask, type TaskEntry, type TaskEvent } from "../src/task.ts";
 import {
   anthropicMind,
@@ -177,6 +181,36 @@ describe("runTask", () => {
       { callId: "c2", content: "disk on fire", isError: true },
     ]);
     expect(outcome).toEqual({ status: "succeeded", report: "Recovered." });
+  });
+
+  test("hides each key the server holds that a result prints, the environment's and the files', stored and sent", async () => {
+    const token = "fake-deploy-token-0123456789";
+    const fromEnv = "fake-env-openrouter-key-0123";
+    const fromFile = "fake-file-openrouter-key-4567";
+    const credentials = join(dataHome(), "credentials.json");
+    mkdirSync(dataHome(), { recursive: true });
+    writeFileSync(credentials, JSON.stringify({ OPENROUTER_API_KEY: fromFile }));
+    vi.stubEnv("DEPLOY_TOKEN", token);
+    vi.stubEnv("OPENROUTER_API_KEY", fromEnv);
+    installSettings();
+    try {
+      // `ps eww <server pid>`, then `cat credentials.json`, whose key the environment's overrides.
+      const printed = tool("bash", async () =>
+        result(`DEPLOY_TOKEN=${token} OPENROUTER_API_KEY=${fromEnv}\n${fromFile}`),
+      );
+      const mind = new ScriptedMind([calls([call("c1", "bash")]), says("done")]);
+      const request = taskRequest(mind, { tools: [printed] });
+      await drain(request);
+      const hidden =
+        "DEPLOY_TOKEN=[REDACTED:DEPLOY_TOKEN] OPENROUTER_API_KEY=[REDACTED:OPENROUTER_API_KEY]\n" +
+        "[REDACTED:OPENROUTER_API_KEY]";
+      expect(storedResults(request.store)).toEqual([["c1", hidden]]);
+      expect(toolMessages(mind.requests[1])).toEqual([["c1", hidden]]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(credentials, { force: true });
+      resetSettings();
+    }
   });
 
   test("rebuilds results in the order of the calls, however they were stored", async () => {
