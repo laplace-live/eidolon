@@ -21,6 +21,14 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { call, send, type UiMod } from "@/lib/api";
+import {
+  forgetModStores,
+  loadModStore,
+  modStore,
+  setModStore,
+  subscribeModStore,
+  useModStore,
+} from "@/lib/mod-stores";
 
 /** What a mod's part ids, page and section, may be: its path segment. */
 const PART_ID = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
@@ -86,6 +94,14 @@ interface ModApp {
   navigate(path: unknown): void;
   api(route: unknown, input?: unknown): Promise<unknown>;
   onStop(cleanup: unknown): void;
+  readonly store: {
+    get(): unknown;
+    load(): Promise<unknown>;
+    set(value: unknown): Promise<void>;
+    subscribe(listener: unknown): () => void;
+  };
+  useStore(): unknown;
+  call(action: unknown, input?: unknown): Promise<unknown>;
 }
 
 /** One mod running in this page: what it added, and what stops it. */
@@ -302,6 +318,30 @@ function appFor(name: string, hash: string, into: Running): ModApp {
       if (live()) into.stops.push(cleanup as () => void);
       else runStop(cleanup as () => void);
     },
+    store: {
+      get: () => modStore(name),
+      load: () => loadModStore(name),
+      set: (value) => setModStore(name, value),
+      subscribe(listener) {
+        if (typeof listener !== "function") throw new TypeError("store.subscribe takes a function");
+        const stop = subscribeModStore(name, listener as (value: unknown) => void);
+        // It stops with the mod, which would otherwise leave it listening.
+        if (live()) into.stops.push(stop);
+        else stop();
+        return stop;
+      },
+    },
+    useStore: () => useModStore(name),
+    async call(action, input) {
+      if (typeof action !== "string" || action === "") {
+        throw new TypeError("call takes the name of an action the mod's server.js registered");
+      }
+      const answer = await call("POST /api/local/mods/:name/actions/:action", {
+        params: { name, action },
+        body: input === undefined ? {} : { input },
+      });
+      return answer.value;
+    },
   };
 }
 
@@ -458,6 +498,7 @@ export function syncMods(mods: readonly UiMod[], problem: string | null, run: bo
 
 /** Stops every mod: the page's own, as it leaves. */
 export function stopMods(): void {
+  forgetModStores();
   synced = null;
   wanted.clear();
   settled.clear();

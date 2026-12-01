@@ -1,25 +1,28 @@
 // The app's look and layout on this computer, <data home>/ui: the guide agents read there and the
 // types mods are written against, both written at each start; theme.json, layout.json and the
-// mods mods.json turns on, as the app's pages apply and run them, read again whenever one is saved;
-// and what the pages found wrong with a mod.
+// mods mods.json turns on, as the app's pages apply and run them and the mods' server halves run,
+// read again whenever one is saved; and what the pages found wrong with a mod.
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { errorText, logger } from "@eidolon/config";
 import { type UiRead, uiDir } from "@eidolon/config/ui";
 import { LAYOUT_ERROR_FILE, LAYOUT_FILE, layoutGuide, readLayout } from "@eidolon/config/ui-layout";
 import {
-  findMods,
   listMods,
   MAX_MOD_ERROR_CHARS,
   MOD_ERROR,
   MOD_MAIN,
   MOD_ORIGIN,
+  MOD_SERVER,
+  MOD_SERVER_ERROR,
   MOD_TYPES,
   MODS_ERROR_FILE,
   MODS_FILE,
+  type ModListed,
   type ModsFile,
   modErrorText,
   modFound,
+  modNames,
   modsDir,
   modsGuide,
   modsText,
@@ -30,6 +33,7 @@ import {
 import { readTheme, THEME_ERROR_FILE, THEME_FILE, themeGuide } from "@eidolon/config/ui-theme";
 import manifest from "../../package.json" with { type: "json" };
 import type { UiLayout, UiMod, UiState, UiTheme } from "./api.ts";
+import type { ModServers } from "./mods/servers.ts";
 import { writeDataFile } from "./write.ts";
 
 // Polled, not watched: macOS's FSEvents hands a folder watch a save some 200 ms late when idle, and
@@ -125,9 +129,14 @@ export class UiFolder {
   readonly #listeners = new Set<(state: UiState) => void>();
   #poll: ReturnType<typeof setInterval> | undefined;
   #settle: ReturnType<typeof setTimeout> | undefined;
+  /** The mods' server halves, which the folder hands each list it finds, and shows running. */
+  readonly #servers: Pick<ModServers, "sync" | "status"> | null;
+  /** The mods as the files last had them, which republish() shows with how they run now. */
+  #found: readonly ModListed[] = [];
 
-  constructor(dir: string = uiDir()) {
+  constructor(dir: string = uiDir(), servers: Pick<ModServers, "sync" | "status"> | null = null) {
     this.dir = dir;
+    this.#servers = servers;
     this.#theme = new UiFile(dir, THEME_FILE, THEME_ERROR_FILE, () => readTheme(dir));
     this.#layout = new UiFile(dir, LAYOUT_FILE, LAYOUT_ERROR_FILE, () => readLayout(dir));
     this.#mods = new UiFile(dir, MODS_FILE, MODS_ERROR_FILE, () => readMods(dir));
@@ -168,7 +177,9 @@ export class UiFolder {
     const each = names.map((name) =>
       [
         name,
-        ...[MOD_MAIN, MOD_ERROR, MOD_ORIGIN].map((file) => signature(join(mods, name, file))),
+        ...[MOD_MAIN, MOD_ERROR, MOD_SERVER, MOD_SERVER_ERROR, MOD_ORIGIN].map((file) =>
+          signature(join(mods, name, file)),
+        ),
       ].join(":"),
     );
     return [this.#theme.path, this.#layout.path, this.#mods.path]
@@ -187,29 +198,41 @@ export class UiFolder {
     const theme = this.#theme.refresh();
     const layout = this.#layout.refresh();
     const mods = this.#mods.refresh();
-    const next: UiState = {
+    this.#publish({
       theme: theme.value,
       themeProblem: theme.problem,
       layout: layout.value,
       layoutProblem: layout.problem,
       mods: this.#modList(mods.value?.on ?? []),
       modsProblem: mods.problem,
-    };
-    if (JSON.stringify(next) !== JSON.stringify(this.#state)) {
-      this.#state = next;
-      for (const listener of this.#listeners) listener(next);
-    }
+    });
     return this.#state;
+  }
+
+  /** Shows how the mods' server halves run now, with the files as they last read. */
+  republish(): void {
+    this.#publish({ ...this.#state, mods: this.#uiMods() });
+  }
+
+  #publish(next: UiState): void {
+    if (JSON.stringify(next) === JSON.stringify(this.#state)) return;
+    this.#state = next;
+    for (const listener of this.#listeners) listener(next);
   }
 
   /** Every mod: those `on` names first, in its order, then the rest of the folder's by name. */
   #modList(on: readonly string[]): UiMod[] {
     const mods = listMods(on, this.dir);
     for (const mod of mods) {
-      // A main.error about a main.js saved since says nothing now, to the app or an agent.
-      const path = join(modsDir(this.dir), mod.name, MOD_ERROR);
-      if (mod.error === null && signature(path) !== null) {
-        // The poll's own timer runs this: a folder it can't change, or a main.error that's a
+      // An error file about a file saved since says nothing now, to the app or an agent.
+      const stale = [
+        ...(mod.error === null ? [MOD_ERROR] : []),
+        ...(mod.server?.error == null ? [MOD_SERVER_ERROR] : []),
+      ];
+      for (const file of stale) {
+        const path = join(modsDir(this.dir), mod.name, file);
+        if (signature(path) === null) continue;
+        // The poll's own timer runs this: a folder it can't change, or an error file that's a
         // folder, is the owner's to sort out, never a reason to stop the server.
         try {
           rmSync(path, { force: true });
@@ -218,12 +241,28 @@ export class UiFolder {
         }
       }
     }
-    return mods.map(({ name, on, hash, problem, error, origin }) => ({
+    this.#found = mods;
+    this.#servers?.sync(mods);
+    return this.#uiMods();
+  }
+
+  /** The mods as last found, each server half with how it runs now. */
+  #uiMods(): UiMod[] {
+    return this.#found.map(({ name, on, hash, problem, error, server, origin }) => ({
       name,
       on,
       hash,
       problem,
       error,
+      server:
+        server === null
+          ? null
+          : {
+              hash: server.hash,
+              problem: server.problem,
+              error: server.error,
+              ...(this.#servers?.status(name) ?? { state: "off", tools: [], context: null }),
+            },
       origin,
     }));
   }
@@ -251,7 +290,7 @@ export class UiFolder {
   setModOn(name: string, on: boolean): UiState | ModChangeRefusal {
     const read = readMods(this.dir);
     if (read.problem !== null) return "invalid-mods";
-    if (on && !findMods(this.dir).some((mod) => mod.name === name)) return "unknown-mod";
+    if (on && !modNames(this.dir).includes(name)) return "unknown-mod";
     const list = read.value?.on ?? [];
     if (list.includes(name) !== on) {
       const next = on ? [...list, name] : list.filter((each) => each !== name);
