@@ -7,6 +7,7 @@ import type {
   ChatEvent,
   ChatHeader,
   ChatSummary,
+  MessageSource,
   ParticipantId,
   PermissionLevel,
   ReplyMode,
@@ -1541,8 +1542,8 @@ export interface ChatContents {
 }
 
 /**
- * A follow-up a persona planned in a chat with schedule_follow_up, still to come: she messages
- * first once it is due and no reply or call runs there.
+ * A follow-up a persona planned in a chat with schedule_follow_up, or a mod planned for her, still
+ * to come: she messages first once it is due and no reply or call runs there.
  */
 export interface ChatFollowUp {
   /** What she and DELETE name it by. */
@@ -1550,9 +1551,11 @@ export interface ChatFollowUp {
   readonly persona: ParticipantId;
   /** When it is due, in ms since the epoch. */
   readonly at: number;
-  /** What she means to bring up, as she wrote it for herself. */
+  /** What she means to bring up, as she wrote it for herself, or as the mod wrote it for her. */
   readonly note: string;
   readonly createdAt: number;
+  /** The mod whose server.js planned it; absent when she did. */
+  readonly source?: MessageSource;
 }
 
 /** GET chats/:id/follow-ups: the chat's follow-ups still to come, soonest first. */

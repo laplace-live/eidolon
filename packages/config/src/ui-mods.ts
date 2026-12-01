@@ -635,8 +635,44 @@ export interface EidolonMod {
   tool<I = Record<string, unknown>>(tool: ModTool, run: (input: I, turn: ModTurn) => unknown): void;
   /** What the mod's pages can ask of it, with \`app.call(name, input)\`: \`run\`'s answer, within 10 s. */
   action<I = unknown>(name: string, run: (input: I) => unknown): void;
+  /**
+   * Her follow-ups that this mod plans: the one way a mod has her speak at a time, a timer's end
+   * say. When one is due, and no reply or call runs in its chat, the persona there tells it in her
+   * own words, as she does one she planned, and the app shows her line came from this mod.
+   */
+  readonly followUps: ModFollowUps;
   /** Writes to Eidolon's log, under the mod's name, as console.log does. */
   log(...values: unknown[]): void;
+}
+
+export interface ModFollowUps {
+  /**
+   * Plans one: \`chat\`, a chat's id (\`turn.chat.id\`, or \`GET /api/local/chats\` from a page);
+   * \`persona\`, the id of one in it; \`at\`, ms since the epoch, 10 seconds to 30 days ahead; \`note\`,
+   * what she should bring up, to her, in her language, at most 200 characters. She speaks it as a
+   * voice message when the chat's replies are voice, else as text. At most 3 of this mod's for her
+   * in a chat are still to come. Rejects saying why, follow-ups being off in Settings included.
+   */
+  schedule(plan: {
+    readonly chat: string;
+    readonly persona: string;
+    readonly at: number;
+    readonly note: string;
+  }): Promise<ModFollowUp>;
+  /** Calls off one of this mod's still to come: true, or false when none has \`id\`. */
+  cancel(chat: string, id: string): Promise<boolean>;
+  /** This mod's still to come in \`chat\`, soonest first; she or the owner may cancel one too. */
+  pending(chat: string): Promise<ModFollowUp[]>;
+}
+
+export interface ModFollowUp {
+  readonly id: string;
+  readonly chat: string;
+  readonly persona: string;
+  /** When it is due, ms since the epoch. */
+  readonly at: number;
+  readonly note: string;
+  readonly createdAt: number;
 }
 
 export interface ModStore {
@@ -707,7 +743,8 @@ export default function setup(app) {
 
 A mod can also have \`mods/<name>/server.js\`, which the local server runs in a Node process of its
 own while the mod is on, whether a window is open or not: a simulation that keeps going, text she
-reads at each of her turns, tools she can call, all kept in a store the mod's pages read too.
+reads at each of her turns, tools she can call, times she speaks up, all kept in a store the mod's
+pages read too.
 
 \`\`\`js
 // @ts-check
@@ -732,6 +769,11 @@ export default function setup(mod) {
   chat; \`fn(input, turn)\` answers within 10 s.
 - \`mod.store\`: one JSON value, at most 1 MiB, saved in \`mods/<name>/store.json\`; a main.js reads
   it with \`app.useStore()\` and \`app.store\`, and asks server.js with \`app.call(action, input)\`.
+- \`mod.followUps.schedule({ chat, persona, at, note })\`: the one way to have her speak at a time.
+  At \`at\` (ms since the epoch, 10 seconds to 30 days ahead) the persona comes to that chat and tells
+  \`note\` in her own words, a voice message when the chat's replies are voice, and the app marks
+  her line as this mod's. \`cancel(chat, id)\` and \`pending(chat)\` handle the mod's own, 3 at most
+  for her in a chat. A page plans one through an action of server.js.
 - It can read its own folder and reach the network, nothing more: no writing files, no other
   folders, no programs, none of the app's keys. \`console.log\` goes to Eidolon's log.
 - What went wrong with it, a throw while it set up, a crash, lands in \`mods/<name>/server.error\`,

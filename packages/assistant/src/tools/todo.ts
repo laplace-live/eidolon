@@ -49,6 +49,10 @@ export function createTodoTool(): AssistantTool {
       "For work of several steps, keep a todo list with todo: write it before you start, and update it as each step finishes. The owner sees it as the task's plan.",
     ],
     prepareArguments: prepareTodoArguments,
+    openSteps: (details) =>
+      readItems((details as Partial<TodoDetails> | undefined)?.items, [])
+        .filter((item) => item.status !== "done")
+        .map((item) => item.text),
     async execute(args) {
       const problems: string[] = [];
       // Again for a caller that skips prepareArguments; prepared arguments come back unchanged.

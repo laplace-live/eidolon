@@ -7,6 +7,7 @@ import {
   type ChatEvent,
   type ChatEventOf,
   type CutOff,
+  type MessageSource,
   type ParticipantId,
   type Speaker,
   sentFiles,
@@ -40,6 +41,8 @@ type PersonaItem = {
   readonly call: boolean;
   /** Her words before a tool call, at the call's seq: a round of the reply her message ends. */
   readonly said?: true;
+  /** The mod that set her line off. */
+  readonly source?: MessageSource;
 };
 
 /** Where a call began or ended, as a quiet line across the log. */
@@ -219,6 +222,7 @@ export function chatItems(events: readonly ChatEvent[]): ChatItem[] {
                 ? chose
                 : (chosen.get(event.speaker.id) ?? null),
           call,
+          ...(event.source === undefined ? {} : { source: event.source }),
         });
       }
     } else if (event.type === "turn-failed") {
