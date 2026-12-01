@@ -103,6 +103,7 @@ function cardOf({ status, pending, pause }: TaskSnapshot, max: number): ToolResu
   if (pending?.kind === "mcp") {
     return { asks: "tool", server: cut(pending.server, max), tool: cut(pending.tool, max) };
   }
+  if (pending?.kind === "trust") return { asks: "trust", skills: pending.skills };
   return {
     asks: "continue",
     ...(pause === undefined ? {} : { reason: pause.reason, detail: cut(pause.detail, max) }),

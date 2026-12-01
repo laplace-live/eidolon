@@ -99,6 +99,8 @@ export const LOCAL_ROUTES = [
   "DELETE /api/local/tasks/:id",
   "GET /api/local/assistant/commands",
   "DELETE /api/local/assistant/commands/:id",
+  "GET /api/local/assistant/trusted-folders",
+  "DELETE /api/local/assistant/trusted-folders/:id",
   "GET /api/local/mcp",
   "PUT /api/local/mcp/servers/:name",
   "GET /api/local/skills",
@@ -182,6 +184,7 @@ export const ERROR_CODES = [
   "nothing-pending",
   "not-paused",
   "pending",
+  "unknown-trusted-folder",
   "range-not-satisfiable",
   "unknown-mcp-server",
   "invalid-mcp-config",
@@ -1390,6 +1393,13 @@ export interface LocalApi {
    * malformed id; 404 unknown-command.
    */
   "DELETE /api/local/assistant/commands/:id": Endpoint<undefined, AllowedCommandsResponse>;
+  /** The owner's answers to tasks' trust questions, one for each folder. */
+  "GET /api/local/assistant/trusted-folders": Endpoint<undefined, TrustedFoldersResponse>;
+  /**
+   * Forgets one, answering with the rest: the next task there asks again. 400 bad-request for a
+   * malformed id; 404 unknown-trusted-folder.
+   */
+  "DELETE /api/local/assistant/trusted-folders/:id": Endpoint<undefined, TrustedFoldersResponse>;
   /** The MCP servers mcp.json gives tasks, as the file stands now. */
   "GET /api/local/mcp": Endpoint<undefined, McpServersResponse>;
   /**
@@ -1770,8 +1780,8 @@ export type ReviewReason =
   | "failed";
 
 /**
- * What a task waits on the owner for: to start, a path outside its grants, a site, a command, or
- * a call to an MCP server's tool.
+ * What a task waits on the owner for: to start, a path outside its grants, a site, a command, a
+ * call to an MCP server's tool, or trust in its folder's own skills.
  */
 export type TaskPending = (
   | { readonly kind: "start" }
@@ -1825,6 +1835,16 @@ export type TaskPending = (
       readonly args: readonly McpArgument[];
       /** What the server claims of the tool: shown as its claim, and never deciding anything. */
       readonly hint?: "read-only" | "destructive";
+    }
+  | {
+      readonly kind: "trust";
+      /**
+       * The task's folder, as it lay on disk when asked: Trust and Don't Trust are saved for it,
+       * and decide for the folders inside it too.
+       */
+      readonly folder: string;
+      /** How many skills of its own, in its .agents/skills, trusting it would load. */
+      readonly skills: number;
     }
 ) & {
   /** Approve for Me's review asked rather than let it through, and why. */
@@ -1952,6 +1972,11 @@ export interface TaskSnapshot {
   readonly profile?: TaskProfile;
   /** The owner's skills she named for it, which it follows from its start; absent for none. */
   readonly skills?: readonly string[];
+  /**
+   * Its folder's own skills load for the rest of the task, with no answer saved: it ran under Full
+   * Access, or its trust question was answered `once`.
+   */
+  readonly trusted?: true;
   /** The commands the owner refused it on its card: it may not run them again. */
   readonly bash?: { readonly denied: readonly string[] };
   /**
@@ -2081,7 +2106,9 @@ export interface TaskApproveRequest {
    * call runs, and its tool joins its server's `alwaysAllow` in mcp.json (409 invalid-mcp-config
    * while that file doesn't parse, linked-mcp-config while it is a link). `deny`: a start ends
    * `cancelled` and `denied`; a path, a site, a command or an MCP call with these arguments is
-   * refused, and the run goes on.
+   * refused, and the run goes on. On a trust question, `always` (Trust) and `deny` (Don't Trust)
+   * save the answer for the folder it names (GET assistant/trusted-folders); `once` trusts it for
+   * this task alone, unsaved.
    */
   readonly answer: "once" | "always" | "deny";
   /**
@@ -2125,6 +2152,30 @@ export interface AllowedCommand {
 export interface AllowedCommandsResponse {
   /** Newest first. */
   readonly commands: readonly AllowedCommand[];
+}
+
+/**
+ * The owner's answer to a task's trust question: whether tasks in `folder`, and in the folders
+ * inside it, load the skills in its .agents/skills. The closest saved folder at or above a task's
+ * decides for it.
+ */
+export interface TrustedFolder {
+  /** A UUIDv7. */
+  readonly id: string;
+  /** Absolute, as the folder lay on disk when asked. */
+  readonly folder: string;
+  /** Trust; false is Don't Trust, and tasks there leave the skills out without asking. */
+  readonly trusted: boolean;
+  /** ms since the epoch. */
+  readonly addedAt: number;
+  /** The task whose card asked. */
+  readonly task: string;
+}
+
+/** GET assistant/trusted-folders, and what a DELETE leaves. */
+export interface TrustedFoldersResponse {
+  /** Newest first. */
+  readonly folders: readonly TrustedFolder[];
 }
 
 /**

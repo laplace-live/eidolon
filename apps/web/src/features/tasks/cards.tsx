@@ -1,8 +1,9 @@
 // What a task waiting on the owner asks, with its answers: an approval to start, for a path, a site,
-// a command or an MCP server's tool, and Continue for one paused or interrupted. Its card shows the
-// prompt whole; the waiting bar above the composer shows it in one line, sharing the card's draft.
+// a command or an MCP server's tool, trust in its folder's own skills, and Continue for one paused
+// or interrupted. Its card shows the prompt whole; the waiting bar above the composer shows it in
+// one line, sharing the card's draft.
 
-import { ph } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -69,6 +70,8 @@ export function useWaitingText(): (task: TaskSnapshot) => string | null {
         return t`Waiting for your OK to run a command in ${ph({ folder: waiting.folder })}`;
       case "mcp":
         return t`Waiting for your OK to run ${ph({ tool: waiting.tool })} on ${ph({ server: waiting.server })}`;
+      case "trust":
+        return t`Waiting for you to trust or refuse the skills in ${ph({ folder: waiting.folder })}`;
       case "spend":
         return t`Waiting for your OK to spend more than ${ph({ spent: formatSpend(waiting.spentUsd, lang) })}`;
       case "stall":
@@ -174,6 +177,16 @@ function ReviewNote({ pending }: { readonly pending: TaskPending }) {
     <p className="flex items-start gap-2 text-xs" data-review={pending.review}>
       <ShieldCheckIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
       <span>{i18n._(REVIEW_TEXT[pending.review])}</span>
+    </p>
+  );
+}
+
+/** What an answer risks, by the warning sign. */
+function Caution({ children }: { readonly children: string }) {
+  return (
+    <p className="flex items-start gap-2 text-xs">
+      <TriangleExclamationPointIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
+      <span>{children}</span>
     </p>
   );
 }
@@ -324,19 +337,27 @@ function ApprovalPrompt({
     fetch: t`Allow Any Site`,
     command: t`Always in This Folder`,
     mcp: t`Always Allow This Tool`,
+    trust: t`Trust`,
   }[pending.kind];
   // A command that could change a mod asks every time: there's no Always to give it.
   const always =
     pending.kind === "path"
       ? pathGrant(pending).always !== null
       : !(pending.kind === "command" && pending.mods === true);
-  const actions = (
-    <>
-      {button("deny", t`Deny`, "outline")}
-      {always && button("always", alwaysLabel, "outline")}
-      {button("once", runs ? t`Run Once` : t`Allow Once`, "default")}
-    </>
-  );
+  // Trust and Don't Trust are saved for the folder; the route's `once`, this task alone, is the API's.
+  const actions =
+    pending.kind === "trust" ? (
+      <>
+        {button("deny", t`Don't Trust`, "outline")}
+        {button("always", alwaysLabel, "default")}
+      </>
+    ) : (
+      <>
+        {button("deny", t`Deny`, "outline")}
+        {always && button("always", alwaysLabel, "outline")}
+        {button("once", runs ? t`Run Once` : t`Allow Once`, "default")}
+      </>
+    );
   const note =
     assistant !== undefined && blocked ? (
       <ModeNote assistant={assistant} compact={compact} />
@@ -434,13 +455,7 @@ function ApprovalPrompt({
           <CommandText command={pending.command} sized />
           <p className="text-muted-foreground text-xs">{t`It runs in this folder:`}</p>
           <Asked>{task.brief.folder}</Asked>
-          <p className="flex items-start gap-2 text-xs">
-            <TriangleExclamationPointIcon
-              aria-hidden
-              className="mt-0.5 size-3.5 shrink-0 text-warning"
-            />
-            <span>{t`Commands run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, and reach the network.`}</span>
-          </p>
+          <Caution>{t`Commands run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, and reach the network.`}</Caution>
           <StopsAt seconds={pending.timeout} />
           {pending.mods === true ? (
             <p className="wrap-anywhere text-xs" data-mods>
@@ -488,6 +503,21 @@ function ApprovalPrompt({
         </Frame>
       );
     }
+    case "trust":
+      return (
+        <Frame
+          compact={compact}
+          icon={icon}
+          question={t`${plural(ph({ count: pending.skills }), { one: `This folder has # skill of its own. Trust it?`, other: `This folder has # skills of its own. Trust them?` })}`}
+          line={line}
+          note={note}
+          actions={actions}
+        >
+          <Asked>{pending.folder}</Asked>
+          <Caution>{t`Its .agents/skills holds them. A skill is instructions a task follows, which can have it run commands or send data off this computer: trust a folder only if you trust its files.`}</Caution>
+          <p className="wrap-anywhere text-xs">{t`Trust loads them in this task and every later one in this folder or a folder inside it. Don't Trust leaves them out, and tasks there stop asking. Settings lists your answer, where you can forget it.`}</p>
+        </Frame>
+      );
   }
 }
 

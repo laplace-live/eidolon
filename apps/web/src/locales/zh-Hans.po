@@ -191,6 +191,10 @@ msgstr "{count, plural, other {设置文件中有 # 处问题，Eidolon 已忽�
 msgid "{count, plural, one {This deletes the # memory {name} keeps of you, for good. Other personas keep theirs.} other {This deletes all # memories {name} keeps of you, for good. Other personas keep theirs.}}"
 msgstr "{count, plural, other {这会永久删除{name}关于你的全部 # 条记忆。其他人设的记忆不受影响。}}"
 
+#: src/features/tasks/cards.tsx
+msgid "{count, plural, one {This folder has # skill of its own. Trust it?} other {This folder has # skills of its own. Trust them?}}"
+msgstr "{count, plural, other {这个文件夹自带 # 个技能，要信任吗？}}"
+
 #: src/features/studio/videos-section.tsx
 msgid "{count, plural, one {Transcribe # video} other {Transcribe # videos}}"
 msgstr "{count, plural, other {转写 # 个视频}}"
@@ -2138,6 +2142,10 @@ msgstr "磁盘空间"
 msgid "Dismiss"
 msgstr "关闭"
 
+#: src/features/tasks/cards.tsx
+msgid "Don't Trust"
+msgstr "不信任"
+
 #: src/features/jobs/labels.ts
 msgid "done"
 msgstr "完成"
@@ -2689,6 +2697,10 @@ msgstr "这个聊天已切换到专注"
 msgid "Folder"
 msgstr "文件夹"
 
+#: src/features/settings/trusted-folders-card.tsx
+msgid "Folder Trust"
+msgstr "文件夹信任"
+
 #: src/components/settings-form/labels.ts
 msgid "Folders every task may read and write besides its own, one per line."
 msgstr "除了任务自己的文件夹，每个任务都能读写的文件夹，每行一个。"
@@ -2719,6 +2731,7 @@ msgid "Force this job to stop?"
 msgstr "强制停止这个作业？"
 
 #: src/features/home/memory-panel.tsx
+#: src/features/settings/trusted-folders-card.tsx
 msgid "Forget"
 msgstr "忘记"
 
@@ -3334,8 +3347,8 @@ msgid "Instructions"
 msgstr "说明"
 
 #: src/features/settings/skills-card.tsx
-msgid "Instructions a task follows for one kind of work, such as your house style or how you ship a change. A task loads a skill when its work calls for it, or from its start when you name the skill to her. Eidolon comes with a few skills built in, and one of yours by the same name is used instead. A task also finds the skills in its own folder's .agents/skills."
-msgstr "任务做某一类活时照着做的说明，比如你的排版风格，或者你提交改动的流程。任务在活需要时加载技能；你跟她点名要用某个技能时，任务一开始就会加载。Eidolon 自带几个内置技能，你有同名的技能时会用你的。任务也会用到它自己文件夹里 .agents/skills 中的技能。"
+msgid "Instructions a task follows for one kind of work, such as your house style or how you ship a change. A task loads a skill when its work calls for it, or from its start when you name the skill to her. Eidolon comes with a few skills built in, and one of yours by the same name is used instead. A task also finds the skills in its own folder's .agents/skills, once you trust that folder on its card."
+msgstr "任务做某一类活时照着做的说明，比如你的排版风格，或者你提交改动的流程。任务在活需要时加载技能；你跟她点名要用某个技能时，任务一开始就会加载。Eidolon 自带几个内置技能，你有同名的技能时会用你的。任务也会用到它自己文件夹里 .agents/skills 中的技能，前提是你在任务卡片上信任了那个文件夹。"
 
 #: src/features/chats/why-answered.tsx
 msgid "Interested"
@@ -3487,6 +3500,10 @@ msgstr "你允许后，它会在这个文件夹里自行工作。如果文件夹
 #: src/features/studio/identity-section.tsx
 msgid "It's {time} for her now."
 msgstr "她那里现在是{time}。"
+
+#: src/features/tasks/cards.tsx
+msgid "Its .agents/skills holds them. A skill is instructions a task follows, which can have it run commands or send data off this computer: trust a folder only if you trust its files."
+msgstr "它们在这个文件夹的 .agents/skills 里。技能是任务照着做的说明，可能让它运行命令或把数据发出这台电脑：只信任你信得过其中文件的文件夹。"
 
 #: src/features/tasks/transcript-view.tsx
 msgid "Its arguments couldn't be read, so it never ran."
@@ -4467,6 +4484,7 @@ msgid "None is active, so she shows her picture. Make one active to use it as he
 msgstr "还没有当前形象，所以她显示头像。把一个模型设为当前形象，就用它作为她的样子。"
 
 #: src/features/settings/commands-card.tsx
+#: src/features/settings/trusted-folders-card.tsx
 msgid "None yet."
 msgstr "还没有。"
 
@@ -4524,6 +4542,10 @@ msgstr "未保存：词汇表无法解析"
 #: src/features/chats/chat-log.tsx
 msgid "Not sent"
 msgstr "未发送"
+
+#: src/features/settings/trusted-folders-card.tsx
+msgid "Not Trusted"
+msgstr "不信任"
 
 #: src/features/studio/videos-section.tsx
 msgid "Nothing is left to transcribe, refine or index."
@@ -6867,6 +6889,10 @@ msgid "That file type isn't supported."
 msgstr "不支持该文件类型。"
 
 #: src/lib/labels.ts
+msgid "That folder's answer isn't saved anymore."
+msgstr "这个文件夹的答复已经不在了。"
+
+#: src/lib/labels.ts
 msgid "That follow-up is no longer planned."
 msgstr "这次约好的再聊已经不在计划里了。"
 
@@ -7693,6 +7719,18 @@ msgstr "触发词"
 msgid "Trigger words: {words}"
 msgstr "触发词：{words}"
 
+#: src/features/tasks/cards.tsx
+msgid "Trust"
+msgstr "信任"
+
+#: src/features/tasks/cards.tsx
+msgid "Trust loads them in this task and every later one in this folder or a folder inside it. Don't Trust leaves them out, and tasks there stop asking. Settings lists your answer, where you can forget it."
+msgstr "「信任」会在这个任务里加载它们，之后在这个文件夹或它里面的文件夹中的任务也一样。「不信任」会把它们排除在外，那里的任务也不会再问。你的答复会列在设置里，可以在那里忘记它。"
+
+#: src/features/settings/trusted-folders-card.tsx
+msgid "Trusted"
+msgstr "已信任"
+
 #: src/features/studio/model-moods.tsx
 msgid "Try"
 msgstr "试试"
@@ -8128,6 +8166,10 @@ msgstr "等你处理"
 msgid "Waiting for you to continue it"
 msgstr "等你让它继续"
 
+#: src/features/tasks/cards.tsx
+msgid "Waiting for you to trust or refuse the skills in {folder}"
+msgstr "等你决定是否信任 {folder} 里的技能"
+
 #: src/features/settings/desktop-notes.ts
 msgid "Waiting for your OK in System Settings: turn LAPLACE Eidolon on under General → Login Items."
 msgstr "等你在「系统设置」中同意：请在「通用 → 登录项」里打开 LAPLACE Eidolon。"
@@ -8466,6 +8508,10 @@ msgstr "已是最新版本"
 #: src/features/setup/voice-choice.tsx
 msgid "Your {provider} voice or reference ID. Leave it empty to use the server's default."
 msgstr "你的 {provider} 声音或参考 ID。留空则使用服务端默认值。"
+
+#: src/features/settings/trusted-folders-card.tsx
+msgid "Your answers when a task's folder came with skills of its own, in its .agents/skills. A task in a folder you trust, or in a folder inside it, loads that folder's skills; one in a folder you don't trust leaves them out without asking. Forget an answer, and the next task there asks again."
+msgstr "任务的文件夹自带技能（在它的 .agents/skills 里）时你给出的答复。在你信任的文件夹或它里面的文件夹中，任务会加载那个文件夹的技能；在你不信任的文件夹中，任务会直接把它们排除在外，不再询问。忘记一个答复后，那里的下一个任务会再问。"
 
 #: src/features/setup/keys-step.tsx
 msgid "Your API Keys"

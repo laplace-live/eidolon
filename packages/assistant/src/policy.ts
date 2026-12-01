@@ -1,6 +1,7 @@
 // What a task may touch: its folder and the folders granted it, and never this app, its data or the
-// owner's keys, nor a repository's git directory to write. Every decision is made on where a path
-// lies on disk, so `..` and symlinks, dangling ones included, can't lead a task outside.
+// owner's keys, but to read a skill it loads, nor a repository's git directory to write. Every
+// decision is made on where a path lies on disk, so `..` and symlinks, dangling ones included,
+// can't lead a task outside.
 import { realpathSync } from "node:fs";
 import { lstat, readlink, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
@@ -27,6 +28,12 @@ export interface FolderPolicyOptions {
    * checkout's, and that checkout is denied with it, unless the worktree lies inside it.
    */
   readonly dotenv?: string | null;
+  /**
+   * The run's skill folders (skillGrants), each its realpath as the scan found it, read-only: a
+   * read the rest refuses, denied or outside, is allowed inside one, never of a dot-file or
+   * dot-folder there.
+   */
+  readonly skills?: readonly string[];
 }
 
 /** A grant of the home folder, or of a folder holding it: no task gets the whole home. */
@@ -148,6 +155,7 @@ export class FolderPolicy implements PathGuard {
   readonly #realHome: string;
   readonly #grants: readonly FolderGrant[];
   readonly #denied: readonly string[];
+  readonly #skills: readonly string[];
 
   /** Throws GrantRefused for a grant, the folder included, that is or holds the home folder. */
   constructor(options: FolderPolicyOptions) {
@@ -159,6 +167,7 @@ export class FolderPolicy implements PathGuard {
       { path: this.folder, access: "read-write" },
       ...options.grants.map((grant) => ({ path: absolute(grant.path), access: grant.access })),
     ];
+    this.#skills = options.skills ?? [];
     this.#realHome = real(home);
     for (const grant of this.#grants) {
       const refused = grantRefusal(grant.path, home);
@@ -199,18 +208,15 @@ export class FolderPolicy implements PathGuard {
       onDisk(path),
       Promise.all(this.#denied.map(onDisk)),
       Promise.all(
-        // A grant that leads nowhere grants nothing, nor one leading home: a link past a missing
-        // folder can, once the task makes that folder.
         this.#grants.map((grant) =>
-          onDisk(grant.path).then(
-            (place) => (isInside(this.#realHome, place) ? null : { ...grant, path: place }),
-            () => null,
+          this.#place(grant.path).then((place) =>
+            place === null ? null : { ...grant, path: place },
           ),
         ),
       ),
     ]);
     if (denied.some((place) => isInside(fold(target), fold(place)))) {
-      throw new PathRefused(target, access, "denied");
+      return this.#refuse(target, access, "denied");
     }
     // git runs what a repository's own config and hooks say (core.fsmonitor on `git status`), and
     // shows no change to them.
@@ -228,12 +234,44 @@ export class FolderPolicy implements PathGuard {
     );
     if (!granted) {
       // No grant may hold home, so there is nothing to ask the owner for.
-      throw new PathRefused(
-        target,
-        access,
-        isInside(this.#realHome, target) ? "denied" : "outside",
-      );
+      return this.#refuse(target, access, isInside(this.#realHome, target) ? "denied" : "outside");
     }
     return target;
+  }
+
+  /** Refuses `access` to `target`, but a read in one of the run's skill folders. */
+  async #refuse(
+    target: string,
+    access: "read" | "write",
+    why: "denied" | "outside",
+  ): Promise<string> {
+    if (access === "read" && this.#inSkill(target)) return target;
+    throw new PathRefused(target, access, why);
+  }
+
+  /**
+   * Whether `target`, a realpath, lies in one of the run's skill folders where its scan found it,
+   * as a realpath: a folder a link has replaced since leads elsewhere, and grants nothing there.
+   */
+  #inSkill(target: string): boolean {
+    return this.#skills.some(
+      (dir) =>
+        isInside(target, dir) &&
+        // A key, or a git remote's token, lives in a dot-file.
+        !relative(dir, target)
+          .split(sep)
+          .some((part) => part.startsWith(".")),
+    );
+  }
+
+  /**
+   * Where a grant lies on disk; null when it leads nowhere, or home: a link past a missing folder
+   * can, once the task makes that folder.
+   */
+  #place(path: string): Promise<string | null> {
+    return onDisk(path).then(
+      (place) => (isInside(this.#realHome, place) ? null : place),
+      () => null,
+    );
   }
 }

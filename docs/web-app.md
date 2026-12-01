@@ -251,7 +251,7 @@ server log's line that holds what went wrong, and the app shows it beside the de
 | Usage | `GET usage?from=&to=&persona=` | The usage ledger's spend summed by day, persona, provider, task and model, every persona and provider it knows, and whether it records at all ([providers.md](providers.md#usage-and-cost)) |
 | Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `POST chats/:id/typing`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
 | Tasks | `GET tasks?chat=`, `GET tasks/:id`, `GET tasks/:id/events?after=`, `POST tasks/:id/approve`, `POST tasks/:id/continue`, `DELETE tasks/:id` | The app's tasks, which she starts in a chat with `start_task`, and the answers and Stop of each one's card; no route starts, steers or deletes a task ([assistant.md](assistant.md#the-routes)) |
-| Commands and MCP | `GET assistant/commands`, `DELETE assistant/commands/:id`, `GET mcp`, `PUT mcp/servers/:name` | The commands tasks run without asking, and taking one back; the MCP servers `mcp.json` gives tasks, never an `env` value or a secret, and turning one on or off or taking back a tool's Always, which only a card adds ([assistant.md](assistant.md#the-routes)) |
+| Commands, trust and MCP | `GET assistant/commands`, `DELETE assistant/commands/:id`, `GET assistant/trusted-folders`, `DELETE assistant/trusted-folders/:id`, `GET mcp`, `PUT mcp/servers/:name` | The commands tasks run without asking, and taking one back; the owner's answers on whether tasks load a folder's own skills, and forgetting one; the MCP servers `mcp.json` gives tasks, never an `env` value or a secret, and turning one on or off or taking back a tool's Always, which only a card adds ([assistant.md](assistant.md#the-routes)) |
 | Look | `GET ui`, `GET ui/live`, `GET ui/mods/:name/main.js`, `PUT ui/mods/:name`, `PUT ui/mods/:name/error` | `{theme, themeProblem, layout, layoutProblem, mods, modsProblem}`: `ui/theme.json` and `ui/layout.json` as each last checked out, every mod with how this computer runs its server.js, and why a file doesn't check out now; `live` streams it as NDJSON at once and at each change; a mod's main.js, turning one on or off, and what a page found wrong with one ([The look](#the-look), [Mods](#mods)) |
 | Mods | `GET mods/live`, `GET`, `PUT mods/:name/store`, `POST mods/:name/actions/:action` | Each mod's store, a line each and then each change; reading and setting one (`{value}`, at most 1 MiB of JSON); running an action its server.js registered (`{input}` → `{value}`). Outside `ui`, so under Subspace these are the active server's ([Her side: server.js](#her-side-serverjs)) |
 
@@ -307,12 +307,13 @@ whether or not she is the active persona ([chat.md](chat.md#calls)).
 | `missing-key` | 409 | Starting a chat, or sending in one, while her mind's provider takes a key and has none |
 | `chat-in-call` | 409 | Sending a message or a voice message, deleting the chat, or calling into it while it is in a call |
 | `assistant-off` | 409 | Answering a task's card while Assistant Mode is off; Stop and a Deny at its start still work |
-| `assistant-not-ready` | 409 | Allowing a start, answering a path, a site, a command or an MCP call, or Continue while the assistant role lacks an account, a model or a key, or an assistant folder is or holds the home folder; the message is status' `assistant.problem` |
+| `assistant-not-ready` | 409 | Allowing a start, answering a path, a site, a command, an MCP call or a trust question, or Continue while the assistant role lacks an account, a model or a key, or an assistant folder is or holds the home folder; the message is status' `assistant.problem` |
 | `unknown-task` | 404 | No app task has that id, a `laplace-task` task's included |
 | `task-locked` | 409 | Another process, such as `laplace-task`, holds the task |
 | `nothing-pending` | 409 | Approving a task that waits for no answer, runs, or asks something other than the question the answer names |
 | `not-paused` | 409 | Continuing a task that isn't paused or interrupted |
 | `pending` | 409 | Continuing a task that waits for an answer |
+| `unknown-trusted-folder` | 404 | Forgetting a folder's answer that is no longer saved |
 | `range-not-satisfiable` | 416 | A task's events asked for from past the transcript's end |
 | `unknown-mcp-server` | 404 | Changing a server `mcp.json` doesn't hold; the message never names what was sent |
 | `invalid-mcp-config` | 409 | Changing `mcp.json` from Settings, or answering Always on an MCP call's card, while it doesn't parse |
@@ -1051,6 +1052,11 @@ tools.
     transcript and shows each argument whole, escaped all the same; what each answer does, and,
     under No Web or once the task has read outside content, that tools always allowed ask again.
     **Deny**, **Always Allow This Tool** and **Run Once**;
+  - for its folder's own skills, as a run starts, **This folder has 2 skills of its own. Trust
+    them?** ("…1 skill… Trust it?" for one): the folder as it lies on disk; a warning line that its
+    `.agents/skills` holds them and that a skill can have a task run commands or send data off this
+    computer; and what each answer does. **Don't Trust** and **Trust** alone: the route's `once`,
+    this task alone, is the API's ([assistant.md](assistant.md#trusted-folders));
   - when Approve for Me's review sent the question to the owner (`review`), a line naming why,
     such as "Approve for Me asks you: this could send data off this computer." (`REVIEW_TEXT`,
     `features/tasks/labels.ts`), above the question's details;
@@ -1073,7 +1079,7 @@ tools.
     the lines it was told (hers with their prefix) and the runtime's notices (a command's end, with
     a terminal icon), pauses, compaction as a divider, and its end. A `bash` row's head starts
     with the command's `#id`, as `bash_output` and `bash_kill` name it; an MCP row reads
-    `server · tool`, and a `skill` row `name · path`.
+    `server · tool`.
     Only the newest running task's card, and a card whose steps are open, follows
     `GET tasks/:id/events`: a follow holds one of the browser's six connections to the app while
     its task runs;
@@ -1111,7 +1117,8 @@ tools.
   for ("Waiting for your OK to work in ~/Git/x"; for a path, what an Allow grants: "Waiting for
   your OK to read everything in ~/Documents", "read and write" for a write, or the path alone;
   "Waiting for your OK to run a command in ~/Git/x", with the command in the card's box, shorter;
-  "Waiting for your OK to run <tool> on <server>", with each argument's name and size) and how
+  "Waiting for your OK to run <tool> on <server>", with each argument's name and size; "Waiting
+  for you to trust or refuse the skills in ~/Git/x", the folder as it lies on disk) and how
   many more wait, with the card's buttons, which share the card's model, web access and
   spend-pause field, and **Show Task**, which scrolls to the card. Above its buttons it lists her
   queued lines as the card does, since its Allow or Continue lets the task read them too. During a
@@ -1181,7 +1188,12 @@ tools.
   focused tab does, and **Add Skill** writes a new one into the data home's folder from its name,
   description and instructions, checked as the server checks them (`new-skill-dialog.tsx`). A
   switch's or a new skill's answer replaces the list only after any read still under way is
-  cancelled, so an older read can't put the old switches back.
+  cancelled, so an older read can't put the old switches back. Its description says a task finds
+  its own folder's `.agents/skills` once the owner trusts that folder on its card.
+  - **Folder Trust**, below it (`trusted-folders-card.tsx`), lists the answers to tasks' trust
+    questions, newest first ([assistant.md](assistant.md#trusted-folders)): each folder as it lay
+    on disk, **Trusted** or **Not Trusted**, and **Forget**, after which the next task there asks
+    again. It is read again on focus, since a card in another tab saves one.
 - **Spend:** a task's requests are recorded with `source: "task"` and the task's id.
 
 ## Jobs
@@ -1308,7 +1320,9 @@ from `STATUS_LABELS` in `features/tasks/labels.ts`, and its plan's **Plan** carr
 `task plan`, apart from the jobs' Plan command. A task's kind is 类型 (**Kind**, its labels with the
 context `task kind`), **Run Once** 运行一次, **Always in This Folder** 在这个文件夹里始终允许,
 **Always Allow This Tool** 始终允许这个工具, **In the Background** 后台运行中, and "Stops at
-{time}" reads "{time} 自动停止". The task card's copy of the bot's `STEER_PREFIX`
+{time}" reads "{time} 自动停止". A trust question's **Trust** is 信任 and **Don't Trust** 不信任;
+Settings' **Folder Trust** is 文件夹信任, its badges **Trusted** 已信任 and **Not Trusted** 不信任,
+and its **Forget** the memory panel's 忘记. The task card's copy of the bot's `STEER_PREFIX`
 (`features/tasks/state.ts`) is typed by the bot's constant, so changing one fails typecheck until
 the other follows.
 
@@ -1467,8 +1481,11 @@ walks the app in Chrome: `EIDOLON_CHROME` if it names a browser, else Google Chr
     Tasks list showing it done;
   - Models by Kind's Coding Task Model set to a second model at that server; a coding task she
     starts, her `start_task` schema requiring `profile`, whose card shows **Coding** and runs it on
-    that model; its worker loading the owner's skill, written into the temporary home, from its
-    prompt's catalog; then commands, each appending to a file in the task's folder: the first's
+    that model; its folder holding a skill of its own, which the card asks to trust once the
+    start's **Allow Once** runs it, answered **Trust**; its worker's prompt listing that skill and
+    the owner's, written into the temporary home, each with its location, and the worker reading
+    the owner's `SKILL.md` there with `read`, though the data home is denied to any other read;
+    then commands, each appending to a file in the task's folder: the first's
     card (the command in its box, padded with comment lines past what the box shows, with its size
     and, on the card and the bar, the line saying more is below, gone once the card's box is
     scrolled to its end; the folder, **Stops at**, **Deny**, **Always in This Folder** and **Run
@@ -1479,8 +1496,11 @@ walks the app in Chrome: `EIDOLON_CHROME` if it names a browser, else Google Chr
     once, after which that command asks again with `granted` and the card says why; and a
     `sleep 20` that moves to the background, listed under **In the Background** and in her block
     while it runs, whose end's notice wakes the worker, who reads it with `bash_output`. **Show
-    Steps** lists the skill, the commands and the notice; Settings' **Allowed Commands** lists the
-    one allowed for good, whose **Remove** empties `allowed-commands.json`;
+    Steps** lists the read, the commands and the notice; Settings' **Allowed Commands** lists the
+    one allowed for good, whose **Remove** empties `allowed-commands.json`; Settings' **Skills**
+    lists the data home's and the shared skill, and switches the shared one off in `skills.json`;
+    and its **Folder Trust** lists the task's folder as **Trusted**, whose **Forget** empties
+    `trusted-folders.json`, still 0600;
   - an `mcp.json` naming `packages/assistant/test/fixtures/mcp-server.ts`, run on the smoke's
     Node with `echo` its one tool: a task whose worker calls it twice, its card naming the tool, the
     server, the server's read-only hint and the argument with its size, answered **Run Once**, then

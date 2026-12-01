@@ -127,6 +127,12 @@ const classesOf = (markup: string, attribute: string): string[] =>
   new RegExp(`<\\w+ class="([^"]*)" ${attribute}`).exec(markup)?.[1]?.split(" ") ??
   [];
 
+/** Each answer's value and label in `markup`, in order. */
+const answersOf = (markup: string): string[][] =>
+  [...markup.matchAll(/data-answer="(\w+)"[^>]*>(?:<[^>]+>)*([^<]+)</g)].map(
+    ([, answer, label]) => [answer as string, (label as string).replaceAll("&#x27;", "'")],
+  );
+
 const COMMAND: TaskSnapshot = {
   ...TASK,
   id: "0190f5c8-0000-7000-8000-00000000a002",
@@ -152,10 +158,7 @@ test("a command's bar shows it whole and escaped, in a box that scrolls, with it
   expect(box).toContain("overflow-y-auto");
   expect(box).toContain("whitespace-pre-wrap");
   expect(box.some((name) => name.startsWith("max-h-"))).toBe(true);
-  const answers = [...bar.matchAll(/data-answer="(\w+)"[^>]*>(?:<[^>]+>)*([^<]+)</g)].map(
-    ([, answer, label]) => [answer, label],
-  );
-  expect(answers).toEqual([
+  expect(answersOf(bar)).toEqual([
     ["deny", "Deny"],
     ["always", "Always in This Folder"],
     ["once", "Run Once"],
@@ -190,4 +193,23 @@ test("a tool call's bar names its server's tool and every argument with its size
   expect(answers).toEqual(["deny", "always", "once"]);
   expect(bar).toContain("Always Allow This Tool");
   expect(bar).toContain("Run Once");
+});
+
+const TRUST: TaskSnapshot = {
+  ...COMMAND,
+  id: "0190f5c8-0000-7000-8000-00000000a004",
+  pause: { reason: "approval", detail: "trust its folder's own skills" },
+  pending: { kind: "trust", folder: "/Volumes/work/site", skills: 2 },
+};
+
+test("a trust question's bar names the folder as it lay on disk, and answers Don't Trust or Trust", () => {
+  const bar = render(createElement(WaitingBar, { task: TRUST, others: 0, onShow: () => {} }), [
+    TRUST,
+  ]);
+  expect(bar).toContain("Waiting for you to trust or refuse the skills in /Volumes/work/site");
+  // Its answer is saved for the folder: no Once.
+  expect(answersOf(bar)).toEqual([
+    ["deny", "Don't Trust"],
+    ["always", "Trust"],
+  ]);
 });

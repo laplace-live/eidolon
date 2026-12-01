@@ -7,7 +7,6 @@ import {
   buildTaskPrompt,
   createTaskTools,
   type PathGuard,
-  type Skill,
   type TaskToolsOptions,
   type WebSearcher,
 } from "../src/index.ts";
@@ -32,48 +31,31 @@ test("a task's tools, in the order its prompt lists them, each with its prompt's
   ]);
 });
 
-describe("a task's skill and web_search", () => {
+describe("a task's web_search", () => {
   const guard: PathGuard = { folder: "/tmp/task", resolve: async (path) => path };
   const web = { allows: () => false };
   const search: WebSearcher = async () => ({ results: [], engine: "exa", searches: 1 });
-  const skill: Skill = {
-    name: "house-style",
-    description: "The owner's house style.",
-    source: "owner",
-    dir: "/tmp/skills/house-style",
-  };
   const names = (options: TaskToolsOptions) =>
     createTaskTools(guard, options).map((tool) => tool.schema.name);
 
-  test("skill comes after grep, and web_search after web_fetch, in the order the prompt lists them", () => {
-    expect(names({ web, search, skills: [skill] })).toEqual([
+  test("web_search comes after web_fetch, in the order the prompt lists them", () => {
+    expect(names({ web, search })).toEqual([
       "read",
       "write",
       "edit",
       "ls",
       "find",
       "grep",
-      "skill",
       "web_fetch",
       "web_search",
       "todo",
     ]);
   });
 
-  test("no skills, no skill tool; no search, or no web, no web_search", () => {
-    expect(names({ web, search, skills: [] })).not.toContain("skill");
+  test("no search, or no web, no web_search", () => {
     expect(names({ web })).not.toContain("web_search");
     // No Web leaves out both.
-    expect(names({ search, skills: [skill] })).toEqual([
-      "read",
-      "write",
-      "edit",
-      "ls",
-      "find",
-      "grep",
-      "skill",
-      "todo",
-    ]);
+    expect(names({ search })).toEqual(["read", "write", "edit", "ls", "find", "grep", "todo"]);
   });
 });
 

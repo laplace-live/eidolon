@@ -29,14 +29,17 @@ export function waitsOnOwner(task: Pick<TaskSnapshot, "status">): boolean {
   return WAITING.has(task.status);
 }
 
-/** It waits for the owner's answer: to start, or to a path, a site, a command or a tool call. */
+/**
+ * It waits for the owner's answer: to start, to a path, a site, a command or a tool call, or to
+ * trust its folder's own skills.
+ */
 export function needsAnswer(task: Pick<TaskSnapshot, "status" | "pending">): boolean {
   if (task.pending === undefined) return false;
   return task.status === "awaiting-approval" || task.status === "paused";
 }
 
 export interface Offers {
-  /** Allow Once, Always Allow and Deny. */
+  /** Allow Once, Always Allow and Deny, or a trust question's Trust and Don't Trust. */
   readonly approve: boolean;
   readonly continue: boolean;
   readonly stop: boolean;
@@ -113,7 +116,7 @@ export function pauseDetail(task: Pick<TaskSnapshot, "pause" | "outcome">): stri
 /** What a task waiting on the owner waits for. */
 export type Waiting =
   | { readonly kind: "start"; readonly folder: string }
-  | Extract<TaskPending, { readonly kind: "path" }>
+  | Extract<TaskPending, { readonly kind: "path" | "trust" }>
   | { readonly kind: "fetch"; readonly host: string }
   | { readonly kind: "command"; readonly folder: string }
   | { readonly kind: "mcp"; readonly server: string; readonly tool: string }
@@ -127,6 +130,7 @@ export function waitingFor(task: TaskSnapshot): Waiting | null {
       case "start":
         return { kind: "start", folder: task.brief.folder };
       case "path":
+      case "trust":
         return pending;
       case "fetch":
         return { kind: "fetch", host: pending.host };

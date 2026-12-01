@@ -319,6 +319,25 @@ describe("task.json", () => {
     }
   });
 
+  test("its trust question, as a paused task's task.json holds it at boot, and its folder trusted for it, read back", async () => {
+    const dir = taskDir();
+    const detail = "trust its folder's own skills";
+    const snapshots: TaskSnapshot[] = [
+      {
+        ...snapshot("t1"),
+        status: "paused",
+        pending: { kind: "trust", folder: "/Users/me/todo", skills: 2 },
+        pause: { reason: "approval", detail },
+        outcome: { status: "paused", reason: "approval", detail },
+      },
+      { ...snapshot("t1"), trusted: true },
+    ];
+    for (const value of snapshots) {
+      await writeSnapshot(dir, value);
+      expect(await readSnapshot(dir)).toEqual(value);
+    }
+  });
+
   test("the chat she started it from, and its report stored there, read back", async () => {
     const dir = taskDir();
     const snapshots: TaskSnapshot[] = [
@@ -425,6 +444,8 @@ describe("task.json", () => {
       { ...snapshot("t1"), mcp: {} },
       { ...snapshot("t1"), mcp: { denied: [], failed: [{ server: "fs" }] } },
       { ...snapshot("t1"), mcp: { denied: [], left: [{ server: "fs", count: 1.5 }] } },
+      { ...snapshot("t1"), pending: { kind: "trust", folder: "/Users/me/todo" } },
+      { ...snapshot("t1"), trusted: false },
     ];
     for (const value of wrong) {
       writeFileSync(path, JSON.stringify(value));
