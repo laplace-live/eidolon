@@ -18,6 +18,7 @@ import {
   ChatStoreError,
   displayOf,
   MAX_PARTICIPANTS,
+  type MessageSource,
   type ParticipantId,
   type PermissionLevel,
   permissionsOf,
@@ -1382,7 +1383,9 @@ export class ChatRunner {
     id: string,
     chat: Chat,
     persona: ParticipantId,
-    prompt: { readonly kickoff: true } | { readonly nudge: string },
+    prompt:
+      | { readonly kickoff: true }
+      | { readonly nudge: string; readonly source?: MessageSource },
   ): Reply {
     const reply = new Reply([]);
     chat.reply = reply;
@@ -1421,7 +1424,7 @@ export class ChatRunner {
     }
     const timeZone = withPersona(due.persona, personaTimeZone);
     const nudge = followUpNudge(fired, this.followUps.now(), timeZone);
-    const reply = this.#speak(due.chat, chat, due.persona, { nudge });
+    const reply = this.#speak(due.chat, chat, due.persona, { nudge, source: due.source });
     const ended = reply.live.ended.then(async () => {
       // A stop is the owner's: those stay told.
       if (!(reply.stopping === "yield" || reply.byCall || this.#closed)) return;
