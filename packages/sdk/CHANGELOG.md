@@ -1,5 +1,11 @@
 # @laplace.live/eidolon-sdk
 
+## 0.7.1
+
+### Patch Changes
+
+- 99b0e4d: Upgrade Electron, pnpm, Three.js, werift, Pipecat, and workspace packages
+
 ## 0.7.0
 
 ### Minor Changes
