@@ -39,9 +39,8 @@ export const SHIM_MODULES: readonly string[] = [
 ];
 
 /**
- * The launchers' folder in `payload`: a node_modules/.bin, since cross-spawn, which starts an MCP
- * server, escapes the words of a .cmd there twice, as a cmd-shim's, whose `%*` cmd.exe reads
- * again; a launcher's is read again the same way, and anywhere else it escapes them once.
+ * The launchers' folder in `payload`: a `node_modules/.bin`, so its `../node_modules/pnpm` matches
+ * the checkout's and `shellEnv()`'s `node_modules/.bin` filter applies to it uniformly.
  */
 export function shimLaunchers(payload: string): string {
   return join(payload, NODE_SHIM, "node_modules", ".bin");

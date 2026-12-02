@@ -939,12 +939,10 @@ Node, and a pnpm, as deepseek-harness does. Where the owner has Node, theirs win
   `node_modules/node_modules/pnpm`, the launchers' `../node_modules/pnpm`, the pnpm `apps/desktop`
   pins as an exact dev dependency, with `@pnpm/exe.<os>-<cpu>` beside it in
   `node_modules/node_modules/@pnpm/exe.<os>-<cpu>`, so `pnpm-lock.yaml` pins it as it pins the rest. The launchers
-  sit in a `node_modules/.bin` because cross-spawn, which starts an MCP server, escapes the words of a
-  `.cmd` there twice: it takes one for a cmd-shim, whose `%*` cmd.exe reads a second time, and a
-  launcher's `%*` is read again the same way. A `.cmd` anywhere else gets its words escaped once,
-  so cmd.exe acts on a word holding a quote and one of `&`, `|`, `<`, `>` or
-  `^` when it reads it the second time: the word arrives cut, and what follows an `&` runs as a
-  command. `scripts/node-shim.ts`, ported from deepseek-harness, stages them from
+  sit in a `node_modules/.bin` so their `../node_modules/pnpm` matches the checkout's and `shellEnv()`'s
+  `node_modules/.bin` filter applies to them uniformly; cross-spawn, which starts an MCP server, escapes
+  the words of a `.cmd` batch file for both cmd.exe's line and the launcher's `%*` re-read.
+  `scripts/node-shim.ts`, ported from deepseek-harness, stages them from
   `apps/desktop/node-shim`, a copy of the installed pnpm without its bundled packages' `.bin` links,
   and the target's `@pnpm/exe.*` binary (`0755` on macOS; `pnpm.exe` on Windows, which the release
   signs when packaging). [The stage test](#the-stage-test) holds them to their sources, the pin,
@@ -1514,7 +1512,7 @@ launcher run through links against a stand-in bundle; the task watch's polls, ba
 their text in both languages and a click's command, on fake answers and a fake clock; the node
 shim's npx decisions, against npm's on made-up trees (`npx.test.ts`), its launchers run on this Node
 with the checkout's pnpm and a fake registry, the shim the stage writes, its `.cmd` launchers where
-cross-spawn's own test takes them for cmd-shims, and how many times cmd.exe reads the words npx
+cross-spawn's own test takes them for batch files, and how many times cmd.exe reads the words npx
 starts a batch file with, on made-up cmd-shims and folders; the logs' rotation and link filter;
 stage-backend's parts on made-up lockfiles, Mach-O and PE files, and zips; the release overlay through
 electron-builder's own loader, and signed-check's reading of codesign, Gatekeeper, stapler and

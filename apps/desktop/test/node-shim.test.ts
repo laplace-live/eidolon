@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
 import {
@@ -136,19 +136,20 @@ describe("the shim the stage writes", () => {
 });
 
 describe("cross-spawn, which starts an MCP server", () => {
-  /** The installed cross-spawn's own test for a cmd-shim, whose words it escapes twice. */
-  function isCmdShim(): RegExp {
+  /** The installed cross-spawn's own test for a batch file, whose words it escapes for `%*`. */
+  function isBatchFile(): RegExp {
     const backend = createRequire(
       join(import.meta.dirname, "../../../packages/assistant/package.json"),
     );
-    const parse = readFileSync(backend.resolve("cross-spawn/lib/parse.js"), "utf8");
-    const literal = /^const isCmdShimRegExp = \/(.+)\/([a-z]*);\r?$/m.exec(parse);
-    if (literal === null) throw new Error("cross-spawn's parse.js names no isCmdShimRegExp");
+    const root = dirname(backend.resolve("cross-spawn/package.json"));
+    const parse = readFileSync(join(root, "src", "parse.js"), "utf8");
+    const literal = /^const isBatchFileRegExp = \/(.+)\/([a-z]*);\r?$/m.exec(parse);
+    if (literal === null) throw new Error("cross-spawn's parse.js names no isBatchFileRegExp");
     return new RegExp(literal[1] as string, literal[2]);
   }
 
-  test("takes each .cmd launcher, as staged and in a packaged app on Windows, for a cmd-shim", () => {
-    const shim = isCmdShim();
+  test("takes each .cmd launcher, in the checkout, staged, and in a packaged app on Windows, for a batch file", () => {
+    const batch = isBatchFile();
     const payload = temp();
     stageNodeShim(payload, { os: "win32", cpu: "x64" }, exeSource("win32", "x64"));
     const packaged = appLayout(
@@ -157,10 +158,11 @@ describe("cross-spawn, which starts an MCP server", () => {
     );
     for (const name of POSIX_LAUNCHERS) {
       for (const file of [
+        join(LAUNCHER_SOURCES, `${name}.cmd`),
         join(shimLaunchers(payload), `${name}.cmd`),
         `${packaged.nodeShim}\\${name}.cmd`,
       ]) {
-        expect([file, shim.test(file)]).toEqual([file, true]);
+        expect([file, batch.test(file)]).toEqual([file, true]);
       }
     }
   });

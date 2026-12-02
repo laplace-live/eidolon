@@ -229,10 +229,7 @@ class WebgpuVrmSurface implements VrmSurface {
     } catch (error) {
       try {
         if (surface) surface.dispose();
-        else if (renderer?.hasInitialized()) {
-          // Renderer.dispose() calls setAnimationLoop(null), which re-runs init() if !hasInitialized().
-          void Promise.resolve(renderer.dispose()).catch(() => {});
-        }
+        else if (renderer) void Promise.resolve(renderer.dispose()).catch(() => {});
       } catch {}
       throw avatarErrorOf(error, "webgl");
     }
@@ -337,9 +334,7 @@ class WebgpuVrmSurface implements VrmSurface {
     this.#cleanupLost = null;
     this.#probeTarget?.dispose();
     this.#probeTarget = null;
-    if (this.#renderer.hasInitialized()) {
-      void Promise.resolve(this.#renderer.dispose()).catch(() => {});
-    }
+    void Promise.resolve(this.#renderer.dispose()).catch(() => {});
   }
 }
 

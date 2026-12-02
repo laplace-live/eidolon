@@ -1372,7 +1372,7 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
       "utf8",
     );
     writeFileSync(join(store.dir, "relay-auth.json"), "{not-json", "utf8");
-    expect(() => store.readSavedRelayUrl()).toThrowError(/corrupted/i);
+    expect(() => store.readSavedRelayUrl()).toThrow(/corrupted/i);
     await expect(mgr.startRelayAuth()).rejects.toMatchObject({ code: "bad-request" });
     await expect(mgr.createShareOffer({ mode: "relay" })).rejects.toMatchObject({
       code: "bad-request",
@@ -1574,7 +1574,7 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
     expect(isAllowedAuthUrl("wss://id.example.com")).toBe(false);
     expect(isAllowedAuthUrl("ws://127.0.0.1:8788")).toBe(false);
     vi.stubEnv("EIDOLON_SUBSPACE_AUTH_URL", "wss://id.example.com");
-    expect(() => subspaceAuthUrl()).toThrowError(/https or loopback http/i);
+    expect(() => subspaceAuthUrl()).toThrow(/https or loopback http/i);
     vi.stubEnv("EIDOLON_SUBSPACE_AUTH_URL", "");
 
     const healthServer = createServer((req, res) => {
