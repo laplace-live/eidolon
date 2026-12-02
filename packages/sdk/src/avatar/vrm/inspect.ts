@@ -8,7 +8,7 @@ import {
   type ModelParameter,
 } from "../model.ts";
 
-export const VRM_RUNTIME = "@pixiv/three-vrm 3.6.0";
+export const VRM_RUNTIME = "@pixiv/three-vrm 3.6.1";
 export const VRM_CANVAS = { width: 2048, height: 2048 } as const;
 
 const HEAD_PARAMETERS: readonly ModelParameter[] = [

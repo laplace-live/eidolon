@@ -5,7 +5,6 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AccessibilityIcon,
   BellIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
@@ -13,6 +12,7 @@ import {
   MicIcon,
   MonitorUpIcon,
   NetworkIcon,
+  PersonWheelchairMobilityIcon,
   RefreshCwIcon,
 } from "lucide-react";
 import { type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState } from "react";
@@ -67,7 +67,7 @@ const ICONS: Readonly<Record<PermissionId, ReactNode>> = {
   notifications: <BellIcon className="size-4" aria-hidden="true" />,
   "local-network": <NetworkIcon className="size-4" aria-hidden="true" />,
   screen: <MonitorUpIcon className="size-4" aria-hidden="true" />,
-  accessibility: <AccessibilityIcon className="size-4" aria-hidden="true" />,
+  accessibility: <PersonWheelchairMobilityIcon className="size-4" aria-hidden="true" />,
 };
 
 const CORE_IDS = new Set<PermissionId>(["microphone", "notifications", "local-network"]);

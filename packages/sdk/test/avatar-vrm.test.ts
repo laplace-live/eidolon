@@ -1789,7 +1789,7 @@ describe("VrmModel", () => {
         expect(seenDitherOffsets[0]).toEqual([0, 0]);
 
         canvasB.dispatchEvent(new Event("webglcontextlost"));
-        expect(() => model.draw(1, { zoom: 1, x: 0, y: 0 })).toThrowError(
+        expect(() => model.draw(1, { zoom: 1, x: 0, y: 0 })).toThrow(
           expect.objectContaining({ name: "AvatarError", code: "lost" }),
         );
         model.dispose();

@@ -21,7 +21,7 @@
     "@eidolon/turn": "workspace:*",
     "@eidolon/usage": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "smol-toml": "1.9.1",
     "srvx": "1.0.8",
     "yaml": "2.9.1",
@@ -32,9 +32,9 @@
     "@eidolon/cli": "workspace:*",
     "@eidolon/ingest": "workspace:*",
     "@eidolon/subspace": "workspace:*",
-    "@pipecat-ai/client-js": "1.17.0",
-    "@pipecat-ai/small-webrtc-transport": "1.11.3",
-    "playwright-core": "1.65.1",
-    "rolldown": "1.3.3"
+    "@pipecat-ai/client-js": "1.18.0",
+    "@pipecat-ai/small-webrtc-transport": "1.11.4",
+    "playwright-core": "1.65.2",
+    "rolldown": "1.3.4"
   }
 }

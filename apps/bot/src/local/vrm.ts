@@ -5,7 +5,7 @@ import { isPlainObject } from "@eidolon/config";
 import type { ModelClip, ModelInventory, ModelNamed, ModelParameter } from "./api.ts";
 import type { RigCheck } from "./psd2live.ts";
 
-const VRM_RUNTIME = "@pixiv/three-vrm 3.6.0";
+const VRM_RUNTIME = "@pixiv/three-vrm 3.6.1";
 const VRM_CANVAS = { width: 2048, height: 2048 } as const;
 
 const HEAD_PARAMETERS: readonly ModelParameter[] = [

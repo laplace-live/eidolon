@@ -154,7 +154,16 @@ export function useCall(signals: CallSignals): Call {
           | "bot-interrupted"
           | "function-call",
       ) => signals.feed({ type, at: signals.now() });
+      let offUserTranscript = () => {};
+      offUserTranscript = client.on("userTranscript", (data) => {
+        heard();
+        turn.heard(data);
+        dispatchTranscript({ type: "user-transcript", data });
+        // Most transcriptions come as user-input too: words heard twice move her no further.
+        if (worded(data)) cue("user-words");
+      });
       const offs = [
+        offUserTranscript,
         // The client hands its own mic to the peer connection; only the bot's audio is the page's.
         client.on("trackStarted", (track, participant) => {
           if (track.kind === "audio" && !participant?.local) playBot(track);
@@ -191,14 +200,10 @@ export function useCall(signals: CallSignals): Call {
           heard();
           turn.heard(data);
           dispatchTranscript({ type: "user-input", data });
-          if (data.input_type === "transcription" && worded(data)) cue("user-words");
-        }),
-        client.on("userTranscript", (data) => {
-          heard();
-          turn.heard(data);
-          dispatchTranscript({ type: "user-transcript", data });
-          // Most transcriptions come as user-input too: words heard twice move her no further.
-          if (worded(data)) cue("user-words");
+          if (data.input_type === "transcription") {
+            offUserTranscript();
+            if (worded(data)) cue("user-words");
+          }
         }),
         client.on("botOutput", (data) => {
           dispatchTranscript({ type: "bot-output", data });

@@ -60,7 +60,7 @@ const SavedServerSchema = z.object({
     .optional(),
   relay: z
     .object({
-      url: z.string().url(),
+      url: z.url(),
       relayHostId: z.string().min(1),
     })
     .optional(),
@@ -75,8 +75,8 @@ const ServersFileSchema = z.object({
 });
 
 const RelayAuthRecordSchema = z.object({
-  authUrl: z.string().url().default(DEFAULT_SUBSPACE_AUTH_URL),
-  relayUrl: z.string().url(),
+  authUrl: z.url().default(DEFAULT_SUBSPACE_AUTH_URL),
+  relayUrl: z.url(),
   token: z.string().min(1),
   user: z.object({
     id: z.string().min(1),

@@ -65,7 +65,7 @@ describe("checkVrm", () => {
     const checked = checkVrm(VRM);
     if (!checked.ok) throw new Error(checked.message);
     expect(checked.inventory).toMatchObject({
-      runtime: "@pixiv/three-vrm 3.6.0",
+      runtime: "@pixiv/three-vrm 3.6.1",
       generator: "Handwritten",
       canvas: { width: 2048, height: 2048 },
       expressions: [{ id: "happy", name: "happy" }],

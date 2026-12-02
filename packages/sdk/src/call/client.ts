@@ -58,7 +58,6 @@ const PASS_THROUGH_EVENTS: readonly EidolonEventName[] = [
   "userStoppedSpeaking",
   "userMuteStarted",
   "userMuteStopped",
-  "userTranscript",
   "userInput",
   "botOutput",
   "botLlmStarted",
@@ -70,8 +69,6 @@ const PASS_THROUGH_EVENTS: readonly EidolonEventName[] = [
   "llmFunctionCallStopped",
   "participantConnected",
   "participantLeft",
-  "localAudioLevel",
-  "remoteAudioLevel",
   "availableMicsUpdated",
   "availableSpeakersUpdated",
   "micUpdated",
@@ -80,6 +77,13 @@ const PASS_THROUGH_EVENTS: readonly EidolonEventName[] = [
   "mediaSupportUpdated",
   "unsupportedFeature",
 ];
+
+// PipecatClient 1.18+ warns when a deprecated event fires with listeners attached, so attach them
+// to the inner client only while a caller listens for them here.
+const LAZY_DEPRECATED_EVENTS: ReadonlySet<EidolonEventName> = new Set([
+  "userTranscript",
+  "remoteAudioLevel",
+]);
 
 const STARTED_STATES: ReadonlySet<TransportState> = new Set([
   "authenticating",
@@ -804,6 +808,7 @@ export class EidolonClient {
   readonly #client: PipecatClient;
   readonly #fetch: FetchLike | undefined;
   readonly #listeners = new Map<EidolonEventName, Set<(...args: any[]) => void>>();
+  readonly #lazyForwarders = new Map<EidolonEventName, (...args: unknown[]) => void>();
   readonly #sentRunImmediately = new Map<string, boolean>();
   #pendingQueuedSends = 0;
   #connectEpoch = 0;
@@ -1231,8 +1236,16 @@ export class EidolonClient {
 
   on<E extends EidolonEventName>(event: E, handler: EidolonEventHandler<E>): () => void {
     const set = this.#listeners.get(event) ?? new Set();
+    const wasEmpty = set.size === 0;
     set.add(handler);
     this.#listeners.set(event, set);
+    if (wasEmpty && LAZY_DEPRECATED_EVENTS.has(event)) {
+      const forward = (...args: unknown[]) => {
+        this.#emit(event, ...(args as Parameters<EidolonEventHandler<typeof event>>));
+      };
+      this.#lazyForwarders.set(event, forward);
+      this.#client.on(event as RTVIEvent, forward);
+    }
     return () => this.off(event, handler);
   }
 
@@ -1240,7 +1253,14 @@ export class EidolonClient {
     const set = this.#listeners.get(event);
     if (!set) return;
     set.delete(handler);
-    if (set.size === 0) this.#listeners.delete(event);
+    if (set.size === 0) {
+      this.#listeners.delete(event);
+      const forward = this.#lazyForwarders.get(event);
+      if (forward) {
+        this.#lazyForwarders.delete(event);
+        this.#client.off(event as RTVIEvent, forward);
+      }
+    }
   }
 
   #emit<E extends EidolonEventName>(event: E, ...args: Parameters<EidolonEventHandler<E>>): void {
@@ -1272,6 +1292,9 @@ export class EidolonClient {
         this.#emit(event, ...(args as Parameters<EidolonEventHandler<typeof event>>));
       });
     }
+    this.#client.on(RTVIEvent.ClientUserAudioLevel, (level: number) => {
+      this.#emit("localAudioLevel", level);
+    });
 
     // Overriding SmallWebRTCTransport's default DailyMediaManager with WavMediaManager drops its
     // internal replaceTrack callback, so live mic swaps must forward new local audio tracks onto
