@@ -83,6 +83,8 @@ export function useChat(
   const carried = useRef(0);
   const sends = useRef(new Sends());
   const [toPlay, setToPlay] = useState<readonly number[]>([]);
+  /** Those queued here that asked to play, which play on without the focus. */
+  const askedRef = useRef(new Set<number>());
   const quietRef = useRef(quiet);
 
   useEffect(() => {
@@ -147,6 +149,7 @@ export function useChat(
               // app's own player takes it (VoiceAutoPlay). `own`, when it has any, holds every one.
               const taken =
                 state.focused && !state.quiet ? asked.filter((seq) => takeAskedPlay(id, seq)) : [];
+              for (const seq of taken) askedRef.current.add(seq);
               setToPlay((waiting) => queueReplies(waiting, own.length > 0 ? own : taken, state));
             }
           } else if (line.type === "started" && reached) [turn, ended] = [line.turn, false];
@@ -322,7 +325,7 @@ export function useChat(
 
   const autoPlayEnded = useCallback((next: boolean) => {
     const focused = document.hasFocus();
-    setToPlay((waiting) => afterAutoPlay(waiting, next, focused));
+    setToPlay((waiting) => afterAutoPlay(waiting, next, focused, askedRef.current));
   }, []);
 
   const stop = useCallback(() => {

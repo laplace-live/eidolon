@@ -691,7 +691,8 @@ notifications unentitled or to Electron's `Notification`), and on Windows throug
   If `close()` or window focus wins before resolution finishes, the stale notification is skipped.
 - **Only while the window isn't focused** at the poll that sees the change, as its answer comes,
   once her name is read, and after any avatar fetch finishes: one seen while it is focused is
-  recorded, and never told later.
+  recorded, and never told later. A voice message that asked to play goes to the page either way
+  (above).
 - **What one says:** in a single chat or task notice, her name (or `LAPLACE Eidolon` for a task
   without a persona); in a group chat, the group's title with her name as subtitle/sender; a task
   notice keeps a fixed phrase in the shell's language and her goal on a second line without control,
@@ -704,10 +705,11 @@ notifications unentitled or to Electron's `Notification`), and on Windows throug
 - **Which copies:** the packaged app, on Windows only its installed copy (`isUpdatableInstall`),
   since another would point the installed app's Start menu shortcut and its COM key at itself; and
   any copy in background mode, which only logs them (without loading `mac_notify.node` or fetching
-  avatar PNGs). Any other runs neither watch, and says so once in main.log: `Eidolon: notifications
-  are off in this copy of the app`. The installed Windows app pins its toast activator's CLSID
-  before any notification: Electron otherwise makes one up whenever the shortcut has none, as after
-  each update rewrites it, and registers each under HKCU for good.
+  avatar PNGs). Any other runs no task watch and shows no notice, its chat watch only handing the
+  page the voice messages that asked to play (above), and says so once in main.log: `Eidolon:
+  notifications are off in this copy of the app`. The installed Windows app pins its toast
+  activator's CLSID before any notification: Electron otherwise makes one up whenever the
+  shortcut has none, as after each update rewrites it, and registers each under HKCU for good.
 - **Background mode** runs the watches but makes no OS notification ([below](#background-mode)), and
   logs each instead:
   `Eidolon: background mode didn't show a notification: <head>: <line> / <line>` (`<title> (<subtitle>)` when a subtitle is set).

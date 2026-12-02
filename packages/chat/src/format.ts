@@ -128,8 +128,8 @@ export type ChatEvent =
       /** Only the local app writes it, on her line. */
       readonly source?: MessageSource;
       /**
-       * Her voice message plays as it arrives, wherever the app is, as the follow-up she told asked:
-       * a timer's reminder. Only the local app writes it.
+       * On her voice message alone: it plays as it arrives, wherever the app is, as the follow-up
+       * she told asked: a timer's reminder. Only the local app writes it.
        */
       readonly autoPlay?: true;
     })

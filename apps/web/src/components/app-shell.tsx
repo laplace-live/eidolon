@@ -258,7 +258,7 @@ export function AppShell({ children }: { readonly children?: ReactNode }) {
           {t`Skip to content`}
         </button>
         <CloseOnNavigate />
-        <VoiceAutoPlay />
+        <VoiceAutoPlay key={hostEpoch} />
         <TitleStrip />
         {isMobile && <AppSidebar />}
         <ResizablePanelGroup

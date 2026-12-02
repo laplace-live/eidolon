@@ -454,6 +454,34 @@ describe("a voice message from her", () => {
     expect(spoken).toEqual([]);
   });
 
+  test("carries autoPlay, as a mod's reminder asks, on her voice message alone", async () => {
+    const asked = (text: string) => voiceTurn(chat(header("vera"), user(text)), { autoPlay: true });
+    const spoken = await collect(
+      runTurn(
+        asked("到点了吗"),
+        deps(fakeMind([{ type: "text", text: "到点啦" }, DONE]).mind, fakeSpeech().speech),
+      ),
+    );
+    expect(eventsOf(spoken)).toMatchObject([{ modality: "voice", autoPlay: true }]);
+    const { speech } = fakeSpeech({
+      speak: async () => {
+        throw new Error("Fish Audio: 402 Payment Required");
+      },
+    });
+    const written = await collect(
+      runTurn(
+        asked("到点了没"),
+        deps(fakeMind([{ type: "text", text: "到点啦" }, DONE]).mind, speech),
+      ),
+    );
+    expect(eventsOf(written)[0]).toEqual({
+      type: "message",
+      id: "id-2",
+      speaker: { kind: "persona", id: "vera" },
+      text: "到点啦",
+    });
+  });
+
   test("goes as text when her voice can't speak it, the failure recorded after it", async () => {
     const { mind } = fakeMind([{ type: "text", text: "晚安" }, DONE]);
     const { speech } = fakeSpeech({

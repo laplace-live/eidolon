@@ -919,14 +919,14 @@ say from the chat as it stands then. Production's endpoint and calls never have 
     says never mind: `{ id, status: "cancelled" }`, else that she has none by that id, or how it
     ended.
 - **A mod's** (`mod-follow-ups.ts`): a mod's server.js plans one for a persona in a chat with
-  `mod.followUps.schedule({ chat, persona, at, note })`, a timer's end say
+  `mod.followUps.schedule({ chat, persona, at, note, autoPlay })`, a timer's end say
   ([web-app.md](web-app.md#her-side-serverjs)), while follow-ups are on: `persona` one in the
   chat, `at` in ms 10 seconds to 30 days ahead (a timer's phase can run a minute, planned as it
   starts), `note` at most 200 characters. Each mod holds at most 3 for her in a chat, beside her own
   3. It is stored with `source: { kind: "mod", name }`, and `cancel(chat, id)` and
   `pending(chat)` reach the mod's own; what fails, a refusal included, the mod reads as the error.
-  `autoPlay: true` is kept on the follow-up and on her line telling it, a voice message the app
-  then plays as it arrives ([web-app.md](web-app.md#chats)).
+  `autoPlay`, false unless `true`, is kept on the follow-up and, when she speaks it, on her voice
+  message telling it, which the app then plays as it arrives ([web-app.md](web-app.md#chats)).
   Her block lists them among hers, each ending `（对方用模组 <name> 约的）`, and her
   `cancel_follow_up` and the owner's Cancel reach them too.
 - **Her block,** `约好再找对方的事：`, lists hers in the chat still to come, soonest first: each
@@ -968,13 +968,14 @@ say from the chat as it stands then. Production's endpoint and calls never have 
 - **The file,** `<data home>/chats/follow-ups.json`, is written by the server that holds the lock,
   replaced whole through a temporary file and a rename, 0600 in the chats' 0700 folder: `{ v: 1,
   followUps }`, each `{ id, chat, persona, at, note, createdAt, status }`, `status` being
-  `pending`, `fired`, `missed` or `cancelled`, with `endedAt` once it ended and `source` when a
-  mod planned it. An ended one is kept a week, then dropped. One the file holds that isn't a
-  follow-up is left out with a warning; a file that can't be read is left as it is, with a
-  warning, and those planned then last until the app stops. A write that fails keeps what it
-  missed for the next write or the flush at shutdown; a plan or a cancel it carried is undone and
-  fails, so the owner and her tools never hear of one the file doesn't hold, while a claim fires
-  anyway, since saying it twice after a restart beats never saying it.
+  `pending`, `fired`, `missed` or `cancelled`, with `endedAt` once it ended, `source` when a
+  mod planned it and `autoPlay: true` when it asked to play. An ended one is kept a week, then
+  dropped. One the file holds that isn't a follow-up is left out with a warning; a file that
+  can't be read is left as it is, with a warning, and those planned then last until the app
+  stops. A write that fails keeps what it missed for the next write or the flush at shutdown; a
+  plan or a cancel it carried is undone and fails, so the owner and her tools never hear of one
+  the file doesn't hold, while a claim fires anyway, since saying it twice after a restart beats
+  never saying it.
 - **Deleting a chat** drops its follow-ups, and **removing a persona** from a chat drops hers there.
 - **A call** opens on a seed without her follow-ups' block and nudges, and a group call's opening
   takes them out of each persona's view, as it does her task context: neither offers her tools
