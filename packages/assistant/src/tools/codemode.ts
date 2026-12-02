@@ -135,6 +135,7 @@ function endLine(run: ScriptRun, timeoutSeconds: number): string | null {
 export function createCodemodeTool(
   guard: PathGuard,
   tools: readonly AssistantTool[],
+  left?: AbortSignal,
 ): AssistantTool {
   const callable = tools.filter((tool) => !UNCALLABLE.has(tool.schema.name));
   const names = callable.map((tool) => tool.schema.name);
@@ -205,7 +206,7 @@ export function createCodemodeTool(
           }
         },
         timeoutMs: timeoutSeconds * 1000,
-        signal,
+        signal: left === undefined ? signal : AbortSignal.any([signal, left]),
       });
       // Only the tail is cleaned, as bash's is: up to 16 MB of it would hold the server's thread.
       const cut = truncateTail(run.output);

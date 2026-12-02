@@ -209,6 +209,14 @@ function wholeText(value: unknown): string {
 }
 
 /** A card's Show All, Show Less once pressed, and then the call `callId` whole, as it was sent. */
+/**
+ * What keys a card's whole-call view: a new question mounts it anew, closed, so its read of the
+ * transcript is never an earlier question's. Some providers reuse call ids, and a card can go from
+ * one question to the next without unmounting.
+ */
+const questionKey = (pending: { readonly call: string; readonly key: string }) =>
+  `${pending.call}:${pending.key}`;
+
 function useWholeCall(task: TaskSnapshot, callId: string, action: string) {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
@@ -526,12 +534,12 @@ function ApprovalPrompt({
           icon={icon}
           question={t`Let it run this script?`}
           line={line}
-          bar={<ScriptCode task={task} pending={pending} compact />}
+          bar={<ScriptCode key={questionKey(pending)} task={task} pending={pending} compact />}
           note={note}
           actions={actions}
         >
           <ReviewNote pending={pending} />
-          <ScriptCode task={task} pending={pending} compact={false} />
+          <ScriptCode key={questionKey(pending)} task={task} pending={pending} compact={false} />
           <p className="text-muted-foreground text-xs">{t`It runs with Node in this folder:`}</p>
           <Asked>{task.brief.folder}</Asked>
           <Caution>{t`Scripts run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, reach the network and run other programs.`}</Caution>
@@ -564,7 +572,7 @@ function ApprovalPrompt({
               <span className="text-muted-foreground">{t`That's the server's own claim.`}</span>
             </p>
           )}
-          <McpArguments task={task} pending={pending} />
+          <McpArguments key={questionKey(pending)} task={task} pending={pending} />
           <p className="wrap-anywhere text-xs">{t`Each call to an MCP server waits for you, with what it sends. Run Once runs this call; Always Allow This Tool lets tasks call ${ph({ tool })} on ${ph({ server })} without asking, even when something they read asks them to, until you take it back in Settings; Deny refuses these inputs for the rest of the task.`}</p>
           {suspended !== null && (
             <p className="text-muted-foreground text-xs">

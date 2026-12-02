@@ -1072,7 +1072,9 @@ tools.
     under No Web or once the task has read outside content, that tools always allowed ask again.
     **Deny**, **Always Allow This Tool** and **Run Once**. A read of a server's resources asks the
     same, as **Let it run read_mcp_resource on <server>?**, with no hint and its `server` and `uri`
-    as the arguments ([assistant.md](assistant.md#mcp-servers));
+    as the arguments ([assistant.md](assistant.md#mcp-servers)). Show All, a script's too, closes
+    for each new question and reads the transcript anew (`questionKey`, `cards.tsx`): some providers
+    reuse call ids, and a card can go from one question to the next without unmounting;
   - for its folder's own skills, as a run starts, **This folder has 2 skills of its own. Trust
     them?** ("…1 skill… Trust it?" for one): the folder as it lies on disk; a warning line that its
     `.agents/skills` holds them and that a skill can have a task run commands or send data off this
