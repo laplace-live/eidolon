@@ -2,10 +2,10 @@
 // at main's play-voice in the desktop app, from the chat list while a browser tab shows.
 import type { ChatEventOf } from "@eidolon/chat";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCallPresence } from "@/features/call/call-context";
 import { tellCompanion } from "@/features/companion/chat-facts";
-import { chatFilePath, readChat } from "@/lib/chats";
+import { chatFilePath, type LocalChatSummary, readChat } from "@/lib/chats";
 import { desktop, subscribePlayVoice } from "@/lib/desktop";
 import { chatsQuery } from "./queries";
 import {
@@ -21,16 +21,19 @@ type Message = ChatEventOf<"message">;
 /** Each one after the one before it has stopped. */
 let queue: Promise<void> = Promise.resolve();
 /**
- * Moves on when one is paused short of its end, by the owner's bubble or a call: those queued
- * before then don't play.
+ * Moves on when one is paused short of its end, by the owner's bubble or a call, and when the page
+ * leaves a host: those queued before then don't play.
  */
 let round = 0;
+/** The one playing, which leaving the host stops. */
+let current: HTMLAudioElement | null = null;
 
 /** Plays `message`'s audio, which the companion's mouth follows; resolves once it stops. */
 function playOne(chat: string, message: Message): Promise<void> {
   const file = message.attachments?.find((each) => each.kind === "audio");
   if (file === undefined || message.speaker.kind !== "persona") return Promise.resolve();
   const audio = new Audio(chatFilePath(chat, file.name));
+  current = audio;
   const fact = {
     persona: message.speaker.id,
     chat,
@@ -43,6 +46,7 @@ function playOne(chat: string, message: Message): Promise<void> {
     const stop = (next: boolean | null) => {
       if (stopped || next === null) return;
       stopped = true;
+      if (current === audio) current = null;
       tellCompanion({ type: "voice", ...fact, state: "ended", position: audio.currentTime });
       releasePlayback(audio);
       if (!next) round += 1;
@@ -59,16 +63,19 @@ function playOne(chat: string, message: Message): Promise<void> {
   });
 }
 
-/** Queues each of chat `chat`'s `asked` that no player has taken. */
-function play(chat: string, asked: readonly Message[]): void {
+/** Queues each of chat `chat`'s `asked` that no player has taken, to start if `may` still holds. */
+function play(chat: string, asked: readonly Message[], may: () => boolean): void {
   for (const message of asked) {
     if (!takeAskedPlay(chat, message.seq)) continue;
     const queued = round;
-    queue = queue.then(() => (queued === round ? playOne(chat, message) : undefined));
+    queue = queue.then(() => (queued === round && may() ? playOne(chat, message) : undefined));
   }
 }
 
-/** Mounted once, in the shell, inside the call's provider. */
+const lastSeqs = (chats: readonly LocalChatSummary[]): ReadonlyMap<string, number> =>
+  new Map(chats.map((chat) => [chat.id, chat.lastSeq]));
+
+/** Mounted in the shell, inside the call's provider, anew for each host the page shows. */
 export function VoiceAutoPlay() {
   const { up } = useCallPresence();
   const quiet = useRef(up);
@@ -76,8 +83,16 @@ export function VoiceAutoPlay() {
     quiet.current = up;
   }, [up]);
   const inDesktop = desktop() !== null;
-
   const queryClient = useQueryClient();
+
+  useEffect(
+    () => () => {
+      round += 1;
+      current?.pause();
+    },
+    [],
+  );
+
   useEffect(
     () =>
       subscribePlayVoice((chat, seq) => {
@@ -87,7 +102,7 @@ export function VoiceAutoPlay() {
         readChat(chat, undefined, seq - 1).then(
           ({ events }) => {
             const asked = askedToPlay(events).filter((message) => message.seq === seq);
-            if (!quiet.current) play(chat, asked);
+            play(chat, asked, () => !quiet.current);
           },
           () => {},
         );
@@ -95,34 +110,47 @@ export function VoiceAutoPlay() {
     [queryClient],
   );
 
-  const { data: chats } = useQuery({ ...chatsQuery, enabled: !inDesktop });
+  // A browser tab compares each chat list it reads while it shows with the one before. Hidden, it
+  // keeps none, and back in view it reads one at once to start from: what landed meanwhile never
+  // plays late, and what lands next does.
+  const [mountedAt] = useState(Date.now);
+  const { data: chats, dataUpdatedAt } = useQuery({ ...chatsQuery, enabled: !inDesktop });
   const seen = useRef<ReadonlyMap<string, number> | null>(null);
-  // Not one that landed while the tab was hidden, which its return would play late, out of its
-  // moment: hidden, the tab keeps no chats to compare, and its first read back in view keeps them.
   useEffect(() => {
     if (inDesktop) return;
-    const forget = () => {
-      if (document.visibilityState !== "visible") seen.current = null;
-    };
-    document.addEventListener("visibilitychange", forget);
-    return () => document.removeEventListener("visibilitychange", forget);
-  }, [inDesktop]);
-  useEffect(() => {
-    if (inDesktop || chats === undefined || document.visibilityState !== "visible") return;
-    const before = seen.current;
-    seen.current = new Map(chats.map((chat) => [chat.id, chat.lastSeq]));
-    if (before === null || quiet.current) return;
-    for (const chat of chats) {
-      const after = before.get(chat.id);
-      if (after === undefined || chat.lastSeq <= after) continue;
-      readChat(chat.id, undefined, after).then(
-        ({ events }) => {
-          if (!quiet.current) play(chat.id, askedToPlay(events));
+    const restart = () => {
+      seen.current = null;
+      if (document.visibilityState !== "visible") return;
+      queryClient.fetchQuery({ ...chatsQuery, staleTime: 0 }).then(
+        (list) => {
+          if (seen.current === null && document.visibilityState === "visible") {
+            seen.current = lastSeqs(list);
+          }
         },
         () => {},
       );
+    };
+    document.addEventListener("visibilitychange", restart);
+    return () => document.removeEventListener("visibilitychange", restart);
+  }, [inDesktop, queryClient]);
+  useEffect(() => {
+    // A list read before this mount is the last host's, which a switch leaves until it reads anew.
+    if (inDesktop || chats === undefined || dataUpdatedAt < mountedAt) return;
+    if (document.visibilityState !== "visible") return;
+    const before = seen.current;
+    seen.current = lastSeqs(chats);
+    if (before === null || quiet.current) return;
+    const may = () => !quiet.current && document.visibilityState === "visible";
+    for (const chat of chats) {
+      // A chat made since, by a mod's page say, is read from its start.
+      const after = before.get(chat.id) ?? 0;
+      if (chat.lastSeq <= after) continue;
+      readChat(chat.id, undefined, after).then(
+        ({ events }) => play(chat.id, askedToPlay(events), may),
+        () => {},
+      );
     }
-  }, [chats, inDesktop]);
+  }, [chats, dataUpdatedAt, mountedAt, inDesktop]);
 
   return null;
 }

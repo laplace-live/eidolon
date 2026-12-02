@@ -569,10 +569,10 @@ open or none, so a simulation goes on, and she gets its text and tools wherever 
   tool she calls as `mod__<name>__<tool>` (the name's hyphens as underscores, shortened with a
   hash past 64 characters); `mod.action(name, fn)`, what the mod's pages ask; `mod.store`, one
   JSON value; `mod.log` and `console.*`, Eidolon's log under `[mod <name>]`, 120 lines a minute.
-- **Her follow-ups:** `mod.followUps.schedule({ chat, persona, at, note })`, `cancel(chat, id)`
-  and `pending(chat)` plan, call off and list the mod's own, the one way a mod has her speak at
-  a time ([chat.md](chat.md#follow-ups)); `autoPlay: true` has her voice message play as it
-  arrives, the desktop app's window hidden included. The child's calls reach
+- **Her follow-ups:** `mod.followUps.schedule({ chat, persona, at, note, autoPlay })`,
+  `cancel(chat, id)` and `pending(chat)` plan, call off and list the mod's own, the one way a mod
+  has her speak at a time ([chat.md](chat.md#follow-ups)); `autoPlay: true` has her voice message
+  play as it arrives, the desktop app's window hidden included. The child's calls reach
   `chats/mod-follow-ups.ts` by name, through `mods/servers.ts`.
 - **How it runs** (`apps/bot/src/local/mods/servers.ts`, `ModServers`): the ui folder hands it
   each list it finds, and each mod `mods.json` turns on with a `server.js` gets a child of its
@@ -630,7 +630,7 @@ has none of them, and without them nothing below happens.
   every change. `onCommand` hands it the menus' and the notifications' commands: `settings` opens
   `/settings`, `tasks` `/tasks`, `call` `/call`, `check-updates` triggers `checkForUpdates()`,
   `open-chat:<chat>` `/chats/<chat>`, and `open-task:<chat>:<task>` `/chats/<chat>?task=<task>` when
-  the ids are valid, and `play-voice:<chat>:<seq>` plays her voice message that asked to
+  the ids are valid, and `play-voice:<chat>:<seq>` plays her voice message that asked to play
   (`subscribePlayVoice`); one it doesn't know is ignored (`runCommand` in `lib/desktop.ts`). The members
   added since the first desktop release are optional, since a terminal's server can serve this page
   to an older app, and the page looks for each before it uses it: `chooseFolder()`, `loginItem()`,
@@ -887,12 +887,14 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
     play on their own, in order, when they answer a send from this tab while it has the focus.
     One that asked to play as it arrives (`autoPlay`, a mod's reminder) plays whatever page shows,
     each once (`takeAskedPlay`) and never while a call is up: the open chat's bubble takes one its
-    stream brings while its tab has the focus, and `VoiceAutoPlay`
-    (`features/chats/voice-auto-play.tsx`) the rest, at the desktop app's `play-voice` with its
-    window hidden too (rereading the chat list, so an open chat shows it as it plays), or in a
-    browser from the chat list while the tab shows, never one that landed while it was hidden.
-    Pausing one, or playing another, stops the rest. One whose voice failed is text, marked
-    **Sent as text**.
+    stream brings while its tab has the focus, and plays it on without the focus, and
+    `VoiceAutoPlay` (`features/chats/voice-auto-play.tsx`) the rest, at the desktop app's
+    `play-voice` with its window hidden too (rereading the chat list, so an open chat shows it as
+    it plays), or in a browser from the chat list while the tab shows, a chat made since read
+    from its start. Hidden, the tab starts none and keeps no list, and back in view it reads one at
+    once to start from, so one that landed meanwhile never plays late. The shell mounts it anew
+    for each host, and leaving one stops what plays and waits. Pausing one, or playing another,
+    stops the rest. One whose voice failed is text, marked **Sent as text**.
   - **Retry** after a failed reply sends a voice message's transcript as text.
 - **Images and text files** ([chat.md](chat.md#the-viewers-files)):
   - **Adding one:** the paperclip in the message box's row picks images and text files, a paste of

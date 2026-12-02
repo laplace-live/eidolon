@@ -135,6 +135,11 @@ describe("afterAutoPlay", () => {
 
   test("one paused, or refused by the browser, ends them all", () => {
     expect(afterAutoPlay([3, 5], false, true)).toEqual([]);
+    expect(afterAutoPlay([3, 5], false, false, new Set([5]))).toEqual([]);
+  });
+
+  test("one that asked to play, a mod's reminder, plays on without the focus", () => {
+    expect(afterAutoPlay([3, 5, 7], true, false, new Set([7]))).toEqual([7]);
   });
 });
 

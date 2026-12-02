@@ -62,7 +62,6 @@ export function askedToPlay(events: readonly ChatEvent[]): ChatEventOf<"message"
 
 /** Each voice message that asked to play, by chat and seq, once one player took it. */
 const taken = new Set<string>();
-const MAX_TAKEN = 200;
 
 /**
  * Whether this player plays chat `chat`'s voice message `seq`, which asked to: true for the first to
@@ -72,7 +71,6 @@ export function takeAskedPlay(chat: string, seq: number): boolean {
   const key = `${chat}:${seq}`;
   if (taken.has(key)) return false;
   taken.add(key);
-  if (taken.size > MAX_TAKEN) taken.delete(taken.values().next().value as string);
   return true;
 }
 
@@ -91,15 +89,19 @@ export function queueReplies(
 }
 
 /**
- * The replies left to play on their own once the first stops: the rest, if `next` and the tab
- * still has the focus, which it may have lost since they were queued; else none.
+ * The replies left to play on their own once the first stops: none unless `next`; else the rest
+ * while the tab still has the focus, which it may have lost since they were queued, and without it
+ * those that asked to play (`asked`), which no other player will take.
  */
 export function afterAutoPlay(
   waiting: readonly number[],
   next: boolean,
   focused: boolean,
+  asked: ReadonlySet<number> = new Set(),
 ): readonly number[] {
-  return next && focused ? waiting.slice(1) : [];
+  if (!next) return [];
+  const rest = waiting.slice(1);
+  return focused ? rest : rest.filter((seq) => asked.has(seq));
 }
 
 /**
