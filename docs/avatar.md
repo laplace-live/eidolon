@@ -39,6 +39,8 @@ apps/web/src/features/call/              a call's stages, its video screen and i
 apps/web/src/features/companion/         the desktop companion's page, and the main window's feed
 apps/bot/test/local/fixtures/psd2live/   tml.p2lrt, the CC0 2D test rig
 apps/bot/test/local/fixtures/vrm/        test.vrm, the redistributable VRM 1.0 test model
+apps/motion-viewer/                      the Motion Viewer, a local tool for picking VRMA motions
+                                         ([The Motion Viewer](#the-motion-viewer))
 ```
 
 **Licenses.** PSD2Live's runtime and its web player are MIT (`Copyright (c) 2026 PSD2Live
@@ -623,6 +625,53 @@ message's file, `playing`, `paused` or `ended`, and its position. From her only 
 her menu changed her model or her outfit. Nothing that acts on the call crosses it: her menu's call
 picks go from main to the app page.
 
+## The Motion Viewer
+
+`apps/motion-viewer` (`@eidolon/motion-viewer`) is a local tool for choosing the VRM motions she
+could ship: it plays VRM Animation (`.vrma`) clips on her own `.vrm`, side by side with other
+apps' motions for comparison, and records which clips the owner keeps. Nothing in it ships, and
+nothing it downloads or converts enters the repository.
+
+```bash
+pnpm motion-viewer                     # http://127.0.0.1:7431/ (--port, --vrm <file.vrm>)
+pnpm motion-viewer fetch               # open-vrma, StayStill and ChatVRM into <data home>/motion-viewer
+pnpm motion-viewer build               # convert StayStill, index every clip: library/library.json
+pnpm motion-viewer export              # Keep and Love picks -> picks-manifest.json + CREDITS.md
+pnpm motion-viewer convert clip.anim   # Unity humanoid clips as .vrma (or: convert <folder> <out folder>)
+pnpm motion-viewer reference add "Name" <folder> --note "…"   # also: reference list | remove <id>
+```
+
+Everything lives in `<data home>/motion-viewer/` (`--home` moves it): `sources/` (each download in
+its own folder, plus `ardy/` and `own/`, drop-in folders for generated clips and the owner's own
+recordings named `<slot>__<name>.vrma`), `library/` (what `build` writes), `config.json` (reference
+folders), and `picks.json` (the page's ratings, trims and notes).
+
+- **Sources, each with its own terms.** CMU Graphics Lab mocap through
+  [open-vrma](https://huggingface.co/datasets/Sanami/open-vrma) (copy, change and ship in
+  products, never resell the data; a credit line), Quaternius and KayKit through open-vrma (CC0),
+  [StayStill](https://zenodo.org/records/18741736) (MIT; converted here from its FreeMoCap BVH,
+  whose wrist rotations flip and are dropped), and pixiv ChatVRM's `idle_loop.vrma` (MIT).
+  open-vrma's own conversion and tags are CC0. `export` writes the notices the picked clips need.
+- **The shortlist** is what the page opens on: per slot (idle, idle action, greeting, reaction,
+  talking, sitting, lying down, dance, walk), the steadiest takes, with set choreography, animal
+  acting, calibration takes and duplicates left out. Every clip carries its numbers: shake (RMS
+  angle from a smoothed copy, under 0.3° reads clean), travel, loop seam and length.
+- **Reference folders** hold someone else's motions, read where they lie: `.vrma` or Unity humanoid
+  `.anim` clips, converted in memory, listed under References with their note. The page plays them
+  and takes notes on them but won't rate them, and `export` skips them, so none reaches a bundle.
+- **Unity humanoid clips** store muscles, not bones. `unity-anim.ts` maps each muscle through
+  Unity's default limits and a per-bone `Pre * Swing * Twist * Post^-1`, its constants fitted to
+  takes known both as muscles and as T-pose bones: the spine, neck and head match exactly, legs,
+  feet and fingers within ~3°, hands within ~7° and upper arms within ~10°, so a converted clip is
+  close to what Unity plays, not exact.
+- **Her model has no `upperChest`.** `@pixiv/three-vrm-animation` drops a clip's track for a bone
+  the model lacks, which loses that rotation for the neck, head and arms; the page folds such a
+  track into the bone's children, which the SDK's own VRMA player will need to do as well.
+
+The page is Vite on the tool's own server, which serves only `127.0.0.1` with its own `Host`
+(a page elsewhere can't reach it through DNS rebinding). Drop a `.vrma`, a Unity `.anim` or a
+`.vrm` on the stage to play or swap it without adding it to the library.
+
 ## The vendored runtime
 
 `packages/sdk/src/avatar/psd2live/wasm/p2l_runtime.wasm` is PSD2Live's committed build of its
@@ -740,6 +789,11 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
 - **The npm package:** `ci-install-check.ts` imports the test rig into the packed server on Linux
   and Windows CI, which proves the upload check finds its runtime under `EIDOLON_APP_ROOT`, and the
   package's and the desktop stage's tests hold `data/psd2live/` in place.
+- **The Motion Viewer** (`pnpm test apps/motion-viewer`): `.vrma` files read back in normalized
+  space, a rotated rest counting as the T-pose; StayStill's skeleton stands up as the T-pose and a
+  knee bend lands on the lower leg alone; Unity clips parse in both curve layouts, their curves are
+  Hermite, mirrored muscles give mirrored poses within the fit's 10°, and a converted clip stands at
+  rest height; and the slot guesses.
 - **The test rig**, `apps/bot/test/local/fixtures/psd2live/tml.p2lrt`, is the CC0 `tml` character
   from psd2live-examples as PSD2Live 3.8.4's editor exports it: 3,471,396 bytes, six 1024² texture
   pages, zstd-compressed chunks, the clips `Idle`, `Blink`, `Nod`, `Shake` and `Talk` (each its

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Motion Viewer</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <aside id="list">
+      <header>
+        <h1>Motion Viewer</h1>
+        <select id="model" title="Model"></select>
+        <input id="search" type="search" placeholder="Search names, descriptions  ( / )" autocomplete="off" />
+        <div class="filters">
+          <select id="view" title="Which clips">
+            <option value="shortlist">Shortlist</option>
+            <option value="unrated">Shortlist, Unrated</option>
+            <option value="picked">Kept and Loved</option>
+            <option value="rated">Rated</option>
+            <option value="references">References</option>
+            <option value="all">Everything</option>
+          </select>
+          <select id="slot" title="Slot"></select>
+          <select id="source" title="Source"></select>
+          <select id="sort" title="Order">
+            <option value="suggested">Slot, Steadiest First</option>
+            <option value="steady">Steadiest First</option>
+            <option value="short">Shortest First</option>
+            <option value="name">Name</option>
+          </select>
+        </div>
+        <div id="counts"></div>
+      </header>
+      <ol id="rows"></ol>
+    </aside>
+
+    <main id="stage-wrap">
+      <canvas id="stage"></canvas>
+      <div id="loading">Loading the model…</div>
+      <div id="title-overlay">
+        <div id="clip-title"></div>
+        <div id="clip-sub"></div>
+        <div id="reference-banner" hidden>Reference only: compare against it, never bundle it.</div>
+      </div>
+      <div id="drop-hint" hidden>Drop a .vrma or Unity .anim to play it, or a .vrm to swap the model</div>
+      <div id="bar">
+        <button type="button" id="play" title="Play or pause (Space)">Pause</button>
+        <button type="button" id="restart" title="Restart (R)">Restart</button>
+        <input id="scrub" type="range" min="0" max="1000" value="0" title="Scrub" />
+        <span id="time">0.0 / 0.0 s</span>
+        <select id="speed" title="Speed ([ and ])">
+          <option value="0.25">0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+        </select>
+        <span class="seg">
+          <button type="button" id="cam-full" title="Full body (F)">Full</button><button type="button" id="cam-bust" title="Call framing (B)">Bust</button><button type="button" id="cam-face" title="Face (V)">Face</button>
+        </span>
+      </div>
+    </main>
+
+    <aside id="info">
+      <section>
+        <h2>Rate <small>1 No · 2 Maybe · 3 Keep · 4 Love · 0 clear</small></h2>
+        <div id="rating" class="seg wide">
+          <button type="button" data-rating="1">No</button><button type="button" data-rating="2">Maybe</button><button type="button" data-rating="3">Keep</button><button type="button" data-rating="4">Love</button>
+        </div>
+        <label class="row">Use as <select id="use-slot"></select></label>
+        <label class="row col">Note <textarea id="note" rows="2" placeholder="What works, what to fix (N)"></textarea></label>
+        <div class="row">
+          <button type="button" id="mark-in" title="Loop start here (I)">In</button>
+          <button type="button" id="mark-out" title="Loop end here (O)">Out</button>
+          <button type="button" id="mark-clear" title="Clear in and out (C)">Clear</button>
+          <span id="marks"></span>
+        </div>
+        <div id="saved"></div>
+      </section>
+      <section>
+        <h2>Clip</h2>
+        <dl id="details"></dl>
+        <ul id="flags"></ul>
+        <p id="credit"></p>
+      </section>
+      <section>
+        <h2>Playback</h2>
+        <label class="check"><input id="opt-loop" type="checkbox" checked /> Loop (L)</label>
+        <label class="check"><input id="opt-inplace" type="checkbox" checked /> Keep Her in Place (P)</label>
+        <label class="check"><input id="opt-front" type="checkbox" checked /> Face the Camera</label>
+        <label class="check"><input id="opt-advance" type="checkbox" checked /> Next Clip After Rating</label>
+        <label class="check"><input id="opt-blink" type="checkbox" checked /> Blink</label>
+        <label class="check"><input id="opt-eyes" type="checkbox" checked /> Eyes Follow the Camera</label>
+        <div id="expressions"></div>
+      </section>
+      <section class="keys">
+        <h2>Keys</h2>
+        <p>J/K or ↓/↑ next and previous · Space play · R restart · [ ] speed · F/B/V camera · / search</p>
+      </section>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
