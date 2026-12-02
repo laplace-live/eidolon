@@ -887,14 +887,15 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
     play on their own, in order, when they answer a send from this tab while it has the focus.
     One that asked to play as it arrives (`autoPlay`, a mod's reminder) plays whatever page shows,
     each once (`takeAskedPlay`) and never while a call is up: the open chat's bubble takes one its
-    stream brings while its tab has the focus, and plays it on without the focus, and
-    `VoiceAutoPlay` (`features/chats/voice-auto-play.tsx`) the rest, at the desktop app's
-    `play-voice` with its window hidden too (rereading the chat list, so an open chat shows it as
-    it plays), or in a browser from the chat list while the tab shows, a chat made since read
-    from its start. Hidden, the tab starts none and keeps no list, and back in view it reads one at
-    once to start from, so one that landed meanwhile never plays late. The shell mounts it anew
-    for each host, and leaving one stops what plays and waits. Pausing one, or playing another,
-    stops the rest. One whose voice failed is text, marked **Sent as text**.
+    stream brings while its tab has the focus, and plays it on without the focus in the desktop
+    app, or in a tab that shows, and `VoiceAutoPlay` (`features/chats/voice-auto-play.tsx`) the
+    rest, at the desktop app's `play-voice` with its window hidden too (rereading the chat list,
+    so an open chat shows it as it plays), or in a browser from the chat list while the tab
+    shows, a chat made since read from its start. Hidden, the tab starts none and keeps no list,
+    and back in view it reads one at once to start from, so one that landed meanwhile never plays
+    late. The shell mounts it anew for each host, and leaving one stops what plays and waits.
+    Pausing one, or playing another, stops the rest. One whose voice failed is text, marked
+    **Sent as text**.
   - **Retry** after a failed reply sends a voice message's transcript as text.
 - **Images and text files** ([chat.md](chat.md#the-viewers-files)):
   - **Adding one:** the paperclip in the message box's row picks images and text files, a paste of

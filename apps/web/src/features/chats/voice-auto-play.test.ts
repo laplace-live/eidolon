@@ -246,6 +246,24 @@ describe("VoiceAutoPlay in the desktop app", () => {
     expect(stopped).toHaveBeenCalled();
     expect(playedFiles()).toEqual(["voice-2.mp3"]);
   });
+
+  test("a read it started before leaving the host plays nothing once it answers", async () => {
+    inDesktop = true;
+    const OLD = "01900000-0000-7000-8000-0000000000a5";
+    logs.set(OLD, [voice(2, true)]);
+    await mount(listed([OLD, 1]));
+    let open: () => void = () => {};
+    reading = new Promise((resolve) => {
+      open = resolve;
+    });
+    for (const listener of playListeners) listener(OLD, 2);
+    await settle();
+    await mounted?.render(page(2));
+    await settle();
+    open();
+    await settle();
+    expect(FakeAudio.made).toHaveLength(0);
+  });
 });
 
 describe("VoiceAutoPlay in a browser tab", () => {

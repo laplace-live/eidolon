@@ -91,17 +91,19 @@ export function queueReplies(
 /**
  * The replies left to play on their own once the first stops: none unless `next`; else the rest
  * while the tab still has the focus, which it may have lost since they were queued, and without it
- * those that asked to play (`asked`), which no other player will take.
+ * those that asked to play (`asked`), which no other player will take, while the page may still
+ * start one (`shown`): the desktop app's, its window hidden too, or a browser tab that shows.
  */
 export function afterAutoPlay(
   waiting: readonly number[],
   next: boolean,
-  focused: boolean,
+  { focused, shown }: { readonly focused: boolean; readonly shown: boolean },
   asked: ReadonlySet<number> = new Set(),
 ): readonly number[] {
   if (!next) return [];
   const rest = waiting.slice(1);
-  return focused ? rest : rest.filter((seq) => asked.has(seq));
+  if (focused) return rest;
+  return shown ? rest.filter((seq) => asked.has(seq)) : [];
 }
 
 /**
