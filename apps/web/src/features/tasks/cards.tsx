@@ -208,7 +208,6 @@ function wholeText(value: unknown): string {
   return typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? String(value));
 }
 
-/** A card's Show All, Show Less once pressed, and then the call `callId` whole, as it was sent. */
 /**
  * What keys a card's whole-call view: a new question mounts it anew, closed, so its read of the
  * transcript is never an earlier question's. Some providers reuse call ids, and a card can go from
@@ -217,6 +216,7 @@ function wholeText(value: unknown): string {
 const questionKey = (pending: { readonly call: string; readonly key: string }) =>
   `${pending.call}:${pending.key}`;
 
+/** A card's Show All, Show Less once pressed, and then the call `callId` whole, as it was sent. */
 function useWholeCall(task: TaskSnapshot, callId: string, action: string) {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
