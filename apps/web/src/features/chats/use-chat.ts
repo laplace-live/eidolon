@@ -9,6 +9,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { saidFacts, tellCompanion } from "@/features/companion/chat-facts";
 import { asApiError } from "@/lib/api";
 import { followLive, sendMessage, sendVoice, stopChat } from "@/lib/chats";
+import { desktop } from "@/lib/desktop";
 import { toastError } from "@/lib/feedback";
 import { chatQuery, chatsQuery } from "./queries";
 import { reread } from "./reread";
@@ -324,8 +325,11 @@ export function useChat(
   );
 
   const autoPlayEnded = useCallback((next: boolean) => {
-    const focused = document.hasFocus();
-    setToPlay((waiting) => afterAutoPlay(waiting, next, focused, askedRef.current));
+    const state = {
+      focused: document.hasFocus(),
+      shown: desktop() !== null || document.visibilityState === "visible",
+    };
+    setToPlay((waiting) => afterAutoPlay(waiting, next, state, askedRef.current));
   }, []);
 
   const stop = useCallback(() => {

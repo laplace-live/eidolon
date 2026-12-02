@@ -84,14 +84,17 @@ export function VoiceAutoPlay() {
   }, [up]);
   const inDesktop = desktop() !== null;
   const queryClient = useQueryClient();
+  /** False once it unmounts, leaving its host: a read it started then plays nothing. */
+  const live = useRef(true);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
       round += 1;
       current?.pause();
-    },
-    [],
-  );
+    };
+  }, []);
 
   useEffect(
     () =>
@@ -102,7 +105,7 @@ export function VoiceAutoPlay() {
         readChat(chat, undefined, seq - 1).then(
           ({ events }) => {
             const asked = askedToPlay(events).filter((message) => message.seq === seq);
-            play(chat, asked, () => !quiet.current);
+            play(chat, asked, () => live.current && !quiet.current);
           },
           () => {},
         );
@@ -140,7 +143,7 @@ export function VoiceAutoPlay() {
     const before = seen.current;
     seen.current = lastSeqs(chats);
     if (before === null || quiet.current) return;
-    const may = () => !quiet.current && document.visibilityState === "visible";
+    const may = () => live.current && !quiet.current && document.visibilityState === "visible";
     for (const chat of chats) {
       // A chat made since, by a mod's page say, is read from its start.
       const after = before.get(chat.id) ?? 0;
