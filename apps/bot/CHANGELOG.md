@@ -1,5 +1,20 @@
 # laplace-eidolon
 
+## 0.29.0
+
+### Minor Changes
+
+- 942c9ab: Tasks list and read the resources the owner's MCP servers offer
+- 7b2eb2e: Let tasks run scripts that call their own tools in loops and chains
+- 064ed0f: Tasks on Windows run commands in PowerShell, with or without Git Bash
+- 064ed0f: Tasks load a folder's own skills only once you trust the folder
+- 064ed0f: Let a mod plan her follow-ups, and show which mod set off her line
+
+### Patch Changes
+
+- 488fb7b: Ask a task's worker once more when it stops with its plan unfinished
+- 488fb7b: Hide the app's keys and tokens in what a task's tools return
+
 ## 0.28.1
 
 ### Patch Changes
