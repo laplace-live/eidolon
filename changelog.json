@@ -2,6 +2,79 @@
   "schema": 1,
   "releases": [
     {
+      "date": "2026-12-02T08:36:10.399Z",
+      "versions": {
+        "laplace-eidolon": "0.29.0",
+        "@laplace.live/eidolon": "0.29.0",
+        "laplace-eidolon-desktop": "0.18.0"
+      },
+      "items": [
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Tasks list and read the resources the owner's MCP servers offer"
+        },
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Let tasks run scripts that call their own tools in loops and chains"
+        },
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Tasks on Windows run commands in PowerShell, with or without Git Bash"
+        },
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Tasks load a folder's own skills only once you trust the folder"
+        },
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Let a mod plan her follow-ups, and show which mod set off her line"
+        },
+        {
+          "kind": "fix",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Ask a task's worker once more when it stops with its plan unfinished"
+        },
+        {
+          "kind": "fix",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Hide the app's keys and tokens in what a task's tools return"
+        }
+      ]
+    },
+    {
       "date": "2026-12-01T11:52:44.755Z",
       "versions": {
         "laplace-eidolon": "0.28.1",
