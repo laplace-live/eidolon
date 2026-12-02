@@ -1854,6 +1854,7 @@ export class TaskManager {
       mcp: mcp?.tools ?? [],
       // With no shell too: a script runs on the app's own Node.
       codemode: this.#settings().bash,
+      left: run.leave.signal,
     });
     const contextFiles = await loadContextFiles(brief.folder, this.#home, guard);
     const left = run.leave.signal;

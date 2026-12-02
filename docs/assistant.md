@@ -544,10 +544,11 @@ copied. Each script waits on the task's card first, unless the chat's level lets
 - **Kills:** `killProcessTree` takes its group, so what it left running dies with it; on Windows
   `taskkill /F /T` takes its tree, only while it runs. Stop, or any other cancel, aborts the run's
   signal: the script ends `stopped` at once, with its calls, and the loop stores `end(cancelled)`.
-  The server's stop leaves the run, which aborts the run's signal too: the script is killed the
-  same way, without the call waited for. When the server dies outright, the channel ends, and the
-  bootstrap kills its own group, or on Windows exits, the server's job taking the rest. Either way
-  the task's resume reads the call as interrupted (`replay: "never"`).
+  The server's stop leaves the run, and `createTaskTools`' `left` (`run.leave`) kills the script
+  the same way, without the call waited for: the call's own signal would wait on the run's next
+  event, which a script that prints nothing never sends. When the server dies outright, the
+  channel ends, and the bootstrap kills its own group, or on Windows exits, the server's job taking
+  the rest. Either way the task's resume reads the call as interrupted (`replay: "never"`).
 - **Steering** never cuts a script short: it runs to its end or its timeout, the line is read
   after the call, and a sequential batch's later calls are skipped as usual
   ([The loop](#the-loop)).
