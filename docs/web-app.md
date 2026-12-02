@@ -1070,7 +1070,9 @@ tools.
     head in a box, a cut head marked "…", and **Show All**, which reads the call from the task's
     transcript and shows each argument whole, escaped all the same; what each answer does, and,
     under No Web or once the task has read outside content, that tools always allowed ask again.
-    **Deny**, **Always Allow This Tool** and **Run Once**;
+    **Deny**, **Always Allow This Tool** and **Run Once**. Show All, a script's too, closes for each
+    new question and reads the transcript anew (`questionKey`, `cards.tsx`): some providers reuse
+    call ids, and a card can go from one question to the next without unmounting;
   - for its folder's own skills, as a run starts, **This folder has 2 skills of its own. Trust
     them?** ("…1 skill… Trust it?" for one): the folder as it lies on disk; a warning line that its
     `.agents/skills` holds them and that a skill can have a task run commands or send data off this

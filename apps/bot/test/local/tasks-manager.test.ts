@@ -2891,6 +2891,29 @@ describe("scripts", () => {
     expect(paused.web).toEqual({ mode: "ask", hosts: [], denied: [] });
   });
 
+  test("the server's stop kills a running script at once, though it prints nothing", async () => {
+    settings = { ...settings, folders: [work] };
+    const folder = join(work, "silent");
+    const code =
+      'require("node:fs").writeFileSync("pid.txt", String(process.pid));\nawait new Promise(() => {});';
+    minds.script("Silent", [calls([script("s1", code)])]);
+    const tasks = manager({ permissions: async () => "full" });
+    await tasks.boot();
+    await tasks.start({ goal: "Silent", folder }, ORIGIN);
+    await until(() => existsSync(join(folder, "pid.txt")));
+    const pid = Number(readFileSync(join(folder, "pid.txt"), "utf8"));
+
+    await tasks.stop();
+    await until(() => {
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch {
+        return true;
+      }
+    }, 2000);
+  });
+
   test("Full Access runs it unasked, and Approve for Me's review sees its code whole", async () => {
     let level: PermissionLevel = "full";
     settings = { ...settings, folders: [work] };
