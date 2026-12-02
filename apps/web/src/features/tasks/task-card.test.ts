@@ -145,11 +145,11 @@ describe("what a command or a tool call asks", () => {
     return card("normal", [shown], shown);
   };
 
-  test("a command's card shows it whole, its folder, that it runs unsandboxed, when it stops and what each answer grants", () => {
+  test("a command's card shows it whole, its shell and folder, that it runs unsandboxed, when it stops and what each answer grants", () => {
     const said = text(asking({ kind: "command", call: "c5", command: "npm test", timeout: 600 }));
     expect(said).toContain("Let it run this command?");
     expect(said).toContain("npm test");
-    expect(said).toContain("It runs in this folder: /Users/me/site");
+    expect(said).toContain("It runs in bash in this folder: /Users/me/site");
     expect(said).toContain(
       "Commands run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, and reach the network.",
     );
@@ -159,6 +159,19 @@ describe("what a command or a tool call asks", () => {
     expect(said).toContain("Settings lists it, where you can remove it.");
     // Only a granted command explains why it asks anyway.
     expect(said).not.toContain("You allowed this command for good");
+  });
+
+  test("a PowerShell command's card names its shell", () => {
+    const said = text(
+      asking({
+        kind: "command",
+        call: "c5",
+        command: "npm test",
+        timeout: 600,
+        shell: "powershell",
+      }),
+    );
+    expect(said).toContain("It runs in PowerShell in this folder: /Users/me/site");
   });
 
   test("a command's card states its size, so a tail its box shows only when scrolled is never news", () => {

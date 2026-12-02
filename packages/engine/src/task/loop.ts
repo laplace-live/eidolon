@@ -12,6 +12,7 @@ import type {
   TaskEntry,
   TaskEntryDraft,
   TaskEvent,
+  TaskNestedResult,
   TaskOutcome,
   TaskPauseReason,
   TaskRequest,
@@ -57,6 +58,16 @@ const INTERRUPTED =
   "Interrupted by a restart before its result was recorded; check the files before trying again.";
 /** OpenClaw's result for a sequential call steering skipped. */
 const SKIPPED = "Skipped to process an incoming message.";
+/** A nested call the gate would pause, or refused a path: the run never pauses on one. */
+export const NESTED_NEEDS_OWNER =
+  "This call needs the owner's OK, which a script can't wait for: make it directly.";
+/**
+ * A nested call once the spend pause is due, or a request couldn't be counted toward it: a script
+ * could otherwise run far beyond it.
+ */
+const SPEND_DUE =
+  "The task reached its spend pause: the owner has to continue it before this call can run.";
+const NESTED_STOPPED = "Stopped before it finished.";
 /** How the open steps' notice starts: a stored one, a resumed run's included, is found by it. */
 const OPEN_STEPS_LEAD = "Your todo list still has open steps";
 /** Entries the worker never reads as a turn: between the notice and its answer, they leave it told. */
@@ -1117,7 +1128,7 @@ class TaskRun {
       const decision =
         gate === undefined
           ? null
-          : await raceAbort(gate({ ...call, arguments: args }), this.#signal);
+          : await raceAbort(gate({ ...call, arguments: args }, false), this.#signal);
       if (decision !== null && "pause" in decision)
         return { kind: "pause", detail: decision.pause };
       if (decision !== null) {
@@ -1139,6 +1150,7 @@ class TaskRun {
     await this.#append({ type: "tool-start", callId: call.id, name: call.name });
     this.#signal.throwIfAborted();
     let open = true;
+    let nested = 0;
     const context: TaskToolContext = {
       signal: this.#signal,
       onUpdate: (text) => {
@@ -1146,6 +1158,7 @@ class TaskRun {
           this.#emit({ type: "tool", state: "update", callId: call.id, name: call.name, text });
       },
       steered: () => this.#request.inbox.hasSteering(),
+      call: (name, nestedArgs, signal) => this.#nested(call, ++nested, name, nestedArgs, signal),
     };
     let result: TaskToolResult;
     try {
@@ -1176,6 +1189,55 @@ class TaskRun {
     } catch (error) {
       if (this.#signal.aborted) throw this.#signal.reason;
       return { content: errorText(error), isError: true };
+    }
+  }
+
+  /**
+   * The `n`th call `outer`'s tool made through its context: #prepare's and #execute's steps, with
+   * nothing stored or shown. What would wait on the owner fails it instead, as a due spend pause
+   * does; `signal` stops it early, and the run's abort throws.
+   */
+  async #nested(
+    outer: MindToolCall,
+    n: number,
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    signal?: AbortSignal,
+  ): Promise<TaskNestedResult> {
+    this.#signal.throwIfAborted();
+    const stop = signal === undefined ? this.#signal : AbortSignal.any([this.#signal, signal]);
+    let ran = false;
+    const failed = (content: string): TaskNestedResult => ({
+      ran,
+      result: { content, isError: true },
+    });
+    if (this.#held() !== null) return failed(SPEND_DUE);
+    const tool = this.#tool(name);
+    if (tool === undefined) return failed(`Tool ${name} not found`);
+    try {
+      const checked = validateToolArguments(tool.schema, tool.prepareArguments?.(args) ?? args);
+      // Its own id, which no Run Once the owner gave names.
+      const call: MindToolCall = { id: `${outer.id}:${n}`, name, arguments: checked };
+      const { gate } = this.#request;
+      const decision = gate === undefined ? null : await raceAbort(gate(call, true), stop);
+      if (decision !== null) {
+        return failed(
+          "pause" in decision ? NESTED_NEEDS_OWNER : decision.block || "Tool execution was blocked",
+        );
+      }
+      ran = true;
+      let result: TaskToolResult;
+      try {
+        result = await raceAbort(tool.execute(checked, { signal: stop, onUpdate: () => {} }), stop);
+      } catch (error) {
+        if (stop.aborted) throw error;
+        result = { content: errorText(error), isError: true };
+      }
+      const { refused, terminate: _, ...heard } = await this.#after(call, result);
+      return refused === undefined ? { ran, result: heard } : failed(NESTED_NEEDS_OWNER);
+    } catch (error) {
+      if (this.#signal.aborted) throw this.#signal.reason;
+      return failed(signal?.aborted ? NESTED_STOPPED : errorText(error));
     }
   }
 

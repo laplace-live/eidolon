@@ -427,10 +427,12 @@ in one of the local app's chats, or `laplace-task` runs; production never has th
 (`~google/gemini-flash-latest` on OpenRouter; providers without a default model still require a
 model named), and her chat model is never the fallback. `assistant.folders` lists folders every
 task may read and write besides its own, where a task she starts runs without asking first
-([assistant.md](assistant.md)). `assistant.bash` (default on) lets a task ask to run commands on
-macOS and Linux, and on Windows in Git Bash, or in Cygwin's or MSYS2's bash on PATH, each waiting
-for your OK on its card unless you allowed that exact command in its folder for good; off, no task
-starts one, and one already running goes on to its end or its timeout. `assistant.permissions` is
+([assistant.md](assistant.md)). `assistant.bash` (default on) lets a task ask to run commands, in
+bash on macOS and Linux, and on Windows in PowerShell, and in Git Bash too where it is installed,
+or Cygwin's or MSYS2's bash on PATH, each waiting for your OK on its card unless you allowed that
+exact command in its folder and shell for good, and scripts (codemode) on the app's own Node,
+which nothing allows for good; off, no task starts either, and one already running goes on to its
+end or its timeout. `assistant.permissions` is
 how much a task asks you, in a chat that picks no level of its own in its message box
 ([assistant.md](assistant.md#permission-levels)): `ask`, the default, asks about every folder
 outside yours, site, command and MCP call you haven't allowed; `auto` has

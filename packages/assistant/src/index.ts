@@ -1,10 +1,18 @@
 // The work a persona's tasks do on the owner's computer: the tools a task runs, what keeps them
 // inside its folders, the worker's prompt and the task's files. Only the local app and the CLI
 // import it; production never has the assistant.
+export { runScript } from "./codemode/run.ts";
+export {
+  CODEMODE,
+  scriptCode,
+  scriptHead,
+  scriptKey,
+  scriptTimeoutSeconds,
+} from "./codemode/script.ts";
 export { COMPACTION_INSTRUCTIONS, COMPACTION_SYSTEM } from "./compaction.ts";
 export { writeEidolonCommand } from "./eidolon-command.ts";
-export { MCP_TOOL_PREFIX } from "./mcp/naming.ts";
 export {
+  isMcpToolName,
   type McpConfig,
   type McpPatchResult,
   type McpProblem,
@@ -33,6 +41,7 @@ export {
   mcpArgumentList,
   mcpCallKey,
 } from "./mcp/tools.ts";
+export { readsOutside } from "./outside.ts";
 export {
   type FolderGrant,
   FolderPolicy,
@@ -77,9 +86,13 @@ export {
   type SkillScan,
   type SkillSource,
   scanSkills,
+  skillGrants,
+  skillLocation,
   skillNames,
   skillSwitchesPath,
   skillsDir,
+  type TaskSkills,
+  taskSkills,
   validateName,
 } from "./skills.ts";
 export { createTaskTools, type TaskToolsOptions } from "./task-tools.ts";
@@ -96,6 +109,7 @@ export {
   MAX_COMMAND_BYTES,
   MAX_TIMEOUT_S,
 } from "./tools/bash.ts";
+export type { CodemodeDetails } from "./tools/codemode.ts";
 export type { FindDetails } from "./tools/find.ts";
 export type { GrepDetails } from "./tools/grep.ts";
 export {
@@ -109,8 +123,14 @@ export {
 export type { LsDetails } from "./tools/ls.ts";
 export { withFileMutationQueue } from "./tools/mutation-queue.ts";
 export { expandPath, pathExists, resolveReadPath, resolveToCwd } from "./tools/path.ts";
-export { bashOffered, killProcessTree, shellEnv } from "./tools/shell.ts";
-export { createSkillTool, type TaskSkills, taskSkills } from "./tools/skill.ts";
+export { createLocalPowerShellOperations, POWERSHELL } from "./tools/powershell.ts";
+export {
+  COMMAND_SHELLS,
+  type CommandShell,
+  commandShells,
+  killProcessTree,
+  shellEnv,
+} from "./tools/shell.ts";
 export { TODO_STATUSES, type TodoDetails, type TodoItem, type TodoStatus } from "./tools/todo.ts";
 export {
   DEFAULT_MAX_BYTES,
@@ -165,4 +185,5 @@ export {
   transcriptPath,
   writeSnapshot,
 } from "./transcript.ts";
+export { readTrustedFolders, type TrustedFolder, trustedFoldersPath, trustOf } from "./trust.ts";
 export { type AssistantTool, type PathGuard, PathRefused } from "./types.ts";

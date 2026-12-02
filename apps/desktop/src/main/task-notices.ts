@@ -16,6 +16,8 @@ export type NoticeKind =
   | "fetch"
   | "command"
   | "mcp"
+  | "script"
+  | "trust"
   | "spend"
   | "stall"
   | "unpriced"
@@ -102,6 +104,8 @@ function waitKind({ status, pending, pause }: Watched): NoticeKind {
       case "fetch":
       case "command":
       case "mcp":
+      case "script":
+      case "trust":
         return pending.kind;
       case "path":
         return pending.access === "write" ? "write" : "read";

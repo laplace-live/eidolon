@@ -1,6 +1,7 @@
 import { chmodSync, closeSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, test } from "vitest";
 import { jsRuntime, killTree, spawnProcess } from "../src/index.ts";
@@ -119,6 +120,30 @@ describe("spawnProcess", () => {
   test("send needs an ipc channel", () => {
     const child = spawnProcess(node(""), { stdout: "ignore" });
     expect(() => child.send({})).toThrow("send() needs a process spawned with ipc");
+  });
+
+  test("a channel is a duplex pipe at the child's fd 3", async () => {
+    const child = spawnProcess(
+      node(
+        `const socket = new (require("node:net").Socket)({ fd: 3 });
+         socket.setEncoding("utf8");
+         let line = "";
+         socket.on("data", (text) => {
+           line += text;
+           if (line.endsWith("\\n")) socket.end("echo " + line);
+         });`,
+      ),
+      { stdout: "ignore", channel: true },
+    );
+    const channel = child.channel as Duplex;
+    channel.write("中文\n");
+    const chunks: Buffer[] = [];
+    for await (const chunk of channel) chunks.push(chunk as Buffer);
+    expect(Buffer.concat(chunks).toString("utf8")).toBe("echo 中文\n");
+    expect(await child.exited).toBe(0);
+    const plain = spawnProcess(node(""), { stdout: "ignore" });
+    expect(plain.channel).toBeNull();
+    await plain.exited;
   });
 
   test("killTree ends a detached child and what it started, as a job's force stop does", async () => {

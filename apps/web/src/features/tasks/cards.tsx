@@ -1,8 +1,9 @@
 // What a task waiting on the owner asks, with its answers: an approval to start, for a path, a site,
-// a command or an MCP server's tool, and Continue for one paused or interrupted. Its card shows the
-// prompt whole; the waiting bar above the composer shows it in one line, sharing the card's draft.
+// a command, a script or an MCP server's tool, trust in its folder's own skills, and Continue for
+// one paused or interrupted. Its card shows the prompt whole; the waiting bar above the composer
+// shows it in one line, sharing the card's draft.
 
-import { ph } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -33,7 +34,7 @@ import { cn } from "@/lib/utils";
 import { useLang } from "@/locales/i18n";
 import { approveBody, chosenModel, type ModelChoice } from "./choice";
 import { useDraft } from "./draft";
-import { MCP_HINT_TEXT, pathGrant, REVIEW_TEXT } from "./labels";
+import { MCP_HINT_TEXT, pathGrant, REVIEW_TEXT, shellName } from "./labels";
 import {
   ASSISTANT_SETTINGS,
   CommandText,
@@ -44,11 +45,12 @@ import {
 } from "./parts";
 import { useAnswering, useApproveTask, useContinueTask } from "./queries";
 import { alwaysSuspended, modeRefuses, offers, pauseDetail, pauseKind, waitingFor } from "./state";
-import { callOf } from "./transcript";
+import { callOf, scriptCodeOf } from "./transcript";
 import { useTaskEvents } from "./use-task-events";
 
 type McpPending = Extract<TaskPending, { readonly kind: "mcp" }>;
 type McpArgument = McpPending["args"][number];
+type ScriptPending = Extract<TaskPending, { readonly kind: "script" }>;
 
 /** What a waiting task waits for, in a line: the list's rows and the waiting bar say it. */
 export function useWaitingText(): (task: TaskSnapshot) => string | null {
@@ -66,9 +68,13 @@ export function useWaitingText(): (task: TaskSnapshot) => string | null {
       case "fetch":
         return t`Waiting for your OK to fetch from ${ph({ host: waiting.host })}`;
       case "command":
-        return t`Waiting for your OK to run a command in ${ph({ folder: waiting.folder })}`;
+        return t`Waiting for your OK to run a ${ph({ shell: shellName(waiting.shell) })} command in ${ph({ folder: waiting.folder })}`;
+      case "script":
+        return t`Waiting for your OK to run a script in ${ph({ folder: waiting.folder })}`;
       case "mcp":
         return t`Waiting for your OK to run ${ph({ tool: waiting.tool })} on ${ph({ server: waiting.server })}`;
+      case "trust":
+        return t`Waiting for you to trust or refuse the skills in ${ph({ folder: waiting.folder })}`;
       case "spend":
         return t`Waiting for your OK to spend more than ${ph({ spent: formatSpend(waiting.spentUsd, lang) })}`;
       case "stall":
@@ -178,6 +184,16 @@ function ReviewNote({ pending }: { readonly pending: TaskPending }) {
   );
 }
 
+/** What an answer risks, by the warning sign. */
+function Caution({ children }: { readonly children: string }) {
+  return (
+    <p className="flex items-start gap-2 text-xs">
+      <TriangleExclamationPointIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
+      <span>{children}</span>
+    </p>
+  );
+}
+
 /** When a command allowed now would be stopped, by the timeout its call asks for. */
 function StopsAt({ seconds }: { readonly seconds: number }) {
   const { t } = useLingui();
@@ -193,6 +209,37 @@ function wholeText(value: unknown): string {
 }
 
 /**
+ * What keys a card's whole-call view: a new question mounts it anew, closed, so its read of the
+ * transcript is never an earlier question's. Some providers reuse call ids, and a card can go from
+ * one question to the next without unmounting.
+ */
+const questionKey = (pending: { readonly call: string; readonly key: string }) =>
+  `${pending.call}:${pending.key}`;
+
+/** A card's Show All, Show Less once pressed, and then the call `callId` whole, as it was sent. */
+function useWholeCall(task: TaskSnapshot, callId: string, action: string) {
+  const { t } = useLingui();
+  const [all, setAll] = useState(false);
+  // A task waiting on its card doesn't run, so this reads its transcript once, to its end.
+  const events = useTaskEvents(task.id, false, all);
+  const call = all ? callOf(events.view, callId) : null;
+  const toggle = (
+    <Button
+      variant="link"
+      size="xs"
+      className="h-auto p-0"
+      aria-expanded={all}
+      data-action={action}
+      onClick={() => setAll(!all)}
+    >
+      {all && call === null && !events.loaded && <Spinner />}
+      {all ? t`Show Less` : t`Show All`}
+    </Button>
+  );
+  return { call, toggle };
+}
+
+/**
  * Every argument a tool call sends, each with its size and its head, or with Show All, its whole
  * value, read from the task's transcript: an owner approves only what was shown.
  */
@@ -205,10 +252,8 @@ function McpArguments({
 }) {
   const { t } = useLingui();
   const sizeText = useSizeText();
-  const [all, setAll] = useState(false);
-  // A task waiting on its card doesn't run, so this reads its transcript once, to its end.
-  const events = useTaskEvents(task.id, false, all);
-  const whole = all ? callOf(events.view, pending.call)?.arguments : undefined;
+  const { call, toggle } = useWholeCall(task, pending.call, "arguments");
+  const whole = call?.arguments;
   if (pending.args.length === 0) {
     return <p className="text-muted-foreground text-xs">{t`It sends no arguments.`}</p>;
   }
@@ -216,17 +261,7 @@ function McpArguments({
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <p className="text-muted-foreground text-xs">{t`It sends these:`}</p>
-        <Button
-          variant="link"
-          size="xs"
-          className="h-auto p-0"
-          aria-expanded={all}
-          data-action="arguments"
-          onClick={() => setAll(!all)}
-        >
-          {all && whole === undefined && !events.loaded && <Spinner />}
-          {all ? t`Show Less` : t`Show All`}
-        </Button>
+        {toggle}
       </div>
       <dl className="flex flex-col gap-2">
         {pending.args.map((arg) => {
@@ -268,6 +303,37 @@ function McpArgumentSizes({ args }: { readonly args: readonly McpArgument[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * A script's code with the whole code's size: its head, and on the card, where the head is cut,
+ * Show All for the whole code, read from the task's transcript.
+ */
+function ScriptCode({
+  task,
+  pending,
+  compact,
+}: {
+  readonly task: TaskSnapshot;
+  readonly pending: ScriptPending;
+  readonly compact: boolean;
+}) {
+  const sizeText = useSizeText();
+  const { call, toggle } = useWholeCall(task, pending.call, "code");
+  const whole = call === null ? null : scriptCodeOf(call);
+  const cut = pending.head.length < pending.chars;
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-muted-foreground text-xs">{sizeText(pending)}</p>
+        {cut && !compact && toggle}
+      </div>
+      <CommandText
+        command={whole ?? `${pending.head}${cut ? "…" : ""}`}
+        className={compact ? "max-h-24" : whole === null ? undefined : "max-h-80"}
+      />
+    </div>
   );
 }
 
@@ -316,27 +382,38 @@ function ApprovalPrompt({
       {label}
     </Button>
   );
-  // A command or a tool call is one run; a start, a path or a site holds until the task ends.
-  const runs = pending.kind === "command" || pending.kind === "mcp";
+  // A command, a script or a tool call is one run; a start, a path or a site holds until the task
+  // ends.
+  const runs = pending.kind === "command" || pending.kind === "script" || pending.kind === "mcp";
+  // A script is a one-off, so its card has no Always; trust's is Trust, beside Don't Trust.
   const alwaysLabel = {
     start: t`Always Allow This Folder`,
     path: t`Always Allow This Folder`,
     fetch: t`Allow Any Site`,
     command: t`Always in This Folder`,
     mcp: t`Always Allow This Tool`,
+    script: null,
+    trust: null,
   }[pending.kind];
   // A command that could change a mod asks every time: there's no Always to give it.
   const always =
     pending.kind === "path"
       ? pathGrant(pending).always !== null
       : !(pending.kind === "command" && pending.mods === true);
-  const actions = (
-    <>
-      {button("deny", t`Deny`, "outline")}
-      {always && button("always", alwaysLabel, "outline")}
-      {button("once", runs ? t`Run Once` : t`Allow Once`, "default")}
-    </>
-  );
+  // Trust and Don't Trust are saved for the folder; the route's `once`, this task alone, is the API's.
+  const actions =
+    pending.kind === "trust" ? (
+      <>
+        {button("deny", t`Don't Trust`, "outline")}
+        {button("always", t`Trust`, "default")}
+      </>
+    ) : (
+      <>
+        {button("deny", t`Deny`, "outline")}
+        {always && alwaysLabel !== null && button("always", alwaysLabel, "outline")}
+        {button("once", runs ? t`Run Once` : t`Allow Once`, "default")}
+      </>
+    );
   const note =
     assistant !== undefined && blocked ? (
       <ModeNote assistant={assistant} compact={compact} />
@@ -432,15 +509,9 @@ function ApprovalPrompt({
         >
           <ReviewNote pending={pending} />
           <CommandText command={pending.command} sized />
-          <p className="text-muted-foreground text-xs">{t`It runs in this folder:`}</p>
+          <p className="text-muted-foreground text-xs">{t`It runs in ${ph({ shell: shellName(pending.shell) })} in this folder:`}</p>
           <Asked>{task.brief.folder}</Asked>
-          <p className="flex items-start gap-2 text-xs">
-            <TriangleExclamationPointIcon
-              aria-hidden
-              className="mt-0.5 size-3.5 shrink-0 text-warning"
-            />
-            <span>{t`Commands run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, and reach the network.`}</span>
-          </p>
+          <Caution>{t`Commands run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, and reach the network.`}</Caution>
           <StopsAt seconds={pending.timeout} />
           {pending.mods === true ? (
             <p className="wrap-anywhere text-xs" data-mods>
@@ -454,6 +525,31 @@ function ApprovalPrompt({
               {t`You allowed this command for good in this folder, but this task has read the web or an MCP server, so it asks again.`}
             </p>
           )}
+        </Frame>
+      );
+    case "script":
+      return (
+        <Frame
+          compact={compact}
+          icon={icon}
+          question={t`Let it run this script?`}
+          line={line}
+          bar={<ScriptCode key={questionKey(pending)} task={task} pending={pending} compact />}
+          note={note}
+          actions={actions}
+        >
+          <ReviewNote pending={pending} />
+          <ScriptCode key={questionKey(pending)} task={task} pending={pending} compact={false} />
+          <p className="text-muted-foreground text-xs">{t`It runs with Node in this folder:`}</p>
+          <Asked>{task.brief.folder}</Asked>
+          <Caution>{t`Scripts run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, reach the network and run other programs.`}</Caution>
+          <StopsAt seconds={pending.timeout} />
+          {pending.mods === true && (
+            <p className="wrap-anywhere text-xs" data-mods>
+              {t`It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level.`}
+            </p>
+          )}
+          <p className="wrap-anywhere text-xs">{t`Its calls to the task's own tools get the same checks as its other calls, and any that would ask you fails inside the script instead. Run Once runs it this time only; Deny tells it it can't.`}</p>
         </Frame>
       );
     case "mcp": {
@@ -476,7 +572,7 @@ function ApprovalPrompt({
               <span className="text-muted-foreground">{t`That's the server's own claim.`}</span>
             </p>
           )}
-          <McpArguments task={task} pending={pending} />
+          <McpArguments key={questionKey(pending)} task={task} pending={pending} />
           <p className="wrap-anywhere text-xs">{t`Each call to an MCP server waits for you, with what it sends. Run Once runs this call; Always Allow This Tool lets tasks call ${ph({ tool })} on ${ph({ server })} without asking, even when something they read asks them to, until you take it back in Settings; Deny refuses these inputs for the rest of the task.`}</p>
           {suspended !== null && (
             <p className="text-muted-foreground text-xs">
@@ -488,6 +584,21 @@ function ApprovalPrompt({
         </Frame>
       );
     }
+    case "trust":
+      return (
+        <Frame
+          compact={compact}
+          icon={icon}
+          question={t`${plural(ph({ count: pending.skills }), { one: `This folder has # skill of its own. Trust it?`, other: `This folder has # skills of its own. Trust them?` })}`}
+          line={line}
+          note={note}
+          actions={actions}
+        >
+          <Asked>{pending.folder}</Asked>
+          <Caution>{t`Its .agents/skills holds them. A skill is instructions a task follows, which can have it run commands or send data off this computer: trust a folder only if you trust its files.`}</Caution>
+          <p className="wrap-anywhere text-xs">{t`Trust loads them in this task and every later one in this folder or a folder inside it. Don't Trust leaves them out, and tasks there stop asking. Settings lists your answer, where you can forget it.`}</p>
+        </Frame>
+      );
   }
 }
 

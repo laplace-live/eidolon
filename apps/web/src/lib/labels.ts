@@ -113,6 +113,7 @@ const ERRORS: Readonly<Record<ErrorCode | ClientErrorCode | "unknown", MessageDe
   "nothing-pending": msg`That task isn't waiting for an answer.`,
   "not-paused": msg`That task isn't paused.`,
   pending: msg`That task is waiting for an approval. Answer it first.`,
+  "unknown-trusted-folder": msg`That folder's answer isn't saved anymore.`,
   "range-not-satisfiable": msg`That part of the file doesn't exist.`,
   "unknown-mcp-server": msg`mcp.json has no server by that name.`,
   // From Settings' switches and chips, and from Always on an MCP call's card.

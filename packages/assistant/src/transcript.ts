@@ -67,8 +67,8 @@ export const TASK_PROFILES = ["quick", "coding", "research"] as const satisfies 
 export type TaskProfile = (typeof TASK_PROFILES)[number];
 
 /**
- * What a task waits on the owner for: to start, a path outside its grants, a site, a command, or
- * a call to an MCP server's tool.
+ * What a task waits on the owner for: to start, a path outside its grants, a site, a command, a
+ * call to an MCP server's tool, a script, or trust in its folder's own skills.
  */
 export type TaskPending = (
   | { readonly kind: "start" }
@@ -89,6 +89,8 @@ export type TaskPending = (
       readonly call: string;
       /** As it would run: trimmed, and otherwise as the worker wrote it. */
       readonly command: string;
+      /** The shell it would run in: absent for bash. */
+      readonly shell?: "powershell";
       /** The seconds it may run once started, its time in the background included. */
       readonly timeout: number;
       /** Always in This Folder allows it, but not in a task that has read outside content. */
@@ -110,6 +112,28 @@ export type TaskPending = (
       readonly args: readonly McpArgument[];
       /** What the server claims of the tool, which never decides anything. */
       readonly hint?: "read-only" | "destructive";
+    }
+  | {
+      readonly kind: "script";
+      /** The worker's call that asks: an answer naming another call's can't allow this one. */
+      readonly call: string;
+      /** scriptKey of its code, which Run Once and Deny hold. */
+      readonly key: string;
+      /** scriptHead's: the whole code is the call's, in the transcript. */
+      readonly head: string;
+      readonly chars: number;
+      readonly lines: number;
+      /** The seconds it may run, its calls' time included. */
+      readonly timeout: number;
+      /** It could change the app's mods: it asks at every level, unreviewed. */
+      readonly mods?: true;
+    }
+  | {
+      readonly kind: "trust";
+      /** The folder's realpath when asked: the answer is saved for it. */
+      readonly folder: string;
+      /** SkillCatalog.folderSkills. */
+      readonly skills: number;
     }
 ) & {
   /** Approve for Me's review asked rather than let it through: the risk it named, or `failed`. */
@@ -188,8 +212,17 @@ export interface TaskSnapshot {
   readonly profile?: TaskProfile;
   /** The owner's skills she named for it, whose SKILL.md each run's prompt carries whole. */
   readonly skills?: readonly string[];
-  /** The commands the owner refused it, which it may not run again. */
+  /**
+   * Its folder's own skills load for the rest of the task, unsaved: it ran under Full Access, or a
+   * trust question was answered `once`.
+   */
+  readonly trusted?: true;
+  /** The bash commands the owner refused it, which it may not run again. */
   readonly bash?: { readonly denied: readonly string[] };
+  /** The PowerShell commands the owner refused it, which it may not run again. */
+  readonly powershell?: { readonly denied: readonly string[] };
+  /** The scripts the owner refused it, by scriptKey: it may not run them again. */
+  readonly scripts?: { readonly denied: readonly string[] };
   /**
    * The paths the owner refused it: no permission level grants a folder that holds one or lies in
    * one without asking again.
@@ -247,6 +280,7 @@ function isPending(value: unknown): boolean {
       return (
         isString(value.call) &&
         isString(value.command) &&
+        (value.shell === undefined || value.shell === "powershell") &&
         isNumber(value.timeout) &&
         (value.granted === undefined || value.granted === true) &&
         (value.mods === undefined || value.mods === true)
@@ -265,6 +299,16 @@ function isPending(value: unknown): boolean {
         ) &&
         (value.hint === undefined || value.hint === "read-only" || value.hint === "destructive")
       );
+    case "script":
+      return (
+        [value.call, value.key, value.head].every(isString) &&
+        Number.isInteger(value.chars) &&
+        Number.isInteger(value.lines) &&
+        isNumber(value.timeout) &&
+        (value.mods === undefined || value.mods === true)
+      );
+    case "trust":
+      return isString(value.folder) && Number.isInteger(value.skills);
     default:
       return false;
   }
@@ -312,6 +356,8 @@ const isWebAccess = (value: unknown): boolean =>
 
 const isChat = (value: unknown): boolean =>
   isPlainObject(value) && [value.id, value.persona, value.call].every(isString);
+
+const isDenials = (value: unknown): boolean => isPlainObject(value) && isStrings(value.denied);
 
 const isBackground = (value: unknown): boolean =>
   Array.isArray(value) &&
@@ -361,8 +407,11 @@ function isSnapshot(value: unknown): value is TaskSnapshot {
     (value.web === undefined || isWebAccess(value.web)) &&
     (value.profile === undefined || isOneOf(TASK_PROFILES, value.profile)) &&
     (value.skills === undefined || isStrings(value.skills)) &&
-    (value.bash === undefined || (isPlainObject(value.bash) && isStrings(value.bash.denied))) &&
-    (value.paths === undefined || (isPlainObject(value.paths) && isStrings(value.paths.denied))) &&
+    (value.trusted === undefined || value.trusted === true) &&
+    (value.bash === undefined || isDenials(value.bash)) &&
+    (value.powershell === undefined || isDenials(value.powershell)) &&
+    (value.scripts === undefined || isDenials(value.scripts)) &&
+    (value.paths === undefined || isDenials(value.paths)) &&
     (value.background === undefined || isBackground(value.background)) &&
     (value.external === undefined || value.external === true) &&
     (value.mcp === undefined || isMcp(value.mcp)) &&

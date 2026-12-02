@@ -14,14 +14,14 @@ That batch is the deliverable; nothing goes into the task's folder.
 
 ## What you need
 
-- **The `bash` tool.** Without it, stop and report that this needs commands, and that the
-  persona's Videos tab in Eidolon's Studio adds videos by link.
+- **A command tool, `bash` or `powershell`.** Without one, stop and report that this needs
+  commands, and that the persona's Videos tab in Eidolon's Studio adds videos by link.
 - **`eidolon`**, on your commands' PATH: Eidolon's own command line, run as the owner. Each
   command you run waits for the owner's OK on the task's card, so run few. `eidolon discover`
   prints JSON.
-- **The persona's id.** `$EIDOLON_TASK_PERSONA` holds the id of the persona whose chat started
-  this task. When the brief is about another persona, use her id; a wrong one makes `discover`
-  list the ids there are.
+- **The persona's id.** `$EIDOLON_TASK_PERSONA`, `$env:EIDOLON_TASK_PERSONA` in PowerShell, holds
+  the id of the persona whose chat started this task. When the brief is about another persona, use
+  her id; a wrong one makes `discover` list the ids there are.
 
 ## Her livestream recordings on Bilibili
 
@@ -49,11 +49,12 @@ A space's other lists (covers, highlights, a game's 合集) and fans' collection
 
 ## Steps
 
-1. **Look.** Run `eidolon discover --persona "$EIDOLON_TASK_PERSONA"` with a timeout of 300
-   seconds: it reads her lists and pages through Bilibili's search. Read `persona`, `channels`,
-   `warnings`, and each tier's `count`, `hours` and `videos`, one video to a line. A first fill
-   can list hundreds; when the output is cut, `bash_output` pages the rest. Later commands can name
-   her by the id `persona.id` gives.
+1. **Look.** Run `eidolon discover --persona "$EIDOLON_TASK_PERSONA"`, in PowerShell
+   `eidolon discover --persona $env:EIDOLON_TASK_PERSONA`, with a timeout of 300 seconds: it reads
+   her lists and pages through Bilibili's search. Read `persona`, `channels`, `warnings`, and each
+   tier's `count`, `hours` and `videos`, one video to a line. A first fill can list hundreds; when
+   the output is cut, `bash_output` pages the rest. Later commands can name her by the id
+   `persona.id` gives.
 2. **Check her channels.** Each Bilibili entry of `channels` should be a list URL in the pattern
    above, its `list` 直播回放 (or 录播) and its `name` her account. A warning says when a list
    isn't a 直播回放 or 录播 list, or a space has none; then her full streams only come from search.

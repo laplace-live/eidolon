@@ -15,6 +15,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import {
   builtinSkillsDir,
   cliEntry,
+  codemodeBootstrap,
   jiebaDir,
   psd2liveDir,
   resamplerDir,
@@ -199,14 +200,16 @@ function recorder(file: string, imports: Map<string, Set<string>>, inlined: Map<
 }
 
 /**
- * Bundles the supervisor, the server and the CLI into the package at `root`, and the launcher, one
- * file each: entries built together would share chunks.
+ * Bundles the supervisor, the server, the CLI and the bootstrap a task's codemode scripts run in
+ * into the package at `root`, and the launcher, one file each: entries built together would share
+ * chunks.
  */
 export async function bundle(root: string): Promise<Bundles> {
   const builds: [entry: string, file: string][] = [
     [join(ROOT, "apps/bot/src/local/main.ts"), ENTRIES.app],
     [serverEntry(), relative(root, inPackage(root, serverEntry))],
     [cliEntry(), relative(root, inPackage(root, cliEntry))],
+    [codemodeBootstrap(), relative(root, inPackage(root, codemodeBootstrap))],
     [join(HERE, "src/bin.ts"), LAUNCHER],
   ];
   const imports = new Map<string, Set<string>>();

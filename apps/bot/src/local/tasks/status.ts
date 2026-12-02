@@ -29,11 +29,13 @@ const ACTIONS: Readonly<Record<string, string>> = {
   find: "找文件",
   grep: "在文件里搜",
   bash: "运行命令",
+  powershell: "运行命令",
   bash_output: "看命令的输出",
   bash_kill: "停掉命令",
   web_fetch: "上网看网页",
   web_search: "上网搜索",
   todo: "排计划",
+  codemode: "跑脚本",
 };
 
 /** A task of hers and its number in the chat, which her task tools take. */
@@ -101,6 +103,12 @@ function pausedPhrase({ pending, pause, spentUsd }: TaskSnapshot): string {
   }
   if (pending?.kind === "mcp") {
     return "停着，任务卡片在问对方能不能用一个外接的工具，对方答了才接着做";
+  }
+  if (pending?.kind === "script") {
+    return "停着，任务卡片在问对方能不能运行一段脚本，对方答了才接着做";
+  }
+  if (pending?.kind === "trust") {
+    return "停着，任务卡片在问对方要不要信任任务文件夹自带的技能，对方答了才接着做";
   }
   switch (pause?.reason) {
     case "spend":

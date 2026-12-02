@@ -100,6 +100,8 @@ export const LOCAL_ROUTES = [
   "DELETE /api/local/tasks/:id",
   "GET /api/local/assistant/commands",
   "DELETE /api/local/assistant/commands/:id",
+  "GET /api/local/assistant/trusted-folders",
+  "DELETE /api/local/assistant/trusted-folders/:id",
   "GET /api/local/mcp",
   "PUT /api/local/mcp/servers/:name",
   "GET /api/local/skills",
@@ -183,6 +185,7 @@ export const ERROR_CODES = [
   "nothing-pending",
   "not-paused",
   "pending",
+  "unknown-trusted-folder",
   "range-not-satisfiable",
   "unknown-mcp-server",
   "invalid-mcp-config",
@@ -1391,6 +1394,14 @@ export interface LocalApi {
    * malformed id; 404 unknown-command.
    */
   "DELETE /api/local/assistant/commands/:id": Endpoint<undefined, AllowedCommandsResponse>;
+  /** The owner's answers to tasks' trust questions, one for each folder. */
+  "GET /api/local/assistant/trusted-folders": Endpoint<undefined, TrustedFoldersResponse>;
+  /**
+   * Forgets one, answering with the rest: the next task there follows the closest answer saved
+   * above it, or asks when there's none. 400 bad-request for a malformed id; 404
+   * unknown-trusted-folder.
+   */
+  "DELETE /api/local/assistant/trusted-folders/:id": Endpoint<undefined, TrustedFoldersResponse>;
   /** The MCP servers mcp.json gives tasks, as the file stands now. */
   "GET /api/local/mcp": Endpoint<undefined, McpServersResponse>;
   /**
@@ -1773,8 +1784,8 @@ export type ReviewReason =
   | "failed";
 
 /**
- * What a task waits on the owner for: to start, a path outside its grants, a site, a command, or
- * a call to an MCP server's tool.
+ * What a task waits on the owner for: to start, a path outside its grants, a site, a command, a
+ * call to an MCP server's tool, a script, or trust in its folder's own skills.
  */
 export type TaskPending = (
   | { readonly kind: "start" }
@@ -1798,6 +1809,8 @@ export type TaskPending = (
        * invisible characters a page shows escaped.
        */
       readonly command: string;
+      /** The shell it would run in, on Windows: absent for bash. */
+      readonly shell?: "powershell";
       /** The seconds it may run once started, its time in the background included. */
       readonly timeout: number;
       /**
@@ -1828,6 +1841,39 @@ export type TaskPending = (
       readonly args: readonly McpArgument[];
       /** What the server claims of the tool: shown as its claim, and never deciding anything. */
       readonly hint?: "read-only" | "destructive";
+    }
+  | {
+      /** A codemode script: JavaScript run with Node in the task's folder, as the owner. */
+      readonly kind: "script";
+      /** The worker's call that asks, which an answer names with `key`. */
+      readonly call: string;
+      /** A hash of the script's code, which Run Once and Deny hold. */
+      readonly key: string;
+      /**
+       * The code's start, worker-written: 4,000 characters at most, fewer when its JSON would pass
+       * 8 KiB. The whole code is the `code` argument of the transcript's call `call`.
+       */
+      readonly head: string;
+      /** The whole code's length, in UTF-16 units as `head`'s. */
+      readonly chars: number;
+      readonly lines: number;
+      /** The seconds it may run once started, its calls to the task's tools included. */
+      readonly timeout: number;
+      /**
+       * It could change the app's mods, code every window of the app runs: it asks at every level,
+       * unreviewed.
+       */
+      readonly mods?: true;
+    }
+  | {
+      readonly kind: "trust";
+      /**
+       * The task's folder, as it lay on disk when asked: Trust and Don't Trust are saved for it,
+       * and decide for the folders inside it too.
+       */
+      readonly folder: string;
+      /** How many skills of its own, in its .agents/skills, trusting it would load. */
+      readonly skills: number;
     }
 ) & {
   /** Approve for Me's review asked rather than let it through, and why. */
@@ -1955,8 +2001,17 @@ export interface TaskSnapshot {
   readonly profile?: TaskProfile;
   /** The owner's skills she named for it, which it follows from its start; absent for none. */
   readonly skills?: readonly string[];
-  /** The commands the owner refused it on its card: it may not run them again. */
+  /**
+   * Its folder's own skills load for the rest of the task, with no answer saved: it ran under Full
+   * Access, or its trust question was answered `once`.
+   */
+  readonly trusted?: true;
+  /** The bash commands the owner refused it on its card: it may not run them again. */
   readonly bash?: { readonly denied: readonly string[] };
+  /** The PowerShell commands the owner refused it on its card: it may not run them again. */
+  readonly powershell?: { readonly denied: readonly string[] };
+  /** The scripts the owner refused it on its card, by their key: it may not run them again. */
+  readonly scripts?: { readonly denied: readonly string[] };
   /**
    * The paths the owner refused it on its card: no permission level grants a folder that holds one
    * or lies in one without asking again.
@@ -2084,7 +2139,11 @@ export interface TaskApproveRequest {
    * call runs, and its tool joins its server's `alwaysAllow` in mcp.json (409 invalid-mcp-config
    * while that file doesn't parse, linked-mcp-config while it is a link). `deny`: a start ends
    * `cancelled` and `denied`; a path, a site, a command or an MCP call with these arguments is
-   * refused, and the run goes on.
+   * refused, and the run goes on. On a trust question, `always` (Trust) and `deny` (Don't Trust)
+   * save the answer for the folder it names (GET assistant/trusted-folders); `once` trusts it for
+   * this task alone, unsaved. On a script's question, `once` (Run Once) runs it this time only, and
+   * so does `always`, which its card never sends; `deny` refuses it, and the same code again in
+   * this task (`scripts.denied`), and the run goes on.
    */
   readonly answer: "once" | "always" | "deny";
   /**
@@ -2107,15 +2166,20 @@ export interface TaskContinueRequest {
   readonly spendPauseUsd?: number;
 }
 
+/** The shells a task's commands run in: bash, and PowerShell on Windows. */
+export type CommandShell = "bash" | "powershell";
+
 /**
  * A command the owner allowed for good from a task's card: every task in `folder` runs exactly
- * this command there without asking, until one has read outside content.
+ * this command there in its shell without asking, until one has read outside content.
  */
 export interface AllowedCommand {
   /** A UUIDv7. */
   readonly id: string;
   /** Absolute, as the folder lies on disk: no subfolder is allowed with it. */
   readonly folder: string;
+  /** Absent on older entries, which are bash's: a grant in one shell allows nothing in another. */
+  readonly shell?: CommandShell;
   /** Exactly as it runs: a command that differs by a character asks. */
   readonly command: string;
   /** ms since the epoch. */
@@ -2128,6 +2192,30 @@ export interface AllowedCommand {
 export interface AllowedCommandsResponse {
   /** Newest first. */
   readonly commands: readonly AllowedCommand[];
+}
+
+/**
+ * The owner's answer to a task's trust question: whether tasks in `folder`, and in the folders
+ * inside it, load the skills in its .agents/skills. The closest saved folder at or above a task's
+ * decides for it.
+ */
+export interface TrustedFolder {
+  /** A UUIDv7. */
+  readonly id: string;
+  /** Absolute, as the folder lay on disk when asked. */
+  readonly folder: string;
+  /** Trust; false is Don't Trust, and tasks there leave the skills out without asking. */
+  readonly trusted: boolean;
+  /** ms since the epoch. */
+  readonly addedAt: number;
+  /** The task whose card asked. */
+  readonly task: string;
+}
+
+/** GET assistant/trusted-folders, and what a DELETE leaves. */
+export interface TrustedFoldersResponse {
+  /** Newest first. */
+  readonly folders: readonly TrustedFolder[];
 }
 
 /**

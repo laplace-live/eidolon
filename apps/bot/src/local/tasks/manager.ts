@@ -12,12 +12,14 @@ import {
   BashJobs,
   type BashJobsOptions,
   bashCommand,
-  bashOffered,
   bashTimeoutSeconds,
   buildTaskPrompt,
+  CODEMODE,
   COMPACTION_INSTRUCTIONS,
   COMPACTION_SYSTEM,
+  type CommandShell,
   catalogOf,
+  commandShells,
   createTaskTools,
   type FolderGrant,
   FolderPolicy,
@@ -27,10 +29,9 @@ import {
   isEnded,
   isInside,
   isLive,
+  isMcpToolName,
   isTaskId,
   loadContextFiles,
-  loadSkills,
-  MCP_TOOL_PREFIX,
   type McpArgument,
   type McpFailure,
   type McpLeftOut,
@@ -43,6 +44,7 @@ import {
   openTaskStore,
   type PathGuard,
   PathRefused,
+  POWERSHELL,
   parseReview,
   REVIEW_SYSTEM,
   type ReviewedAction,
@@ -51,10 +53,16 @@ import {
   readMcpConfig,
   readMcpSecrets,
   readSnapshot,
+  readsOutside,
   reviewable,
   reviewPrompt,
   type SkillCatalog,
   scanSkills,
+  scriptCode,
+  scriptHead,
+  scriptKey,
+  scriptTimeoutSeconds,
+  skillGrants,
   skillNames,
   sliceHead,
   TASK_WEB_MODES,
@@ -72,7 +80,6 @@ import {
   tasksDir,
   transcriptPath,
   WEB_FETCH,
-  WEB_SEARCH,
   type WebSearcher,
   webFetchHost,
   writeEidolonCommand,
@@ -132,6 +139,7 @@ import {
   type TaskContinueRequest,
   type TaskModel,
   type TasksQuery,
+  type TrustedFolder,
 } from "../api.ts";
 import { followLines } from "../jobs/events.ts";
 import { ALLOWED_COMMANDS_FILE, AllowedCommands, changesMods } from "./commands.ts";
@@ -140,6 +148,7 @@ import { doneOf } from "./milestones.ts";
 import { insideAny, placeOf } from "./places.ts";
 import { OwnerSkills } from "./skills.ts";
 import { SnapshotFile } from "./snapshot-file.ts";
+import { TrustedFolders } from "./trust.ts";
 
 /** start_task's arguments: OpenClaw's objective, output, write scope and verification. */
 export interface TaskBriefInput {
@@ -191,6 +200,8 @@ export interface TaskManagerOptions {
   readonly searcher?: (charge: UsageSink) => WebSearcher | undefined;
   /** How each task's commands run: tests shorten the yield. Default: BashJobs' own. */
   readonly bash?: Omit<BashJobsOptions, "onChange">;
+  /** The shells tasks' commands run in, each with its tool. Default: commandShells(). */
+  readonly shells?: readonly CommandShell[];
   /**
    * The permission level a task of `chat` acts under: the chat's own, else the app's. Read at each
    * question it would ask, so a change reaches a running task at its next one; a throw reads as
@@ -225,6 +236,7 @@ type RefusalCode = Extract<
   | "linked-mcp-config"
   | "unknown-skill"
   | "skill-exists"
+  | "unknown-trusted-folder"
 >;
 
 /**
@@ -249,9 +261,14 @@ const DEFAULT_CHECK = "Check the deliverable against the goal";
 const STEER_MAX_CHARS = 2000;
 const STEP_HEAD_CHARS = 120;
 /** What names a call's step, in this order, before the JSON of all its arguments. */
-const STEP_KEYS = ["path", "url", "pattern", "glob", "query", "command", "name"] as const;
-const COMMANDS_OFF = "The owner turned commands off, so bash can't run anything now.";
+const STEP_KEYS = ["path", "url", "pattern", "glob", "query", "command", "name", "code"] as const;
+const COMMANDS_OFF: Readonly<Record<CommandShell, string>> = {
+  bash: "The owner turned commands off, so bash can't run anything now.",
+  powershell: "The owner turned commands off, so PowerShell can't run anything now.",
+};
 const COMMAND_DENIED = "The owner refused to run this command in this task; don't run it again.";
+const SCRIPTS_OFF = "The owner turned commands off, so codemode can't run a script now.";
+const SCRIPT_DENIED = "The owner refused to run this script in this task; don't run it again.";
 const MCP_CROWDED =
   "This call has too many arguments, or names too long, to show the owner on the task's card. " +
   "Make it with fewer.";
@@ -268,6 +285,12 @@ const ANSWERS: ReadonlySet<unknown> = new Set(["once", "always", "deny"]);
  */
 const REVIEW_TIMEOUT_MS = 60_000;
 const ASK_EACH_SITE: TaskWebAccess = { mode: "ask", hosts: [], denied: [] };
+/** How a run that asks the owner to trust its folder's own skills pauses, before any request. */
+const TRUST_PAUSE: TaskOutcome = {
+  status: "paused",
+  reason: "approval",
+  detail: "trust its folder's own skills",
+};
 
 /** A snapshot's fields to change; one set to undefined is dropped. */
 type Changes = { -readonly [K in keyof TaskSnapshot]?: TaskSnapshot[K] };
@@ -292,8 +315,14 @@ interface Run extends Omit<Equipped, "mind"> {
   /** The server stopping: the manager stops reading, and nothing more is stored. */
   readonly leave: AbortController;
   settled: Promise<void>;
-  /** What the gate paused to ask: a site, a command, or an MCP call. */
-  asked: Extract<TaskPending, { readonly kind: "fetch" | "command" | "mcp" }> | null;
+  /**
+   * What the run paused to ask: a site, a command, an MCP call, a script, or trust in its folder's
+   * skills.
+   */
+  asked: Extract<
+    TaskPending,
+    { readonly kind: "fetch" | "command" | "mcp" | "script" | "trust" }
+  > | null;
   /**
    * The path the latest batch asks about: its first refused, or the one Approve for Me's review
    * asked about, with why.
@@ -308,7 +337,10 @@ interface Run extends Omit<Equipped, "mind"> {
   last: TaskOutcome | null;
   /** The calls of the latest reply: stored before the run, or made in it. */
   calls: readonly MindToolCall[];
-  /** The MCP calls the run started: whatever each returns came from outside. */
+  /**
+   * The calls the run started that reach an MCP server, its resource tools' included: whatever
+   * each returns came from outside.
+   */
   served: Set<string>;
 }
 
@@ -325,10 +357,11 @@ interface Task {
   jobs: BashJobs | null;
   /**
    * The commands the owner's Run Once let through, each for the call that asked. In memory, and
-   * only until the worker's next reply or the run's end: a call a steering line skipped must not
-   * leave one for a later call that reuses its id.
+   * only until the worker's next reply or the run's end or pause, but for a trust question, which
+   * asks before any request: a call a steering line skipped must not leave one for a later call
+   * that reuses its id.
    */
-  once: { readonly call: string; readonly command: string }[];
+  once: { readonly call: string; readonly shell: CommandShell; readonly command: string }[];
   /** Its MCP servers: started by its first run, kept through its pauses, closed when it ends. */
   mcp: McpSession | null;
   /**
@@ -337,19 +370,26 @@ interface Task {
    * run together, and a pause on a later call of the same reply gates every one of them again.
    */
   mcpOnce: { readonly call: string; readonly key: string }[];
+  /** The scripts the owner's Run Once let through, each by its call and key, kept as `once` is. */
+  scriptOnce: { readonly call: string; readonly key: string }[];
   /** Wakes each events stream following the task. */
   readonly readers: Set<() => void>;
 }
 
 /**
- * A run's policy, which a grant its chat's level makes while it runs replaces, so the call the
- * worker makes again finds it.
+ * A run's policy, made again with the task's grants when its chat's level grants a path while it
+ * runs, so the call the worker makes again finds it.
  */
 class RunGuard implements PathGuard {
+  readonly #policyOf: (grants: readonly FolderGrant[]) => FolderPolicy;
   #policy: FolderPolicy;
 
-  constructor(policy: FolderPolicy) {
-    this.#policy = policy;
+  constructor(
+    policyOf: (grants: readonly FolderGrant[]) => FolderPolicy,
+    grants: readonly FolderGrant[],
+  ) {
+    this.#policyOf = policyOf;
+    this.#policy = policyOf(grants);
   }
 
   get folder(): string {
@@ -360,8 +400,9 @@ class RunGuard implements PathGuard {
     return this.#policy.resolve(path, access);
   }
 
-  replace(policy: FolderPolicy): void {
-    this.#policy = policy;
+  /** Throws as FolderPolicy does, keeping the policy it had. */
+  grant(grants: readonly FolderGrant[]): void {
+    this.#policy = this.#policyOf(grants);
   }
 }
 
@@ -450,6 +491,8 @@ function actionHead(action: ReviewedAction): string {
       return "a command";
     case "mcp":
       return `${action.tool} on the MCP server ${action.server}`;
+    case "script":
+      return "a script";
   }
 }
 
@@ -575,31 +618,29 @@ function asks(pending: TaskPending, asked: unknown): boolean {
     case "fetch":
       return asked.host === pending.host;
     case "command":
-      return asked.call === pending.call && asked.command === pending.command;
+      return (
+        asked.call === pending.call &&
+        asked.shell === pending.shell &&
+        asked.command === pending.command
+      );
     case "mcp":
+    case "script":
       return asked.call === pending.call && asked.key === pending.key;
+    case "trust":
+      return asked.folder === pending.folder && asked.skills === pending.skills;
   }
 }
 
 /**
- * Whether a tool's result brought outside content into the task: a page's answer to web_fetch, an
- * error page's included, or a web search's results.
- */
-function readsOutside(name: string, isError: boolean, details: unknown): boolean {
-  if (name === WEB_FETCH) return details !== undefined;
-  return name === WEB_SEARCH && !isError;
-}
-
-/**
- * Whether a transcript holds outside content: readsOutside's results, or an MCP call that started.
- * task.json says so within a second of the result, so a server that died in between leaves only
- * the transcript knowing.
+ * Whether a transcript holds outside content: readsOutside's results, or a call that started to
+ * an MCP server, a resource tool's included. task.json says so within a second of the result, so a
+ * server that died in between leaves only the transcript knowing.
  */
 function heldOutside(entries: readonly TaskEntry[]): boolean {
   return entries.some((entry) =>
     entry.type === "tool-result"
       ? readsOutside(entry.name, entry.isError, entry.details)
-      : entry.type === "tool-start" && entry.name.startsWith(MCP_TOOL_PREFIX),
+      : entry.type === "tool-start" && isMcpToolName(entry.name),
   );
 }
 
@@ -677,12 +718,15 @@ export class TaskManager {
   readonly #progress: ((snapshot: TaskSnapshot) => void) | undefined;
   readonly #searcher: (charge: UsageSink) => WebSearcher | undefined;
   readonly #bash: Omit<BashJobsOptions, "onChange">;
+  readonly #shells: readonly CommandShell[];
   readonly #permissions: (chat: TaskChat) => Promise<PermissionLevel>;
   readonly #reviewTimeoutMs: number;
   /** Aborted once the server stops, and a start's review with it. */
   readonly #stopping = new AbortController();
   /** The commands the owner allowed for good. */
   readonly #allowed: AllowedCommands;
+  /** The owner's answers to trust questions, one for each folder. */
+  readonly #trusted: TrustedFolders;
   /** mcp.json, where Always Allow This Tool goes. */
   readonly #mcpFile: McpFile;
   /** The owner's skills and the built-in ones, and their switches. */
@@ -691,7 +735,7 @@ export class TaskManager {
   readonly #streams = new Set<() => void>();
   #loaded: Promise<void> | null = null;
   #starts: Promise<unknown> = Promise.resolve();
-  #guards: Omit<FolderPolicyOptions, "folder" | "grants"> | null = null;
+  #guards: Omit<FolderPolicyOptions, "folder" | "grants" | "skills"> | null = null;
 
   constructor(options: TaskManagerOptions) {
     this.#dataHome = options.dataHome;
@@ -706,9 +750,11 @@ export class TaskManager {
     this.#progress = options.progress;
     this.#searcher = options.searcher ?? roleSearcher;
     this.#bash = options.bash ?? {};
+    this.#shells = options.shells ?? commandShells();
     this.#permissions = options.permissions ?? (async () => this.#settings().permissions);
     this.#reviewTimeoutMs = options.reviewTimeoutMs ?? REVIEW_TIMEOUT_MS;
     this.#allowed = new AllowedCommands(join(this.#root, ALLOWED_COMMANDS_FILE), this.#now);
+    this.#trusted = new TrustedFolders(options.dataHome, this.#now);
     this.#mcpFile = new McpFile(options.dataHome);
     this.#skills = new OwnerSkills(options.dataHome, options.builtinSkills ?? builtinSkillsDir());
     // Scanned now, so her first turn's start_task can name them.
@@ -721,7 +767,7 @@ export class TaskManager {
    * ended one its chat doesn't have yet.
    */
   async boot(): Promise<void> {
-    if (bashOffered()) {
+    if (this.#shells.length > 0) {
       try {
         await writeEidolonCommand(this.#dataHome);
       } catch (error) {
@@ -773,9 +819,9 @@ export class TaskManager {
     return this.#settings().enabled && this.#problem() === null;
   }
 
-  /** Tasks may ask to run commands: assistant.bash is on, on macOS or Linux. */
+  /** Tasks may ask to run commands: assistant.bash is on, and they have a shell to run in. */
   offersCommands(): boolean {
-    return this.#settings().bash && bashOffered();
+    return this.#settings().bash && this.#shells.length > 0;
   }
 
   /** The commands the owner allowed for good, newest first. */
@@ -789,6 +835,22 @@ export class TaskManager {
       throw new TaskRefused(404, "unknown-command", "No allowed command has that id");
     }
     return this.#allowed.list();
+  }
+
+  /** The owner's answers to tasks' trust questions, newest first. */
+  trustedFolders(): Promise<TrustedFolder[]> {
+    return this.#trusted.list();
+  }
+
+  /**
+   * Forgets the answer saved as `id`, answering with the rest: the next task there follows the
+   * closest answer saved above it, or asks when there's none.
+   */
+  async forgetTrustedFolder(id: string): Promise<TrustedFolder[]> {
+    if (!(await this.#trusted.remove(id))) {
+      throw new TaskRefused(404, "unknown-trusted-folder", "No folder's answer has that id");
+    }
+    return this.#trusted.list();
   }
 
   /** The MCP servers mcp.json gives tasks, as the file stands now. */
@@ -1074,6 +1136,7 @@ export class TaskManager {
       once: [],
       mcp: null,
       mcpOnce: [],
+      scriptOnce: [],
       readers: new Set(),
     };
     this.#tasks.set(snapshot.id, task);
@@ -1177,8 +1240,15 @@ export class TaskManager {
     if (problem !== null) throw new TaskRefused(409, "assistant-not-ready", problem);
   }
 
-  /** What every task's policy keeps it from: this app, its data, the owner's keys. */
-  #policy(folder: string, grants: readonly FolderGrant[]): FolderPolicy {
+  /**
+   * What every task's policy keeps it from: this app, its data, the owner's keys, but for reading
+   * `skills`, the run's skill folders.
+   */
+  #policy(
+    folder: string,
+    grants: readonly FolderGrant[],
+    skills: readonly string[] = [],
+  ): FolderPolicy {
     this.#guards ??= {
       home: this.#home,
       dataHome: this.#dataHome,
@@ -1187,7 +1257,7 @@ export class TaskManager {
       // The one load-env.ts reads: from a worktree, its main checkout's.
       dotenv: findDotenv(import.meta.dirname),
     };
-    return new FolderPolicy({ folder, grants, ...this.#guards });
+    return new FolderPolicy({ folder, grants, skills, ...this.#guards });
   }
 
   /** A run's grants: assistant.folders as they stand now, then the task's own. */
@@ -1474,7 +1544,9 @@ export class TaskManager {
       else if (pending.kind === "fetch") changes = this.#answerSite(task, pending.host, answer);
       else if (pending.kind === "command")
         changes = await this.#answerCommand(task, pending, answer);
-      else changes = await this.#answerMcp(task, pending, answer);
+      else if (pending.kind === "mcp") changes = await this.#answerMcp(task, pending, answer);
+      else if (pending.kind === "script") changes = this.#answerScript(task, pending, answer);
+      else changes = await this.#answerTrust(task, pending, answer);
       return await this.#run(task, equipped, changes);
     } catch (error) {
       equipped.release();
@@ -1483,25 +1555,42 @@ export class TaskManager {
   }
 
   /**
+   * A trust question's answer: Trust and Don't Trust are saved for the folder it names, and decide
+   * for the folders inside it too; `once` trusts it for this task alone, unsaved.
+   */
+  async #answerTrust(
+    task: Task,
+    { folder }: Extract<TaskPending, { readonly kind: "trust" }>,
+    answer: Answer,
+  ): Promise<Changes> {
+    if (answer === "once") return { trusted: true };
+    await this.#trusted.save(folder, answer === "always", task.snapshot.id);
+    return {};
+  }
+
+  /**
    * A command's answer, which reaches the worker as its call's result once the run gates the call
    * again: what the command printed, or the refusal.
    */
   async #answerCommand(
     task: Task,
-    { call, command, mods }: Extract<TaskPending, { readonly kind: "command" }>,
+    pending: Extract<TaskPending, { readonly kind: "command" }>,
     answer: Answer,
   ): Promise<Changes> {
+    const { call, command, mods } = pending;
+    const shell = pending.shell ?? "bash";
     if (answer === "deny") {
-      const denied = task.snapshot.bash?.denied ?? [];
-      return { bash: { denied: denied.includes(command) ? denied : [...denied, command] } };
+      const denied = task.snapshot[shell]?.denied ?? [];
+      const denials = { denied: denied.includes(command) ? denied : [...denied, command] };
+      return shell === "bash" ? { bash: denials } : { powershell: denials };
     }
     // A command that could change a mod asks every time: its Always runs it once.
     if (answer === "always" && mods !== true) {
       const folder = await placeOf(task.snapshot.brief.folder);
-      await this.#allowed.add(folder, command, task.snapshot.id);
+      await this.#allowed.add(folder, shell, command, task.snapshot.id);
     }
     // Always too: a task that has read outside content asks even for a command allowed for good.
-    task.once.push({ call, command });
+    task.once.push({ call, shell, command });
     return {};
   }
 
@@ -1537,6 +1626,23 @@ export class TaskManager {
     }
     // Always too: under No Web, or in a task that has read outside content, the grant doesn't apply.
     task.mcpOnce.push({ call, key });
+    return {};
+  }
+
+  /**
+   * A script's answer, which reaches the worker as its call's result once the run gates the call
+   * again: what the script printed, or the refusal. Scripts are one-off: an Always runs it once.
+   */
+  #answerScript(
+    task: Task,
+    { call, key }: Extract<TaskPending, { readonly kind: "script" }>,
+    answer: Answer,
+  ): Changes {
+    if (answer === "deny") {
+      const denied = task.snapshot.scripts?.denied ?? [];
+      return { scripts: { denied: denied.includes(key) ? denied : [...denied, key] } };
+    }
+    task.scriptOnce.push({ call, key });
     return {};
   }
 
@@ -1687,7 +1793,9 @@ export class TaskManager {
     let outcome: TaskOutcome | null = null;
     try {
       const request = await this.#request(task, run, mind);
-      if (!run.leave.signal.aborted) outcome = await this.#read(task, run, runTask(request));
+      if (!run.leave.signal.aborted) {
+        outcome = request === null ? TRUST_PAUSE : await this.#read(task, run, runTask(request));
+      }
     } catch (error) {
       if (!run.leave.signal.aborted) {
         outcome = { status: "failed", error: errorText(error) };
@@ -1699,10 +1807,11 @@ export class TaskManager {
     await this.#settle(task, run, outcome ?? run.last);
   }
 
-  async #request(task: Task, run: Run, mind: Mind): Promise<TaskRequest> {
+  /** The run's request; null when it asks the owner to trust its folder's own skills first. */
+  async #request(task: Task, run: Run, mind: Mind): Promise<TaskRequest | null> {
     const { id, brief, grants, spendPauseUsd } = task.snapshot;
-    const guard = new RunGuard(this.#policy(brief.folder, this.#grants(grants)));
-    await mkdir(await guard.resolve(brief.folder, "write"), { recursive: true });
+    const policy = this.#policy(brief.folder, this.#grants(grants));
+    await mkdir(await policy.resolve(brief.folder, "write"), { recursive: true });
     const web = webOf(task.snapshot).mode !== "off";
     // A fetch a restart cut short runs again without the gate, which otherwise sets this.
     run.full = (await this.#levelOf(task.snapshot.chat)) === "full";
@@ -1717,24 +1826,36 @@ export class TaskManager {
     const commands = this.offersCommands();
     if (commands) task.jobs ??= await this.#openCommands(task);
     // Read at each run, so a resumed task finds a skill added since, and none switched off since.
-    const skills = await loadSkills({
-      ...this.#skills.folders(),
-      folder: brief.folder,
-      requested: task.snapshot.skills ?? [],
-    });
-    const named = await taskSkills(skills, guard, this.#settings().contextTokens);
-    logSkills(id, skills, named);
+    const scan = await scanSkills({ ...this.#skills.folders(), folder: brief.folder });
+    const requested = task.snapshot.skills ?? [];
+    let catalog = catalogOf(scan, requested);
+    if (catalog.folderSkills > 0) {
+      const trusted = await this.#trusts(
+        task,
+        run,
+        await placeOf(brief.folder),
+        catalog.folderSkills,
+      );
+      if (trusted === null) return null;
+      if (trusted) catalog = catalogOf(scan, requested, true);
+    }
+    const skills = skillGrants(catalog);
+    const guard = new RunGuard(
+      (all) => this.#policy(brief.folder, this.#grants(all), skills),
+      grants,
+    );
+    const named = await taskSkills(catalog, guard, this.#settings().contextTokens);
+    logSkills(id, catalog, named);
     const mcp = await this.#mcpOf(task, run, guard);
-    const tools = [
-      ...createTaskTools(guard, {
-        ...(web ? { web: site } : {}),
-        ...(search === undefined ? {} : { search }),
-        ...(commands && task.jobs !== null ? { bash: task.jobs } : {}),
-        skills: named.loadable,
-      }),
-      // Last, so the built-ins keep their place in the provider's prompt cache.
-      ...(mcp?.tools ?? []),
-    ];
+    const tools = createTaskTools(guard, {
+      ...(web ? { web: site } : {}),
+      ...(search === undefined ? {} : { search }),
+      ...(commands && task.jobs !== null ? { bash: task.jobs, shells: this.#shells } : {}),
+      mcp: mcp?.tools ?? [],
+      // With no shell too: a script runs on the app's own Node.
+      codemode: this.#settings().bash,
+      left: run.leave.signal,
+    });
     const contextFiles = await loadContextFiles(brief.folder, this.#home, guard);
     const left = run.leave.signal;
     return {
@@ -1748,7 +1869,7 @@ export class TaskManager {
         brief,
         tools,
         contextFiles,
-        skills: skills.skills,
+        skills: catalog.skills,
         requested: named.requested,
         date: taskDate(new Date(this.#now())),
       }),
@@ -1766,6 +1887,7 @@ export class TaskManager {
           replied: () => {
             task.once = [];
             task.mcpOnce = [];
+            task.scriptOnce = [];
           },
           took: (kind) => this.#took(task, kind),
         }),
@@ -1773,7 +1895,22 @@ export class TaskManager {
       ),
       inbox: this.#inbox(task, run),
       meter: run.meter,
-      gate: async (call) => this.#gate(task, run, call),
+      gate: async (call, nested) => {
+        if (!nested) return this.#gate(task, run, call);
+        // A script's call fails rather than ask, so what its gate would ask stays off the run, whose
+        // card a later pause fills: even one landing after the script ended, its review still out.
+        // The level a fetch's gate reads reaches the run, which its web_fetch asks at each hop.
+        const own = Object.create(run, {
+          asked: { value: null, writable: true },
+          full: {
+            get: () => run.full,
+            set: (full: boolean) => {
+              run.full = full;
+            },
+          },
+        }) as Run;
+        return this.#gate(task, own, call);
+      },
       limits: { contextTokens: this.#settings().contextTokens, spendPauseUsd },
       compaction: { system: COMPACTION_SYSTEM, instructions: COMPACTION_INSTRUCTIONS },
       pauseOnRefused: (refused) => this.#refusedAsks(task, run, guard, refused),
@@ -1781,6 +1918,30 @@ export class TaskManager {
       ...(task.jobs === null ? {} : { background: task.jobs.forRun(left) }),
       signal: run.cancel.signal,
     };
+  }
+
+  /**
+   * Whether the run loads the `count` skills in its folder's own .agents/skills, the folder lying
+   * at `place`; null once it asks the owner, unreviewed.
+   */
+  async #trusts(task: Task, run: Run, place: string, count: number): Promise<boolean | null> {
+    const saved = await this.#trusted.decision(place);
+    if (saved !== null) {
+      if (!saved.trusted) {
+        logger.info(
+          `Task ${task.snapshot.id}: leaving out its folder's own skills (${count}): the owner chose not to trust ${saved.folder}`,
+        );
+      }
+      return saved.trusted;
+    }
+    if (task.snapshot.trusted === true) return true;
+    // As #request read the level just now.
+    if (run.full) {
+      await this.#change(task, { trusted: true }, true);
+      return true;
+    }
+    run.asked = { kind: "trust", folder: place, skills: count };
+    return null;
   }
 
   /**
@@ -1825,14 +1986,17 @@ export class TaskManager {
   }
 
   /**
-   * Asks the owner, before a call starts, for each site, command and MCP call the task may not
-   * make yet, unless its chat's level lets the call through.
+   * Asks the owner, before a call starts, for each site, command, script and MCP call the task may
+   * not make yet, a resource read as a call to the server it names, unless its chat's level lets
+   * the call through.
    */
   async #gate(task: Task, run: Run, call: MindToolCall): Promise<TaskGateDecision> {
-    const mcp = task.mcp?.toolOf(call.name);
+    const mcp = task.mcp?.toolOf(call.name, call.arguments);
     if (mcp !== undefined) return this.#gateMcp(task, run, call, mcp);
     if (call.name === WEB_FETCH) return this.#gateSite(task, run, call);
-    if (call.name === BASH) return this.#gateCommand(task, run, call);
+    if (call.name === BASH) return this.#gateCommand(task, run, call, "bash");
+    if (call.name === POWERSHELL) return this.#gateCommand(task, run, call, "powershell");
+    if (call.name === CODEMODE) return this.#gateScript(task, run, call);
     return null;
   }
 
@@ -1914,28 +2078,38 @@ export class TaskManager {
 
   /**
    * A command runs once the owner allows it on the task's card, this call alone or for good in the
-   * task's folder, or the chat's level lets it through. A command allowed for good asks again in a
-   * task that has read outside content, which could have talked the worker into changing what
-   * that command runs.
+   * task's folder and its shell, or the chat's level lets it through. A command allowed for good
+   * asks again in a task that has read outside content, which could have talked the worker into
+   * changing what that command runs.
    */
-  async #gateCommand(task: Task, run: Run, call: MindToolCall): Promise<TaskGateDecision> {
+  async #gateCommand(
+    task: Task,
+    run: Run,
+    call: MindToolCall,
+    shell: CommandShell,
+  ): Promise<TaskGateDecision> {
     // Null: the tool refuses the call whatever the owner says.
     const command = bashCommand(call.arguments);
     if (command === null) return null;
-    // A run made before the owner turned commands off still has bash.
-    if (!this.#settings().bash) return { block: COMMANDS_OFF };
+    // A run made before the owner turned commands off still has its command tools.
+    if (!this.#settings().bash) return { block: COMMANDS_OFF[shell] };
     const { snapshot } = task;
-    if (snapshot.bash?.denied.includes(command)) return { block: COMMAND_DENIED };
-    if (task.once.some((each) => each.call === call.id && each.command === command)) return null;
+    if (snapshot[shell]?.denied.includes(command)) return { block: COMMAND_DENIED };
+    const once = task.once.some(
+      (each) => each.call === call.id && each.shell === shell && each.command === command,
+    );
+    if (once) return null;
     const timeout = bashTimeoutSeconds(call.arguments);
+    const powershell = shell === "powershell" ? { shell } : {};
     // Code every window of the app runs: whatever the level or a grant says, the owner sees it.
     if (changesMods(command)) {
-      run.asked = { kind: "command", call: call.id, command, timeout, mods: true };
+      run.asked = { kind: "command", call: call.id, command, ...powershell, timeout, mods: true };
       return { pause: "run a command" };
     }
-    const granted = await this.#allowed.allows(await placeOf(snapshot.brief.folder), command);
+    const { folder } = snapshot.brief;
+    const granted = await this.#allowed.allows(await placeOf(folder), shell, command);
     if (granted && snapshot.external !== true) return null;
-    const action: ReviewedAction = { kind: "command", command, folder: snapshot.brief.folder };
+    const action: ReviewedAction = { kind: "command", shell, command, folder };
     const why = await levelAnswer(await this.#levelOf(snapshot.chat), () =>
       this.#reviewIn(task, run, action),
     );
@@ -1944,11 +2118,43 @@ export class TaskManager {
       kind: "command",
       call: call.id,
       command,
+      ...powershell,
       timeout,
       ...(granted ? { granted: true } : {}),
       ...why,
     };
     return { pause: "run a command" };
+  }
+
+  /**
+   * A script runs code as the owner, as a command does, once the owner allows it on the task's
+   * card, or the chat's level lets it through. Each is a one-off: nothing allows one for good.
+   */
+  async #gateScript(task: Task, run: Run, call: MindToolCall): Promise<TaskGateDecision> {
+    // Null: the tool refuses the call whatever the owner says.
+    const code = scriptCode(call.arguments);
+    if (code === null) return null;
+    // A run made before the owner turned commands off still has codemode.
+    if (!this.#settings().bash) return { block: SCRIPTS_OFF };
+    const { snapshot } = task;
+    const key = scriptKey(code);
+    if (snapshot.scripts?.denied.includes(key)) return { block: SCRIPT_DENIED };
+    if (task.scriptOnce.some((each) => each.call === call.id && each.key === key)) return null;
+    const why = changesMods(code)
+      ? { mods: true as const }
+      : await levelAnswer(await this.#levelOf(snapshot.chat), () =>
+          this.#reviewIn(task, run, { kind: "script", code, folder: snapshot.brief.folder }),
+        );
+    if (why === null) return null;
+    run.asked = {
+      kind: "script",
+      call: call.id,
+      key,
+      ...scriptHead(code),
+      timeout: scriptTimeoutSeconds(call.arguments),
+      ...why,
+    };
+    return { pause: "run a script" };
   }
 
   /**
@@ -1996,10 +2202,10 @@ export class TaskManager {
     guard: RunGuard,
     grants: readonly FolderGrant[],
   ): Promise<boolean> {
-    const { grants: before, brief, inbox } = task.snapshot;
+    const { grants: before, inbox } = task.snapshot;
     const all = [...before, ...grants.filter((grant) => !holds(before, grant))];
     try {
-      guard.replace(this.#policy(brief.folder, this.#grants(all)));
+      guard.grant(all);
     } catch (error) {
       logger.warning(`Task ${task.snapshot.id} asks instead: ${errorText(error)}`);
       return false;
@@ -2078,7 +2284,7 @@ export class TaskManager {
     if (entry.type === "tool-start") {
       const made = run.calls.find((each) => each.id === entry.callId);
       changes.step = { tool: entry.name, head: made === undefined ? "" : stepHead(made.arguments) };
-      if (task.mcp?.toolOf(entry.name) !== undefined) run.served.add(entry.callId);
+      if (isMcpToolName(entry.name)) run.served.add(entry.callId);
     }
     if (entry.type === "tool-result") {
       const { files } = task.snapshot;
@@ -2113,7 +2319,11 @@ export class TaskManager {
       const folder = this.#folderFor(pending.path);
       if (folder !== undefined) changes.pending = { ...pending, folder };
     }
-    task.once = [];
+    // A trust question asks before any request, so the call a Run Once is for still waits.
+    if (run.asked?.kind !== "trust") {
+      task.once = [];
+      task.scriptOnce = [];
+    }
     // Not awaited: the ends are recorded after the task's own, and a paused task keeps them
     // running, as it keeps its MCP servers.
     if (outcome !== null && outcome.status !== "paused") {

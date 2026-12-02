@@ -1,21 +1,22 @@
-// The commands the owner allowed for good from tasks' cards, each in one folder: Always in This
-// Folder adds one, Settings takes one back. They are approvals rather than settings, kept in the
-// data home's tasks/allowed-commands.json, which this process alone writes.
+// The commands the owner allowed for good from tasks' cards, each in one folder and one shell:
+// Always in This Folder adds one, Settings takes one back. They are approvals rather than settings,
+// kept in the data home's tasks/allowed-commands.json, which this process alone writes.
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { replaceJsonFile } from "@eidolon/assistant";
+import { COMMAND_SHELLS, replaceJsonFile } from "@eidolon/assistant";
 import { errorText, isPlainObject, logger, newId } from "@eidolon/config";
-import type { AllowedCommand } from "../api.ts";
+import type { AllowedCommand, CommandShell } from "../api.ts";
 
 export const ALLOWED_COMMANDS_FILE = "allowed-commands.json";
 
-// `eidolon mod` (or a checkout's `laplace-mod` or `main.ts mod`) with an action that changes a mod,
-// before the command's next separator, and a path into the mods' folder or their mods.json.
+// `eidolon mod` (`eidolon.cmd mod` too, or a checkout's `laplace-mod` or `main.ts mod`) with an
+// action that changes a mod, before the command's next separator, and a path into the mods' folder
+// or their mods.json.
 const CHANGES_MODS: readonly RegExp[] = [
-  /\b(?:eidolon|main\.ts)\s+mods?\b[^;&|\n]*?\b(?:new|add|on|off|remove)\b/,
-  /\blaplace-mod\b[^;&|\n]*?\b(?:new|add|on|off|remove)\b/,
-  /\bui[\\/]+mods\b/,
-  /\bmods\.json\b/,
+  /\b(?:eidolon(?:\.cmd)?|main\.ts)\s+mods?\b[^;&|\n]*?\b(?:new|add|on|off|remove)\b/i,
+  /\blaplace-mod\b[^;&|\n]*?\b(?:new|add|on|off|remove)\b/i,
+  /\bui[\\/]+mods\b/i,
+  /\bmods\.json\b/i,
 ];
 
 /**
@@ -26,7 +27,9 @@ const CHANGES_MODS: readonly RegExp[] = [
  * under Full Access a command can do anything the owner can.
  */
 export function changesMods(command: string): boolean {
-  return CHANGES_MODS.some((pattern) => pattern.test(command));
+  // A PowerShell line that ends in a backtick goes on in the next, which may hold the action.
+  const joined = command.replace(/`\r?\n/g, " ");
+  return CHANGES_MODS.some((pattern) => pattern.test(joined));
 }
 
 function isAllowed(value: unknown): value is AllowedCommand {
@@ -34,6 +37,7 @@ function isAllowed(value: unknown): value is AllowedCommand {
     isPlainObject(value) &&
     typeof value.id === "string" &&
     typeof value.folder === "string" &&
+    (value.shell === undefined || (COMMAND_SHELLS as readonly unknown[]).includes(value.shell)) &&
     typeof value.command === "string" &&
     Number.isFinite(value.addedAt) &&
     typeof value.task === "string"
@@ -60,18 +64,20 @@ export class AllowedCommands {
     return this.#serial(async () => [...(await this.#read())].sort(newestFirst));
   }
 
-  /** Whether `command`, exactly, runs unasked in `folder`, the folder's realpath. */
-  allows(folder: string, command: string): Promise<boolean> {
-    return this.#serial(async () => (await this.#read()).some(matching(folder, command)));
+  /** Whether `command`, exactly, runs unasked in `shell` in `folder`, the folder's realpath. */
+  allows(folder: string, shell: CommandShell, command: string): Promise<boolean> {
+    return this.#serial(async () => (await this.#read()).some(matching(folder, shell, command)));
   }
 
-  /** Allows `command` in `folder` for good, for task `task`'s card, unless it is already. */
-  add(folder: string, command: string, task: string): Promise<void> {
+  /**
+   * Allows `command` in `shell` in `folder` for good, for task `task`'s card, unless it is already.
+   */
+  add(folder: string, shell: CommandShell, command: string, task: string): Promise<void> {
     return this.#serial(async () => {
       const commands = await this.#read();
-      if (commands.some(matching(folder, command))) return;
+      if (commands.some(matching(folder, shell, command))) return;
       const id = newId();
-      await this.#write([...commands, { id, folder, command, addedAt: this.#now(), task }]);
+      await this.#write([...commands, { id, folder, shell, command, addedAt: this.#now(), task }]);
     });
   }
 
@@ -120,8 +126,13 @@ export class AllowedCommands {
   }
 }
 
-function matching(folder: string, command: string): (each: AllowedCommand) => boolean {
+function matching(
+  folder: string,
+  shell: CommandShell,
+  command: string,
+): (each: AllowedCommand) => boolean {
   // Exactly: a realpath already has a case-insensitive volume's own case, and on a case-sensitive
-  // one App and app are two folders.
-  return (each) => each.command === command && each.folder === folder;
+  // one App and app are two folders. An entry from before PowerShell was allowed in bash.
+  return (each) =>
+    each.command === command && (each.shell ?? "bash") === shell && each.folder === folder;
 }

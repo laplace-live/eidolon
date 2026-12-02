@@ -65,9 +65,9 @@ function bash(
   });
 }
 
-/** Operations that run `script` in place of any command. */
-function fake(script: BashOperations["exec"]): BashOperations {
-  return { exec: script };
+/** bash's operations, running `script` in place of any command. */
+function fake(script: BashOperations["exec"]): BashJobsOptions["operations"] {
+  return { bash: { exec: script } };
 }
 
 function alive(pid: number): boolean {
@@ -468,10 +468,12 @@ describe.skipIf(posix)("real process-group kills", () => {
     // lands when the folder's stat is slow, as on a network share.
     const { tool, dir } = await setup({
       operations: {
-        exec(command, cwd, options) {
-          const running = local.exec(command, cwd, options);
-          call.abort();
-          return running;
+        bash: {
+          exec(command, cwd, options) {
+            const running = local.exec(command, cwd, options);
+            call.abort();
+            return running;
+          },
         },
       },
     });

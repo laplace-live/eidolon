@@ -233,7 +233,7 @@ export function SkillsCard() {
   return (
     <SectionCard
       title={t`Skills`}
-      description={t`Instructions a task follows for one kind of work, such as your house style or how you ship a change. A task loads a skill when its work calls for it, or from its start when you name the skill to her. Eidolon comes with a few skills built in, and one of yours by the same name is used instead. A task also finds the skills in its own folder's .agents/skills.`}
+      description={t`Instructions a task follows for one kind of work, such as your house style or how you ship a change. A task loads a skill when its work calls for it, or from its start when you name the skill to her. Eidolon comes with a few skills built in, and one of yours by the same name is used instead. A task also finds the skills in its own folder's .agents/skills, once you trust that folder on its card.`}
       action={
         <>
           <Button

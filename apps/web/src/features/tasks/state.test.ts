@@ -39,6 +39,13 @@ const STATUSES: readonly TaskStatus[] = [
 
 const path: TaskPending = { kind: "path", path: "/x/notes.txt", access: "read" };
 const command: TaskPending = { kind: "command", call: "c7", command: "npm test", timeout: 120 };
+const powershell: TaskPending = {
+  kind: "command",
+  call: "c9",
+  command: "npm test",
+  timeout: 120,
+  shell: "powershell",
+};
 const mcp: TaskPending = {
   kind: "mcp",
   server: "github",
@@ -46,6 +53,16 @@ const mcp: TaskPending = {
   call: "c8",
   key: "0123456789abcdef0123456789abcdef",
   args: [{ name: "title", head: "Bug", chars: 3, lines: 1 }],
+};
+const trust: TaskPending = { kind: "trust", folder: "/Volumes/work/todo", skills: 2 };
+const script: TaskPending = {
+  kind: "script",
+  call: "c11",
+  key: "fedcba9876543210fedcba9876543210",
+  head: 'const notes = await tools.read({ path: "notes.txt" });',
+  chars: 54,
+  lines: 1,
+  timeout: 120,
 };
 
 /** A snapshot with what a test names, the rest as a fresh task's. */
@@ -126,14 +143,34 @@ describe("waiting on the owner", () => {
     expect(at({}, "succeeded")).toBeNull();
   });
 
-  test("a command waits on its folder's OK, and a tool call on its server's tool", () => {
+  test("a command waits on its folder's OK in its shell, and a tool call on its server's tool", () => {
     const at = (pending: TaskPending) => waitingFor(task("1", "paused", { pending }));
     expect(needsAnswer({ status: "paused", pending: command })).toBe(true);
     expect(needsAnswer({ status: "paused", pending: mcp })).toBe(true);
     // The command itself shows in a box of its own, never in a line that could cut it off.
     expect(at(command)).toEqual({ kind: "command", folder: "/Users/me/todo" });
+    expect(at(powershell)).toEqual({
+      kind: "command",
+      folder: "/Users/me/todo",
+      shell: "powershell",
+    });
     expect(at(mcp)).toEqual({ kind: "mcp", server: "github", tool: "create_issue" });
     expect(waitingFor(task("1", "running", { pending: command }))).toBeNull();
+  });
+
+  test("a script waits on its OK to run in the task's folder, its code kept for the box", () => {
+    const asking = task("1", "paused", { pending: script });
+    expect(needsAnswer(asking)).toBe(true);
+    expect(pauseKind(asking)).toBeNull();
+    expect(waitingFor(asking)).toEqual({ kind: "script", folder: "/Users/me/todo" });
+  });
+
+  test("a trust question waits on its answer, for the folder as it lay on disk, not on Continue", () => {
+    const pause = { reason: "approval", detail: "trust its folder's own skills" } as const;
+    const asking = task("1", "paused", { pending: trust, pause });
+    expect(needsAnswer(asking)).toBe(true);
+    expect(pauseKind(asking)).toBeNull();
+    expect(waitingFor(asking)).toEqual({ kind: "trust", folder: "/Volumes/work/todo", skills: 2 });
   });
 
   test("an MCP tool always allowed asks anyway under No Web, or once the task read outside content", () => {

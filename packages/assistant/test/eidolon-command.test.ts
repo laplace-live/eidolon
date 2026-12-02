@@ -1,13 +1,14 @@
-// The eidolon command a task's commands run: the script, and that it runs this checkout's CLI from
-// nothing but a command's cut environment.
+// The eidolon command a task's commands run: the sh script and the .cmd, and that each runs this
+// checkout's CLI from nothing but a command's cut environment, the .cmd in PowerShell on Windows.
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { cliEntry } from "@eidolon/config";
 import { afterEach, describe, expect, test } from "vitest";
 import { asElectron } from "../../config/test/electron.ts";
-import { eidolonScript, writeEidolonCommand } from "../src/eidolon-command.ts";
-import { bashOffered } from "../src/tools/shell.ts";
+import { eidolonBatch, eidolonScript, writeEidolonCommand } from "../src/eidolon-command.ts";
+import { createLocalPowerShellOperations } from "../src/tools/powershell.ts";
+import { bashOffered, shellEnv } from "../src/tools/shell.ts";
 import { removeTempFolders, tempFolder } from "./tool-folder.ts";
 
 afterEach(removeTempFolders);
@@ -77,11 +78,44 @@ describe("eidolonScript", () => {
   });
 });
 
+describe("eidolonBatch", () => {
+  test("the desktop app's, in CRLF lines: its variables, then the CLI after Electron's flags, each % doubled", () => {
+    const batch = eidolonBatch({
+      runtime: {
+        command: "C:\\Users\\o%neil\\Eidolon\\LAPLACE Eidolon.exe",
+        args: ["--disable-sigusr1", "--use-system-ca"],
+        env: { ELECTRON_RUN_AS_NODE: "1" },
+      },
+      entry: "C:\\Users\\o%neil\\Eidolon\\resources\\eidolon\\dist\\cli.js",
+      dataHome: "C:\\Users\\o%neil\\.laplace\\eidolon",
+      env: {
+        EIDOLON_APP_ROOT: "C:\\Users\\o%neil\\Eidolon\\resources\\eidolon",
+        EIDOLON_NO_DOTENV: "1",
+        OPENROUTER_API_KEY: "sk-or-SECRET",
+      },
+    });
+    expect(batch).toBe(
+      [
+        "@echo off",
+        "rem Eidolon's CLI for a task's commands in PowerShell. Eidolon writes this file again each time it starts.",
+        "setlocal DisableDelayedExpansion",
+        'set "EIDOLON_HOME=C:\\Users\\o%%neil\\.laplace\\eidolon"',
+        'set "ELECTRON_RUN_AS_NODE=1"',
+        'set "EIDOLON_APP_ROOT=C:\\Users\\o%%neil\\Eidolon\\resources\\eidolon"',
+        'set "EIDOLON_NO_DOTENV=1"',
+        '"C:\\Users\\o%%neil\\Eidolon\\LAPLACE Eidolon.exe" "--disable-sigusr1" "--use-system-ca" "C:\\Users\\o%%neil\\Eidolon\\resources\\eidolon\\dist\\cli.js" %*',
+        "exit /b %errorlevel%",
+        "",
+      ].join("\r\n"),
+    );
+  });
+});
+
 describe.skipIf(!bashOffered())("writeEidolonCommand", () => {
   test("writes bin/eidolon for this user alone, and it runs the CLI on a bare PATH", async () => {
     const dataHome = await tempFolder();
-    const path = await writeEidolonCommand(dataHome);
-    expect(path).toBe(join(dataHome, "bin", "eidolon"));
+    const path = join(dataHome, "bin", "eidolon");
+    expect(await writeEidolonCommand(dataHome)).toEqual([path]);
     expect(statSync(path).mode & 0o777).toBe(0o700);
     expect(readFileSync(path, "utf8")).toContain(`EIDOLON_HOME='${dataHome}'; export EIDOLON_HOME`);
     const run = spawnSync(path, ["prepare-batch", "--help"], {
@@ -94,7 +128,7 @@ describe.skipIf(!bashOffered())("writeEidolonCommand", () => {
       "usage: laplace-prepare-batch [-h] --expected-count EXPECTED_COUNT",
     ]);
     // Written again over the last.
-    expect(await writeEidolonCommand(dataHome)).toBe(path);
+    expect(await writeEidolonCommand(dataHome)).toEqual([path]);
   });
 
   test("inside Electron, it runs the CLI with the runtime's flags before it", async () => {
@@ -102,7 +136,7 @@ describe.skipIf(!bashOffered())("writeEidolonCommand", () => {
     const restore = asElectron();
     let path: string;
     try {
-      path = await writeEidolonCommand(dataHome);
+      [path] = await writeEidolonCommand(dataHome);
     } finally {
       restore();
     }
@@ -116,4 +150,33 @@ describe.skipIf(!bashOffered())("writeEidolonCommand", () => {
     });
     expect([run.status, run.stderr]).toEqual([0, ""]);
   });
+});
+
+describe.runIf(process.platform === "win32")("eidolon.cmd on Windows", () => {
+  test("PowerShell finds it through PATHEXT, and the CLI it runs writes in a data home whose path isn't ASCII", async () => {
+    const folder = await tempFolder();
+    const dataHome = join(folder, "数据 home");
+    const bin = join(dataHome, "bin");
+    expect(await writeEidolonCommand(dataHome)).toEqual([
+      join(bin, "eidolon"),
+      join(bin, "eidolon.cmd"),
+    ]);
+    const env = await shellEnv(undefined, {
+      ...process.env,
+      PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+    });
+    let output = "";
+    const { exitCode } = await createLocalPowerShellOperations().exec(
+      "eidolon theme set radius=0.5rem",
+      folder,
+      {
+        onData: (data) => {
+          output += data.toString();
+        },
+        env,
+      },
+    );
+    expect(exitCode, output).toBe(0);
+    expect(existsSync(join(dataHome, "ui", "theme.json")), output).toBe(true);
+  }, 60_000);
 });

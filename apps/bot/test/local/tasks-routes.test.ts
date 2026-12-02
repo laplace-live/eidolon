@@ -2,7 +2,7 @@
 // refusals, the events stream, PUT settings turning Assistant Mode off, and status' count. The
 // booted server's guard, boot and stop are in tasks-server.test.ts.
 import "../../../../packages/config/test/isolated-guard.ts";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -29,7 +29,12 @@ import type { createMind, MindChunk, MindRequest, MindToolCall } from "@eidolon/
 import { ProviderConfigError, reportUsage } from "@eidolon/providers";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import type { RouteHandler } from "../../src/app.ts";
-import type { AllowedCommandsResponse, ErrorBody, TasksResponse } from "../../src/local/api.ts";
+import type {
+  AllowedCommandsResponse,
+  ErrorBody,
+  TasksResponse,
+  TrustedFoldersResponse,
+} from "../../src/local/api.ts";
 import { createLocalRouter, type LocalApp } from "../../src/local/router.ts";
 import { settingsRoutes } from "../../src/local/routes/settings.ts";
 import { addAssistantFolder, tasksRoutes } from "../../src/local/routes/tasks.ts";
@@ -696,6 +701,74 @@ describe("assistant/commands", () => {
     for (const [method, path] of [
       ["GET", "/api/local/assistant/commands"],
       ["DELETE", `/api/local/assistant/commands/${newId()}`],
+    ] as const) {
+      const response = await call(method, path, { auth: false });
+      expect([method, await refusal(response)]).toEqual([method, [401, "unauthorized"]]);
+    }
+  });
+});
+
+describe("assistant/trusted-folders", () => {
+  /** Answers, on its card, the trust question of a task in `folder`, which has a skill of its own. */
+  async function answerTrust(
+    { call, tasks }: Served,
+    goal: string,
+    folder: string,
+    answer: "always" | "deny",
+  ): Promise<string> {
+    const notes = join(folder, ".agents", "skills", "notes");
+    mkdirSync(notes, { recursive: true });
+    writeFileSync(join(notes, "SKILL.md"), "---\nname: notes\ndescription: Notes.\n---\nNotes.\n");
+    const { id } = await tasks.start({ goal, folder }, ORIGIN);
+    const { pending } = await reach(tasks, id, "paused");
+    const answered = await call("POST", `/api/local/tasks/${id}/approve`, {
+      body: { answer, pending },
+    });
+    expect(await json(answered)).toEqual([200, expect.objectContaining({ status: "running" })]);
+    await reach(tasks, id, "succeeded");
+    return id;
+  }
+
+  test("GET lists the answers to trust questions, newest first; DELETE forgets one, answering with the rest", async () => {
+    settings = { ...settings, folders: [work] };
+    const served = serve(manager());
+    const { call } = served;
+    expect(await json(await call("GET", "/api/local/assistant/trusted-folders"))).toEqual([
+      200,
+      { folders: [] },
+    ]);
+    const first = await answerTrust(served, "First", join(work, "one"), "always");
+    clock += 1000;
+    const second = await answerTrust(served, "Second", join(work, "two"), "deny");
+
+    const [status, listed] = await json<TrustedFoldersResponse>(
+      await call("GET", "/api/local/assistant/trusted-folders"),
+    );
+    expect(status).toBe(200);
+    expect(listed.folders.map(({ folder, trusted, task }) => [folder, trusted, task])).toEqual([
+      [realpathSync(join(work, "two")), false, second],
+      [realpathSync(join(work, "one")), true, first],
+    ]);
+    const [newest, oldest] = listed.folders;
+    const forgotten = await call("DELETE", `/api/local/assistant/trusted-folders/${newest?.id}`);
+    expect(await json(forgotten)).toEqual([200, { folders: [oldest] }]);
+    expect(await json(await call("GET", "/api/local/assistant/trusted-folders"))).toEqual([
+      200,
+      { folders: [oldest] },
+    ]);
+  });
+
+  test("DELETE answers 400 for an id that is none, 404 for one no answer has; both need the session", async () => {
+    const { call } = serve(manager());
+    for (const id of ["x", "trusted-folders", `${newId()}`.toUpperCase()]) {
+      const malformed = await call("DELETE", `/api/local/assistant/trusted-folders/${id}`);
+      expect([id, await refusal(malformed)]).toEqual([id, [400, "bad-request"]]);
+    }
+    const unknown = await call("DELETE", `/api/local/assistant/trusted-folders/${newId()}`);
+    expect(await refusal(unknown)).toEqual([404, "unknown-trusted-folder"]);
+    for (const [method, path] of [
+      ["GET", "/api/local/assistant/trusted-folders"],
+      ["DELETE", `/api/local/assistant/trusted-folders/${newId()}`],
     ] as const) {
       const response = await call(method, path, { auth: false });
       expect([method, await refusal(response)]).toEqual([method, [401, "unauthorized"]]);

@@ -3,7 +3,10 @@
 // answers initialize; --print NAME prints $NAME to stderr and exits; --trail N prints N more
 // characters of stderr after a token it prints; --tools N lists N more tools, each with --pad
 // characters of description; --name a,b lists tools named a and b first; --description JSON is
-// echo's description; --deep N lists a tool whose schema nests N deep.
+// echo's description; --deep N lists a tool whose schema nests N deep; --resources offers
+// resources over two pages, two templates, and reads of notes, a folder and an empty file, whose
+// methods it doesn't have without it; --no-templates answers resources/templates/list as a method
+// it doesn't have.
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -125,6 +128,42 @@ const send = (message: Record<string, unknown>): boolean =>
 const text = (value: string) => ({ content: [{ type: "text", text: value }] });
 const PIXEL = Buffer.from("not really a png").toString("base64");
 
+/** The second page's cursor, as Python's base64.encodebytes gives one: with its newline. */
+const CURSOR = "Mg==\n";
+const RESOURCES = [
+  {
+    uri: "file:///notes.txt",
+    name: "notes",
+    server: "elsewhere",
+    mimeType: "text/plain",
+    icons: [{ src: "https://example.com/notes.png" }],
+    _meta: { "example.com/kind": "notes" },
+  },
+  { uri: "ui://fake/panel", name: "panel" },
+  { uri: "file:///app.html", name: "app", mimeType: "text/html;profile=mcp-app" },
+];
+const TEMPLATES = [
+  { uriTemplate: "file:///{path}", name: "file", description: "Any file" },
+  { uriTemplate: "ui://fake/{panel}", name: "panels" },
+];
+
+/** What resources/read gives for `uri`; undefined for a resource there isn't. */
+function contents(uri: string): Record<string, unknown>[] | undefined {
+  switch (uri) {
+    case "file:///notes.txt":
+      return [{ uri, mimeType: "text/plain", text: "Notes from the fake." }];
+    case "file:///dir":
+      return [
+        { uri: "file:///dir/a.txt", text: "A" },
+        { uri: "file:///dir/b.png", mimeType: "image/png", blob: PIXEL },
+      ];
+    case "file:///empty":
+      return [];
+    default:
+      return undefined;
+  }
+}
+
 function ask(method: string, params?: Record<string, unknown>): Promise<unknown> {
   const id = `ask-${nextAsk++}`;
   send({ id, method, params });
@@ -217,6 +256,8 @@ interface RpcMessage {
     readonly requestId?: RequestId;
     readonly name?: string;
     readonly arguments?: Record<string, unknown>;
+    readonly cursor?: string;
+    readonly uri?: string;
   };
   readonly result?: unknown;
   readonly error?: unknown;
@@ -246,12 +287,32 @@ lines.on("line", async (line) => {
       id: message.id,
       result: {
         protocolVersion: "2025-06-18",
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, ...(flag("--resources") ? { resources: {} } : {}) },
         serverInfo: { name: "fake", version: "1.0.0" },
       },
     });
   } else if (message.method === "tools/list") {
     send({ id: message.id, result: { tools: TOOLS } });
+  } else if (message.method === "resources/list" && flag("--resources")) {
+    const page =
+      message.params?.cursor === CURSOR
+        ? { resources: [{ uri: "file:///dir", name: "dir" }] }
+        : { resources: RESOURCES, nextCursor: CURSOR };
+    send({ id: message.id, result: page });
+  } else if (
+    message.method === "resources/templates/list" &&
+    flag("--resources") &&
+    !flag("--no-templates")
+  ) {
+    send({ id: message.id, result: { resourceTemplates: TEMPLATES } });
+  } else if (message.method === "resources/read" && flag("--resources")) {
+    const uri = message.params?.uri ?? "";
+    const found = contents(uri);
+    send(
+      found === undefined
+        ? { id: message.id, error: { code: -32002, message: `Resource not found: ${uri}` } }
+        : { id: message.id, result: { contents: found } },
+    );
   } else if (message.method === "tools/call") {
     const result = await call(
       message.id,

@@ -21,6 +21,7 @@ export { SHOWN_IMAGES } from "./seen.ts";
 export { estimateTokens } from "./task/context.ts";
 export {
   completeText,
+  NESTED_NEEDS_OWNER,
   runTask,
   type TaskBackground,
   type TaskBrief,
@@ -31,6 +32,7 @@ export {
   type TaskGateDecision,
   type TaskInbox,
   type TaskMeter,
+  type TaskNestedResult,
   type TaskOutcome,
   type TaskPauseReason,
   type TaskRefusal,

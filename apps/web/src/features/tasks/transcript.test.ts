@@ -6,6 +6,7 @@ import {
   EMPTY_TRANSCRIPT,
   latestStep,
   reduceTranscript,
+  scriptCodeOf,
   type ToolRow,
   type TranscriptRow,
   toolLabel,
@@ -265,7 +266,7 @@ describe("commands, MCP tools and the runtime's notices", () => {
     ]);
   });
 
-  test("a bash call's row gains its command's id once its result gives one, which bash_output and bash_kill name", () => {
+  test("a bash or powershell call's row gains its command's id once its result gives one, which bash_output and bash_kill name", () => {
     const view = reduceTranscript(
       EMPTY_TRANSCRIPT,
       entries(
@@ -286,6 +287,19 @@ describe("commands, MCP tools and the runtime's notices", () => {
         {
           type: "assistant",
           text: "",
+          calls: [{ id: "p", name: "powershell", arguments: { command: "npm test", wait: true } }],
+        },
+        {
+          type: "tool-result",
+          callId: "p",
+          name: "powershell",
+          content: "ok",
+          isError: false,
+          details: { id: 4, background: false, end: "exit", exitCode: 0 },
+        },
+        {
+          type: "assistant",
+          text: "",
           calls: [
             { id: "o", name: "bash_output", arguments: { id: 3, offset: 10, limit: 50 } },
             { id: "k", name: "bash_kill", arguments: { id: 3 } },
@@ -295,6 +309,7 @@ describe("commands, MCP tools and the runtime's notices", () => {
     );
     expect(tools(view.rows).map((row) => [row.label, row.head])).toEqual([
       ["bash", "#3 · npm run dev"],
+      ["powershell", "#4 · npm test"],
       ["bash_output", "#3"],
       ["bash_kill", "#3"],
     ]);
@@ -330,13 +345,60 @@ describe("commands, MCP tools and the runtime's notices", () => {
     expect(toolLabel("read", { server: "x", tool: "y" })).toBe("read");
   });
 
-  test("a skill's row names the skill, then the file of it it reads", () => {
-    const head = (args: Record<string, unknown>) =>
-      argumentHead({ id: "s", name: "skill", arguments: args });
-    expect(head({ name: "house-style" })).toBe("house-style");
-    expect(head({ name: "house-style", path: "references/forms.md" })).toBe(
-      "house-style · references/forms.md",
+  test("a resource read's row names its server, then the resource", () => {
+    expect(
+      argumentHead({
+        id: "r",
+        name: "read_mcp_resource",
+        arguments: { server: "docs", uri: "file:///a.md" },
+      }),
+    ).toBe("docs · file:///a.md");
+  });
+
+  test("a script's row starts with its code, and its result lists the calls it kept, and how many more it made", () => {
+    const code = "// List, then read\nconst listed = await tools.ls({});\nreturn listed;";
+    // Its details keep the first 200.
+    const calls = [
+      { tool: "mcp__github__create_issue", ok: false, ms: 1250 },
+      ...Array.from({ length: 199 }, () => ({ tool: "ls", ok: true, ms: 3 })),
+    ];
+    const view = reduceTranscript(
+      EMPTY_TRANSCRIPT,
+      entries(
+        {
+          type: "assistant",
+          text: "",
+          calls: [{ id: "s", name: "codemode", arguments: { timeout: 60, code } }],
+        },
+        {
+          type: "tool-result",
+          callId: "s",
+          name: "codemode",
+          content: 'Returned: ".agents/\\nran.txt"',
+          isError: false,
+          details: { calls, more: 4, end: "returned", seconds: 1.4 },
+        },
+        {
+          type: "assistant",
+          text: "",
+          calls: [{ id: "r", name: "read", arguments: { path: "ran.txt" } }],
+        },
+        { type: "tool-result", callId: "r", name: "read", content: "once", isError: false },
+      ),
     );
+    const [script, read] = tools(view.rows);
+    expect([script?.label, script?.head]).toEqual([
+      "codemode",
+      "// List, then read const listed = await tools.ls({}); return listed;",
+    ]);
+    expect(script && scriptCodeOf(script)).toBe(code);
+    expect(script?.result?.calls?.length).toBe(200);
+    expect(script?.result?.calls?.slice(0, 2)).toEqual([
+      { tool: "mcp__github__create_issue", label: "github · create_issue", ok: false, ms: 1250 },
+      { tool: "ls", label: "ls", ok: true, ms: 3 },
+    ]);
+    expect(script?.result?.more).toBe(4);
+    expect([read && scriptCodeOf(read), read?.result?.calls]).toEqual([null, null]);
   });
 
   test("a call's arguments are kept whole, and found by its id, the latest call's when ids repeat", () => {

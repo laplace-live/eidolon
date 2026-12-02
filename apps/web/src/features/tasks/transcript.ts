@@ -4,6 +4,15 @@ import type { TaskBrief, TaskEntry, TaskOutcome, TaskPauseReason, TaskToolCall }
 
 type EntryOf<Type extends TaskEntry["type"]> = Extract<TaskEntry, { type: Type }>;
 
+/** A codemode script's call to one of the task's tools, as its result's details list it. */
+export interface NestedCall {
+  readonly tool: string;
+  /** What a row calls the tool, as toolLabel says it. */
+  readonly label: string;
+  readonly ok: boolean;
+  readonly ms: number;
+}
+
 export interface ToolResultView {
   /** What the worker saw, as the transcript keeps it. */
   readonly content: string;
@@ -12,6 +21,10 @@ export interface ToolResultView {
   readonly diff: string | null;
   /** The path a refused call asked for. */
   readonly refused: EntryOf<"tool-result">["refused"] | null;
+  /** A script's calls to the task's tools, in the order made; null for any other tool. */
+  readonly calls: readonly NestedCall[] | null;
+  /** How many calls it made past those its details kept. */
+  readonly more: number;
 }
 
 export interface ToolRow {
@@ -99,12 +112,15 @@ function clip(text: string): string {
 
 type Args = Readonly<Record<string, unknown>>;
 
-const texts = (...values: readonly unknown[]): string[] =>
-  values.flatMap((value) =>
-    typeof value === "string" && value.trim() !== "" ? [oneLine(value)] : [],
-  );
+const headOf = (args: Args, keys: readonly string[]): string =>
+  keys
+    .flatMap((key) => {
+      const value = args[key];
+      return typeof value === "string" && value.trim() !== "" ? [oneLine(value)] : [];
+    })
+    .join(" · ");
 
-/** A command by the id its bash call gave it, as the worker refers to it. */
+/** A command by the id its bash or powershell call gave it, as the worker refers to it. */
 const commandRef = (args: Args): string | null =>
   typeof args.id === "number" ? `#${args.id}` : null;
 
@@ -112,8 +128,7 @@ const commandRef = (args: Args): string | null =>
 const HEADS: Readonly<Record<string, (args: Args) => string | null>> = {
   bash_output: commandRef,
   bash_kill: commandRef,
-  // The skill, then the file of its folder it reads.
-  skill: (args) => texts(args.name, args.path).join(" · ") || null,
+  read_mcp_resource: (args) => headOf(args, ["server", "uri"]) || null,
 };
 
 /** What a call works on, in one short line: "src/a.ts", "TODO · src". */
@@ -122,11 +137,8 @@ export function argumentHead(call: TaskToolCall): string {
   const args = call.arguments;
   const own = HEADS[call.name]?.(args);
   if (own) return clip(own);
-  const named = HEAD_KEYS.flatMap((key) => {
-    const value = args[key];
-    return typeof value === "string" && value.trim() !== "" ? [oneLine(value)] : [];
-  });
-  if (named.length > 0) return clip(named.join(" · "));
+  const named = headOf(args, HEAD_KEYS);
+  if (named !== "") return clip(named);
   for (const value of Object.values(args)) {
     if (typeof value === "string" && value.trim() !== "") return clip(oneLine(value));
     if (Array.isArray(value)) {
@@ -171,9 +183,34 @@ export function toolLabel(name: string, details?: unknown): string {
   return `${match[1]} · ${match[2]}`;
 }
 
-/** A bash call's command id, which its result's details give: the id bash_output reads it by. */
+const CODEMODE = "codemode";
+
+/**
+ * A codemode result's calls and how many more it made, from its details, which the wire leaves
+ * unknown.
+ */
+function nestedCallsOf(name: string, details: unknown): Pick<ToolResultView, "calls" | "more"> {
+  const none = { calls: null, more: 0 };
+  if (name !== CODEMODE || typeof details !== "object" || details === null) return none;
+  const { calls, more } = details as { readonly calls?: unknown; readonly more?: unknown };
+  if (!Array.isArray(calls)) return none;
+  return {
+    calls: calls.flatMap((call: unknown) => {
+      if (typeof call !== "object" || call === null) return [];
+      const { tool, ok, ms } = call as { tool?: unknown; ok?: unknown; ms?: unknown };
+      return typeof tool === "string" && typeof ok === "boolean" && typeof ms === "number"
+        ? [{ tool, label: toolLabel(tool), ok, ms }]
+        : [];
+    }),
+    more: typeof more === "number" ? more : 0,
+  };
+}
+
+const COMMAND_TOOLS: ReadonlySet<string> = new Set(["bash", "powershell"]);
+
+/** A command tool's command id, from its result's details: the id bash_output reads it by. */
 function commandIdOf(name: string, details: unknown): number | null {
-  if (name !== "bash" || typeof details !== "object" || details === null) return null;
+  if (!COMMAND_TOOLS.has(name) || typeof details !== "object" || details === null) return null;
   const { id } = details as { readonly id?: unknown };
   return typeof id === "number" ? id : null;
 }
@@ -238,6 +275,7 @@ export function reduceTranscript(
           isError: entry.isError,
           diff: diffOf(entry.details),
           refused: entry.refused ?? null,
+          ...nestedCallsOf(entry.name, entry.details),
         };
         const label = toolLabel(entry.name, entry.details);
         const command = commandIdOf(entry.name, entry.details);
@@ -288,6 +326,12 @@ export function reduceTranscript(
     }
   }
   return { rows, calls };
+}
+
+/** A codemode call's code, as the worker sent it; null for any other call. */
+export function scriptCodeOf(call: Pick<ToolRow, "name" | "arguments">): string | null {
+  const { code } = call.arguments;
+  return call.name === CODEMODE && typeof code === "string" ? code : null;
 }
 
 /** The latest call with id `callId`, as its reply sent it; null until that reply is read. */
