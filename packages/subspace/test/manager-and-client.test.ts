@@ -1865,10 +1865,15 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
                 return list;
               });
             }
-            ws.send(JSON.stringify({ type: "host_hello_ack", relayHostId, userId: "alice" }));
             if (myAttempt === 1) {
-              // On second connect, immediately close server-side right as host_hello_ack lands.
+              // Cork so host_hello_ack and the server close flush in one writev rather than two
+              // TCP_NODELAY segments where the client can finish local sendWs() before segment 2 arrives.
+              socket.cork();
+              ws.send(JSON.stringify({ type: "host_hello_ack", relayHostId, userId: "alice" }));
               ws.close(1012, "closing mid-restore");
+              socket.uncork();
+            } else {
+              ws.send(JSON.stringify({ type: "host_hello_ack", relayHostId, userId: "alice" }));
             }
           } else if (msg.type === "device_install") {
             installed.push(String(msg.grantId));
