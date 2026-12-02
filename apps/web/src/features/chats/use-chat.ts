@@ -9,6 +9,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { saidFacts, tellCompanion } from "@/features/companion/chat-facts";
 import { asApiError } from "@/lib/api";
 import { followLive, sendMessage, sendVoice, stopChat } from "@/lib/chats";
+import { desktop } from "@/lib/desktop";
 import { toastError } from "@/lib/feedback";
 import { chatQuery, chatsQuery } from "./queries";
 import { reread } from "./reread";
@@ -23,7 +24,14 @@ import {
   Sends,
   type VoiceClip,
 } from "./stream";
-import { afterAutoPlay, pausePlayback, queueReplies, voiceReplies } from "./voice";
+import {
+  afterAutoPlay,
+  askedToPlay,
+  pausePlayback,
+  queueReplies,
+  takeAskedPlay,
+  voiceReplies,
+} from "./voice";
 
 type Open = (signal: AbortSignal) => AsyncIterable<ChatStreamLine>;
 
@@ -76,6 +84,8 @@ export function useChat(
   const carried = useRef(0);
   const sends = useRef(new Sends());
   const [toPlay, setToPlay] = useState<readonly number[]>([]);
+  /** Those queued here that asked to play, which play on without the focus. */
+  const askedRef = useRef(new Set<number>());
   const quietRef = useRef(quiet);
 
   useEffect(() => {
@@ -132,10 +142,16 @@ export function useChat(
             const held = queryClient.getQueryData(chatQuery(id).queryKey);
             store(line.events);
             for (const fact of saidFacts(id, line.events, held)) tellCompanion(fact);
-            const replies = key === null || superseded ? [] : voiceReplies(line.events);
-            if (replies.length > 0) {
+            const own = key === null || superseded ? [] : voiceReplies(line.events);
+            const asked = askedToPlay(line.events).map((event) => event.seq);
+            if (own.length > 0 || asked.length > 0) {
               const state = { focused: document.hasFocus(), quiet: quietRef.current };
-              setToPlay((waiting) => queueReplies(waiting, replies, state));
+              // One that asked to play plays here only while this tab would play it now; else the
+              // app's own player takes it (VoiceAutoPlay). `own`, when it has any, holds every one.
+              const taken =
+                state.focused && !state.quiet ? asked.filter((seq) => takeAskedPlay(id, seq)) : [];
+              for (const seq of taken) askedRef.current.add(seq);
+              setToPlay((waiting) => queueReplies(waiting, own.length > 0 ? own : taken, state));
             }
           } else if (line.type === "started" && reached) [turn, ended] = [line.turn, false];
           else if (line.type === "ended" && line.turn === turn) ended = true;
@@ -309,8 +325,11 @@ export function useChat(
   );
 
   const autoPlayEnded = useCallback((next: boolean) => {
-    const focused = document.hasFocus();
-    setToPlay((waiting) => afterAutoPlay(waiting, next, focused));
+    const state = {
+      focused: document.hasFocus(),
+      shown: desktop() !== null || document.visibilityState === "visible",
+    };
+    setToPlay((waiting) => afterAutoPlay(waiting, next, state, askedRef.current));
   }, []);
 
   const stop = useCallback(() => {

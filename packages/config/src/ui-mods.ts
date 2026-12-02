@@ -658,6 +658,12 @@ export interface ModFollowUps {
     readonly persona: string;
     readonly at: number;
     readonly note: string;
+    /**
+     * Her voice message telling it plays as it arrives, whatever page shows, as a timer's reminder
+     * should: in the desktop app with its window hidden too, in a browser while its tab shows.
+     * Default false. Never during a call.
+     */
+    readonly autoPlay?: boolean;
   }): Promise<ModFollowUp>;
   /** Calls off one of this mod's still to come: true, or false when none has \`id\`. */
   cancel(chat: string, id: string): Promise<boolean>;
@@ -673,6 +679,8 @@ export interface ModFollowUp {
   readonly at: number;
   readonly note: string;
   readonly createdAt: number;
+  /** Planned with autoPlay. */
+  readonly autoPlay?: true;
 }
 
 export interface ModStore {
@@ -772,8 +780,9 @@ export default function setup(mod) {
 - \`mod.followUps.schedule({ chat, persona, at, note })\`: the one way to have her speak at a time.
   At \`at\` (ms since the epoch, 10 seconds to 30 days ahead) the persona comes to that chat and tells
   \`note\` in her own words, a voice message when the chat's replies are voice, and the app marks
-  her line as this mod's. \`cancel(chat, id)\` and \`pending(chat)\` handle the mod's own, 3 at most
-  for her in a chat. A page plans one through an action of server.js.
+  her line as this mod's; with \`autoPlay: true\` that voice message plays as it arrives, the desktop
+  app's window hidden included. \`cancel(chat, id)\` and \`pending(chat)\` handle the mod's own, 3 at
+  most for her in a chat. A page plans one through an action of server.js.
 - It can read its own folder and reach the network, nothing more: no writing files, no other
   folders, no programs, none of the app's keys. \`console.log\` goes to Eidolon's log.
 - What went wrong with it, a throw while it set up, a crash, lands in \`mods/<name>/server.error\`,

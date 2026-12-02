@@ -1385,7 +1385,7 @@ export class ChatRunner {
     persona: ParticipantId,
     prompt:
       | { readonly kickoff: true }
-      | { readonly nudge: string; readonly source?: MessageSource },
+      | { readonly nudge: string; readonly source?: MessageSource; readonly autoPlay?: boolean },
   ): Reply {
     const reply = new Reply([]);
     chat.reply = reply;
@@ -1424,7 +1424,11 @@ export class ChatRunner {
     }
     const timeZone = withPersona(due.persona, personaTimeZone);
     const nudge = followUpNudge(fired, this.followUps.now(), timeZone);
-    const reply = this.#speak(due.chat, chat, due.persona, { nudge, source: due.source });
+    const reply = this.#speak(due.chat, chat, due.persona, {
+      nudge,
+      source: due.source,
+      autoPlay: fired.some((each) => each.autoPlay === true),
+    });
     const ended = reply.live.ended.then(async () => {
       // A stop is the owner's: those stay told.
       if (!(reply.stopping === "yield" || reply.byCall || this.#closed)) return;

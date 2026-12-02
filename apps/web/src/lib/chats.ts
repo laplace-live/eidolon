@@ -42,8 +42,17 @@ export function createChat(
   return call("POST /api/local/chats", { body: { participants } });
 }
 
-export function readChat(id: string, signal?: AbortSignal): Promise<ChatContents> {
-  return call("GET /api/local/chats/:id", { params: { id }, signal });
+/** Chat `id`, its events after `afterSeq` alone when given. */
+export function readChat(
+  id: string,
+  signal?: AbortSignal,
+  afterSeq?: number,
+): Promise<ChatContents> {
+  return call("GET /api/local/chats/:id", {
+    params: { id },
+    ...(afterSeq === undefined ? {} : { query: { afterSeq } }),
+    signal,
+  });
 }
 
 /**

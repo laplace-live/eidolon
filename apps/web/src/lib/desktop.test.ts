@@ -13,6 +13,7 @@ import {
   runCommand,
   setUpdateState,
   subscribeCompanionPick,
+  subscribePlayVoice,
   subscribeUpdateState,
   subscribeWindowShows,
   type UpdateState,
@@ -78,6 +79,17 @@ test("the desktop companion's Call, while nothing here can place it, opens /call
 
 const CHAT = "0b7f5f2e-3c1d-4e8a-9f60-1a2b3c4d5e6f";
 const TASK = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a";
+
+test("main's play-voice hands its chat and seq to each listener, and a malformed one to none", () => {
+  const heard: [string, number][] = [];
+  const stop = subscribePlayVoice((chat, seq) => heard.push([chat, seq]));
+  runCommand(`play-voice:${CHAT}:12`, vi.fn());
+  runCommand(`play-voice:${CHAT}:0`, vi.fn());
+  runCommand("play-voice:nope:3", vi.fn());
+  stop();
+  runCommand(`play-voice:${CHAT}:13`, vi.fn());
+  expect(heard).toEqual([[CHAT, 12]]);
+});
 
 test("a notification's click opens a chat, the Tasks page, or a task in its chat", () => {
   const navigate = vi.fn();

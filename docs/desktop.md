@@ -679,6 +679,11 @@ notifications unentitled or to Electron's `Notification`), and on Windows throug
   message]` / `[Photo]` / `[N photos]`) across both single chats and multi-persona group chains
   (`<header>` grouping on Windows, `threadIdentifier` and `speakableGroupName` on macOS). `TaskWatch`
   also asks `chatWatch.groupFor(chat, personaId)` so tasks started in group chats carry group context.
+- **Her voice messages that asked to play** (`autoPlay`, a mod's reminder, [web-app.md](web-app.md#chats)):
+  every copy runs the chat watch, a copy that doesn't notify showing no notice, and it reads newly
+  advanced chats with the window focused too, to hand each such message to the page as
+  `play-voice:<chat>:<seq>` (`sendCommand`, never held for a page still loading), which plays it
+  with the window hidden, unfocused or on another page.
 - **Notification avatars** (`avatar-cache.ts`): outside background mode, main fetches a 256×256
   transparent circular PNG (or a front-speaker + peeking peers group composite keeping the
   bottom-right corner clear for macOS's app badge) from `GET /api/local/personas/:id/notification-avatar`
@@ -686,7 +691,8 @@ notifications unentitled or to Electron's `Notification`), and on Windows throug
   If `close()` or window focus wins before resolution finishes, the stale notification is skipped.
 - **Only while the window isn't focused** at the poll that sees the change, as its answer comes,
   once her name is read, and after any avatar fetch finishes: one seen while it is focused is
-  recorded, and never told later.
+  recorded, and never told later. A voice message that asked to play goes to the page either way
+  (above).
 - **What one says:** in a single chat or task notice, her name (or `LAPLACE Eidolon` for a task
   without a persona); in a group chat, the group's title with her name as subtitle/sender; a task
   notice keeps a fixed phrase in the shell's language and her goal on a second line without control,
@@ -699,10 +705,11 @@ notifications unentitled or to Electron's `Notification`), and on Windows throug
 - **Which copies:** the packaged app, on Windows only its installed copy (`isUpdatableInstall`),
   since another would point the installed app's Start menu shortcut and its COM key at itself; and
   any copy in background mode, which only logs them (without loading `mac_notify.node` or fetching
-  avatar PNGs). Any other runs neither watch, and says so once in main.log: `Eidolon: notifications
-  are off in this copy of the app`. The installed Windows app pins its toast activator's CLSID
-  before any notification: Electron otherwise makes one up whenever the shortcut has none, as after
-  each update rewrites it, and registers each under HKCU for good.
+  avatar PNGs). Any other runs no task watch and shows no notice, its chat watch only handing the
+  page the voice messages that asked to play (above), and says so once in main.log: `Eidolon:
+  notifications are off in this copy of the app`. The installed Windows app pins its toast
+  activator's CLSID before any notification: Electron otherwise makes one up whenever the
+  shortcut has none, as after each update rewrites it, and registers each under HKCU for good.
 - **Background mode** runs the watches but makes no OS notification ([below](#background-mode)), and
   logs each instead:
   `Eidolon: background mode didn't show a notification: <head>: <line> / <line>` (`<title> (<subtitle>)` when a subtitle is set).

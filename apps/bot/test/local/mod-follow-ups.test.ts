@@ -15,6 +15,7 @@ import {
   type MindRequest,
   runChat,
   runTurn,
+  type TurnRequest,
 } from "@eidolon/engine";
 import { afterEach, expect, test } from "vitest";
 import { MOD_FOLLOW_UP_NUDGE_LEAD } from "../../src/local/chats/follow-up-tools.ts";
@@ -103,11 +104,15 @@ test("a mod's server.js has her speak at a time, and her line names the mod", as
       transcribe: () => Promise.reject(new Error("no ears here")),
     },
   });
+  const turns: TurnRequest[] = [];
   const chats = new ChatRunner({
     root: join(dataHome(), "chats"),
     now: () => now,
     followUpTimer: timer,
-    turn: (request, files) => runTurn(request, deps(files)),
+    turn: (request, files) => {
+      turns.push(request);
+      return runTurn(request, deps(files));
+    },
     answer: (request, files) => runChat(request, { ...deps(files), director: new Director(null) }),
   });
   runner = chats;
@@ -132,8 +137,15 @@ test("a mod's server.js has her speak at a time, and her line names the mod", as
     persona: PERSONA,
     at: now + 25 * MINUTE,
     note,
+    autoPlay: true,
   });
-  expect(planned).toMatchObject({ chat, persona: PERSONA, at: now + 25 * MINUTE, note });
+  expect(planned).toMatchObject({
+    chat,
+    persona: PERSONA,
+    at: now + 25 * MINUTE,
+    note,
+    autoPlay: true,
+  });
   expect(await servers.action("pomodoro", "pending", chat)).toEqual([planned]);
 
   now += 25 * MINUTE;
@@ -148,11 +160,15 @@ test("a mod's server.js has her speak at a time, and her line names the mod", as
     role: "developer",
     content: `${MOD_FOLLOW_UP_NUDGE_LEAD}pomodoro 约你这个时候来找对方：${note.slice(0, -1)}。像平时聊天一样自然地开口。`,
   });
-  expect((await chats.store.read(chat)).events.at(-1)).toMatchObject({
+  // Her turn is asked to play it; with no voice here her line goes as text, which carries none.
+  expect(turns.at(-1)).toMatchObject({ source: { kind: "mod", name: "pomodoro" }, autoPlay: true });
+  const line = (await chats.store.read(chat)).events.at(-1);
+  expect(line).toMatchObject({
     type: "message",
     speaker: { kind: "persona", id: PERSONA },
     text: "二十五分钟到啦，起来歇会儿。",
     source: { kind: "mod", name: "pomodoro" },
   });
+  expect(line).not.toHaveProperty("autoPlay");
   expect(await servers.action("pomodoro", "pending", chat)).toEqual([]);
 });

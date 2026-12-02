@@ -154,12 +154,14 @@ function watching(language: Language = "en") {
   const time = clock();
   const backend = chatServer();
   const shown: ChatNotice[] = [];
+  const played: string[] = [];
   const lines: string[] = [];
   const app = { focused: false, lang: language };
   const watch = new ChatWatch({
     fetch: backend.fetch,
     focused: () => app.focused,
     strings: () => STRINGS[app.lang],
+    play: (chat, seq) => played.push(`${chat}:${seq}`),
     show: (notice): NoticeHandle => {
       shown.push(notice);
       return { close() {} };
@@ -170,7 +172,7 @@ function watching(language: Language = "en") {
     },
     timers: time.timers,
   });
-  return { time, backend, shown, lines, app, watch };
+  return { time, backend, shown, played, lines, app, watch };
 }
 
 describe("plainReplyText", () => {
@@ -211,7 +213,7 @@ describe("plainReplyText", () => {
 });
 
 describe("ChatWatch", () => {
-  test("baseline sets seen seqs without notifying, and focused skips chat event and persona reads", async () => {
+  test("baseline sets seen seqs without notifying, and focused skips persona reads and notices", async () => {
     const { time, backend, shown, app, watch } = watching();
     backend.chats = [summary(CHAT_1, { lastSeq: 5 })];
     watch.ready();
@@ -221,14 +223,45 @@ describe("ChatWatch", () => {
 
     app.focused = true;
     backend.chats = [summary(CHAT_1, { lastSeq: 8 })];
+    backend.events.set(CHAT_1, [message(8, { text: "Read while focused" })]);
     await time.advance(2_000);
-    expect(backend.paths()).toEqual([CHATS, CHATS]);
+    const focusedRead = [CHATS, CHATS, `${CHATS}/${CHAT_1}?afterSeq=5`];
+    expect(backend.paths()).toEqual(focusedRead);
     expect(shown).toEqual([]);
 
     app.focused = false;
     await time.advance(2_000);
-    expect(backend.paths()).toEqual([CHATS, CHATS, CHATS]);
+    expect(backend.paths()).toEqual([...focusedRead, CHATS]);
     expect(shown).toEqual([]);
+    watch.stop();
+  });
+
+  test("hands a voice message that asked to play to play, focused or not, and notifies only unfocused", async () => {
+    const { time, backend, shown, played, app, watch } = watching("en");
+    backend.chats = [summary(CHAT_1, { lastSeq: 1 })];
+    watch.ready();
+    await time.advance(0);
+
+    // The pomodoro mod's reminder, with the window focused on another page: it plays, no notice.
+    app.focused = true;
+    backend.chats = [summary(CHAT_1, { lastSeq: 3 })];
+    backend.events.set(CHAT_1, [
+      message(2, { modality: "voice", text: "专注到了", autoPlay: true }),
+      message(3, { modality: "voice", text: "平常的语音" }),
+    ]);
+    await time.advance(2_000);
+    expect(played).toEqual([`${CHAT_1}:2`]);
+    expect(shown).toEqual([]);
+
+    // Hidden: it plays, and the notice shows as before.
+    app.focused = false;
+    backend.chats = [summary(CHAT_1, { lastSeq: 4 })];
+    backend.events.set(CHAT_1, [
+      message(4, { modality: "voice", text: "休息好了", autoPlay: true }),
+    ]);
+    await time.advance(2_000);
+    expect(played).toEqual([`${CHAT_1}:2`, `${CHAT_1}:4`]);
+    expect(shown.map((notice) => notice.seq)).toEqual([4]);
     watch.stop();
   });
 
@@ -436,6 +469,7 @@ describe("ChatWatch", () => {
       fetch: backend.fetch,
       focused: () => false,
       strings: () => STRINGS.en,
+      play: () => {},
       show: (notice): NoticeHandle => {
         events.push(`show:${notice.speakerName}:${notice.body}`);
         return {

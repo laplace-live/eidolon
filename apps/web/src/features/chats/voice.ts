@@ -1,6 +1,6 @@
 // Voice messages in a chat: what the recorder records, how long a clip may run, which replies play
 // on their own, and the one bubble playing at a time.
-import type { ChatEvent } from "@eidolon/chat";
+import type { ChatEvent, ChatEventOf } from "@eidolon/chat";
 
 /** Shorter than this is a slip of the finger, not a message. */
 export const MIN_RECORDING_MS = 500;
@@ -41,16 +41,37 @@ export function knownDuration(seconds: number): number | null {
   return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
 }
 
-/** The seqs of her voice messages among `events`, which play on their own when they're new. */
-export function voiceReplies(events: readonly ChatEvent[]): number[] {
-  return events.flatMap((event) =>
+function isVoiceReply(event: ChatEvent): event is ChatEventOf<"message"> {
+  return (
     event.type === "message" &&
     event.speaker.kind === "persona" &&
     event.modality === "voice" &&
     event.attachments?.some((file) => file.kind === "audio") === true
-      ? [event.seq]
-      : [],
   );
+}
+
+/** The seqs of her voice messages among `events`, which play on their own when they're new. */
+export function voiceReplies(events: readonly ChatEvent[]): number[] {
+  return events.filter(isVoiceReply).map((event) => event.seq);
+}
+
+/** Her voice messages among `events` that asked to play as they arrive (`autoPlay`). */
+export function askedToPlay(events: readonly ChatEvent[]): ChatEventOf<"message">[] {
+  return events.filter(isVoiceReply).filter((event) => event.autoPlay === true);
+}
+
+/** Each voice message that asked to play, by chat and seq, once one player took it. */
+const taken = new Set<string>();
+
+/**
+ * Whether this player plays chat `chat`'s voice message `seq`, which asked to: true for the first to
+ * ask, the open chat's or the app's own, and never again.
+ */
+export function takeAskedPlay(chat: string, seq: number): boolean {
+  const key = `${chat}:${seq}`;
+  if (taken.has(key)) return false;
+  taken.add(key);
+  return true;
 }
 
 /**
@@ -68,15 +89,21 @@ export function queueReplies(
 }
 
 /**
- * The replies left to play on their own once the first stops: the rest, if `next` and the tab
- * still has the focus, which it may have lost since they were queued; else none.
+ * The replies left to play on their own once the first stops: none unless `next`; else the rest
+ * while the tab still has the focus, which it may have lost since they were queued, and without it
+ * those that asked to play (`asked`), which no other player will take, while the page may still
+ * start one (`shown`): the desktop app's, its window hidden too, or a browser tab that shows.
  */
 export function afterAutoPlay(
   waiting: readonly number[],
   next: boolean,
-  focused: boolean,
+  { focused, shown }: { readonly focused: boolean; readonly shown: boolean },
+  asked: ReadonlySet<number> = new Set(),
 ): readonly number[] {
-  return next && focused ? waiting.slice(1) : [];
+  if (!next) return [];
+  const rest = waiting.slice(1);
+  if (focused) return rest;
+  return shown ? rest.filter((seq) => asked.has(seq)) : [];
 }
 
 /**

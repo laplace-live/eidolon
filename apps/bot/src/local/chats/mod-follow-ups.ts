@@ -17,10 +17,13 @@ import {
 import type { ChatRunner } from "./runner.ts";
 
 /** eidolon.d.ts's ModFollowUp. */
-type ModFollowUp = Pick<FollowUp, "id" | "chat" | "persona" | "at" | "note" | "createdAt">;
+type ModFollowUp = Pick<
+  FollowUp,
+  "id" | "chat" | "persona" | "at" | "note" | "createdAt" | "autoPlay"
+>;
 
-function listed({ id, chat, persona, at, note, createdAt }: FollowUp): ModFollowUp {
-  return { id, chat, persona, at, note, createdAt };
+function listed({ id, chat, persona, at, note, createdAt, autoPlay }: FollowUp): ModFollowUp {
+  return { id, chat, persona, at, note, createdAt, ...(autoPlay ? { autoPlay } : {}) };
 }
 
 /** `chat` when it names a chat the store has, its participants with it. */
@@ -54,6 +57,9 @@ async function schedule(
   if (typeof at !== "number" || !Number.isFinite(at)) {
     throw new TypeError("`at` is when it is due, in ms since the epoch, as Date.now() counts");
   }
+  if (plan.autoPlay !== undefined && typeof plan.autoPlay !== "boolean") {
+    throw new TypeError("`autoPlay` is true or false");
+  }
   const note = followUpNote(plan.note);
   if (note === "" || [...note].length > FOLLOW_UP_NOTE_MAX_CHARS) {
     throw new TypeError(
@@ -69,6 +75,7 @@ async function schedule(
     at: Math.round(at),
     note,
     source,
+    ...(plan.autoPlay === true ? { autoPlay: true as const } : {}),
   });
   if ("id" in planned) return listed(planned);
   switch (planned.refused) {

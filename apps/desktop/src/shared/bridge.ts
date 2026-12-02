@@ -71,7 +71,8 @@ export const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 /**
  * What the menus and the notifications ask of the app's page; apps/web ignores one it doesn't
  * know. `open-chat:<chat>` opens a chat, `open-task:<chat>:<task>` opens a task in its chat,
- * `check-updates` checks for updates (or opens the update dialog), and `call` opens /call.
+ * `check-updates` checks for updates (or opens the update dialog), `call` opens /call, and
+ * `play-voice:<chat>:<seq>` plays her voice message that asked to play as it arrived.
  */
 export type DesktopCommand =
   | "settings"
@@ -79,7 +80,16 @@ export type DesktopCommand =
   | "call"
   | "check-updates"
   | `open-chat:${string}`
-  | `open-task:${string}:${string}`;
+  | `open-task:${string}:${string}`
+  | `play-voice:${string}:${number}`;
+
+/** The command that plays her voice message `seq` of `chat`; throws unless they are an id and a seq. */
+export function playVoiceCommand(chat: string, seq: number): `play-voice:${string}:${number}` {
+  if (!ID_PATTERN.test(chat) || !Number.isSafeInteger(seq) || seq < 1) {
+    throw new Error("playing a voice message takes a chat's id and a seq");
+  }
+  return `play-voice:${chat}:${seq}`;
+}
 
 /** The command that opens `chat`; throws unless it is an id. */
 export function openChatCommand(chat: string): `open-chat:${string}` {

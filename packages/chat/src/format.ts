@@ -127,6 +127,11 @@ export type ChatEvent =
       readonly cutOff?: CutOff;
       /** Only the local app writes it, on her line. */
       readonly source?: MessageSource;
+      /**
+       * On her voice message alone: it plays as it arrives, wherever the app is, as the follow-up
+       * she told asked: a timer's reminder. Only the local app writes it.
+       */
+      readonly autoPlay?: true;
     })
   | (EventBase & {
       /** Recall she was given, at `position` in her view; hidden in the UI. */
