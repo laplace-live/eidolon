@@ -44,7 +44,9 @@ export interface EidolonClientOptions {
   readonly fetch?: FetchLike;
 }
 
-const PASS_THROUGH_EVENTS: readonly EidolonEventName[] = [
+type SharedRTVIEventName = EidolonEventName & `${RTVIEvent}`;
+
+const PASS_THROUGH_EVENTS: readonly SharedRTVIEventName[] = [
   "connected",
   "botStarted",
   "botConnected",
@@ -80,10 +82,14 @@ const PASS_THROUGH_EVENTS: readonly EidolonEventName[] = [
 
 // PipecatClient 1.18+ warns when a deprecated event fires with listeners attached, so attach them
 // to the inner client only while a caller listens for them here.
-const LAZY_DEPRECATED_EVENTS: ReadonlySet<EidolonEventName> = new Set([
+const LAZY_DEPRECATED_EVENTS: ReadonlySet<SharedRTVIEventName> = new Set([
   "userTranscript",
   "remoteAudioLevel",
 ]);
+
+function isLazyDeprecatedEvent(event: EidolonEventName): event is SharedRTVIEventName {
+  return (LAZY_DEPRECATED_EVENTS as ReadonlySet<string>).has(event);
+}
 
 const STARTED_STATES: ReadonlySet<TransportState> = new Set([
   "authenticating",
@@ -808,7 +814,7 @@ export class EidolonClient {
   readonly #client: PipecatClient;
   readonly #fetch: FetchLike | undefined;
   readonly #listeners = new Map<EidolonEventName, Set<(...args: any[]) => void>>();
-  readonly #lazyForwarders = new Map<EidolonEventName, (...args: unknown[]) => void>();
+  readonly #lazyForwarders = new Map<SharedRTVIEventName, (...args: unknown[]) => void>();
   readonly #sentRunImmediately = new Map<string, boolean>();
   #pendingQueuedSends = 0;
   #connectEpoch = 0;
@@ -1239,7 +1245,7 @@ export class EidolonClient {
     const wasEmpty = set.size === 0;
     set.add(handler);
     this.#listeners.set(event, set);
-    if (wasEmpty && LAZY_DEPRECATED_EVENTS.has(event)) {
+    if (wasEmpty && isLazyDeprecatedEvent(event)) {
       const forward = (...args: unknown[]) => {
         this.#emit(event, ...(args as Parameters<EidolonEventHandler<typeof event>>));
       };
@@ -1255,10 +1261,12 @@ export class EidolonClient {
     set.delete(handler);
     if (set.size === 0) {
       this.#listeners.delete(event);
-      const forward = this.#lazyForwarders.get(event);
-      if (forward) {
-        this.#lazyForwarders.delete(event);
-        this.#client.off(event as RTVIEvent, forward);
+      if (isLazyDeprecatedEvent(event)) {
+        const forward = this.#lazyForwarders.get(event);
+        if (forward) {
+          this.#lazyForwarders.delete(event);
+          this.#client.off(event as RTVIEvent, forward);
+        }
       }
     }
   }
