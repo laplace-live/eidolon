@@ -149,7 +149,16 @@ function shown(server: string, items: readonly Listed[]): Record<string, unknown
   return items
     .filter((item) => !isMcpApp(item))
     .map((item) => {
-      const { _meta, icons: _icons, ...rest } = item as Listed & { readonly icons?: unknown };
+      // A server field of the item's own would name another server to read it from.
+      const {
+        _meta,
+        icons: _icons,
+        server: _own,
+        ...rest
+      } = item as Listed & {
+        readonly icons?: unknown;
+        readonly server?: unknown;
+      };
       return { server, ...rest };
     });
 }
@@ -174,7 +183,9 @@ function listTool(listing: Listing, servers: readonly McpResourceServer[]): Assi
     replay: "safe",
     async execute(args, { signal }) {
       const name = argument(args, "server");
-      const cursor = argument(args, "cursor");
+      // Opaque, so passed on as the server gave it: a base64 one may end in a newline.
+      const cursor =
+        typeof args.cursor === "string" && args.cursor.trim() !== "" ? args.cursor : undefined;
       if (name !== undefined) {
         const server = resourceServerOf(servers, args);
         if (server === undefined) return noResources(name, servers);

@@ -289,7 +289,7 @@ read with `read`, at the location its catalog entry gives ([Skills](#skills)).
 | `web_search` | `query` (at most 500 characters), `count` (1 to 10, default 5), `domains` (at most 10 sites) | numbered results, each its title (200 characters), URL and an excerpt (1,000), each on one line; 30 s; no results is no error ([Web search](#web-search)) |
 | `todo` | `items[{ text, status }]` | replaces the whole list, the task's plan; its result's `details` hold it |
 | `mcp__<server>__<tool>` | the server's own schema, `$defs` inlined | the server's answer as one text, images, audio and binary resources named and left out, its middle cut past 20 KB; the entry's `timeout` ([MCP servers](#mcp-servers)) |
-| `list_mcp_resources`, `list_mcp_resource_templates` | `server`, `cursor`, neither required | JSON: with `server`, one page of that server's resources (or templates), each tagged with its server, and its `nextCursor`, which `cursor` takes for the next page; without, every page of every server that offers resources, in name order, and `errors` naming each that failed; MCP Apps, `icons` and `_meta` left out; the middle cut past 20 KB; the entry's `timeout` for each request ([MCP servers](#mcp-servers)) |
+| `list_mcp_resources`, `list_mcp_resource_templates` | `server`, `cursor`, neither required | JSON: with `server`, one page of that server's resources (or templates), each tagged with the server that listed it, over any `server` field of its own, and its `nextCursor`, which `cursor` takes as given for the next page; without, every page of every server that offers resources, in name order, and `errors` naming each that failed; MCP Apps, `icons` and `_meta` left out; the middle cut past 20 KB; the entry's `timeout` for each request ([MCP servers](#mcp-servers)) |
 | `read_mcp_resource` | `server`, `uri` | the resource as one text, as a server's answer is: text kept, a text blob decoded, images, audio and binaries named and left out, each content after its `<uri>:` when there are several, `Resource <uri> is empty.` when there are none; the middle cut past 20 KB; the entry's `timeout` ([MCP servers](#mcp-servers)) |
 | `codemode` | `code`, `timeout` (seconds, default 120, at most 600) | JavaScript run with Node as an async function's body, in a process of its own in the task's folder, with no input and no terminal; `tools.<name>(args)` calls each tool above but the command tools and `todo`, at most 8 at once; the last 2,000 lines or 50 KB of what it printed, then the value it returned as JSON; stopped with everything it started at its timeout, its calls' time included, or once its output passes 16 MB ([Scripts](#scripts)) |
 
@@ -822,9 +822,11 @@ that tool ([Approvals](#approvals)).
   - **What they return** ([The tools](#the-tools)): a list naming a server,
     `{ server, resources, nextCursor? }` (`resourceTemplates` for templates); one naming none,
     `{ resources, errors? }`, `errors` giving each server that failed and why, redacted, with no
-    stderr. The MCP Apps left out are interfaces only a host that renders them can use: a `ui://`
-    URI, or a type with `profile=mcp-app`. A read's contents go through `convertMcpResult`, as a
-    server's tool's answer does. A wrong call is an error result, never a throw:
+    stderr. An item's own `server` field gives way to the tag, and a cursor is passed on untrimmed,
+    as opaque, since a base64 one may end in a newline. The MCP Apps left out are interfaces only a
+    host that renders them can use: a `ui://` URI, or a type with `profile=mcp-app`. A read's
+    contents go through `convertMcpResult`, as a server's tool's answer does. A wrong call is an
+    error result, never a throw:
     `server must be provided`, `uri must be provided`, `MCP server "<name>" has no resources.
     Servers with resources: a, b` and `cursor can only be used when a server is specified`; a
     failed request reads as a server's tool's does, `<server>'s <tool> failed: …`, redacted, with

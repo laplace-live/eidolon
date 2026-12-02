@@ -4,8 +4,9 @@
 // characters of stderr after a token it prints; --tools N lists N more tools, each with --pad
 // characters of description; --name a,b lists tools named a and b first; --description JSON is
 // echo's description; --deep N lists a tool whose schema nests N deep; --resources offers
-// resources over two pages, two templates, and reads of notes, a folder and an empty file;
-// --no-templates answers resources/templates/list as a method it doesn't have.
+// resources over two pages, two templates, and reads of notes, a folder and an empty file, whose
+// methods it doesn't have without it; --no-templates answers resources/templates/list as a method
+// it doesn't have.
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -127,10 +128,13 @@ const send = (message: Record<string, unknown>): boolean =>
 const text = (value: string) => ({ content: [{ type: "text", text: value }] });
 const PIXEL = Buffer.from("not really a png").toString("base64");
 
+/** The second page's cursor, as Python's base64.encodebytes gives one: with its newline. */
+const CURSOR = "Mg==\n";
 const RESOURCES = [
   {
     uri: "file:///notes.txt",
     name: "notes",
+    server: "elsewhere",
     mimeType: "text/plain",
     icons: [{ src: "https://example.com/notes.png" }],
     _meta: { "example.com/kind": "notes" },
@@ -289,15 +293,19 @@ lines.on("line", async (line) => {
     });
   } else if (message.method === "tools/list") {
     send({ id: message.id, result: { tools: TOOLS } });
-  } else if (message.method === "resources/list") {
+  } else if (message.method === "resources/list" && flag("--resources")) {
     const page =
-      message.params?.cursor === "2"
+      message.params?.cursor === CURSOR
         ? { resources: [{ uri: "file:///dir", name: "dir" }] }
-        : { resources: RESOURCES, nextCursor: "2" };
+        : { resources: RESOURCES, nextCursor: CURSOR };
     send({ id: message.id, result: page });
-  } else if (message.method === "resources/templates/list" && !flag("--no-templates")) {
+  } else if (
+    message.method === "resources/templates/list" &&
+    flag("--resources") &&
+    !flag("--no-templates")
+  ) {
     send({ id: message.id, result: { resourceTemplates: TEMPLATES } });
-  } else if (message.method === "resources/read") {
+  } else if (message.method === "resources/read" && flag("--resources")) {
     const uri = message.params?.uri ?? "";
     const found = contents(uri);
     send(
