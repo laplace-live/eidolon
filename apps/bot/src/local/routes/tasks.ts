@@ -1,6 +1,7 @@
 // /api/local/tasks: the app's tasks, which she starts in a chat with start_task, and the answers
 // the owner gives from each one's card. No route starts, steers or deletes a task. Beside them,
-// /api/local/assistant/commands: the commands those answers allowed for good.
+// /api/local/assistant/commands, the commands those answers allowed for good, and
+// /api/local/assistant/trusted-folders, the folders whose own skills they trusted or refused.
 import { resolve } from "node:path";
 import { isTaskId } from "@eidolon/assistant";
 import { isChatId } from "@eidolon/chat";
@@ -29,9 +30,12 @@ export async function answer(work: () => Promise<unknown>): Promise<Response> {
   }
 }
 
-/** The 400 for a path's `:id` that is no task id; ids are only ever looked up. */
-function idRefusal(id: string): Response | null {
-  return isTaskId(id) ? null : localError(400, "bad-request", "That is not a task id");
+/**
+ * The 400 for a path's `:id` that is no UUIDv7, which a task's id and an answer's are, called
+ * `what` in its message; ids are only ever looked up.
+ */
+function idRefusal(id: string, what = "a task id"): Response | null {
+  return isTaskId(id) ? null : localError(400, "bad-request", `That is not ${what}`);
 }
 
 /** settings.yaml's assistant.folders: a list, or one string of comma-separated folders. */
@@ -144,11 +148,24 @@ export function tasksRoutes(tasks: TaskManager): LocalRouteSpec[] {
       route: "DELETE /api/local/assistant/commands/:id",
       handler(_request, { params }) {
         const id = params.id as string;
-        // Its id is a UUIDv7, as a task's is.
-        if (!isTaskId(id)) {
-          return localError(400, "bad-request", "That is not an allowed command's id");
-        }
-        return answer(async () => ({ commands: await tasks.disallowCommand(id) }));
+        return (
+          idRefusal(id, "an allowed command's id") ??
+          answer(async () => ({ commands: await tasks.disallowCommand(id) }))
+        );
+      },
+    },
+    {
+      route: "GET /api/local/assistant/trusted-folders",
+      handler: () => answer(async () => ({ folders: await tasks.trustedFolders() })),
+    },
+    {
+      route: "DELETE /api/local/assistant/trusted-folders/:id",
+      handler(_request, { params }) {
+        const id = params.id as string;
+        return (
+          idRefusal(id, "a trusted folder's id") ??
+          answer(async () => ({ folders: await tasks.forgetTrustedFolder(id) }))
+        );
       },
     },
   ];

@@ -86,6 +86,7 @@ export {
 export {
   builtinSkillsDir,
   cliEntry,
+  codemodeBootstrap,
   expandUser,
   jiebaDir,
   PROJECT_ROOT,

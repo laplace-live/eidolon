@@ -19,9 +19,10 @@ import {
 } from "./bash.ts";
 import { type LogTail, readLogTail, sanitize } from "./output.ts";
 import { pathExists } from "./path.ts";
+import { createLocalPowerShellOperations } from "./powershell.ts";
 import { readLines } from "./read.ts";
 import { ABORTED, errorResult } from "./results.ts";
-import { shellEnv } from "./shell.ts";
+import { type CommandShell, shellEnv } from "./shell.ts";
 import {
   DEFAULT_MAX_LINES,
   formatSize,
@@ -59,6 +60,8 @@ export type BashEnd =
 interface BashRun {
   readonly id: number;
   readonly command: string;
+  /** Absent for bash's. */
+  readonly shell?: "powershell";
   /** ms since the epoch. */
   readonly startedAt: number;
   readonly timeoutMs: number;
@@ -80,7 +83,10 @@ export interface BackgroundCommand {
   readonly endsAt: number;
 }
 
-/** A bash call's result's details, for the UI and the transcript; the worker never sees them. */
+/**
+ * A bash or powershell call's result's details, for the UI and the transcript; the worker never
+ * sees them.
+ */
 export interface BashDetails {
   readonly id: number;
   /** The command still ran when its call returned. */
@@ -94,8 +100,8 @@ export interface BashDetails {
 export interface BashJobsOptions {
   /** The commands in the background, each time that list changes. */
   readonly onChange?: (background: readonly BackgroundCommand[]) => void;
-  /** How commands run: the local shell, unless a test stands in for it. */
-  readonly operations?: BashOperations;
+  /** How commands run in each shell: the local one, unless a test stands in for it. */
+  readonly operations?: Partial<Readonly<Record<CommandShell, BashOperations>>>;
   /** A folder of Eidolon's own commands, first on each command's PATH. */
   readonly bin?: string;
   /** Set for each command besides the cut environment. */
@@ -107,6 +113,8 @@ export interface BashJobsOptions {
 }
 
 export interface BashRunOptions {
+  /** The shell it runs in: its tool's. */
+  readonly shell: CommandShell;
   /** The task's folder, where the command starts, and the folders its PATH leaves out. */
   readonly guard: PathGuard;
   /** From its start, time in the background included. */
@@ -177,6 +185,7 @@ function isRun(value: unknown): value is BashRun {
     isWhole(value.id) &&
     value.id > 0 &&
     typeof value.command === "string" &&
+    (value.shell === undefined || value.shell === "powershell") &&
     isTime(value.startedAt) &&
     isTime(value.timeoutMs) &&
     typeof value.background === "boolean" &&
@@ -219,7 +228,13 @@ function listed(ids: readonly number[]): string {
   return ids.length < 2 ? ids.join("") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`;
 }
 
-/** How the rest of a command's output is read: from bash's result, or from bash_output's own. */
+/** Command `run` by its id, as a sentence starts with it, or within one: PowerShell's by its shell. */
+function named(run: BashRun, within = false): string {
+  if (run.shell === "powershell") return `PowerShell command ${run.id}`;
+  return `${within ? "command" : "Command"} ${run.id}`;
+}
+
+/** How the rest of a command's output is read: from its call's result, or bash_output's own. */
 interface Rest {
   /** After a cut tail. */
   readonly lines: string;
@@ -285,7 +300,7 @@ export class BashJobs implements TaskBackground {
   readonly #runs: BashRun[];
   readonly #jobs = new Map<number, Job>();
   readonly #onChange: BashJobsOptions["onChange"];
-  readonly #operations: BashOperations;
+  readonly #operations: Readonly<Record<CommandShell, BashOperations>>;
   readonly #bin: string | undefined;
   readonly #variables: Readonly<Record<string, string>>;
   readonly #yieldMs: number;
@@ -301,7 +316,10 @@ export class BashJobs implements TaskBackground {
     this.#runs = runs;
     this.#lastId = lastId;
     this.#onChange = options.onChange;
-    this.#operations = options.operations ?? createLocalBashOperations();
+    this.#operations = {
+      bash: options.operations?.bash ?? createLocalBashOperations(),
+      powershell: options.operations?.powershell ?? createLocalPowerShellOperations(),
+    };
     this.#bin = options.bin;
     this.#variables = options.variables ?? {};
     this.#yieldMs = options.yieldMs ?? YIELD_MS;
@@ -343,13 +361,20 @@ export class BashJobs implements TaskBackground {
    * yield, or a steering line came, that it moved to the background.
    */
   async run(command: string, options: BashRunOptions): Promise<TaskToolResult> {
-    const { guard, timeoutMs, wait, signal, steered } = options;
+    const { shell, guard, timeoutMs, wait, signal, steered } = options;
     if (this.#closed) return errorResult(CLOSED);
     if (signal.aborted) return errorResult(ABORTED);
     const id = ++this.#lastId;
     const log = this.#logPath(id);
     const writer = new LogWriter(await open(log, "w", 0o600));
-    const run: BashRun = { id, command, startedAt: Date.now(), timeoutMs, background: false };
+    const run: BashRun = {
+      id,
+      command,
+      ...(shell === "powershell" ? { shell } : {}),
+      startedAt: Date.now(),
+      timeoutMs,
+      background: false,
+    };
     this.#runs.push(run);
     const path = [this.#bin, process.env.PATH].filter((entry) => entry !== undefined);
     // The bin folder passes PATH's filter like any other, so one the task could write is dropped.
@@ -393,7 +418,7 @@ export class BashJobs implements TaskBackground {
       job.bytes += kept.length;
       writer.write(kept);
     };
-    void this.#operations
+    void this.#operations[shell]
       .exec(command, guard.folder, { onData, signal: stop.signal, env })
       .then(
         ({ exitCode }) => ({ exitCode }),
@@ -442,7 +467,7 @@ export class BashJobs implements TaskBackground {
     const ids = this.#backgroundIds();
     if (ids.length >= MAX_BACKGROUND) {
       job.why =
-        `Command ${id} was stopped rather than moved to the background, where ${ids.length} ` +
+        `${named(run)} was stopped rather than moved to the background, where ${ids.length} ` +
         `commands already run (ids ${listed(ids)}). Stop one with ${BASH_KILL}, or wait for one ` +
         "to end, before you run it again.";
       stop.abort("background-full" satisfies BashEnd);
@@ -543,8 +568,8 @@ export class BashJobs implements TaskBackground {
     const shown = shownOutput(await readLogTail(job.log, PEEK), restFrom(id));
     const opening =
       why === "yield"
-        ? `Command ${id} is still running after ${seconds(this.#yieldMs)}, so it moved to the background.`
-        : `Command ${id} is still running, and a message came in, so it moved to the background.`;
+        ? `${named(job.run)} is still running after ${seconds(this.#yieldMs)}, so it moved to the background.`
+        : `${named(job.run)} is still running, and a message came in, so it moved to the background.`;
     const sofar =
       shown === "" ? " It has printed nothing so far." : ` Its output so far:\n\n${shown}`;
     return {
@@ -673,34 +698,34 @@ export class BashJobs implements TaskBackground {
 
   /** Where command `run` stands, in a sentence. */
   #state(run: BashRun): string {
-    const { id } = run;
+    const name = named(run);
     const took = run.endedAt === undefined ? "" : ` after ${seconds(run.endedAt - run.startedAt)}`;
     switch (run.end) {
       case undefined:
         return (
-          `Command ${id} is running${run.background ? " in the background" : ""}, for ` +
+          `${name} is running${run.background ? " in the background" : ""}, for ` +
           `${seconds(Date.now() - run.startedAt)} so far; it is killed at ${seconds(run.timeoutMs)}.`
         );
       case "exit":
         return run.exitCode === undefined
-          ? `Command ${id} ended without an exit code${took}.`
-          : `Command ${id} ended with code ${run.exitCode}${took}.`;
+          ? `${name} ended without an exit code${took}.`
+          : `${name} ended with code ${run.exitCode}${took}.`;
       case "failed":
-        return `Command ${id} couldn't start.`;
+        return `${name} couldn't start.`;
       case "timeout":
-        return `Command ${id} was killed at its timeout of ${seconds(run.timeoutMs)}.`;
+        return `${name} was killed at its timeout of ${seconds(run.timeoutMs)}.`;
       case "output-limit":
-        return `Command ${id} was killed when its output passed ${size(this.#outputCap)}.`;
+        return `${name} was killed when its output passed ${size(this.#outputCap)}.`;
       case "background-full":
-        return `Command ${id} was stopped: ${MAX_BACKGROUND} commands already ran in the background.`;
+        return `${name} was stopped: ${MAX_BACKGROUND} commands already ran in the background.`;
       case "killed":
-        return `Command ${id} was stopped with ${BASH_KILL}${took}.`;
+        return `${name} was stopped with ${BASH_KILL}${took}.`;
       case "stopped":
-        return `Command ${id} was stopped when its task stopped.`;
+        return `${name} was stopped when its task stopped.`;
       case "shutdown":
-        return `Command ${id} was stopped when Eidolon stopped.`;
+        return `${name} was stopped when Eidolon stopped.`;
       case "lost":
-        return `Eidolon lost track of command ${id} when it stopped without warning; it may still be running.`;
+        return `Eidolon lost track of ${named(run, true)} when it stopped without warning; it may still be running.`;
     }
   }
 
@@ -709,9 +734,9 @@ export class BashJobs implements TaskBackground {
     const { id } = run;
     switch (run.end) {
       case "shutdown":
-        return `[Command ${id} was stopped when Eidolon stopped; run it again if it's still needed.]`;
+        return `[${named(run)} was stopped when Eidolon stopped; run it again if it's still needed.]`;
       case "lost":
-        return `[Eidolon lost track of command ${id} when it stopped without warning; it may still be running and holding its ports.]`;
+        return `[Eidolon lost track of ${named(run, true)} when it stopped without warning; it may still be running and holding its ports.]`;
       default:
         return `[${this.#state(run)} ${BASH_OUTPUT} with id ${id} shows its output.]`;
     }

@@ -46,6 +46,7 @@ import {
   shownSections,
 } from "./sections";
 import { SkillsCard } from "./skills-card";
+import { TrustedFoldersCard } from "./trusted-folders-card";
 import { YtDlpBadge, YtDlpProblem } from "./yt-dlp-state";
 
 const ICONS: Readonly<Record<SectionId, ReactNode>> = {
@@ -164,7 +165,12 @@ function Section({ section }: { readonly section: SectionId }) {
               <McpServersCard />
             </>
           )}
-          {section === "skills" && <SkillsCard />}
+          {section === "skills" && (
+            <>
+              <SkillsCard />
+              <TrustedFoldersCard />
+            </>
+          )}
           {section === "mods" && <ModsCard />}
           {section === "desktop" && <DesktopCard />}
           {section === "permissions" && <PermissionsSection />}

@@ -188,6 +188,8 @@ describe("the task routes", () => {
       ["DELETE", `/api/local/tasks/${id}`, undefined],
       ["GET", "/api/local/assistant/commands", undefined],
       ["DELETE", `/api/local/assistant/commands/${newId()}`, undefined],
+      ["GET", "/api/local/assistant/trusted-folders", undefined],
+      ["DELETE", `/api/local/assistant/trusted-folders/${newId()}`, undefined],
       ["GET", "/api/local/mcp", undefined],
       ["PUT", "/api/local/mcp/servers/fake", '{"enabled":false}'],
     ] as const) {

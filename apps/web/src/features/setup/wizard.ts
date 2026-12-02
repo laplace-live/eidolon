@@ -242,6 +242,7 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set([
   "store",
   "subspace",
   "tasks",
+  "trusted-folders",
   "typing",
   "ui",
   "usage",

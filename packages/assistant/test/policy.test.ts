@@ -247,6 +247,80 @@ describe("FolderPolicy", () => {
     }
   });
 
+  test("a loaded skill's folder reads in the data home and the app, but for its dot-entries, and never writes", async () => {
+    const { home, options } = layout();
+    const { dataHome, appRoot } = options;
+    const owned = join(dataHome, "skills", "house-style");
+    const builtin = join(appRoot, "skills", "update");
+    const unloaded = join(dataHome, "skills", "other");
+    const key = join(home, ".ssh", "id_ed25519");
+    for (const path of [
+      join(owned, "SKILL.md"),
+      join(owned, "references", "colors.md"),
+      join(owned, ".env"),
+      join(owned, ".git", "config"),
+      join(builtin, "SKILL.md"),
+      join(unloaded, "SKILL.md"),
+      join(dataHome, "credentials.json"),
+      key,
+    ]) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, "");
+    }
+    symlinkSync(key, join(owned, "references", "key"));
+    // As skillGrants gives them: each skill's realpath.
+    const policy = new FolderPolicy({ ...options, skills: [onDisk(owned), onDisk(builtin)] });
+    for (const path of [
+      join(owned, "SKILL.md"),
+      join(owned, "references", "colors.md"),
+      join(builtin, "SKILL.md"),
+    ]) {
+      expect(await policy.resolve(path, "read")).toBe(onDisk(path));
+    }
+    for (const path of [
+      join(owned, ".env"),
+      join(owned, ".git", "config"),
+      join(owned, "references", "key"),
+      join(dataHome, "credentials.json"),
+      join(unloaded, "SKILL.md"),
+    ]) {
+      await expect(policy.resolve(path, "read")).rejects.toMatchObject({ why: "denied" });
+    }
+    await expect(policy.resolve(join(owned, "SKILL.md"), "write")).rejects.toMatchObject({
+      why: "denied",
+      access: "write",
+    });
+  });
+
+  test("a skill folder a command replaced with a link mid-run grants nothing where it leads", async () => {
+    const { home, folder, options } = layout();
+    const skill = join(folder, ".agents", "skills", "planted");
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(skill, "SKILL.md"), "");
+    mkdirSync(join(home, ".ssh"), { recursive: true });
+    writeFileSync(join(home, ".ssh", "id_ed25519"), "");
+    const policy = new FolderPolicy({ ...options, skills: [onDisk(skill)] });
+    rmSync(skill, { recursive: true });
+    symlinkSync(join(home, ".ssh"), skill);
+    await expect(policy.resolve(join(skill, "id_ed25519"), "read")).rejects.toMatchObject({
+      why: "denied",
+    });
+  });
+
+  test("a skill folder that holds a denied place grants nothing, as one linked back to a task folder of ~/.config would", async () => {
+    const { home, options } = layout();
+    const folder = join(home, ".config");
+    mkdirSync(join(folder, "gh"), { recursive: true });
+    writeFileSync(join(folder, "gh", "hosts.yml"), "");
+    writeFileSync(join(folder, "SKILL.md"), "");
+    // What the scan gives for a .agents/skills/x linking back to the folder: the folder itself.
+    const policy = new FolderPolicy({ ...options, folder, skills: [onDisk(folder)] });
+    await expect(policy.resolve("gh/hosts.yml", "read")).rejects.toMatchObject({
+      why: "denied",
+    });
+    expect(await policy.resolve("SKILL.md", "read")).toBe(onDisk(join(folder, "SKILL.md")));
+  });
+
   test("nothing in a .git folder may be written, where git would run what it says", async () => {
     const { folder, options } = layout();
     mkdirSync(join(folder, ".git", "hooks"), { recursive: true });

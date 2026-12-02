@@ -14,7 +14,8 @@ section on Home or CSS beyond the colors is a mod's: the ui-mod skill.
 
 ## What you need
 
-- **The `bash` tool.** Without it, stop and report that this needs commands.
+- **A command tool, `bash` or `powershell`.** Without one, stop and report that this needs
+  commands.
 - **`eidolon`**, on your commands' PATH: Eidolon's own command line, run as the owner. Each
   command you run waits for the owner's OK on the task's card, so plan the whole change first and
   make it with one `eidolon theme set`, one `eidolon layout set`, or one of each.

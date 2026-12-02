@@ -68,7 +68,9 @@ refuses every other page.
 `bin/eidolon.mjs`, starts its bundles on the Node running it, with `EIDOLON_NO_DOTENV=1` and
 `EIDOLON_APP_ROOT` set to the package; on a Node older than 24 it says so and exits.
 `dist/app.js` and `dist/server.js` are the supervisor and the server, which serves `web/` in place
-of `apps/web/dist`, and jobs run `dist/cli.js` in place of `apps/cli/src/main.ts`.
+of `apps/web/dist`, jobs run `dist/cli.js` in place of `apps/cli/src/main.ts`, and a task's scripts
+`dist/codemode.js` in place of `packages/assistant/src/codemode/bootstrap.ts`
+([assistant.md](assistant.md#scripts)).
 `eidolon <command>` runs an offline command the same way.
 
 The launcher exits as its child does. A terminal's Ctrl-C reaches the child directly, and SIGTERM
@@ -84,8 +86,9 @@ own stop; Windows ends them all some seconds after the window closes. A process 
 without `detached` sits in its parent's job object, which ends it when the parent ends, however
 it ends: killing the launcher takes the supervisor and the server with it, without their stop.
 The launcher refuses to start without the Visual C++ runtime that Zvec and onnxruntime-node
-load (`VC_RUNTIME_DLLS`), and points to its installer. Assistant tasks' commands on Windows need
-Git Bash (from Git for Windows) or Cygwin's / MSYS2's bash on `PATH`.
+load (`VC_RUNTIME_DLLS`), and points to its installer. Assistant tasks' commands on Windows run in
+PowerShell, and in bash too where Git Bash (from Git for Windows) is installed or Cygwin's /
+MSYS2's bash is on `PATH`.
 
 The first `npx @laplace.live/eidolon` run downloads the bundle plus Zvec and ONNX Runtime for the
 platform. On Linux x64, npm 11 runs `onnxruntime-node`'s install script, which tries to fetch
@@ -251,7 +254,7 @@ server log's line that holds what went wrong, and the app shows it beside the de
 | Usage | `GET usage?from=&to=&persona=` | The usage ledger's spend summed by day, persona, provider, task and model, every persona and provider it knows, and whether it records at all ([providers.md](providers.md#usage-and-cost)) |
 | Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `POST chats/:id/typing`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
 | Tasks | `GET tasks?chat=`, `GET tasks/:id`, `GET tasks/:id/events?after=`, `POST tasks/:id/approve`, `POST tasks/:id/continue`, `DELETE tasks/:id` | The app's tasks, which she starts in a chat with `start_task`, and the answers and Stop of each one's card; no route starts, steers or deletes a task ([assistant.md](assistant.md#the-routes)) |
-| Commands and MCP | `GET assistant/commands`, `DELETE assistant/commands/:id`, `GET mcp`, `PUT mcp/servers/:name` | The commands tasks run without asking, and taking one back; the MCP servers `mcp.json` gives tasks, never an `env` value or a secret, and turning one on or off or taking back a tool's Always, which only a card adds ([assistant.md](assistant.md#the-routes)) |
+| Commands, trust and MCP | `GET assistant/commands`, `DELETE assistant/commands/:id`, `GET assistant/trusted-folders`, `DELETE assistant/trusted-folders/:id`, `GET mcp`, `PUT mcp/servers/:name` | The commands tasks run without asking, and taking one back; the owner's answers on whether tasks load a folder's own skills, and forgetting one; the MCP servers `mcp.json` gives tasks, never an `env` value or a secret, and turning one on or off or taking back a tool's Always, which only a card adds ([assistant.md](assistant.md#the-routes)) |
 | Look | `GET ui`, `GET ui/live`, `GET ui/mods/:name/main.js`, `PUT ui/mods/:name`, `PUT ui/mods/:name/error` | `{theme, themeProblem, layout, layoutProblem, mods, modsProblem}`: `ui/theme.json` and `ui/layout.json` as each last checked out, every mod with how this computer runs its server.js, and why a file doesn't check out now; `live` streams it as NDJSON at once and at each change; a mod's main.js, turning one on or off, and what a page found wrong with one ([The look](#the-look), [Mods](#mods)) |
 | Mods | `GET mods/live`, `GET`, `PUT mods/:name/store`, `POST mods/:name/actions/:action` | Each mod's store, a line each and then each change; reading and setting one (`{value}`, at most 1 MiB of JSON); running an action its server.js registered (`{input}` → `{value}`). Outside `ui`, so under Subspace these are the active server's ([Her side: server.js](#her-side-serverjs)) |
 
@@ -307,12 +310,13 @@ whether or not she is the active persona ([chat.md](chat.md#calls)).
 | `missing-key` | 409 | Starting a chat, or sending in one, while her mind's provider takes a key and has none |
 | `chat-in-call` | 409 | Sending a message or a voice message, deleting the chat, or calling into it while it is in a call |
 | `assistant-off` | 409 | Answering a task's card while Assistant Mode is off; Stop and a Deny at its start still work |
-| `assistant-not-ready` | 409 | Allowing a start, answering a path, a site, a command or an MCP call, or Continue while the assistant role lacks an account, a model or a key, or an assistant folder is or holds the home folder; the message is status' `assistant.problem` |
+| `assistant-not-ready` | 409 | Allowing a start, answering a path, a site, a command, a script, an MCP call or a trust question, or Continue while the assistant role lacks an account, a model or a key, or an assistant folder is or holds the home folder; the message is status' `assistant.problem` |
 | `unknown-task` | 404 | No app task has that id, a `laplace-task` task's included |
 | `task-locked` | 409 | Another process, such as `laplace-task`, holds the task |
 | `nothing-pending` | 409 | Approving a task that waits for no answer, runs, or asks something other than the question the answer names |
 | `not-paused` | 409 | Continuing a task that isn't paused or interrupted |
 | `pending` | 409 | Continuing a task that waits for an answer |
+| `unknown-trusted-folder` | 404 | Forgetting a folder's answer that is no longer saved |
 | `range-not-satisfiable` | 416 | A task's events asked for from past the transcript's end |
 | `unknown-mcp-server` | 404 | Changing a server `mcp.json` doesn't hold; the message never names what was sent |
 | `invalid-mcp-config` | 409 | Changing `mcp.json` from Settings, or answering Always on an MCP call's card, while it doesn't parse |
@@ -1047,16 +1051,35 @@ tools.
     `visibleCommand`, `labels.ts`), its size above it ("312 characters · 15 lines") and, while
     more of it is below what the box shows, a fade and a line saying so, since an overlay scrollbar
     shows only once the box is scrolled (`CommandText`, `parts.tsx`, as on the bar and in
-    Allowed Commands); the folder it runs in; that a command runs as the owner with
+    Allowed Commands); the shell and the folder it runs in ("It runs in PowerShell in this
+    folder:", `bash` when the question names no shell); that a command runs as the owner with
     no sandbox; **Stops at** the time its timeout would stop it, counted from now; and what each
     answer grants. **Deny**, **Always in This Folder** and **Run Once**. When the owner allowed it
     for good but the task has read outside content (`granted`), the card says why it asks again;
+  - for a script, **Let it run this script?**: the start of its code in the same box, its hidden
+    characters spelled out, with the whole code's size above it ("85 characters · 2 lines") and,
+    when that start is cut, "…" and **Show All**, which reads the whole code from the task's
+    transcript (**Show Less** puts the start back); "It runs with Node in this folder:" and the
+    folder; that scripts run as the owner with no sandbox; **Stops at**; under `mods`, that it
+    could change the app's mods, so it asks whatever the chat's level; and that its calls to the
+    task's own tools get the same checks as its other calls, any that would ask the owner failing
+    inside the script. **Deny** and **Run Once** alone: a script is a one-off, so nothing allows
+    one for good;
   - for an MCP call, **Let it run <tool> on <server>?**: the server's hint, as the server's own
     claim; every argument, shortest first, with its size ("3,000 characters · 40 lines") and its
     head in a box, a cut head marked "…", and **Show All**, which reads the call from the task's
     transcript and shows each argument whole, escaped all the same; what each answer does, and,
     under No Web or once the task has read outside content, that tools always allowed ask again.
-    **Deny**, **Always Allow This Tool** and **Run Once**;
+    **Deny**, **Always Allow This Tool** and **Run Once**. A read of a server's resources asks the
+    same, as **Let it run read_mcp_resource on <server>?**, with no hint and its `server` and `uri`
+    as the arguments ([assistant.md](assistant.md#mcp-servers)). Show All, a script's too, closes
+    for each new question and reads the transcript anew (`questionKey`, `cards.tsx`): some providers
+    reuse call ids, and a card can go from one question to the next without unmounting;
+  - for its folder's own skills, as a run starts, **This folder has 2 skills of its own. Trust
+    them?** ("…1 skill… Trust it?" for one): the folder as it lies on disk; a warning line that its
+    `.agents/skills` holds them and that a skill can have a task run commands or send data off this
+    computer; and what each answer does. **Don't Trust** and **Trust** alone: the route's `once`,
+    this task alone, is the API's ([assistant.md](assistant.md#trusted-folders));
   - when Approve for Me's review sent the question to the owner (`review`), a line naming why,
     such as "Approve for Me asks you: this could send data off this computer." (`REVIEW_TEXT`,
     `features/tasks/labels.ts`), above the question's details;
@@ -1077,9 +1100,16 @@ tools.
   - **Show Steps**, the transcript, followed live while it runs and read once otherwise: the
     worker's words in Markdown-light, a row per tool call whose result folds out, errors marked,
     the lines it was told (hers with their prefix) and the runtime's notices (a command's end, with
-    a terminal icon), pauses, compaction as a divider, and its end. A `bash` row's head starts
-    with the command's `#id`, as `bash_output` and `bash_kill` name it; an MCP row reads
-    `server · tool`, and a `skill` row `name · path`.
+    a terminal icon), pauses, compaction as a divider, and its end. A `bash` or `powershell`
+    row's head starts with the command's `#id`, as `bash_output` and `bash_kill` name it; an MCP
+    row reads `server · tool`, and a `read_mcp_resource` row's head is `server · uri`. A
+    `codemode` row's head is the start of its code, and it opens
+    before its result is in too: **Show Code**, closed at first, holds the whole code, its hidden
+    characters spelled out; once the result is stored, "It called these tools:" lists the
+    script's calls in the order made (`transcript.ts` reads them from the result's `details`), each
+    with its label, ✓ or ✗ and its time in the reader's language's units (`Intl`), the first 50
+    and then "and N more"; then the output. A script's calls show only once its result is stored,
+    with nothing live while it runs.
     Only the newest running task's card, and a card whose steps are open, follows
     `GET tasks/:id/events`: a follow holds one of the browser's six connections to the app while
     its task runs;
@@ -1116,8 +1146,11 @@ tools.
   waits on the owner: awaiting approval, paused or interrupted. It says what the oldest one waits
   for ("Waiting for your OK to work in ~/Git/x"; for a path, what an Allow grants: "Waiting for
   your OK to read everything in ~/Documents", "read and write" for a write, or the path alone;
-  "Waiting for your OK to run a command in ~/Git/x", with the command in the card's box, shorter;
-  "Waiting for your OK to run <tool> on <server>", with each argument's name and size) and how
+  "Waiting for your OK to run a bash command in ~/Git/x", PowerShell for a PowerShell one, with
+  the command in the card's box, shorter; "Waiting for your OK to run a script in ~/Git/x", with
+  the code's size and its start in that box;
+  "Waiting for your OK to run <tool> on <server>", with each argument's name and size; "Waiting
+  for you to trust or refuse the skills in ~/Git/x", the folder as it lies on disk) and how
   many more wait, with the card's buttons, which share the card's model, web access and
   spend-pause field, and **Show Task**, which scrolls to the card. Above its buttons it lists her
   queued lines as the card does, since its Allow or Continue lets the task read them too. During a
@@ -1164,15 +1197,17 @@ tools.
     "Same as Assistant Tasks (…)" until set, and for a kind that falls back, why
     (`features/settings/assistant.tsx`);
   - **Allowed Commands**: each command allowed for good, escaped in its box with its size, with its
-    folder and **Remove** (`commands-card.tsx`); the help says what sets the grants aside: a page
-    fetched, a web search or an MCP call, never what a command downloads;
+    shell beside its folder (`bash · /Users/<you>/Git/x`, an entry from before PowerShell reading
+    as bash; each in an element of its own, which the smoke matches whole) and **Remove**
+    (`commands-card.tsx`); the help says each runs only in its folder and its shell, and what sets
+    the grants aside: a page fetched, a web search or an MCP call, never what a command downloads;
   - **MCP Servers**: "Only Add Programs You Trust", which says too that every task reads a
     server's tool descriptions and that, unlike a web page, they don't make a grant ask again;
     each server with its description and command line as `mcp.json` writes it, an **Enabled**
     switch, its **Always Allowed** tools as chips whose × takes one back ("Stop Always Allowing
-    <tool>"), each `${NAME}` it needs that isn't set, and its problem; a switch or a chip is
-    refused while `mcp.json` doesn't parse or is a link; a file that doesn't parse says no server
-    starts until it is fixed; with none, where
+    <tool>"), a read's Always as `read_mcp_resource`, each `${NAME}` it needs that isn't set, and
+    its problem; a switch or a chip is refused while `mcp.json` doesn't parse or is a link; a file
+    that doesn't parse says no server starts until it is fixed; with none, where
     `mcp.json` goes and an example with `npx` and `docker run -i --rm --init` (`mcp-card.tsx`).
     The list is read again on focus, since the file is edited by hand.
 - **Settings → Skills** (`skills-card.tsx`) lists the owner's skills from the data home's folder
@@ -1187,7 +1222,13 @@ tools.
   focused tab does, and **Add Skill** writes a new one into the data home's folder from its name,
   description and instructions, checked as the server checks them (`new-skill-dialog.tsx`). A
   switch's or a new skill's answer replaces the list only after any read still under way is
-  cancelled, so an older read can't put the old switches back.
+  cancelled, so an older read can't put the old switches back. Its description says a task finds
+  its own folder's `.agents/skills` once the owner trusts that folder on its card.
+  - **Folder Trust**, below it (`trusted-folders-card.tsx`), lists the answers to tasks' trust
+    questions, newest first ([assistant.md](assistant.md#trusted-folders)): each folder as it lay
+    on disk, **Trusted** or **Not Trusted**, and **Forget**, after which the next task there
+    follows the closest answer saved above it, or asks when there's none. It is read again on
+    focus, since a card in another tab saves one.
 - **Spend:** a task's requests are recorded with `source: "task"` and the task's id.
 
 ## Jobs
@@ -1314,9 +1355,14 @@ from `STATUS_LABELS` in `features/tasks/labels.ts`, and its plan's **Plan** carr
 `task plan`, apart from the jobs' Plan command. A task's kind is 类型 (**Kind**, its labels with the
 context `task kind`), **Run Once** 运行一次, **Always in This Folder** 在这个文件夹里始终允许,
 **Always Allow This Tool** 始终允许这个工具, **In the Background** 后台运行中, and "Stops at
-{time}" reads "{time} 自动停止". The task card's copy of the bot's `STEER_PREFIX`
-(`features/tasks/state.ts`) is typed by the bot's constant, so changing one fails typecheck until
-the other follows.
+{time}" reads "{time} 自动停止". A script is 脚本 (一段脚本 on the bar, 这段脚本 on the card), and
+its steps' **Show Code** is 显示代码 and **Hide Code** 隐藏代码. A trust question's **Trust** is 信任
+and **Don't Trust** 不信任; Settings' **Folder Trust** is 文件夹信任, its badges **Trusted** 已信任
+and **Not Trusted** 不信任, and its **Forget** the memory panel's 忘记. A command's shell keeps its
+own name in every language, `bash` or `PowerShell` (`shellName`, `features/tasks/labels.ts`),
+placed into the card's, the bar's and Allowed Commands' text. The task card's copy of the bot's
+`STEER_PREFIX` (`features/tasks/state.ts`) is typed by the bot's constant, so changing one fails
+typecheck until the other follows.
 
 Her looks have words of their own, kept apart from her picture and her AI models: **Appearance** is
 形象, its card **How She Looks** 她的形象, and a model's kind **2D Model · PSD2Live** 2D 模型 ·
@@ -1473,20 +1519,32 @@ walks the app in Chrome: `EIDOLON_CHROME` if it names a browser, else Google Chr
     Tasks list showing it done;
   - Models by Kind's Coding Task Model set to a second model at that server; a coding task she
     starts, her `start_task` schema requiring `profile`, whose card shows **Coding** and runs it on
-    that model; its worker loading the owner's skill, written into the temporary home, from its
-    prompt's catalog; then commands, each appending to a file in the task's folder: the first's
+    that model; its folder holding a skill of its own, which the card asks to trust once the
+    start's **Allow Once** runs it, answered **Trust**; its worker's prompt listing that skill and
+    the owner's, written into the temporary home, each with its location, and the worker reading
+    the owner's `SKILL.md` there with `read`, though the data home is denied to any other read;
+    then commands, each appending to a file in the task's folder: the first's
     card (the command in its box, padded with comment lines past what the box shows, with its size
     and, on the card and the bar, the line saying more is below, gone once the card's box is
     scrolled to its end; the folder, **Stops at**, **Deny**, **Always in This Folder** and **Run
-    Once**, the waiting bar naming the folder, and her answer meanwhile after a block saying it
-    asks to run a command) answered **Run Once**; the same command asking again,
-    answered **Deny**, which `task.json` keeps; the next answered **Always in This Folder**, which
-    `GET assistant/commands` lists, and run again unasked; online, a fetch of example.com allowed
-    once, after which that command asks again with `granted` and the card says why; and a
-    `sleep 20` that moves to the background, listed under **In the Background** and in her block
-    while it runs, whose end's notice wakes the worker, who reads it with `bash_output`. **Show
-    Steps** lists the skill, the commands and the notice; Settings' **Allowed Commands** lists the
-    one allowed for good, whose **Remove** empties `allowed-commands.json`;
+    Once**, the waiting bar naming bash and the folder, and her answer meanwhile after a block
+    saying it asks to run a command) answered **Run Once**; a `codemode` script, which the worker
+    was offered, listing the folder and reading what that command wrote through `tools.ls` and
+    `tools.read`: the task pausing on it with its code as the question's head and a 120 s timeout,
+    the card asking **Let it run this script?** with **Deny** and **Run Once** alone, the waiting
+    bar naming the folder, answered **Run Once**, and the worker reading back what it returned;
+    the same command asking again, answered **Deny**, which `task.json` keeps; the next answered
+    **Always in This Folder**, which `GET assistant/commands` lists with `shell: "bash"`, and run
+    again unasked; online, a fetch of example.com allowed once, after which that command asks again
+    with `granted` and the card says why; and a `sleep 20` that moves to the background, listed
+    under **In the Background** and in her block while it runs, whose end's notice wakes the
+    worker, who reads it with `bash_output`. **Show Steps** lists the read, the commands, the
+    script, whose row lists its `ls` and `read` calls under **Show Code**, and the notice; Settings'
+    **Allowed Commands** lists the one allowed for good, `bash` and its folder each in an element
+    of its own, whose **Remove** empties `allowed-commands.json`; Settings' **Skills**
+    lists the data home's and the shared skill, and switches the shared one off in `skills.json`;
+    and its **Folder Trust** lists the task's folder as **Trusted**, whose **Forget** empties
+    `trusted-folders.json`, still 0600;
   - an `mcp.json` naming `packages/assistant/test/fixtures/mcp-server.ts`, run on the smoke's
     Node with `echo` its one tool: a task whose worker calls it twice, its card naming the tool, the
     server, the server's read-only hint and the argument with its size, answered **Run Once**, then

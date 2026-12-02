@@ -1,6 +1,6 @@
 // A task's MCP servers through the manager, on a scripted mind and the fake stdio server, with no
-// network: each call's card and its answers, when Always applies, what mcp.json's switches do to a
-// running task, and that every way a task ends kills its servers.
+// network: each call's card and its answers, when Always applies, a server's resources, what
+// mcp.json's switches do to a running task, and that every way a task ends kills its servers.
 import "../../../../packages/config/test/isolated-guard.ts";
 import {
   existsSync,
@@ -338,6 +338,26 @@ function echoAsked(id: string, text: string): TaskPending {
 
 const echo = (id: string, text: string) => call(id, ECHO, { text });
 
+const READ = "read_mcp_resource";
+const NOTES = "file:///notes.txt";
+
+/** The card's question for reading the fake's notes in call `id`. */
+function notesAsked(id: string): TaskPending {
+  return {
+    kind: "mcp",
+    server: "fake",
+    tool: READ,
+    call: id,
+    key: mcpCallKey(READ, { server: "fake", uri: NOTES }),
+    args: [
+      { name: "server", head: "fake", chars: 4, lines: 1 },
+      { name: "uri", head: NOTES, chars: NOTES.length, lines: 1 },
+    ],
+  };
+}
+
+const readNotes = (id: string) => call(id, READ, { server: "fake", uri: NOTES });
+
 describe("a call's card", () => {
   test("waits before the call reaches the server, naming the server, the tool, every argument with its size, and the server's hint", async () => {
     writeMcp({ fake: fake([], { tools: ["echo", "nested"] }) });
@@ -364,7 +384,7 @@ describe("a call's card", () => {
     });
     expect(started(id)).toEqual([]);
     const offered = minds.for("Ask")[0]?.tools.map((tool) => tool.name);
-    expect(offered?.slice(-3)).toEqual(["todo", ECHO, "mcp__fake__nested"]);
+    expect(offered?.slice(-4)).toEqual(["todo", ECHO, "mcp__fake__nested", "codemode"]);
   });
 
   test("a tool the server says only reads asks all the same", async () => {
@@ -622,6 +642,57 @@ describe("when Always applies", () => {
     expect(paused.pending).toEqual(echoAsked("m2", "later"));
     expect(paused.external).toBe(true);
     expect(results(id)).toEqual([["m1", "it broke"]]);
+  });
+});
+
+describe("a server's resources", () => {
+  test("a read waits on the card as a call to the server it names, offered after every server's tools; Always lets the next task's reads through", async () => {
+    writeMcp({ fake: fake(["--resources"], { tools: [] }) });
+    minds.script("Read", [calls([readNotes("r1")]), says("Done.")]);
+    minds.script("Read again", [calls([readNotes("n1")]), says("Done.")]);
+    const tasks = await booted();
+    const first = await tasks.start({ goal: "Read", folder: join(work, "read") }, ORIGIN);
+
+    const paused = await reach(tasks, first.id, "paused");
+    expect(paused.pending).toEqual(notesAsked("r1"));
+    expect(paused.pause).toEqual({
+      reason: "approval",
+      detail: "run read_mcp_resource on the MCP server fake",
+    });
+    expect(started(first.id)).toEqual([]);
+    // mcp.json's tools leaves out every tool of the server's, but not its resources.
+    const offered = minds.for("Read")[0]?.tools.map((tool) => tool.name);
+    expect(offered?.slice(-5)).toEqual([
+      "todo",
+      "list_mcp_resources",
+      "list_mcp_resource_templates",
+      READ,
+      "codemode",
+    ]);
+
+    await tasks.approve(first.id, { answer: "always", pending: notesAsked("r1") });
+    await reach(tasks, first.id, "succeeded");
+    expect(results(first.id)).toEqual([["r1", "Notes from the fake."]]);
+    expect(readMcp().mcpServers.fake?.alwaysAllow).toEqual([READ]);
+
+    const next = await tasks.start({ goal: "Read again", folder: join(work, "again") }, ORIGIN);
+    await reach(tasks, next.id, "succeeded");
+    expect(results(next.id)).toEqual([["n1", "Notes from the fake."]]);
+  });
+
+  test("a list asks nothing, but what it returns is outside content: a read after it asks, though the owner always allows reads", async () => {
+    writeMcp({ fake: fake(["--resources"], { tools: [], alwaysAllow: [READ] }) });
+    minds.script("Listed", [
+      calls([call("l1", "list_mcp_resources", {})]),
+      calls([readNotes("r1")]),
+    ]);
+    const tasks = await booted();
+    const { id } = await tasks.start({ goal: "Listed", folder: join(work, "listed") }, ORIGIN);
+
+    const paused = await reach(tasks, id, "paused");
+    expect(paused.pending).toEqual(notesAsked("r1"));
+    expect(paused.external).toBe(true);
+    expect(started(id)).toEqual(["l1"]);
   });
 });
 
