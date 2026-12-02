@@ -33,19 +33,17 @@ const WINDOWS = process.platform === "win32";
 /** pnpm dlx's first install of a package, on a cold CI runner. */
 const TIMEOUT_MS = 120_000;
 /** The cross-spawn packages/assistant's StdioTransport starts an MCP server with. */
-const crossSpawn: {
-  sync(
+const { spawnSync: crossSpawnSync } = createRequire(
+  join(import.meta.dirname, "../../../packages/assistant/package.json"),
+)("cross-spawn") as {
+  spawnSync(
     command: string,
     args: readonly string[],
     options: SpawnSyncOptionsWithStringEncoding,
   ): SpawnSyncReturns<string>;
-} = createRequire(join(import.meta.dirname, "../../../packages/assistant/package.json"))(
-  "cross-spawn",
-);
+};
 // What cmd.exe acts on when it reads a word once more than it was escaped for: a quote in it ends
-// the quoting that kept & | < > ^ ( ) from cmd.exe. The marker would show it ran one. No run of
-// backslashes before a quote or the end: cross-spawn doubles only one of them
-// (https://github.com/moxystudio/node-cross-spawn/issues/188).
+// the quoting that kept & | < > ^ ( ) from cmd.exe. The marker would show it ran one.
 const WORDS = [
   '{"u":"h?a=1&b=2"}',
   '{"r":"^1.2.3"}',
@@ -54,7 +52,9 @@ const WORDS = [
   'a"&b',
   'x"&echo pwned>marker.txt&"',
   "C:\\dir\\",
+  "C:\\dir\\\\",
   'a\\"b',
+  'a\\\\"b',
   "!x!",
   "two words",
   "",
@@ -255,7 +255,7 @@ describe.runIf(WINDOWS)("the staged launchers, started by the backend's cross-sp
 
   /** `command` with `args`, as StdioTransport starts a server: by cross-spawn, from `cwd`. */
   function start(command: string, args: readonly string[]): SpawnSyncReturns<string> {
-    return crossSpawn.sync(command, args, {
+    return crossSpawnSync(command, args, {
       cwd,
       env,
       encoding: "utf8",
@@ -264,7 +264,7 @@ describe.runIf(WINDOWS)("the staged launchers, started by the backend's cross-sp
     });
   }
 
-  // cross-spawn escapes a .cmd's words twice in a node_modules/.bin: its line, then node.cmd's %*.
+  // cross-spawn escapes a .cmd's words for both its cmd.exe line and node.cmd's %*.
   test(
     "node gets every word as it was given, and cmd.exe runs none",
     () => {

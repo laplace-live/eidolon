@@ -11,7 +11,7 @@ import {
   FolderOpenIcon,
   FolderSearchIcon,
   PencilIcon,
-  PersonStandingIcon,
+  PersonArmsSpreadIcon,
   PowerOffIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -370,7 +370,7 @@ function ModelRow({
       href={`?model=${encodeURIComponent(model.id)}`}
       leading={
         <span className="flex size-10 items-center justify-center rounded-full bg-muted">
-          <PersonStandingIcon className="size-5" />
+          <PersonArmsSpreadIcon className="size-5" />
         </span>
       }
       title={
@@ -537,7 +537,7 @@ export function ModelListCard({
       >
         {empty ? (
           <EmptyState
-            icon={<PersonStandingIcon />}
+            icon={<PersonArmsSpreadIcon />}
             title={t`No models yet`}
             description={
               waiting ??

@@ -290,7 +290,10 @@ describe.skipIf(!POSIX)("the launchers, on this Node", () => {
 function pack(dir: string, out: string): { file: string; integrity: string; shasum: string } {
   const stage = mkdtempSync(join(tmpdir(), "eidolon-pack-"));
   spawnSync("cp", ["-R", dir, join(stage, "package")]);
-  spawnSync("tar", ["-czf", out, "-C", stage, "package"]);
+  // BSD tar's default pax embeds binary macOS xattrs, which pnpm 12.24+ refuses (pnpm/pnpm#18425).
+  spawnSync("tar", ["--format=ustar", "-czf", out, "-C", stage, "package"], {
+    env: { ...process.env, COPYFILE_DISABLE: "1" },
+  });
   rmSync(stage, { recursive: true, force: true });
   const data = readFileSync(out);
   return {
