@@ -1372,7 +1372,7 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
       "utf8",
     );
     writeFileSync(join(store.dir, "relay-auth.json"), "{not-json", "utf8");
-    expect(() => store.readSavedRelayUrl()).toThrowError(/corrupted/i);
+    expect(() => store.readSavedRelayUrl()).toThrow(/corrupted/i);
     await expect(mgr.startRelayAuth()).rejects.toMatchObject({ code: "bad-request" });
     await expect(mgr.createShareOffer({ mode: "relay" })).rejects.toMatchObject({
       code: "bad-request",
@@ -1574,7 +1574,7 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
     expect(isAllowedAuthUrl("wss://id.example.com")).toBe(false);
     expect(isAllowedAuthUrl("ws://127.0.0.1:8788")).toBe(false);
     vi.stubEnv("EIDOLON_SUBSPACE_AUTH_URL", "wss://id.example.com");
-    expect(() => subspaceAuthUrl()).toThrowError(/https or loopback http/i);
+    expect(() => subspaceAuthUrl()).toThrow(/https or loopback http/i);
     vi.stubEnv("EIDOLON_SUBSPACE_AUTH_URL", "");
 
     const healthServer = createServer((req, res) => {
@@ -1865,10 +1865,15 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
                 return list;
               });
             }
-            ws.send(JSON.stringify({ type: "host_hello_ack", relayHostId, userId: "alice" }));
             if (myAttempt === 1) {
-              // On second connect, immediately close server-side right as host_hello_ack lands.
+              // Cork so host_hello_ack and the server close flush in one writev rather than two
+              // TCP_NODELAY segments where the client can finish local sendWs() before segment 2 arrives.
+              socket.cork();
+              ws.send(JSON.stringify({ type: "host_hello_ack", relayHostId, userId: "alice" }));
               ws.close(1012, "closing mid-restore");
+              socket.uncork();
+            } else {
+              ws.send(JSON.stringify({ type: "host_hello_ack", relayHostId, userId: "alice" }));
             }
           } else if (msg.type === "device_install") {
             installed.push(String(msg.grantId));

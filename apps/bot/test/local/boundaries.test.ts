@@ -163,7 +163,7 @@ describe("production never loads the local app", () => {
     );
     expect(Object.fromEntries(external)).toEqual({
       "@modelcontextprotocol/sdk": "1.32.2",
-      sharp: "0.35.5",
+      sharp: "0.35.6",
       "smol-toml": "1.9.1",
       srvx: "1.0.8",
       yaml: "2.9.1",

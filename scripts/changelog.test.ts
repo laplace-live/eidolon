@@ -498,6 +498,7 @@ describe("pnpm run version", () => {
       JSON.stringify({
         changelog: "./changelog.ts",
         commit: false,
+        format: false,
         fixed: [],
         linked: [],
         access: "restricted",

@@ -904,7 +904,7 @@ describe("Subspace web UI regressions", () => {
     const initialState = makeState({ activeHostId: "srv_remote_2" });
     mockCall.mockResolvedValueOnce(initialState);
     const client = new QueryClient();
-    await client.fetchQuery(subspaceQuery);
+    await client.query(subspaceQuery);
 
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
@@ -928,7 +928,7 @@ describe("Subspace web UI regressions", () => {
     const client = new QueryClient();
     const initial = makeState({ activeHostId: null });
     mockCall.mockResolvedValueOnce(initial);
-    await client.fetchQuery(subspaceQuery);
+    await client.query(subspaceQuery);
 
     // A background query poll with a new host must NOT silently overwrite expectedSubspaceHost
     // before useSubspaceHostSync resets local drafts.
@@ -951,7 +951,7 @@ describe("Subspace web UI regressions", () => {
       ],
     });
     mockCall.mockResolvedValueOnce(switched);
-    await client.fetchQuery({ ...subspaceQuery, queryFn: subspaceQuery.queryFn! });
+    await client.query({ ...subspaceQuery, queryFn: subspaceQuery.queryFn! });
 
     const preSyncSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(

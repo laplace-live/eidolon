@@ -65,7 +65,7 @@ export const RelayEndpointSchema = z.object({
   url: z
     .string()
     .trim()
-    .url()
+    .pipe(z.url())
     .refine(isAllowedRelayUrl, "Relay URL must use https/wss or loopback http/ws"),
   relayHostId: z.string().regex(/^[A-Za-z0-9_-]{8,32}$/),
 });
