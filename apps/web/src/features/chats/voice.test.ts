@@ -2,6 +2,7 @@ import type { ChatEvent } from "@eidolon/chat";
 import { describe, expect, test } from "vitest";
 import {
   afterAutoPlay,
+  askedToPlay,
   cancelsTake,
   claimPlayback,
   knownDuration,
@@ -12,6 +13,7 @@ import {
   recordingType,
   releasePlayback,
   showsMic,
+  takeAskedPlay,
   voiceReplies,
 } from "./voice";
 
@@ -97,6 +99,21 @@ describe("voiceReplies", () => {
       ]),
     ).toEqual([1, 6]);
   });
+
+  test("those that asked to play as they arrive, a mod's reminder, play once whichever player asks first", () => {
+    expect(
+      askedToPlay([
+        message(1, { modality: "voice", attachments: [audio], autoPlay: true }),
+        message(2, { modality: "voice", attachments: [audio] }),
+        message(3, { autoPlay: true }),
+      ]).map((event) => event.seq),
+    ).toEqual([1]);
+    expect([takeAskedPlay("c1", 1), takeAskedPlay("c1", 1), takeAskedPlay("c2", 1)]).toEqual([
+      true,
+      false,
+      true,
+    ]);
+  });
 });
 
 describe("queueReplies", () => {
@@ -111,13 +128,25 @@ describe("queueReplies", () => {
 });
 
 describe("afterAutoPlay", () => {
+  const focused = { focused: true, shown: true };
+  const unfocused = { focused: false, shown: true };
+
   test("the next reply plays on its own only while the tab still has the focus", () => {
-    expect(afterAutoPlay([3, 5, 7], true, true)).toEqual([5, 7]);
-    expect(afterAutoPlay([3, 5, 7], true, false)).toEqual([]);
+    expect(afterAutoPlay([3, 5, 7], true, focused)).toEqual([5, 7]);
+    expect(afterAutoPlay([3, 5, 7], true, unfocused)).toEqual([]);
   });
 
   test("one paused, or refused by the browser, ends them all", () => {
-    expect(afterAutoPlay([3, 5], false, true)).toEqual([]);
+    expect(afterAutoPlay([3, 5], false, focused)).toEqual([]);
+    expect(afterAutoPlay([3, 5], false, unfocused, new Set([5]))).toEqual([]);
+  });
+
+  test("one that asked to play, a mod's reminder, plays on without the focus while the page may", () => {
+    expect(afterAutoPlay([3, 5, 7], true, unfocused, new Set([7]))).toEqual([7]);
+    // A browser tab that went hidden starts none.
+    expect(afterAutoPlay([3, 5, 7], true, { focused: false, shown: false }, new Set([7]))).toEqual(
+      [],
+    );
   });
 });
 

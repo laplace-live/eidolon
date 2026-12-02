@@ -20,6 +20,7 @@ import {
   type DesktopCommand,
   type Language,
   pageAt,
+  playVoiceCommand,
   safeModeUrl,
 } from "../shared/bridge.ts";
 import { dataHome } from "./attach.ts";
@@ -305,46 +306,48 @@ function run(): void {
       ...(senderId !== null ? { sender: { id: senderId, name: senderName, ...withAvatar } } : {}),
     };
   };
-  const chatWatch: ChatWatch | null = notifies
-    ? new ChatWatch({
-        fetch: backendFetch,
-        focused: () => mainWindow()?.isFocused() === true,
-        strings,
-        show: (notice) => {
-          const events = noticeEvents(() => openChatNotice(notice));
-          const toDesktopNotice = (avatarPath: string | null) =>
-            buildDesktopNotice({
-              title: notice.speakerName,
-              body: notice.body,
-              chat: notice.chat,
-              senderId: notice.speakerId,
-              senderName: notice.speakerName,
-              groupTitle: notice.groupTitle,
-              avatarPath,
-            });
-          if (avatarCache === null) return native.notify(toDesktopNotice(null), events);
-          const noticeHost = chatWatch?.host;
-          const mismatchBefore = noticeHost != null ? (hostMismatches.get(noticeHost) ?? 0) : 0;
-          return showAsyncNotice(async (signal) => {
-            const avatarPath = await avatarCache.resolve(
-              notice.speakerId,
-              notice.groupPeers,
-              signal,
-              noticeHost,
-            );
-            if (
-              noticeHost != null &&
-              (chatWatch?.host !== noticeHost ||
-                (hostMismatches.get(noticeHost) ?? 0) !== mismatchBefore)
-            ) {
-              return null;
-            }
-            return toDesktopNotice(avatarPath);
-          }, events);
-        },
-        log: mainLog,
-      })
-    : null;
+  // Every copy watches the chats, for her voice messages that asked to play; only one that notifies
+  // shows notices.
+  const chatWatch = new ChatWatch({
+    fetch: backendFetch,
+    focused: () => mainWindow()?.isFocused() === true,
+    strings,
+    play: (chat, seq) => sendCommand(playVoiceCommand(chat, seq)),
+    show: (notice) => {
+      if (!notifies) return null;
+      const events = noticeEvents(() => openChatNotice(notice));
+      const toDesktopNotice = (avatarPath: string | null) =>
+        buildDesktopNotice({
+          title: notice.speakerName,
+          body: notice.body,
+          chat: notice.chat,
+          senderId: notice.speakerId,
+          senderName: notice.speakerName,
+          groupTitle: notice.groupTitle,
+          avatarPath,
+        });
+      if (avatarCache === null) return native.notify(toDesktopNotice(null), events);
+      const noticeHost = chatWatch.host;
+      const mismatchBefore = noticeHost != null ? (hostMismatches.get(noticeHost) ?? 0) : 0;
+      return showAsyncNotice(async (signal) => {
+        const avatarPath = await avatarCache.resolve(
+          notice.speakerId,
+          notice.groupPeers,
+          signal,
+          noticeHost,
+        );
+        if (
+          noticeHost != null &&
+          (chatWatch.host !== noticeHost ||
+            (hostMismatches.get(noticeHost) ?? 0) !== mismatchBefore)
+        ) {
+          return null;
+        }
+        return toDesktopNotice(avatarPath);
+      }, events);
+    },
+    log: mainLog,
+  });
   const watch: TaskWatch | null = notifies
     ? new TaskWatch({
         fetch: backendFetch,
@@ -378,7 +381,7 @@ function run(): void {
           return showAsyncNotice(async (signal) => {
             const groupInfo =
               notice.chat !== null
-                ? ((await chatWatch?.groupFor(notice.chat, personaId, noticeHost)) ?? null)
+                ? ((await chatWatch.groupFor(notice.chat, personaId, noticeHost)) ?? null)
                 : null;
             if (hostSwitched()) return null;
             const avatarPath = await avatarCache.resolve(
@@ -407,7 +410,7 @@ function run(): void {
     icon,
     approved: () => {
       updates?.stop();
-      chatWatch?.stop();
+      chatWatch.stop();
       watch?.stop();
       companion?.quit();
       tray?.destroy();
@@ -783,11 +786,11 @@ function run(): void {
         });
       }
       const watchFollows = watch === null ? null : followBackend(watch);
-      const chatWatchFollows = chatWatch === null ? null : followBackend(chatWatch);
+      const chatWatchFollows = followBackend(chatWatch);
       backend.subscribe((state) => {
         pages.backend(state);
         watchFollows?.(state);
-        chatWatchFollows?.(state);
+        chatWatchFollows(state);
         if (state.phase !== "ready") return;
         setAbout();
         if (!updatesHeld) updates?.backendReady();

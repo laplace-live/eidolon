@@ -339,11 +339,14 @@ const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 /** A notification's click: a chat, or a task in its chat. */
 const OPEN_CHAT = new RegExp(`^open-chat:(${ID})$`);
 const OPEN_TASK = new RegExp(`^open-task:(${ID}):(${ID})$`);
+/** Her voice message that asked to play as it arrives, which main saw land. */
+const PLAY_VOICE = new RegExp(`^play-voice:(${ID}):([1-9][0-9]{0,14})$`);
 
 export type DesktopCommand =
   | keyof typeof COMMANDS
   | `open-chat:${string}`
-  | `open-task:${string}:${string}`;
+  | `open-task:${string}:${string}`
+  | `play-voice:${string}:${number}`;
 
 export function runCommand(
   command: string,
@@ -360,7 +363,23 @@ export function runCommand(
     return;
   }
   const [, chat, task] = OPEN_TASK.exec(command) ?? [];
-  if (chat !== undefined && task !== undefined) navigate(`/chats/${chat}?task=${task}`);
+  if (chat !== undefined && task !== undefined) {
+    navigate(`/chats/${chat}?task=${task}`);
+    return;
+  }
+  const [, voiceChat, seq] = PLAY_VOICE.exec(command) ?? [];
+  if (voiceChat === undefined || seq === undefined) return;
+  for (const listener of [...playListeners]) listener(voiceChat, Number(seq));
+}
+
+const playListeners = new Set<(chat: string, seq: number) => void>();
+
+/** Hands `listener` each voice message main asks to play; the function it returns stops it. */
+export function subscribePlayVoice(listener: (chat: string, seq: number) => void): () => void {
+  playListeners.add(listener);
+  return () => {
+    playListeners.delete(listener);
+  };
 }
 
 const pickListeners = new Set<(pick: CompanionCallPick) => void>();

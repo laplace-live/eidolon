@@ -50,6 +50,8 @@ export interface FollowUp {
   readonly endedAt?: number;
   /** The mod whose server.js planned it; absent when she did. */
   readonly source?: MessageSource;
+  /** Her line telling it plays as it arrives: a mod asked. */
+  readonly autoPlay?: true;
 }
 
 /** Whether two follow-ups were planned by the same hand: hers, or one mod's. */
@@ -66,7 +68,7 @@ function sourceOf(value: unknown): MessageSource | undefined {
 }
 
 /** A follow-up to plan: hers, or a mod's when `source` names one. */
-type FollowUpPlan = Pick<FollowUp, "chat" | "persona" | "at" | "note" | "source">;
+type FollowUpPlan = Pick<FollowUp, "chat" | "persona" | "at" | "note" | "source" | "autoPlay">;
 
 /** A note as given, its runs of whitespace one space, trimmed; "" when it isn't text. */
 export function followUpNote(given: unknown): string {
@@ -115,6 +117,7 @@ function followUpOf(value: unknown): FollowUp | null {
   if (known === undefined) return null;
   const source = sourceOf(value.source);
   if (value.source !== undefined && source === undefined) return null;
+  if (value.autoPlay !== undefined && value.autoPlay !== true) return null;
   return {
     id,
     chat,
@@ -125,6 +128,7 @@ function followUpOf(value: unknown): FollowUp | null {
     status: known,
     ...(endedAt === undefined ? {} : { endedAt }),
     ...(source === undefined ? {} : { source }),
+    ...(value.autoPlay === true ? { autoPlay: true as const } : {}),
   };
 }
 

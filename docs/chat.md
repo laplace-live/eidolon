@@ -53,7 +53,7 @@ isn't stored, she never saw.
 
 | Event | Written by | What it holds |
 | --- | --- | --- |
-| `message` | the runner for the viewer and for a call's lines, the engine for her | `speaker`, `text`, and `attachments` (her selfies, or the images and text files the viewer sent with a line, [The viewer's files](#the-viewers-files); `text` is empty on a message of photos or files alone); `modality: "voice"` on a voice message, whose first attachment is its audio and whose `text` is its transcript; `modality: "call"` on a line said on a call, the viewer's or hers, its transcript in `text`; `interrupted` when she was cut off, keeping what she had said; `cutOff` when her provider stopped her short: `length` at its token limit, `refusal` when it refused or filtered her; in the local app, `source: { kind: "mod", name }` on her line telling a follow-up a mod planned ([Follow-ups](#follow-ups)) |
+| `message` | the runner for the viewer and for a call's lines, the engine for her | `speaker`, `text`, and `attachments` (her selfies, or the images and text files the viewer sent with a line, [The viewer's files](#the-viewers-files); `text` is empty on a message of photos or files alone); `modality: "voice"` on a voice message, whose first attachment is its audio and whose `text` is its transcript; `modality: "call"` on a line said on a call, the viewer's or hers, its transcript in `text`; `interrupted` when she was cut off, keeping what she had said; `cutOff` when her provider stopped her short: `length` at its token limit, `refusal` when it refused or filtered her; in the local app, `source: { kind: "mod", name }` on her line telling a follow-up a mod planned, and `autoPlay: true` when the mod asked her voice message to play as it arrives ([Follow-ups](#follow-ups)) |
 | `context` | the engine | A block a context provider put into her view: `role`, `content` and its `position` there; never shown. In the local app, the status block of her tasks (`后台的活：`) is one, replaced each turn ([assistant.md](assistant.md#the-status-block)), and so is the list of her follow-ups (`约好再找对方的事：`, [Follow-ups](#follow-ups)), and each running mod's text (`模组 <name>：`, [web-app.md](web-app.md#her-side-serverjs)) |
 | `context-removed` | the engine; the runner as a group call opens | Her earlier `context` blocks, by seq, that a provider took back out; the stream archive replaces its blocks when they change or move, and the status block when it changes or moves. In the local app, a group call's opening takes each persona's stored status blocks and task nudges out, her follow-ups' blocks and nudges, and the mods' blocks, one under the call's id per persona (`staleTaskContext`, [Calls](#calls)) |
 | `tool-call`, `tool-result` | the engine | Her call and what it returned; a call cut off has no result, and one that ran on past an interruption returns further down the log. In a text turn, the first call a round records carries `said`, the words she wrote before it in that round (none for whitespace alone), which her `message` doesn't repeat; a call's turns never store it, and logs from before it have none. An async tool's results carry `stage`: `started` while it runs, then `final` or `cancelled`. pipedog's async tools (`take_selfie` on a call) store `{}` as `started`; a background tool stores what it started (`start_task`'s `{ task, status }`), never `{}`. Nothing else tells the two apart: only a `{}` start's `final` follows pipedog's rule ([Her view](#her-view-viewof)), so a future async tool that stores a value would settle as a background tool's does. `start_task`'s `final` is stored by the runner when the task ends ([The local API](#the-local-api)), and so are its `tool-call` and `started` result when she started it on a call ([assistant.md](assistant.md#calls)) |
@@ -919,12 +919,14 @@ say from the chat as it stands then. Production's endpoint and calls never have 
     says never mind: `{ id, status: "cancelled" }`, else that she has none by that id, or how it
     ended.
 - **A mod's** (`mod-follow-ups.ts`): a mod's server.js plans one for a persona in a chat with
-  `mod.followUps.schedule({ chat, persona, at, note })`, a timer's end say
+  `mod.followUps.schedule({ chat, persona, at, note, autoPlay })`, a timer's end say
   ([web-app.md](web-app.md#her-side-serverjs)), while follow-ups are on: `persona` one in the
   chat, `at` in ms 10 seconds to 30 days ahead (a timer's phase can run a minute, planned as it
   starts), `note` at most 200 characters. Each mod holds at most 3 for her in a chat, beside her own
   3. It is stored with `source: { kind: "mod", name }`, and `cancel(chat, id)` and
   `pending(chat)` reach the mod's own; what fails, a refusal included, the mod reads as the error.
+  `autoPlay`, false unless `true`, is kept on the follow-up and, when she speaks it, on her voice
+  message telling it, which the app then plays as it arrives ([web-app.md](web-app.md#chats)).
   Her block lists them among hers, each ending `（对方用模组 <name> 约的）`, and her
   `cancel_follow_up` and the owner's Cancel reach them too.
 - **Her block,** `约好再找对方的事：`, lists hers in the chat still to come, soonest first: each
@@ -966,13 +968,14 @@ say from the chat as it stands then. Production's endpoint and calls never have 
 - **The file,** `<data home>/chats/follow-ups.json`, is written by the server that holds the lock,
   replaced whole through a temporary file and a rename, 0600 in the chats' 0700 folder: `{ v: 1,
   followUps }`, each `{ id, chat, persona, at, note, createdAt, status }`, `status` being
-  `pending`, `fired`, `missed` or `cancelled`, with `endedAt` once it ended and `source` when a
-  mod planned it. An ended one is kept a week, then dropped. One the file holds that isn't a
-  follow-up is left out with a warning; a file that can't be read is left as it is, with a
-  warning, and those planned then last until the app stops. A write that fails keeps what it
-  missed for the next write or the flush at shutdown; a plan or a cancel it carried is undone and
-  fails, so the owner and her tools never hear of one the file doesn't hold, while a claim fires
-  anyway, since saying it twice after a restart beats never saying it.
+  `pending`, `fired`, `missed` or `cancelled`, with `endedAt` once it ended, `source` when a
+  mod planned it and `autoPlay: true` when it asked to play. An ended one is kept a week, then
+  dropped. One the file holds that isn't a follow-up is left out with a warning; a file that
+  can't be read is left as it is, with a warning, and those planned then last until the app
+  stops. A write that fails keeps what it missed for the next write or the flush at shutdown; a
+  plan or a cancel it carried is undone and fails, so the owner and her tools never hear of one
+  the file doesn't hold, while a claim fires anyway, since saying it twice after a restart beats
+  never saying it.
 - **Deleting a chat** drops its follow-ups, and **removing a persona** from a chat drops hers there.
 - **A call** opens on a seed without her follow-ups' block and nudges, and a group call's opening
   takes them out of each persona's view, as it does her task context: neither offers her tools

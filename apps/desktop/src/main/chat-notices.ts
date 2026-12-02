@@ -1,6 +1,8 @@
 // Notifications of her chat replies while the window isn't focused: polls the chat list, reads
 // newly advanced chats for persona messages (text, voice or photos), and emits single or group
-// notices whose click opens the chat. Electron-free: index.ts drives it through native.ts.
+// notices whose click opens the chat. A voice message that asked to play as it arrives (autoPlay)
+// is handed to `play` focused or not, so the window plays it hidden too. Electron-free: index.ts
+// drives it through native.ts.
 import type { ChatEvent, ChatSummary } from "../../../../packages/chat/src/format.ts";
 import type { PersonasResponse } from "../../../bot/src/local/api.ts";
 import { type DesktopCommand, openChatCommand } from "../shared/bridge.ts";
@@ -28,6 +30,8 @@ export interface ChatWatchOptions {
   readonly strings: () => Strings;
   /** Shows a chat notice; null when notifications can't show. */
   readonly show: (notice: ChatNotice) => NoticeHandle | null;
+  /** Asks the window to play her voice message `seq` of `chat`, which asked to as it arrived. */
+  readonly play: (chat: string, seq: number) => void;
   readonly log: { info(message: string): void; warn(message: string): void };
   /** Tests' clock. */
   readonly timers?: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout };
@@ -387,7 +391,7 @@ export class ChatWatch {
     }
 
     const advanced = list.filter((chat) => chat.lastSeq > (this.#seen.get(chat.id) ?? 0));
-    if (advanced.length === 0 || this.#options.focused()) {
+    if (advanced.length === 0) {
       this.#seen = new Map(list.map((chat) => [chat.id, chat.lastSeq]));
       return;
     }
@@ -406,22 +410,20 @@ export class ChatWatch {
       const lastEventSeq = events.at(-1)?.seq ?? 0;
       readMax.set(chat.id, Math.max(chat.lastSeq, lastEventSeq));
       for (const event of events) {
-        if (
-          event.type === "message" &&
-          event.speaker.kind === "persona" &&
-          event.modality !== "call" &&
-          event.interrupted !== true
-        ) {
-          const imageCount = event.attachments?.filter((file) => file.kind === "image").length ?? 0;
-          pending.push({
-            summary: chat,
-            seq: event.seq,
-            speakerId: event.speaker.id,
-            text: event.text,
-            modality: event.modality,
-            imageCount,
-          });
+        if (event.type !== "message" || event.speaker.kind !== "persona") continue;
+        if (event.modality === "voice" && event.autoPlay === true) {
+          this.#options.play(chat.id, event.seq);
         }
+        if (event.modality === "call" || event.interrupted === true) continue;
+        const imageCount = event.attachments?.filter((file) => file.kind === "image").length ?? 0;
+        pending.push({
+          summary: chat,
+          seq: event.seq,
+          speakerId: event.speaker.id,
+          text: event.text,
+          modality: event.modality,
+          imageCount,
+        });
       }
     }
 
