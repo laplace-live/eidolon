@@ -1,5 +1,15 @@
 # laplace-eidolon-desktop
 
+## 0.19.0
+
+### Minor Changes
+
+- 34f2afd: Let a mod's reminder play her voice message aloud as it arrives
+
+### Patch Changes
+
+- 99b0e4d: Upgrade Electron, pnpm, Three.js, werift, Pipecat, and workspace packages
+
 ## 0.18.0
 
 ### Minor Changes
