@@ -674,6 +674,113 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
     expect(client.tracks().bot).toBeUndefined();
   });
 
+  test("EidolonClient maps ClientUserAudioLevel to localAudioLevel and attaches deprecated RTVI events lazily", () => {
+    const client = new EidolonClient({ enableMic: false });
+    const raw = client.rawClient as unknown as {
+      emit: (event: string, ...args: unknown[]) => void;
+      listenerCount: (event: string) => number;
+    };
+
+    // Deprecated RTVI events stay detached on the inner PipecatClient until a caller subscribes.
+    expect(raw.listenerCount("localAudioLevel")).toBe(0);
+    expect(raw.listenerCount("userTranscript")).toBe(0);
+    expect(raw.listenerCount("remoteAudioLevel")).toBe(0);
+
+    const localLevels: number[] = [];
+    const offLocal = client.on("localAudioLevel", (level) => localLevels.push(level));
+    raw.emit(RTVIEvent.ClientUserAudioLevel, 0.35);
+    expect(localLevels).toEqual([0.35]);
+    expect(raw.listenerCount("localAudioLevel")).toBe(0);
+    offLocal();
+    raw.emit(RTVIEvent.ClientUserAudioLevel, 0.7);
+    expect(localLevels).toEqual([0.35]);
+
+    const transcriptsA: string[] = [];
+    const transcriptsB: string[] = [];
+    const offTranscriptA = client.on("userTranscript", (data) => transcriptsA.push(data.text));
+    const onTranscriptB = (data: { text: string }) => transcriptsB.push(data.text);
+    client.on("userTranscript", onTranscriptB);
+    expect(raw.listenerCount("userTranscript")).toBe(1);
+
+    raw.emit("userTranscript", {
+      text: "first",
+      final: true,
+      timestamp: "2026-12-02T00:00:00Z",
+      user_id: "u1",
+    });
+    expect(transcriptsA).toEqual(["first"]);
+    expect(transcriptsB).toEqual(["first"]);
+
+    // Removing one of two listeners preserves the inner forwarder for the remaining listener.
+    offTranscriptA();
+    expect(raw.listenerCount("userTranscript")).toBe(1);
+    raw.emit("userTranscript", {
+      text: "second",
+      final: true,
+      timestamp: "2026-12-02T00:00:01Z",
+      user_id: "u1",
+    });
+    expect(transcriptsA).toEqual(["first"]);
+    expect(transcriptsB).toEqual(["first", "second"]);
+
+    // Removing the last listener detaches the inner forwarder; subscribing again re-attaches it.
+    client.off("userTranscript", onTranscriptB);
+    expect(raw.listenerCount("userTranscript")).toBe(0);
+    raw.emit("userTranscript", {
+      text: "dropped",
+      final: true,
+      timestamp: "2026-12-02T00:00:02Z",
+      user_id: "u1",
+    });
+    expect(transcriptsB).toEqual(["first", "second"]);
+
+    const transcriptsC: string[] = [];
+    const offTranscriptC = client.on("userTranscript", (data) => transcriptsC.push(data.text));
+    expect(raw.listenerCount("userTranscript")).toBe(1);
+    raw.emit("userTranscript", {
+      text: "third",
+      final: true,
+      timestamp: "2026-12-02T00:00:03Z",
+      user_id: "u1",
+    });
+    expect(transcriptsC).toEqual(["third"]);
+    offTranscriptC();
+    expect(raw.listenerCount("userTranscript")).toBe(0);
+
+    // remoteAudioLevel preserves (level, participant) across lazy subscribe, unsubscribe, and re-subscribe.
+    const remoteCalls: Array<{ level: number; id: string }> = [];
+    const onRemoteA = (level: number, participant: { id: string }) =>
+      remoteCalls.push({ level, id: `a:${participant.id}` });
+    const onRemoteB = (level: number, participant: { id: string }) =>
+      remoteCalls.push({ level, id: `b:${participant.id}` });
+    const offRemoteA = client.on("remoteAudioLevel", onRemoteA);
+    const offRemoteB = client.on("remoteAudioLevel", onRemoteB);
+    expect(raw.listenerCount("remoteAudioLevel")).toBe(1);
+
+    const botParticipant = { id: "bot", name: "bot", local: false };
+    raw.emit("remoteAudioLevel", 0.5, botParticipant);
+    offRemoteA();
+    expect(raw.listenerCount("remoteAudioLevel")).toBe(1);
+    raw.emit("remoteAudioLevel", 0.8, botParticipant);
+    offRemoteB();
+    expect(raw.listenerCount("remoteAudioLevel")).toBe(0);
+    raw.emit("remoteAudioLevel", 0.9, botParticipant);
+    expect(remoteCalls).toEqual([
+      { level: 0.5, id: "a:bot" },
+      { level: 0.5, id: "b:bot" },
+      { level: 0.8, id: "b:bot" },
+    ]);
+
+    const offRemoteResub = client.on("remoteAudioLevel", (level, participant) =>
+      remoteCalls.push({ level, id: `c:${participant.id}` }),
+    );
+    expect(raw.listenerCount("remoteAudioLevel")).toBe(1);
+    raw.emit("remoteAudioLevel", 0.25, botParticipant);
+    offRemoteResub();
+    expect(raw.listenerCount("remoteAudioLevel")).toBe(0);
+    expect(remoteCalls.at(-1)).toEqual({ level: 0.25, id: "c:bot" });
+  });
+
   test("EidolonClient.connect rejects promptly and releases audio contexts when AudioWorklet init fails", async () => {
     for (const enableMic of [true, false]) {
       const client = new EidolonClient({ enableMic });
