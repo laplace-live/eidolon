@@ -23,7 +23,14 @@ import {
   Sends,
   type VoiceClip,
 } from "./stream";
-import { afterAutoPlay, pausePlayback, queueReplies, voiceReplies } from "./voice";
+import {
+  afterAutoPlay,
+  askedToPlay,
+  pausePlayback,
+  queueReplies,
+  takeAskedPlay,
+  voiceReplies,
+} from "./voice";
 
 type Open = (signal: AbortSignal) => AsyncIterable<ChatStreamLine>;
 
@@ -132,10 +139,15 @@ export function useChat(
             const held = queryClient.getQueryData(chatQuery(id).queryKey);
             store(line.events);
             for (const fact of saidFacts(id, line.events, held)) tellCompanion(fact);
-            const replies = key === null || superseded ? [] : voiceReplies(line.events);
-            if (replies.length > 0) {
+            const own = key === null || superseded ? [] : voiceReplies(line.events);
+            const asked = askedToPlay(line.events).map((event) => event.seq);
+            if (own.length > 0 || asked.length > 0) {
               const state = { focused: document.hasFocus(), quiet: quietRef.current };
-              setToPlay((waiting) => queueReplies(waiting, replies, state));
+              // One that asked to play plays here only while this tab would play it now; else the
+              // app's own player takes it (VoiceAutoPlay). `own`, when it has any, holds every one.
+              const taken =
+                state.focused && !state.quiet ? asked.filter((seq) => takeAskedPlay(id, seq)) : [];
+              setToPlay((waiting) => queueReplies(waiting, own.length > 0 ? own : taken, state));
             }
           } else if (line.type === "started" && reached) [turn, ended] = [line.turn, false];
           else if (line.type === "ended" && line.turn === turn) ended = true;

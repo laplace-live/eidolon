@@ -27,6 +27,7 @@ vi.doMock("@/features/call/call-provider", () => ({
   CallProvider: ({ children }: { readonly children: ReactNode }) => children,
 }));
 vi.doMock("@/features/call/call-bar", () => ({ CallBar: () => null }));
+vi.doMock("@/features/chats/voice-auto-play", () => ({ VoiceAutoPlay: () => null }));
 vi.doMock("@/components/app-sidebar", () => ({ AppSidebar: () => null }));
 const { AppShell, PageLayout } = await import("./app-shell");
 const { SidebarProvider } = await import("./ui/sidebar");

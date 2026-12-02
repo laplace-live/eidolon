@@ -2,6 +2,7 @@ import type { ChatEvent } from "@eidolon/chat";
 import { describe, expect, test } from "vitest";
 import {
   afterAutoPlay,
+  askedToPlay,
   cancelsTake,
   claimPlayback,
   knownDuration,
@@ -12,6 +13,7 @@ import {
   recordingType,
   releasePlayback,
   showsMic,
+  takeAskedPlay,
   voiceReplies,
 } from "./voice";
 
@@ -96,6 +98,21 @@ describe("voiceReplies", () => {
         message(6, { modality: "voice", attachments: [audio] }),
       ]),
     ).toEqual([1, 6]);
+  });
+
+  test("those that asked to play as they arrive, a mod's reminder, play once whichever player asks first", () => {
+    expect(
+      askedToPlay([
+        message(1, { modality: "voice", attachments: [audio], autoPlay: true }),
+        message(2, { modality: "voice", attachments: [audio] }),
+        message(3, { autoPlay: true }),
+      ]).map((event) => event.seq),
+    ).toEqual([1]);
+    expect([takeAskedPlay("c1", 1), takeAskedPlay("c1", 1), takeAskedPlay("c2", 1)]).toEqual([
+      true,
+      false,
+      true,
+    ]);
   });
 });
 

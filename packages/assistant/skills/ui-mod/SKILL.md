@@ -90,7 +90,10 @@ plainly, so the owner can read it before they let it in.
    - `await mod.followUps.schedule({ chat, persona, at, note })` is the only way a mod has her
      speak at a time: at `at` (ms since the epoch, 10 seconds to 30 days ahead) the persona comes to
      chat `chat` and tells `note` in her own words, and the chat shows her line came from this mod.
-     Write `note` to her, in her language, at most 200 characters. It answers `{ id, ... }`, or
+     Write `note` to her, in her language, at most 200 characters. Add `autoPlay: true` when she
+     must be heard, a timer's end say: her voice message then plays as it arrives on whatever page
+     shows, the desktop app's window hidden too (a browser's tab only while it shows), never during
+     a call. It answers `{ id, ... }`, or
      rejects saying why (too soon, 3 of this mod's for her there already, follow-ups off);
      `mod.followUps.cancel(chat, id)` and `mod.followUps.pending(chat)` handle the mod's own. She
      says it as a voice message only in a chat whose replies are voice: a page can make one with

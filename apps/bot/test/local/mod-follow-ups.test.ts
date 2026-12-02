@@ -132,8 +132,15 @@ test("a mod's server.js has her speak at a time, and her line names the mod", as
     persona: PERSONA,
     at: now + 25 * MINUTE,
     note,
+    autoPlay: true,
   });
-  expect(planned).toMatchObject({ chat, persona: PERSONA, at: now + 25 * MINUTE, note });
+  expect(planned).toMatchObject({
+    chat,
+    persona: PERSONA,
+    at: now + 25 * MINUTE,
+    note,
+    autoPlay: true,
+  });
   expect(await servers.action("pomodoro", "pending", chat)).toEqual([planned]);
 
   now += 25 * MINUTE;
@@ -153,6 +160,7 @@ test("a mod's server.js has her speak at a time, and her line names the mod", as
     speaker: { kind: "persona", id: PERSONA },
     text: "二十五分钟到啦，起来歇会儿。",
     source: { kind: "mod", name: "pomodoro" },
+    autoPlay: true,
   });
   expect(await servers.action("pomodoro", "pending", chat)).toEqual([]);
 });

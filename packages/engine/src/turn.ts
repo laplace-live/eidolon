@@ -446,6 +446,7 @@ class Turn {
         ...(interrupted ? { interrupted: true } : {}),
         ...(this.#cutOff !== undefined ? { cutOff: this.#cutOff } : {}),
         ...(this.#request.source === undefined ? {} : { source: this.#request.source }),
+        ...(this.#request.autoPlay === true ? { autoPlay: true as const } : {}),
       });
     }
     if (failure !== null) {
