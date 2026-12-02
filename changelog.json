@@ -2,6 +2,36 @@
   "schema": 1,
   "releases": [
     {
+      "date": "2026-12-02T14:12:00.397Z",
+      "versions": {
+        "laplace-eidolon": "0.30.0",
+        "@laplace.live/eidolon": "0.30.0",
+        "laplace-eidolon-desktop": "0.19.0",
+        "@laplace.live/eidolon-sdk": "0.7.1"
+      },
+      "items": [
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Let a mod's reminder play her voice message aloud as it arrives"
+        },
+        {
+          "kind": "improvement",
+          "packages": [
+            "@laplace.live/eidolon",
+            "@laplace.live/eidolon-sdk",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Upgrade Electron, pnpm, Three.js, werift, Pipecat, and workspace packages"
+        }
+      ]
+    },
+    {
       "date": "2026-12-02T08:36:10.399Z",
       "versions": {
         "laplace-eidolon": "0.29.0",
