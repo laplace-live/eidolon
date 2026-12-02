@@ -77,6 +77,8 @@ export interface TurnRequest {
   readonly nudge?: string;
   /** Stored on her message as its `source`. */
   readonly source?: MessageSource;
+  /** Stored on her message as its `autoPlay` when true. */
+  readonly autoPlay?: boolean;
   /** Offered after her own tools, in this turn alone; a realtime model's turn takes none. */
   readonly background?: BackgroundTools;
   /**

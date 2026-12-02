@@ -44,6 +44,7 @@ import {
   pageAt,
   permissionRequestResultOf,
   permissionsStateOf,
+  playVoiceCommand,
   safeModeUrl,
   updateCheckOutcomeOf,
   updateStateOf,
@@ -278,6 +279,9 @@ describe("openChatCommand and openTaskCommand", () => {
   test("names a chat or a chat's task by its ids", () => {
     expect(openChatCommand(CHAT)).toBe(`open-chat:${CHAT}`);
     expect(openTaskCommand(CHAT, TASK)).toBe(`open-task:${CHAT}:${TASK}`);
+    expect(playVoiceCommand(CHAT, 12)).toBe(`play-voice:${CHAT}:12`);
+    expect(() => playVoiceCommand(CHAT, 0)).toThrow();
+    expect(() => playVoiceCommand("settings", 12)).toThrow();
   });
 
   test("takes only the server's ids: lowercase UUIDs, whole", () => {

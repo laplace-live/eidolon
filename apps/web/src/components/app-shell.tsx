@@ -36,6 +36,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { BelowTitleStrip } from "@/components/window-drag-strip";
 import { CallBar } from "@/features/call/call-bar";
 import { CallProvider } from "@/features/call/call-provider";
+import { VoiceAutoPlay } from "@/features/chats/voice-auto-play";
 import { useSubspaceHostEpoch } from "@/features/subspace/queries";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useOnNavigate } from "@/lib/navigation";
@@ -257,6 +258,7 @@ export function AppShell({ children }: { readonly children?: ReactNode }) {
           {t`Skip to content`}
         </button>
         <CloseOnNavigate />
+        <VoiceAutoPlay />
         <TitleStrip />
         {isMobile && <AppSidebar />}
         <ResizablePanelGroup

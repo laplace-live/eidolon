@@ -679,6 +679,11 @@ notifications unentitled or to Electron's `Notification`), and on Windows throug
   message]` / `[Photo]` / `[N photos]`) across both single chats and multi-persona group chains
   (`<header>` grouping on Windows, `threadIdentifier` and `speakableGroupName` on macOS). `TaskWatch`
   also asks `chatWatch.groupFor(chat, personaId)` so tasks started in group chats carry group context.
+- **Her voice messages that asked to play** (`autoPlay`, a mod's reminder, [web-app.md](web-app.md#chats)):
+  every copy runs the chat watch, a copy that doesn't notify showing no notice, and it reads newly
+  advanced chats with the window focused too, to hand each such message to the page as
+  `play-voice:<chat>:<seq>` (`sendCommand`, never held for a page still loading), which plays it
+  with the window hidden, unfocused or on another page.
 - **Notification avatars** (`avatar-cache.ts`): outside background mode, main fetches a 256×256
   transparent circular PNG (or a front-speaker + peeking peers group composite keeping the
   bottom-right corner clear for macOS's app badge) from `GET /api/local/personas/:id/notification-avatar`
