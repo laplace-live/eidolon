@@ -27,11 +27,16 @@ export interface TaskToolsOptions {
   readonly mcp?: readonly AssistantTool[];
   /** Whether it gets codemode: last, as its description lists the tools before it. */
   readonly codemode?: boolean;
+  /**
+   * Aborts when the server's stop leaves the run: a script running then is killed at once. Its
+   * call's own signal would wait on the run's next event, which a silent script never sends.
+   */
+  readonly left?: AbortSignal;
 }
 
 /** A task's tools, in the order its prompt lists them: each file tool inside what `guard` allows. */
 export function createTaskTools(guard: PathGuard, options: TaskToolsOptions = {}): AssistantTool[] {
-  const { web, search, bash, shells = commandShells(), mcp = [], codemode = false } = options;
+  const { web, search, bash, shells = commandShells(), mcp = [], codemode = false, left } = options;
   const tools = [
     createReadTool(guard),
     createWriteTool(guard),
@@ -52,5 +57,5 @@ export function createTaskTools(guard: PathGuard, options: TaskToolsOptions = {}
     createTodoTool(),
     ...mcp,
   ];
-  return codemode ? [...tools, createCodemodeTool(guard, tools)] : tools;
+  return codemode ? [...tools, createCodemodeTool(guard, tools, left)] : tools;
 }
