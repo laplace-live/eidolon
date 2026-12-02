@@ -913,12 +913,12 @@ describe("resources", () => {
         resources: [
           { server: "fake", uri: "file:///notes.txt", name: "notes", mimeType: "text/plain" },
         ],
-        nextCursor: "2",
+        nextCursor: "Mg==\n",
       }),
       details: { server: "fake", tool: LIST_MCP_RESOURCES_TOOL, isError: false },
     });
     expect(
-      await listing(session, LIST_MCP_RESOURCES_TOOL, { server: "fake", cursor: "2" }),
+      await listing(session, LIST_MCP_RESOURCES_TOOL, { server: "fake", cursor: "Mg==\n" }),
     ).toEqual({ server: "fake", resources: [{ server: "fake", uri: "file:///dir", name: "dir" }] });
     expect(await listing(session, LIST_MCP_RESOURCE_TEMPLATES_TOOL, { server: "fake" })).toEqual({
       server: "fake",
