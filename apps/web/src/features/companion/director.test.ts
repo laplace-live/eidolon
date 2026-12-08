@@ -401,13 +401,18 @@ describe("her body on the desktop", () => {
   });
 
   test("held she is dragged, left alone she dozes, else she sits or peeks where she was put", () => {
-    const at = { dozing: false, place: "stand" } as const;
+    const at = { dozing: false, place: "stand", pools: { doze: ["nap"] } } as const;
     expect(stanceOf({ ...at, dragging: true, place: "sit" })).toEqual({
       name: "drag",
       mirror: false,
     });
     expect(stanceOf({ ...at, dragging: false, dozing: true, place: "sit" })).toEqual({
       name: "doze",
+      mirror: false,
+    });
+    // No bundled motion dozes: with none of the owner's, she dozes where she sits.
+    expect(stanceOf({ ...at, dragging: false, dozing: true, place: "sit", pools: {} })).toEqual({
+      name: "sit",
       mirror: false,
     });
     expect(stanceOf({ ...at, dragging: false, place: "sit" })).toEqual({

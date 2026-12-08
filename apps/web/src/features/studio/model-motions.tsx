@@ -297,12 +297,24 @@ export function MotionsGroups({
     event.target.value = "";
     if (files.length === 0) return;
     setImporting(true);
+    // Each pool's length as earlier files left it: withPool drops what a full pool can't take.
+    const lengths = new Map<MotionCategory, number>();
     try {
       for (const file of files) {
         const motion = await motionFileOf(file);
         if (typeof motion === "string") {
           toast.error(t`${ph({ name: file.name })} wasn't imported.`, {
             description: t(PROBLEMS[motion]),
+          });
+          continue;
+        }
+        const category = into ?? motion.category;
+        const length =
+          category === null ? 0 : (lengths.get(category) ?? poolOf(motions, category).length);
+        if (category !== null && length >= MAX_POOL_MOTIONS) {
+          const label = t(motionCategoryLabel(category));
+          toast.error(t`${ph({ name: file.name })} wasn't imported.`, {
+            description: t`${ph({ category: label })} is full: a category plays up to 16 motions.`,
           });
           continue;
         }
@@ -313,8 +325,8 @@ export function MotionsGroups({
           toastError(error);
           continue;
         }
-        const category = into ?? motion.category;
         if (category !== null) {
+          lengths.set(category, length + 1);
           onMotions((current) =>
             withPool(current, category, [...poolOf(current, category), saved.id]),
           );
@@ -412,9 +424,13 @@ export function MotionsGroups({
                     aria-label={remove}
                     title={remove}
                     onClick={() =>
-                      removeMotion.mutate(motion.id, {
-                        onSuccess: () => onMotions((current) => withoutMotion(current, motion.id)),
-                      })
+                      // Not mutate's own onSuccess, which a tab switched before the answer
+                      // drops: the draft would keep the id, and Save would be refused.
+                      void removeMotion.mutateAsync(motion.id).then(
+                        () => onMotions((current) => withoutMotion(current, motion.id)),
+                        // useRemoveMotion's onError tells of it.
+                        () => {},
+                      )
                     }
                   >
                     <Trash2Icon />

@@ -481,6 +481,14 @@ describe("a motion, read by the SDK and by the server", () => {
         const sampler = gltf.animations?.[0]?.samplers[0];
         if (sampler) gltf.accessors[sampler.output]!.count -= 1;
       }),
+      "keys starting before the chunk": edit((gltf) => {
+        const sampler = gltf.animations?.[0]?.samplers[0];
+        const view = sampler && gltf.accessors[sampler.output]!.bufferView;
+        if (view !== undefined) gltf.bufferViews[view]!.byteOffset = -4;
+      }),
+      "a node that is null": edit((gltf) => {
+        gltf.nodes?.push(null as never);
+      }),
       "no BIN chunk": glb(json, null),
       "not a GLB": new TextEncoder().encode("not a motion"),
     };

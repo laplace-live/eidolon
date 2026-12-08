@@ -63,7 +63,9 @@ function accessorOf(
   const base = Number(view.byteOffset ?? 0) + Number(acc.byteOffset ?? 0);
   const stride = Number(view.byteStride ?? size * n);
   const at = base + ((count as number) - 1) * stride + (n - 1) * size;
-  if (!Number.isSafeInteger(at) || at < 0 || at + size > bin.byteLength) {
+  // readVrma reads every value: with a negative offset or stride, the first can lie outside the BIN
+  // chunk while the last, the one checked here, lies inside.
+  if (base < 0 || stride < 0 || !Number.isSafeInteger(at) || at < 0 || at + size > bin.byteLength) {
     fail(`Accessor ${index} runs past the BIN chunk`);
   }
   const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
@@ -100,7 +102,11 @@ export function checkVrma(bytes: Uint8Array): MotionCheck {
         : {};
     const parentOf = new Map<number, number>();
     for (const [i, node] of nodes.entries()) {
-      for (const child of isPlainObject(node) ? list(node.children) : []) {
+      // readVrma reads every node's children, and throws on a node or children it can't.
+      if (!isPlainObject(node) || (node.children !== undefined && !Array.isArray(node.children))) {
+        fail(`The file's node ${i} is malformed`);
+      }
+      for (const child of list(node.children)) {
         if (typeof child === "number") parentOf.set(child, i);
       }
     }

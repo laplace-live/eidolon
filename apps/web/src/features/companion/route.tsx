@@ -27,7 +27,7 @@ import {
   onCompanionPort,
   type WindowSize,
 } from "@/lib/desktop";
-import { poolMotionIds, poolsOf, useMotionFiles } from "@/lib/motions";
+import { characterMotionsQuery, poolMotionIds, poolsOf, useMotionFiles } from "@/lib/motions";
 import { statusQuery } from "@/lib/query";
 import { COMPANION_TICK_MS, CompanionDirector, Strokes, stanceOf, type TapArea } from "./director";
 import { CURSOR_REST_MS, eyePoint, gazeToward, nearHead } from "./gaze";
@@ -198,7 +198,12 @@ class Control {
     const direction = director.direction(at);
     live.stage?.direct(direction);
     const dragging = this.#press?.dragging ?? false;
-    const stance = stanceOf({ dragging, dozing: director.dozing(at), place: this.#place });
+    const stance = stanceOf({
+      dragging,
+      dozing: director.dozing(at),
+      place: this.#place,
+      pools: live.model === null ? {} : poolsOf(live.model),
+    });
     live.stage?.stance(stance?.name ?? null, { mirror: stance?.mirror ?? false });
 
     const following =
@@ -469,6 +474,11 @@ class Control {
         void this.#queryClient.invalidateQueries({ queryKey: statusQuery.queryKey });
         void this.#queryClient.invalidateQueries({
           queryKey: characterModelsQuery(message.id).queryKey,
+          exact: true,
+        });
+        // A pool may now name a motion imported after her list was read; nothing else refetches it.
+        void this.#queryClient.invalidateQueries({
+          queryKey: characterMotionsQuery(message.id).queryKey,
           exact: true,
         });
         return;

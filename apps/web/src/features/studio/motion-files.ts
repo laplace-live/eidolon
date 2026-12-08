@@ -43,9 +43,10 @@ function motionName(filename: string): {
 export async function motionFileOf(file: File): Promise<MotionFile | MotionFileProblem> {
   const anim = /\.anim$/i.test(file.name);
   if (!anim && !/\.vrma$/i.test(file.name)) return "type";
-  if (file.size > MAX_MOTION_BYTES) return "size";
   const { filename, category } = motionName(file.name);
-  if (!anim) return { filename, category, file };
+  if (!anim) return file.size > MAX_MOTION_BYTES ? "size" : { filename, category, file };
+  // The limit is the .vrma's: Unity humanoid clips measured 15 to 90 times the .vrma they make, a
+  // 24 s clip's 49 MiB of YAML making 0.6 MiB.
   try {
     const converted = unityAnimToVrma(await file.text()).vrma;
     if (converted.byteLength > MAX_MOTION_BYTES) return "size";
