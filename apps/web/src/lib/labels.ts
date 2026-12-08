@@ -129,6 +129,8 @@ const ERRORS: Readonly<Record<ErrorCode | ClientErrorCode | "unknown", MessageDe
   "skill-exists": msg`Eidolon's skills folder already has a skill by that name.`,
   "invalid-model": msg`Eidolon can't use that model file.`,
   "unknown-model": msg`That model was removed. Reload to see her models.`,
+  "invalid-motion": msg`Eidolon can't use that motion file.`,
+  "unknown-motion": msg`That motion was removed. Reload to see her motions.`,
   "subspace-unreachable": msg`Can't reach that Subspace server. Check that it's running and connected.`,
   "relay-unreachable": msg`Can't reach the Subspace Relay. Check that the Relay is running and reachable.`,
   "local-network-blocked": msg`Can't reach that server on your local network. Check that it's running, or allow LAPLACE Eidolon in System Settings > Privacy & Security > Local Network.`,

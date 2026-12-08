@@ -30,6 +30,7 @@ import {
   EDGE_DIP,
   feetOf,
   MIN_SHOWN,
+  NO_ROOM,
 } from "../src/main/companion.ts";
 import { COMPANION_PAGE } from "../src/main/policy.ts";
 import { STRINGS } from "../src/main/strings.ts";
@@ -124,6 +125,7 @@ const HER_BRIDGE = [
   "link",
   "menu",
   "onCursor",
+  "onPlace",
   "platform",
   "shape",
 ];
@@ -2411,7 +2413,8 @@ async function herDrag(walk: Walk, her: Her, step: Step) {
       const bounds = await her.bounds();
       const feet = savedFeet(walk);
       if (bounds === null || feet === null) return null;
-      const own = feetOf(bounds);
+      // A PSD2Live model takes no room for motions.
+      const own = feetOf(bounds, NO_ROOM);
       return feet.x === own.x && feet.y === own.y ? bounds : null;
     },
     2000,
@@ -2457,24 +2460,39 @@ async function herPlace(walk: Walk, driven: Driven, her: Her, step: Step) {
       const bounds = await her.bounds();
       const feet = savedFeet(walk);
       if (bounds === null || feet === null) return null;
-      const own = feetOf(bounds);
+      // A PSD2Live model takes no room for motions.
+      const own = feetOf(bounds, NO_ROOM);
       return feet.x === own.x && feet.y === own.y && bounds.x > start.x ? bounds : null;
     },
     3000,
     100,
   ).catch(() => null);
   const right = display.x + display.width;
-  const bottom = display.y + display.height;
+  // Put down below the work area she would sit on its bottom, but kept a quarter shown, most of
+  // her past the display's side, she peeks in from there with her feet on that bottom instead.
+  const work = await driven.app.evaluate(
+    ({ screen }, at) => screen.getDisplayNearestPoint(at).workArea,
+    { x: Math.round(start.x + start.width / 2), y: Math.round(start.y + start.height / 2) },
+  );
+  const place =
+    kept === null
+      ? undefined
+      : await her
+          .when("her place", (data) => data.place === "peek-right", 3000)
+          .then(
+            (data) => data.place,
+            async () => (await her.data()).place,
+          );
   const past =
     kept !== null &&
     kept.x + kept.width > right &&
-    kept.y + kept.height > bottom &&
     right - kept.x >= Math.ceil(kept.width * MIN_SHOWN) &&
-    bottom - kept.y >= Math.ceil(kept.height * MIN_SHOWN);
+    kept.y + kept.height === work.y + work.height &&
+    place === "peek-right";
   step.check(
-    "a drag takes her partly off the display, a quarter of her window still on it",
+    "a drag far past her display's bottom right has her peek in from its right side, a quarter of her window on it, on the work area's bottom",
     past,
-    `her window ${placed(start)} → ${placed(kept ?? (await her.bounds()))} on a display ${display.width}×${display.height} at (${display.x}, ${display.y}); companion.json's feet ${JSON.stringify(savedFeet(walk))}`,
+    `her window ${placed(start)} → ${placed(kept ?? (await her.bounds()))} on a display ${display.width}×${display.height} at (${display.x}, ${display.y}), its work area's bottom at ${work.y + work.height}; her place ${place ?? "unknown"}; companion.json's feet ${JSON.stringify(savedFeet(walk))}`,
   );
   const { page } = driven;
   await settingsSection(page, "Desktop", "desktop");

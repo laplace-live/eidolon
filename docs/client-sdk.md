@@ -20,8 +20,10 @@ Three entries ship in the npm package, licensed under `AGPL-3.0-only`:
   `loadAvatarModel`, `terminateCanvasWorker`, `loadPsd2liveModel`, `inspectPsd2liveRig`,
   `loadVrmModel`, `inspectVrm`, `resolveSetup`, the direction reducer (`direct`, `directionOf`,
   `directionState`), the mood table (`moodTags`, `soundCueEffect`, `DEFAULT_MOOD_EXPRESSIONS`), the
-  mouth (`MouthMeter`, `mouthCurve`), framing (`bustBox`, `companionBox`, `viewFor`, `panBox`,
-  `zoomBox`) and the PSD2Live runtime loader (`compilePsd2liveRuntime`, `psd2liveRuntimeUrl`). It
+  mouth (`MouthMeter`, `mouthCurve`), framing (`bustBox`, `companionBox`, `MOTION_ROOM`, `viewFor`,
+  `panBox`, `zoomBox`), motions (`readVrma`, `writeVrma`, `unityAnimToVrma`, `parseUnityAnim`,
+  `MOTION_CATEGORIES`, `STANCES`, `REACTIONS`, `motionPools`) and the PSD2Live runtime loader
+  (`compilePsd2liveRuntime`, `psd2liveRuntimeUrl`). It
   includes PSD2Live's web player, ported, ships its runtime, and renders VRM 0.x/1.0 models through
   `@pixiv/three-vrm` and `three` ([Avatars](#avatars-eidolon-sdkavatar)).
 
@@ -299,8 +301,17 @@ call's turns. The local app's Studio previews a persona's models with it.
   owner's alone, kept to
   the rig's parameters, each once at a value within its range, at most eight), each gesture's clip
   (`idle`, `talk`, `nod`, `shake`: the owner's clip, else the clip whose group, name or id is
-  `Idle`, `Talk`, `Nod` or `Shake`), and `look`, how far her gaze turns her (0 to 1, 1 unless
-  given).
+  `Idle`, `Talk`, `Nod` or `Shake`), `look`, how far her gaze turns her (0 to 1, 1 unless
+  given), and `motions`, a VRM model's pools (`motionPools`: each of `MOTION_CATEGORIES` to up to
+  `MAX_POOL_MOTIONS` (16) well-formed ids, once each, an unknown category dropped).
+- **Motions** are VRM Animation (`.vrma`) files a VRM model plays: `model.motions(list)` takes
+  `AvatarMotion`s (`{id, bytes}`), replacing those it had and leaving out one it can't read, and
+  `play("motion:<id>", layer, {loop?, fade?, mirror?, seat?})` plays one, blending in over `fade`
+  seconds; `mirror` plays it left for right, and `seat` lowers its hips until their lowest rests on
+  her seat. `readVrma(bytes)` reads a file into VRM normalized rotations and hips, `writeVrma`
+  writes one, and `unityAnimToVrma(text)` converts a Unity humanoid `.anim` (`parseUnityAnim`,
+  `isHumanoid`), close to what Unity plays, not exact. A PSD2Live model has no `motions`
+  ([avatar.md](avatar.md#vrm-motions) has the player).
 - **`AvatarModel`**, the adapter the stage drives (`kind`: `"psd2live"` or `"vrm"`,
   `CHARACTER_MODEL_KINDS`), besides drawing
   and playing scales how far gaze turns her and how strongly breathing sways her (`lookStrength`),
@@ -346,7 +357,16 @@ real audio time.
   AngleX role: a nod dips them and brings them back up in 0.5 s, a shake turns them side to side
   twice in 0.7 s, each easing in and letting go where it started. A new gesture replaces one still
   playing. `gesture(name)` makes one outside her direction, its clip or this, under reduced motion
-  too.
+  too; `name` may also be a reaction (`REACTIONS`), which plays only from its pool, a `tap-head` or
+  `pat-head` falling back to a nod and an `annoyed` to a shake.
+- **Motion pools** play on a VRM model once `motions(list)` gives the stage the files the setup's
+  pools name, never under `reducedMotion`: her idle pool in place of the `Idle` clip, the next
+  motion every 10 to 16 s; her `talk` pool while she speaks and `thinking` pool while she thinks; a
+  gesture's or reaction's pool once; and a mood's pool once as the mood comes. `stance(name,
+  {mirror})` holds her in one of `STANCES` (`drag`, `doze`, `sit`, `peek`) from its pool until
+  `stance(null)`, her talking left out and, while she sits or peeks, her reactions on her face
+  alone; a `sit` plays seated. `shownStance` reads the stance a pool holds her in now, null for
+  none. `playMotion(id, {seat})` plays one motion once on the gesture layer, for a preview.
 - **`gaze(mode)`:** `"direction"` looks at the viewer while she listens, at `away` (`[0.35, 0.45]`
   unless given) while she thinks, and around the viewer (within 0.15, every 2 to 5 s scaled by
   `pace`) otherwise; `"pointer"` follows the pointer; a pair `[x, y]` holds a point. How far a look
@@ -415,7 +435,8 @@ decides every cue in `CUE_EMOJI`.
   that reaches no speaker, as float samples; the stage reads it each frame. An AudioContext made
   outside a click starts suspended, so make it in the click that starts the call.
 - **Framing** works in the rig's canvas pixels: `bustBox(head, character)` (the head 42% of the
-  height, its centre 40% down, 4:5), `companionBox(character)` (all of her with 4% around),
+  height, its centre 40% down, 4:5), `companionBox(character, room?)` (all of her with 4% around,
+  and `room` above and below as shares of her height; `MOTION_ROOM` for a VRM model's motions),
   `viewFor(box, rig, element)` (the player's view containing it), and `panBox` and `zoomBox` for
   an editor.
 

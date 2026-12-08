@@ -30,20 +30,26 @@ import {
 import { fittedSize as serverFittedSize } from "../../../apps/bot/src/images.ts";
 import {
   CHARACTER_MODEL_KINDS as SERVER_CHARACTER_MODEL_KINDS,
+  MAX_POOL_MOTIONS as SERVER_MAX_POOL_MOTIONS,
   type ModelInventory as ServerModelInventory,
 } from "../../../apps/bot/src/local/api.ts";
 import { checkRig } from "../../../apps/bot/src/local/psd2live.ts";
 import { checkVrm } from "../../../apps/bot/src/local/vrm.ts";
+import { checkVrma } from "../../../apps/bot/src/local/vrma.ts";
 import { AUDIO_QUALITIES as SERVER_AUDIO_QUALITIES } from "../../access/src/audio-quality.ts";
 import { BOT_ABOUT } from "../../runtime/src/rtvi.ts";
 import {
   CHARACTER_MODEL_KINDS,
   inspectPsd2liveRig,
   inspectVrm,
+  MAX_POOL_MOTIONS,
   type ModelInventory,
+  readVrma,
   VRM_RUNTIME,
+  writeVrma,
 } from "../src/avatar/index.ts";
 import { psd2liveRuntimeUrl } from "../src/avatar/psd2live/runtime.ts";
+import { type GltfJson, readGlb } from "../src/avatar/vrma/file.ts";
 import { fittedSize } from "../src/chat/files.ts";
 import {
   AUDIO_QUALITIES,
@@ -408,5 +414,86 @@ describe("a model's inventory, read by the SDK and by the server", () => {
       const sdk = inspectVrm(bytes);
       expect(sdk).toEqual(server.inventory);
     }
+  });
+});
+
+describe("a motion, read by the SDK and by the server", () => {
+  /** A GLB of `json` and `bin`, as writeVrma lays one out. */
+  function glb(json: unknown, bin: Uint8Array | null): Uint8Array {
+    const text = new TextEncoder().encode(JSON.stringify(json));
+    const jsonLength = (text.byteLength + 3) & ~3;
+    const binLength = bin === null ? 0 : (bin.byteLength + 3) & ~3;
+    const out = new Uint8Array(20 + jsonLength + (bin === null ? 0 : 8 + binLength));
+    const view = new DataView(out.buffer);
+    view.setUint32(0, 0x46546c67, true);
+    view.setUint32(4, 2, true);
+    view.setUint32(8, out.byteLength, true);
+    view.setUint32(12, jsonLength, true);
+    view.setUint32(16, 0x4e4f534a, true);
+    out.fill(0x20, 20, 20 + jsonLength);
+    out.set(text, 20);
+    if (bin !== null) {
+      view.setUint32(20 + jsonLength, binLength, true);
+      view.setUint32(24 + jsonLength, 0x004e4942, true);
+      out.set(bin, 28 + jsonLength);
+    }
+    return out;
+  }
+
+  test("checkVrma refuses what readVrma can't read, and reads the same length", () => {
+    expect(SERVER_MAX_POOL_MOTIONS).toBe(MAX_POOL_MOTIONS);
+    const frames = 46;
+    const head = new Float32Array(frames * 4);
+    for (let f = 0; f < frames; f++) head.set([Math.sin(f / 20), 0, 0, Math.cos(f / 20)], f * 4);
+    const written = writeVrma({
+      fps: 30,
+      frames,
+      rest: { hips: [0, 0.9, 0], spine: [0, 0.1, 0], neck: [0, 0.4, 0], head: [0, 0.1, 0] },
+      rotations: { head },
+      hips: new Float32Array(frames * 3),
+      generator: "parity",
+    });
+    const { json, bin } = readGlb(written);
+    const edit = (change: (gltf: GltfJson) => void) => {
+      const copy = structuredClone(json);
+      change(copy);
+      return glb(copy, bin);
+    };
+    const cases: Record<string, Uint8Array> = {
+      written,
+      rebuilt: edit(() => {}),
+      "no extension": edit((gltf) => {
+        delete gltf.extensions;
+      }),
+      "no hips": edit((gltf) => {
+        delete gltf.extensions?.VRMC_vrm_animation?.humanoid?.humanBones?.hips;
+      }),
+      "no animation": edit((gltf) => {
+        delete gltf.animations;
+      }),
+      "moves nothing": edit((gltf) => {
+        for (const animation of gltf.animations ?? []) animation.channels = [];
+      }),
+      "keys past the chunk": edit((gltf) => {
+        for (const accessor of gltf.accessors) accessor.count += 1000;
+      }),
+      "keys short of the times": edit((gltf) => {
+        const sampler = gltf.animations?.[0]?.samplers[0];
+        if (sampler) gltf.accessors[sampler.output]!.count -= 1;
+      }),
+      "no BIN chunk": glb(json, null),
+      "not a GLB": new TextEncoder().encode("not a motion"),
+    };
+    for (const [name, bytes] of Object.entries(cases)) {
+      let sdk: number | null = null;
+      try {
+        sdk = readVrma(bytes).duration;
+      } catch {
+        // Unreadable: the server must refuse it too.
+      }
+      const server = checkVrma(bytes);
+      expect([name, server.ok ? server.duration : null]).toEqual([name, sdk]);
+    }
+    expect(checkVrma(written)).toEqual({ ok: true, duration: 1.5 });
   });
 });

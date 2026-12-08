@@ -139,7 +139,7 @@ export type Input<R extends Route> = ([ParamName<R>] extends [never]
   (Spec<R>["body"] extends undefined
     ? { readonly body?: undefined }
     : {
-        readonly body: Spec<R>["body"] extends Raw<"image" | "audio" | "text" | "model">
+        readonly body: Spec<R>["body"] extends Raw<"image" | "audio" | "text" | "model" | "motion">
           ? Blob
           : Spec<R>["body"];
       }) & {
@@ -151,7 +151,9 @@ type Args<R extends Route> =
 
 /** Routes that answer with bytes or lines rather than JSON. */
 export type RawRoute = {
-  [R in Route]: Spec<R>["response"] extends Raw<"image" | "audio" | "ndjson" | "text" | "model">
+  [R in Route]: Spec<R>["response"] extends Raw<
+    "image" | "audio" | "ndjson" | "text" | "model" | "motion"
+  >
     ? R
     : never;
 }[Route];

@@ -32,7 +32,7 @@ export type StageSignals = Pick<CallSignals, "subscribe" | "direction" | "mouth"
 /** The part of AvatarStage a call drives. */
 export type StageLike = Pick<
   AvatarStage,
-  "show" | "frame" | "direct" | "mouth" | "wear" | "dispose"
+  "show" | "motions" | "frame" | "direct" | "mouth" | "wear" | "dispose"
 >;
 
 /** What a stage is made of; stages.test.ts gives its own, so it runs on Node. */
@@ -219,6 +219,7 @@ export class CallStages {
       return;
     }
     stage.show(loaded.model, loaded.setup);
+    stage.motions(loaded.motions);
     stage.frame(loaded.box);
     stage.wear(loaded.outfit);
     stage.mouth(entry.tap);

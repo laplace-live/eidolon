@@ -2,11 +2,15 @@
 // against. They're read where they lie, converted in memory, never written anywhere or bundled.
 import { type Dirent, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, sep } from "node:path";
+import {
+  isHumanoid,
+  parseUnityAnim,
+  readVrma,
+  unityAnimToVrma,
+} from "@laplace.live/eidolon-sdk/avatar";
 import type { ReferenceFolder } from "./home.ts";
 import type { Clip } from "./library.ts";
 import { measure } from "./metrics.ts";
-import { isHumanoid, parseUnityAnim, unityAnimToVrma } from "./unity-anim.ts";
-import { readVrma } from "./vrma.ts";
 
 const SKIP_DIRS = new Set(["node_modules", ".git", "Library", "Temp", "Logs", "obj"]);
 
@@ -27,15 +31,23 @@ export function clipFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** A slot guess from a reference clip's folders and name. */
+/** A slot guess from a reference clip's folders and name: her category where one fits. */
 export function referenceSlot(path: string): string {
   const p = path.toLowerCase();
-  if (/sleep|\blay|lying|lie_/.test(p)) return "lie";
-  if (/sit|suwari|seiza/.test(p)) return "sit";
+  if (/drag/.test(p)) return "drag";
+  if (/sleep/.test(p)) return "doze";
+  if (/hid(e|ing)|peek/.test(p)) return "peek";
+  if (/sit|suwari|seiza|\blay|lying|lie_/.test(p)) return "sit";
   if (/danc/.test(p)) return "dance";
   if (/walk|locomotion|\brun/.test(p)) return "walk";
-  if (/wave|greet|hello|intro|bow/.test(p)) return "greet";
-  if (/laugh|happy|shy|cry|angry|react|hover|surpris|point/.test(p)) return "react";
+  if (/intro|wave|greet|hello|bow/.test(p)) return "appear";
+  if (/hover/.test(p)) return "pat-head";
+  if (/laugh|happy/.test(p)) return "happy";
+  if (/shy/.test(p)) return "shy";
+  if (/cry/.test(p)) return "sad";
+  if (/angry/.test(p)) return "angry";
+  if (/surpris/.test(p)) return "surprised";
+  if (/react|point/.test(p)) return "react";
   if (/talk|speak/.test(p)) return "talk";
   if (/idle|screen|pose|update/.test(p)) return "idle";
   return "other";

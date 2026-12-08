@@ -59,6 +59,10 @@ export const LOCAL_ROUTES = [
   "PATCH /api/local/personas/:id/models/:model",
   "DELETE /api/local/personas/:id/models/:model",
   "GET /api/local/personas/:id/models/:model/file",
+  "GET /api/local/personas/:id/motions",
+  "POST /api/local/personas/:id/motions",
+  "DELETE /api/local/personas/:id/motions/:motion",
+  "GET /api/local/personas/:id/motions/:motion/file",
   "GET /api/local/personas/:id/facts",
   "GET /api/local/personas/:id/facts/:file",
   "PUT /api/local/personas/:id/facts/:file",
@@ -199,6 +203,8 @@ export const ERROR_CODES = [
   "skill-exists",
   "invalid-model",
   "unknown-model",
+  "invalid-motion",
+  "unknown-motion",
   "subspace-unreachable",
   "relay-unreachable",
   "local-network-blocked",
@@ -228,9 +234,9 @@ export interface ErrorBody {
 
 /**
  * A body or response that is not JSON: an upload's bytes, a job's NDJSON events, a log's text, a
- * character model's file.
+ * character model's or a motion's file.
  */
-export interface Raw<Kind extends "image" | "audio" | "ndjson" | "text" | "model"> {
+export interface Raw<Kind extends "image" | "audio" | "ndjson" | "text" | "model" | "motion"> {
   readonly raw: Kind;
 }
 
@@ -884,6 +890,11 @@ export interface CharacterModel {
   readonly gestures: Readonly<Record<string, string>>;
   readonly outfits: readonly ModelOutfit[];
   readonly outfit: string | null;
+  /**
+   * A VRM model's motion pools, the owner's only: category → up to MAX_POOL_MOTIONS of her motions
+   * or the bundled ones, one played at random each time; a category left out plays the app's own.
+   */
+  readonly motions: Readonly<Record<string, readonly string[]>>;
 }
 
 export interface CharacterModels {
@@ -896,12 +907,21 @@ export interface CharacterModels {
  * characters; `look` from 0 to 1; a mood or gesture key, and an outfit's id, a slug of up to 32
  * characters; up to 2 expressions per mood; up to 8 parameters per mood, each once and within its
  * range; up to 32 outfits, each naming its pose groups' entries, parameters within their ranges and
- * parts, each once; `outfit` one of the outfits, or null.
+ * parts, each once; `outfit` one of the outfits, or null; a motion category, a slug of up to 32
+ * characters, naming up to MAX_POOL_MOTIONS of her motions or the bundled ones, each once.
  */
 export type CharacterModelPatch = Partial<
   Pick<
     CharacterModel,
-    "name" | "framing" | "look" | "moods" | "moodParameters" | "gestures" | "outfits" | "outfit"
+    | "name"
+    | "framing"
+    | "look"
+    | "moods"
+    | "moodParameters"
+    | "gestures"
+    | "outfits"
+    | "outfit"
+    | "motions"
   >
 >;
 
@@ -919,6 +939,31 @@ export interface ActiveCharacterModel {
   readonly kind: CharacterModelKind;
   readonly sha256: string;
   readonly updatedAt: string;
+}
+
+/** The most a motion upload may be. */
+export const MAX_MOTION_BYTES = 33_554_432;
+
+/** The most motions a model's pool for one category names. */
+export const MAX_POOL_MOTIONS = 16;
+
+/** The motions the app bundles, by id: a pool may name them, and her own never take their ids. */
+export const BUILT_IN_MOTIONS = [
+  "chatvrm-idle",
+  "staystill-idle-21",
+  "staystill-idle-06",
+] as const satisfies readonly string[];
+export type BuiltInMotion = (typeof BUILT_IN_MOTIONS)[number];
+
+/** A .vrma (VRM Animation) of hers, which her VRM models' pools name by id. */
+export interface CharacterMotion {
+  readonly id: string;
+  readonly name: string;
+  readonly size: number;
+  readonly sha256: string;
+  /** Seconds; 0 for a pose. */
+  readonly duration: number;
+  readonly importedAt: string;
 }
 
 export interface PersonaAppearance {
@@ -1307,6 +1352,34 @@ export interface LocalApi {
   "GET /api/local/personas/:id/models/:model/file": Endpoint<
     undefined,
     Raw<"model">,
+    CharacterModelFileQuery
+  >;
+  /**
+   * Her motions, which live only in her folder in the data home. Every personas/:id/motions/:motion
+   * route answers 400 bad-request for a malformed motion id, which is never looked up, and 404
+   * unknown-motion for one she doesn't have.
+   */
+  "GET /api/local/personas/:id/motions": Endpoint<undefined, readonly CharacterMotion[]>;
+  /**
+   * A .vrma, its bytes the body, kept under an id the server makes from `filename`, never a bundled
+   * one's. 400 bad-request when empty; 413 payload-too-large past MAX_MOTION_BYTES; 415
+   * unsupported-media-type for bytes without a GLB 2.0 header; 400 invalid-motion, with the reason,
+   * when the check refuses it.
+   */
+  "POST /api/local/personas/:id/motions": Endpoint<
+    Raw<"motion">,
+    CharacterMotion,
+    CharacterModelUploadQuery
+  >;
+  /** Also takes it out of her models' pools; a pool it leaves empty plays the app's own again. */
+  "DELETE /api/local/personas/:id/motions/:motion": Endpoint<undefined, Ok>;
+  /**
+   * The motion's file while `sha256` is its file's, as immutable. 400 bad-request without
+   * `sha256`; 404 not-found for any other.
+   */
+  "GET /api/local/personas/:id/motions/:motion/file": Endpoint<
+    undefined,
+    Raw<"motion">,
     CharacterModelFileQuery
   >;
   "GET /api/local/personas/:id/facts": Endpoint<undefined, FactsResponse>;

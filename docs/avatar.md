@@ -8,8 +8,9 @@ the studio's Appearance section, which previews it and makes one of her models t
 face to face on a call ([The call screen](#the-call-screen)) and, in the desktop app, on the
 owner's desktop ([The desktop companion](#the-desktop-companion)). The SDK's avatar entry draws a
 model and moves it with her: her mood from the cues she writes, her mouth from her voice, her gaze
-and gestures from a call's turns. Models live only in the owner's data home, so only the local app
-shows them.
+and gestures from a call's turns, and a VRM model's body through VRM Animation motions
+([VRM motions](#vrm-motions)). Models and her own motions live only in the owner's data home, so
+only the local app shows them.
 
 The kinds are `psd2live` ("2D Model · PSD2Live") and `vrm` ("3D Model · VRM"). A `.p2lrt` is
 PSD2Live's own format and needs no Cubism Core; Live2D is Live2D Inc.'s trademark for Cubism models,
@@ -20,7 +21,8 @@ is already her picture and "models" her AI models, and the wire and server types
 ```text
 packages/sdk/src/avatar/                 @laplace.live/eidolon-sdk/avatar: the stage, OffscreenCanvas
                                          worker (worker-client.ts, worker-entry.ts, worker-protocol.ts),
-                                         direct(), loadAvatarModel, moods, mouth and framing
+                                         direct(), loadAvatarModel, moods, mouth, framing and motion
+                                         pools (pools.ts)
 packages/sdk/src/avatar/psd2live/        the PSD2Live adapter: runtime.ts loads the wasm, rig.ts
                                          and renderer.ts are the ported web player, model.ts the
                                          model the stage draws
@@ -29,16 +31,24 @@ packages/sdk/src/avatar/vrm/             the VRM adapter: inspect.ts (pure GLB/V
                                          loader.ts (@pixiv/three-vrm/nodes + embedded ImageBitmap
                                          textures + LAPLACE_outfit), gpu-textures.ts (2 MiB strip
                                          WebGPU texture uploads), idle.ts (A-pose, relaxed hands,
-                                         blink, breath) and model.ts (WebGPURenderer VrmModel)
+                                         blink, breath), motion-player.ts (VRMA motions on her
+                                         bones) and model.ts (WebGPURenderer VrmModel)
+packages/sdk/src/avatar/vrma/            VRM Animation files (file.ts: readVrma, writeVrma), Unity
+                                         humanoid clips converted to them (unity.ts), and their math
 apps/bot/src/local/psd2live.ts           the .p2lrt upload check: the same wasm on the local server
 apps/bot/src/local/vrm.ts                the .vrm upload check: pure GLB 2.0 + VRM 0.x/1.0 check
+apps/bot/src/local/vrma.ts               the .vrma upload check: GLB 2.0 + VRMC_vrm_animation
 apps/bot/src/local/appearance.ts         her models on disk, which routes/appearance.ts serves
+apps/bot/src/local/motions.ts            her motions on disk, which routes/appearance.ts serves too
+apps/web/src/lib/motions.ts              the bundled motions, a model's pools, and motion files
+apps/web/src/assets/motions/             the bundled idle motions (.vrma), credited in NOTICE
 apps/web/src/features/studio/            the studio's Appearance section
 apps/web/src/components/model-stage.tsx  Studio's stage, which falls back to her picture
 apps/web/src/features/call/              a call's stages, its video screen and its tiles
 apps/web/src/features/companion/         the desktop companion's page, and the main window's feed
 apps/bot/test/local/fixtures/psd2live/   tml.p2lrt, the CC0 2D test rig
 apps/bot/test/local/fixtures/vrm/        test.vrm, the redistributable VRM 1.0 test model
+apps/bot/test/local/fixtures/vrma/       nod.vrma, a 1 s head nod the SDK's writeVrma made
 apps/motion-viewer/                      the Motion Viewer, a local tool for picking VRMA motions
                                          ([The Motion Viewer](#the-motion-viewer))
 ```
@@ -47,11 +57,13 @@ apps/motion-viewer/                      the Motion Viewer, a local tool for pic
 contributors`). `rig.ts` and `renderer.ts` are ported from the player and keep its MIT header, and
 the wasm ships unchanged beside its `LICENSE` and the licenses of the crates compiled into it;
 `packages/sdk` keeps `LICENSE-psd2live` and `THIRD_PARTY.md`, and `NOTICE` has a PSD2Live section.
-`@pixiv/three-vrm` and `three` are MIT npm dependencies of `@laplace.live/eidolon-sdk`. Everything
-else here, the SDK's own avatar code, the server's routes and checks, and the studio's section, is
-Eidolon's, under the AGPL-3.0. PSD2Live's editor is GPL-3.0, and Eidolon never bundles or runs it,
-nor Cubism Core. A model's own license is its author's: models stay in the data home, and the page
-fetches a model's file with the session's proof, which a service on another port can't send
+`@pixiv/three-vrm` and `three` are MIT npm dependencies of `@laplace.live/eidolon-sdk`. The three
+bundled idle motions are MIT too, pixiv ChatVRM's and StayStill's, and `NOTICE` credits both
+([VRM motions](#vrm-motions)). Everything else here, the SDK's own avatar code, the server's routes
+and checks, and the studio's section, is Eidolon's, under the AGPL-3.0. PSD2Live's editor is
+GPL-3.0, and Eidolon never bundles or runs it, nor Cubism Core. A model's own license is its
+author's, and so is a motion's the owner imports: both stay in the data home, and the page fetches
+their files with the session's proof, which a service on another port can't send
 ([web-app.md](web-app.md#security)).
 
 ## A persona's models
@@ -87,7 +99,10 @@ fetches a model's file with the session's proof, which a service on another port
     expression ids, a mood to up to eight of the model's parameters, each once at a value within
     its range (`{}` for a `model.json` written before it), and a gesture to a clip id
     ([Moods](#moods));
-  - `outfits`, up to 32, and `outfit`, the one she wears, or null.
+  - `outfits`, up to 32, and `outfit`, the one she wears, or null;
+  - `motions`, a VRM model's motion pools, the owner's choices alone: a category to up to 16
+    (`MAX_POOL_MOTIONS`) of her motions or the bundled ones, each once (`{}` for a `model.json`
+    written before it; [VRM motions](#vrm-motions)).
 - **The active model** is her `appearance.model` (`APPEARANCE_MODEL`), set through
   `PUT /api/local/settings` with `{"appearance.model": id}` for her persona, which refuses an id
   that names no model of hers (`invalid-setting`). While it is unset, or names a model she no
@@ -141,6 +156,28 @@ Importing one:
   picture takes the cookie alone. A browser keeps it for good, while the desktop app's page fetches
   it again on each full load; either page keeps it in memory for a minute once nothing shows it.
 
+Her motions, which the pools of any of her VRM models may name ([VRM motions](#vrm-motions)), live
+beside her models, in her folder in the data home alone:
+
+```text
+<data home>/personas/<id>/motions/<motion>/
+  motion.vrma               the file as uploaded, byte for byte
+  motion.json               format (1), name, size, sha256, duration (seconds) and importedAt
+```
+
+- **Only a `.vrma`:** a GLB 2.0 file whose `VRMC_vrm_animation` animation moves a humanoid bone,
+  checked by `vrma.ts` without Three.js, which refuses what the SDK's `readVrma` can't read and
+  reads the same duration (`parity.test.ts`). An empty file is 400 `bad-request`, bytes without a
+  GLB 2.0 header 415 `unsupported-media-type`, what the check refuses 400 `invalid-motion` with its
+  reason, and a file past 32 MiB (`MAX_MOTION_BYTES`) 413 `payload-too-large`. Studio converts a
+  Unity humanoid `.anim` into a `.vrma` in the page before uploading it.
+- **The id** comes from the file's name as a model's does, `motion` when nothing is left, never one
+  of the bundled motions' (`BUILT_IN_MOTIONS`), and the name is numbered past her other motions'.
+  Unlike a model, a motion imports during a call too: its check is a quick read.
+- **Deleting one** takes it out of every pool of her models first; a pool it leaves empty is
+  dropped, as though the owner had never chosen one.
+- **The file** is served under its current SHA-256 as immutable, as a model's is.
+
 The routes, their answers and their errors are in [web-app.md](web-app.md#the-api).
 
 ## Studio's Appearance
@@ -164,7 +201,23 @@ preview ([web-app.md](web-app.md)):
   - **Framing** edits the call framing, a box of the rig's canvas, with the pointer and the wheel.
   - **Motion** sets **Head Turn**, the model's `look` from 0 to 100%, how far she turns her head,
     body and eyes toward what she looks at; while the tab is open she looks at the pointer on the
-    preview, which shows how far.
+    preview, which shows how far. For a VRM model it also holds **Motions**, her pools
+    ([VRM motions](#vrm-motions)), and **Her Motions**, and while it is open the preview frames all
+    of her as her desktop companion does, the room her motions take included:
+    - **Motions** lists every category in four groups, All the Time (idle, talking), On the Desktop
+      (the stances and reactions, each saying when it plays), Gestures and Moods. A category shows
+      its pool as chips, each playing its motion once on the preview (a Sitting one seated, as her
+      sit stance plays it) or taking it out; **Default** while the owner chose none, the bundled
+      motions showing; Reset; and a searchable picker of the motions it doesn't play yet, the
+      bundled ones with their credits, hers, and **Import Files…**, which imports into that
+      category. A pool takes up to 16 motions.
+    - **Import Motions**, or a category's Import Files…, takes `.vrma` files and Unity humanoid
+      `.anim` clips, which the page converts (`unityAnimToVrma`). Each is hers at once; the pool it
+      joins is the draft's, which Save sends: the category Import Files was picked in, or for a file
+      named like `drag__swing.vrma` the category before the `__`, which leaves its name. The Motion
+      Viewer's `export/` copies are named so.
+    - **Her Motions** lists what she has, with its length, **Play** (unseated) and **Delete**,
+      which takes it out of every model's pools.
   - **Moods** sets the expressions each mood shows and the parameters it holds, and the clip each
     gesture plays. **Add Parameter** searches the model's parameters for one to add to a mood, which
     then has a slider within the parameter's range; editing a mood's parameters tries the mood on
@@ -196,7 +249,8 @@ each frame the stage applies what it was given to the model, then updates and dr
   the mouth, then updates and draws the model. A model that fails is disposed and reported once, so
   the page can show her picture instead.
 - **The model adapter**, `AvatarModel`, is what the stage asks of a model: expressions, clips on
-  three layers, the mouth, gaze and how far it turns her and how strongly breathing sways her,
+  three layers, a VRM model's motions (`motions`, each then played as the clip `motion:<id>`), the
+  mouth, gaze and how far it turns her and how strongly breathing sways her,
   advancing clips and behaviors to a starting pose, a role's parameters, parameters held over
   the rest, an outfit, bounds, a hit test (`hitTest`: `string | null | Promise<string | null>`), an
   alpha read (`alphaAt`: `number | Promise<number>`), optional `setViewport` and `onTrap`, and
@@ -210,8 +264,11 @@ each frame the stage applies what it was given to the model, then updates and dr
   `directionOf()` reads her `Direction`. Both are plain data, so the reducer can run where the call
   runs and what it gives cross a `MessagePort` to where she is drawn.
 - **The moods:** `moodTags` reads a direction into mood tags, `soundCueEffect` a cue into a lent
-  mood and a gesture, and `resolveSetup` turns a model's `moods`, `moodParameters`, `gestures` and
-  `look` into what the stage plays.
+  mood and a gesture, and `resolveSetup` turns a model's `moods`, `moodParameters`, `gestures`,
+  `look` and motion pools into what the stage plays.
+- **The motions:** `readVrma` and `writeVrma` read and write VRM Animation files, `unityAnimToVrma`
+  converts a Unity humanoid clip, and `pools.ts` names the categories a pool fills
+  ([VRM motions](#vrm-motions)).
 - **The mouth:** `MouthMeter` reads an audio track's loudness through `mouthCurve` into a mouth
   opening.
 
@@ -224,7 +281,8 @@ whether she speaks, listens or thinks, where she looks, and the latest gesture. 
 and ends lent moods. The stage applies the direction each frame:
 
 - **Idle:** unless reduced motion is on, her `Idle` clip loops on clip layer 0 from the moment she
-  is shown; PSD2Live's runtime blinks and breathes on its own either way.
+  is shown; PSD2Live's runtime blinks and breathes on its own either way. A VRM model's motions
+  take the place of its clips wherever a pool has some ([VRM motions](#vrm-motions)).
 - **Listening:** while the viewer speaks she looks at them. When they stop and their words have
   come in, she nods; words that arrive after they stopped earn the nod as they arrive, and a stop
   with no words earns none.
@@ -388,7 +446,10 @@ a steady vowel and silence.
 
 - `bustBox(head, character)` frames a call: her head is 42% of the box's height and its centre 40%
   down, at a width of 4:5, centred on the head. With no head to go by it is the top third of her.
-- `companionBox(character)` frames all of her, with 4% of her size around on each side.
+- `companionBox(character, room?)` frames all of her, with 4% of her size around on each side, and
+  `room` above and below her as shares of her height. `MOTION_ROOM` is the room a VRM model's
+  motions take: a quarter of her height above, where a drag lifts her, and 0.45 below, where her
+  legs hang over the edge she sits on.
 - `viewFor(box, rig, element)` gives the player's view that shows the whole box, centred, in an
   element of a given CSS size. The stage recomputes it each frame from the canvas's size, and shows
   the whole canvas until `frame(box)` gives it a box.
@@ -396,7 +457,8 @@ a steady vowel and silence.
   pointer under it, and a zoom keeps its anchor in place.
 
 A model's `framing.call` of null takes `bustBox` of its `HitAreaHead`'s bounds, and
-`framing.companion` of null takes `companionBox` of every mesh drawn.
+`framing.companion` of null takes `companionBox` of every mesh drawn, with `MOTION_ROOM` for a VRM
+model.
 
 **Outfits** are drawn from what the rig already holds. An outfit shows pose entries (one entry of
 each pose group it names, the others fading out), holds parameters at a value through the
@@ -405,6 +467,56 @@ a shake's, and hides parts. Taking it off lets the
 parameters go, shows the parts again and puts each pose group back on the entry it showed at load.
 The server checks each outfit against the model's inventory: entries its pose groups have,
 parameters within their ranges and parts the rig has, each named once.
+
+## VRM motions
+
+A VRM model's body moves through VRM Animation (`.vrma`) motions, picked by what each is for: a
+model keeps a pool of motions per category in its `model.json`'s `motions`, and a category plays
+one of its pool's at random each time. A PSD2Live model plays its own clips alone.
+
+- **The categories** (`MOTION_CATEGORIES`, `pools.ts`): `idle` and `talk`; the stances, which hold
+  her body while they last (`STANCES`: `drag`, `doze`, `sit`, `peek`); the reactions, which she
+  makes once at something that happens to her (`REACTIONS`: `appear`, `land`, `wake`, `tap-head`,
+  `pat-head`, `tap-body`, `annoyed`); the gestures `nod` and `shake`; and the moods
+  ([Moods](#moods)). Only her desktop companion holds her in stances and makes reactions
+  ([The desktop companion](#the-desktop-companion)).
+- **The pools** hold the owner's choices alone, up to 16 ids each, of her motions or the bundled
+  ones. A category the owner left out plays the bundled motions for it (`DEFAULT_POOLS`,
+  `lib/motions.ts`), which only `idle` has; one they emptied plays none.
+- **The bundled motions** are three MIT idles picked in the Motion Viewer: pixiv ChatVRM's
+  `idle_loop.vrma` (Relaxed) and StayStill's idles 21 and 06 (Standing Still and At Ease). Their
+  files are in `apps/web/src/assets/motions/`, which the build fingerprints, their ids are the
+  server's `BUILT_IN_MOTIONS`, and `NOTICE` credits them. Nothing else ships: for the rest the
+  owner imports motions they may use, which stay in their data home.
+- **What the stage plays** (`stage.ts`), on a VRM model and never under reduced motion, once a page
+  hands it the files (`stage.motions(list)`): on the idle layer, the stance a page holds her in
+  (`stance(name, {mirror})`), else her idle pool, the next motion every 10 to 16 s blended over 2
+  to 3 s, else the model's own idle clip; on the talk layer, while no stance holds her, her `talk`
+  pool while she speaks, a new motion each time she starts, and her `thinking` pool while she
+  thinks; on the gesture layer, a gesture's or a reaction's pool, a reaction with an empty one
+  falling back to a nod (`tap-head`, `pat-head`) or a shake (`annoyed`, `REACTION_FALLBACKS`), then
+  the model's clip or the stage's own turn of her head. A mood that comes plays one of its pool's
+  once, unless a gesture came with it, and while she sits or peeks her reactions show on her face
+  alone. A pool draws in shuffled rounds (`ShuffleBag`), every motion once a round and none twice
+  in a row. A stance blends in and out over `STANCE_FADES` (a drag 0.25 s, a doze 1 s, a sit
+  0.45 s, a peek 0.25 s), any other motion over 0.25 s. `playMotion(id, {seat})` plays one once on
+  the gesture layer, as Studio's Play does.
+- **The player** (`vrm/motion-player.ts`) reads a file with `readVrma` into VRM normalized space,
+  as `@pixiv/three-vrm-animation` does, then folds a bone the model lacks into its parent when it is
+  that parent's only child (an `upperChest` into the chest), else into its children (a shoulder into
+  its upper arm); turns the motion for a VRM 0.x model; scales the hips to her rest height and
+  centres them where she stands; and leaves her eyes to her gaze and her jaw to her mouth, while her
+  gaze and breathing turn the motion's head, chest and spine further. Each motion blends over the
+  one before it on its layer, and each layer over those below; a loop blends its last 0.3 s into its
+  start, so it never pops; `mirror` plays it left for right, as she peeks in from a display's left
+  side; a one-frame pose played once holds 1.5 s; and the file's own clips wait while a motion
+  plays.
+- **Her seat.** Her hips never play below 0.12 of their rest height (`SEAT`): a clip that sits her
+  on the ground holds them about there, and one made to sit her on an edge from beside it puts them
+  under the floor her feet stand on, which the desktop companion makes the edge she sits on. A
+  seated play (`seat`: her sit stance, and Play on a Sitting chip) also lowers a clip's hips until
+  their lowest rests there, since sitting clips made for Unity apps were measured holding them
+  anywhere from 0.4 to 1.3 of their rest height.
 
 ## Rendering
 
@@ -478,8 +590,9 @@ call is the app shell's (`features/call/call-provider.tsx`), and so are her stag
 - **When it shows.** A call opens as video when someone on it had an active model as it was
   placed: the persona called, or anyone on a group call (`opensVideo`, `features/call/target.ts`),
   as the summaries the page holds say. The model itself is read fresh as the call is placed
-  (`loadCastModel`, `cast.ts`) for each member whose summary names one: the model active then is
-  the one drawn, and a member whose model is gone shows her picture. A member whose summary names
+  (`loadCastModel`, `cast.ts`) for each member whose summary names one, with the files of a VRM
+  model's pools (`loadPoolMotions`, any that won't load left out): the model active then is the one
+  drawn, and a member whose model is gone shows her picture. A member whose summary names
   none gets no stage.
 - **A snapshot.** The call keeps the models it opened with. Studio's changes during a call, a
   model made active, edited or removed, show from her next call, which Appearance says while one is
@@ -564,18 +677,31 @@ window, her menu and how main places and shows her, and
   once. While a call she is on is up, the call's own direction comes over the port, each change of
   it. Her page numbers the gestures of both anew, so their numbers never meet on her stage, and
   going back to her own direction after a call replays none.
-- **What she adds.** A tap on her head lends her `shy` for 2 s with a nod, one on her body
-  `surprised` for 2 s, and a tap within 0.5 s of her last reaction none; five taps within 3 s lend
-  her `pout` for 3 s with a shake, and she rests from taps for those 3 s. Her head is her rig's head
+- **What she adds.** A tap on her head lends her `shy` for 2 s and makes `tap-head` (with no
+  motion for it, a nod), one on her body `surprised` for 2 s and `tap-body`, and a tap within 0.5 s
+  of her last reaction none; five taps within 3 s lend her `pout` for 3 s with `annoyed` (else a
+  shake), and she rests from taps for those 3 s. Her head is her rig's head
   hit area (`headAreaOf`), tested asynchronously via `stage.hitTest` at the pointer-up point; a rig
   without one, as one converted from a Live2D model can be, takes a
   tap within a quarter of her framing's drawn width of where her eyes are taken to be, a sixth of
-  the way down her framing, as on her head (`nearHead`, `gaze.ts`). Picking her up for a drag lends
-  her `surprised` for 1.5 s. After 5 minutes with no tap, drag, menu, reply, voice message or call
-  she dozes, her face `sleepy` (the `lazy` mood) and her eyes no longer on the cursor, until any of
-  those wakes her, a tap with `surprised`. Awake, with no call of hers, no press and no menu, her
+  the way down her framing, as on her head (`nearHead`, `gaze.ts`). While no sit or peek motion
+  holds her (`stage.shownStance`), the pointer stroking across her head pats her, its way turning
+  three times within 1.5 s (`PAT_TURNS`, each stroke at least 6 px): `happy` for 2 s and
+  `pat-head` (else a nod). Picking her up for a drag
+  lends her `surprised` for 1.5 s, and putting her down makes `land`. After 5 minutes with no tap,
+  drag, menu, reply, voice message or call she dozes, her face `sleepy` (the `lazy` mood) and her
+  eyes no longer on the cursor, until any of those wakes her, a tap or a pat with `surprised` and
+  `wake`. Awake, with no call of hers, no press and no menu, her
   model's eyes follow the cursor main sends her, a target set each 100 ms that the runtime eases
   toward, and wander on their own again 4 s after it stops (`gaze.ts`).
+- **Her body,** a VRM model's, moves through her pools ([VRM motions](#vrm-motions)): `appear` as
+  her model first shows, which waits until her pools' files are in so she appears with them; the
+  `drag` stance while she is held and `doze` while she dozes; else where main says a drop left her
+  (`onPlace`, [desktop.md](desktop.md#the-desktop-companion)): `sit` on the edge below her, or
+  `peek` from past a display's side, the right's motions mirrored for the left. A pick-up stands
+  her until main says again. Her framing keeps `MOTION_ROOM` above and below all of her as she
+  stands (`standingBox`), and her shape tells main that room, so her window stands her by her
+  standing figure and a motion that lifts her or hangs her legs stays inside it.
 - **Her mouth.** On a call of hers the main window reads a second `MouthMeter` on the call's track
   (`CallSignals.feedMouth`: a meter's follower steps with each read, so the stages' meter and the
   feed's are two) and sends her its widest opening about 30 times a second, a message up to 8 ms
@@ -584,8 +710,8 @@ window, her menu and how main places and shows her, and
   decodes it offline (`voice-file.ts`, the last eight kept) and runs it through `mouthCurve` at 60
   frames a second (`mouths.ts`), then plays those openings from the position the bubble's playback
   events give. No audio graph touches the bubble, and the main window's frames don't matter.
-- **Reduced motion** makes her stage again with it: no clip, her idle included, no saccades or
-  drift, and her eyes off the cursor; a tap still changes her face.
+- **Reduced motion** makes her stage again with it: no clip and no motion, her idle included, no
+  saccades or drift, and her eyes off the cursor; a tap still changes her face.
 - **30 fps,** dozing included, at a pixel ratio of at most 2. Her route is lazy, so the app's first
   chunk carries none of her; the main window's feed joins it with no renderer either.
 
@@ -605,6 +731,8 @@ Her root carries these attributes, written each 100 ms tick and never through Re
 | `data-hit` | `true` while her window takes clicks |
 | `data-moves` | the mouse moves her page has seen, so a test tells an input that never arrived from a probe that read wrong |
 | `data-dragging` | `true` during a drag |
+| `data-place` | where main last said a drop left her: `stand`, `sit`, `peek-left`, `peek-right` |
+| `data-stance` | the stance her page asks her stage for: `drag`, `doze`, `sit`, `peek`; empty for none |
 | `data-dozing` | `true`, `false` |
 | `data-follow` | `true` while her eyes follow the cursor |
 | `data-gaze` | `cursor` or `direction` |
@@ -627,16 +755,17 @@ picks go from main to the app page.
 
 ## The Motion Viewer
 
-`apps/motion-viewer` (`@eidolon/motion-viewer`) is a local tool for choosing the VRM motions she
-could ship: it plays VRM Animation (`.vrma`) clips on her own `.vrm`, side by side with other
-apps' motions for comparison, and records which clips the owner keeps. Nothing in it ships, and
-nothing it downloads or converts enters the repository.
+`apps/motion-viewer` (`@eidolon/motion-viewer`) is a local tool for choosing VRM motions, the ones
+she could ship and the ones for her pools ([VRM motions](#vrm-motions)): it plays VRM Animation
+(`.vrma`) clips on her own `.vrm`, side by side with other apps' motions for comparison, and
+records which clips the owner keeps. Nothing in it ships, and what it downloads or converts enters
+the repository only as a bundled motion picked by hand, credited in `NOTICE`.
 
 ```bash
 pnpm motion-viewer                     # http://127.0.0.1:7431/ (--port, --vrm <file.vrm>)
 pnpm motion-viewer fetch               # open-vrma, StayStill and ChatVRM into <data home>/motion-viewer
 pnpm motion-viewer build               # convert StayStill, index every clip: library/library.json
-pnpm motion-viewer export              # Keep and Love picks -> picks-manifest.json + CREDITS.md
+pnpm motion-viewer export              # Keep and Love picks -> picks-manifest.json, CREDITS.md, export/
 pnpm motion-viewer convert clip.anim   # Unity humanoid clips as .vrma (or: convert <folder> <out folder>)
 pnpm motion-viewer reference add "Name" <folder> --note "…"   # also: reference list | remove <id>
 ```
@@ -644,7 +773,7 @@ pnpm motion-viewer reference add "Name" <folder> --note "…"   # also: referenc
 Everything lives in `<data home>/motion-viewer/` (`--home` moves it): `sources/` (each download in
 its own folder, plus `ardy/` and `own/`, drop-in folders for generated clips and the owner's own
 recordings named `<slot>__<name>.vrma`), `library/` (what `build` writes), `config.json` (reference
-folders), and `picks.json` (the page's ratings, trims and notes).
+folders), `picks.json` (the page's ratings, trims and notes), and `export/` (what `export` copies).
 
 - **Sources, each with its own terms.** CMU Graphics Lab mocap through
   [open-vrma](https://huggingface.co/datasets/Sanami/open-vrma) (copy, change and ship in
@@ -652,21 +781,27 @@ folders), and `picks.json` (the page's ratings, trims and notes).
   [StayStill](https://zenodo.org/records/18741736) (MIT; converted here from its FreeMoCap BVH,
   whose wrist rotations flip and are dropped), and pixiv ChatVRM's `idle_loop.vrma` (MIT).
   open-vrma's own conversion and tags are CC0. `export` writes the notices the picked clips need.
-- **The shortlist** is what the page opens on: per slot (idle, idle action, greeting, reaction,
-  talking, sitting, lying down, dance, walk), the steadiest takes, with set choreography, animal
-  acting, calibration takes and duplicates left out. Every clip carries its numbers: shake (RMS
-  angle from a smoothed copy, under 0.3° reads clean), travel, loop seam and length.
+- **Slots** are her motion categories (`MOTION_CATEGORIES`), so a pick goes straight into a pool,
+  and the library's own buckets: idle action, reaction, dance, walk, other, set choreography,
+  animal acting, skipped, noisy dance, and calibration and junk. `export` copies each pick slotted
+  in a category, whole, to `export/<category>__<id>.vrma` (its trim stays in the manifest), which
+  Studio's Import Motions puts into that category's pool.
+- **The shortlist** is what the page opens on: per slot (appearing, talking, reaction, idle action,
+  idle, sitting on an edge, dozing, dance, walk), the steadiest takes, with set choreography,
+  animal acting, calibration takes and duplicates left out. Every clip carries its numbers: shake
+  (RMS angle from a smoothed copy, under 0.3° reads clean), travel, loop seam and length.
 - **Reference folders** hold someone else's motions, read where they lie: `.vrma` or Unity humanoid
   `.anim` clips, converted in memory, listed under References with their note. The page plays them
   and takes notes on them but won't rate them, and `export` skips them, so none reaches a bundle.
-- **Unity humanoid clips** store muscles, not bones. `unity-anim.ts` maps each muscle through
-  Unity's default limits and a per-bone `Pre * Swing * Twist * Post^-1`, its constants fitted to
-  takes known both as muscles and as T-pose bones: the spine, neck and head match exactly, legs,
-  feet and fingers within ~3°, hands within ~7° and upper arms within ~10°, so a converted clip is
-  close to what Unity plays, not exact.
+- **Unity humanoid clips** store muscles, not bones. The SDK's `vrma/unity.ts`, which Studio's
+  import runs too, maps each muscle through Unity's default limits and a per-bone
+  `Pre * Swing * Twist * Post^-1`, its constants fitted to takes known both as muscles and as
+  T-pose bones: the spine, neck and head match exactly, legs, feet and fingers within ~3°, hands
+  within ~7° and upper arms within ~10°, so a converted clip is close to what Unity plays, not
+  exact.
 - **Her model has no `upperChest`.** `@pixiv/three-vrm-animation` drops a clip's track for a bone
   the model lacks, which loses that rotation for the neck, head and arms; the page folds such a
-  track into the bone's children, which the SDK's own VRMA player will need to do as well.
+  track into the bone's children, and the SDK's player folds it too ([VRM motions](#vrm-motions)).
 
 The page is Vite on the tool's own server, which serves only `127.0.0.1` with its own `Host`
 (a page elsewhere can't reach it through DNS rebinding). Drop a `.vrma`, a Unity `.anim` or a
@@ -717,13 +852,22 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
     style, never lines from the owner's chats, and decides every cue in `CUE_EMOJI`.
   - `avatar-mouth.test.ts` pins `MOUTH_CURVE` and checks it on synthetic voices;
     [its benchmark](benchmarks/2026-11-23-mouth-curve/README.md) scores it on her voice messages.
-  - `avatar-framing.test.ts`, and `avatar-stage.test.ts`, which drives the stage with a fake model
-    and a clock the test moves: among the rest, a setup's look applied once each time it is shown, a
-    mood's parameters faded in, to another mood's values and out on the runtime's ease, a lent
-    mood's first, and set at once by a setup shown in place, and a nod and a shake with no clip, on
-    their roles' parameters, replacing one still playing, a clip a page played on the gesture layer
-    included, held in place by a pause, over a mood's hold, and left out under reduced motion but
-    for `gesture()`.
+  - `avatar-framing.test.ts`, the room included, and `avatar-stage.test.ts`, which drives the stage
+    with a fake model and a clock the test moves: among the rest, a setup's look applied once each
+    time it is shown, a mood's parameters faded in, to another mood's values and out on the
+    runtime's ease, a lent mood's first, and set at once by a setup shown in place, a nod and a
+    shake with no clip, on their roles' parameters, replacing one still playing, a clip a page
+    played on the gesture layer included, held in place by a pause, over a mood's hold, and left out
+    under reduced motion but for `gesture()`; and a VRM model's pools: her idle pool's rotation, a
+    preview played once and seated for Sitting, a stance over talking with her reactions on her
+    face alone while she sits, a reaction's fallback, a mood's motion, and none under reduced motion
+    or on a PSD2Live model.
+  - `avatar-vrma.test.ts`: `.vrma` files written and read back in normalized space, a rotated rest
+    counting as the T-pose, and refusals; Unity clips in both curve layouts, Hermite curves,
+    mirrored muscles giving mirrored poses within the fit's 10°, and a converted clip standing at
+    rest height; motions on a model, folded, turned for VRM 0.x, its hips scaled and kept in place
+    and never below her seat, blended in and out, mirrored, seated and looped; and the pools'
+    shuffle bag.
   - `avatar-psd2live.test.ts` runs the vendored runtime on the test rig: its SHA-256, exports and
     ABI; the rig's inventory; clips found by group; a role's parameters; lip sync; two expressions
     at once; ids it lacks; the head's bounds and a hit test; refusals with the runtime's reasons;
@@ -743,8 +887,9 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
     trap reporting, and worker reuse and serialized loads across swaps.
   - `avatar-moods.test.ts` also resolves a model's mood parameters, VRM expression fallbacks, and
     look.
-  - `parity.test.ts` holds `inspectPsd2liveRig`'s and `inspectVrm`'s inventories, `VRM_RUNTIME`, and
-    `CHARACTER_MODEL_KINDS` equal to the server's upload checks and `package.json` pins, and
+  - `parity.test.ts` holds `inspectPsd2liveRig`'s and `inspectVrm`'s inventories, `readVrma`'s
+    durations and refusals, `VRM_RUNTIME`, and `CHARACTER_MODEL_KINDS` equal to the server's upload
+    checks and `package.json` pins, and
     `build.test.ts` the pack: the avatar and worker bundles (`dist/avatar/index.js`,
     `dist/avatar/worker-entry.js`), declaration boundaries, the wasm's SHA-256, the license files,
     every asset its bundle names, and a Node import that reads both fixtures.
@@ -757,7 +902,10 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
   `appearance.test.ts` the ids, the folder an import makes, cross-kind file replacement, the 200 MiB
   limit declared and streamed, the call refusal, the active model, every route, PATCH's checks of
   `look` and `moodParameters`, a `model.json` written before them, and ids that try to leave their
-  folder. `static.test.ts` pins the CSP, its `'wasm-unsafe-eval'` included, and the wasm's type.
+  folder, and her motions on `fixtures/vrma/nod.vrma`: the folder an import makes, the file served
+  by its sha256, what isn't a VRM Animation refused, and pools that name her motions, each once,
+  losing one she deletes. `static.test.ts` pins the CSP, its `'wasm-unsafe-eval'` included, and the
+  wasm's type.
 - **The app's call** (`pnpm test apps/web`), on Node with no browser: `target.test.ts` holds
   whom a call is with and how each page shows it, `signals.test.ts` what moves her and the tick,
   `stages.test.ts` her stages on fake parts, through a call's end into the next call and a group
@@ -766,13 +914,15 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
   ending until Close, and `call-dock.test.ts` the dock's Expand, its focusable region, and a chat's
   Call waiting while the tab's call is elsewhere.
 - **Studio's Appearance** (`pnpm test apps/web`): `model-draft.test.ts` holds the draft Save
-  sends, its look and mood parameters included, and what of it a new file keeps, and
-  `character-models.test.ts` the setup a model's settings resolve to.
+  sends, its look, mood parameters and motion pools included, and what of it a new file keeps,
+  `character-models.test.ts` the setup a model's settings resolve to and a VRM companion's room,
+  and `appearance-labels.test.ts` a name for every motion category.
 - **The desktop companion** (`pnpm test apps/web apps/desktop`), on Node with no browser:
-  `director.test.ts` holds her moods, taps, pokes, dozing, a call's direction and the gesture
-  numbering, `gaze.test.ts` her eyes and how near them a tap is on her head, `mouths.test.ts` her
-  mouth from the port and from a voice message's file, `pointer.test.ts` (a tap's area with and
-  without a head hit area included), `menu.test.ts`, `handshake.test.ts`, `page-port.test.ts` and
+  `director.test.ts` holds her moods, taps, pokes, pats, dozing, her stances, a call's direction
+  and the gesture numbering, `gaze.test.ts` her eyes and how near them a tap is on her head,
+  `mouths.test.ts` her mouth from the port and from a voice message's file, `pointer.test.ts` (a
+  tap's area with and without a head hit area included), `menu.test.ts`, `handshake.test.ts` (her
+  room included), `page-port.test.ts` and
   `protocol.test.ts` her page's parts, and `chat-facts.test.ts` and `feed-link.test.ts` the main
   window's feed; main's side is `apps/desktop`'s ([desktop.md](desktop.md#the-vitest-project)). The
   dev smoke walks her whole in background mode ([desktop.md](desktop.md#the-dev-smoke)).
@@ -789,11 +939,9 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
 - **The npm package:** `ci-install-check.ts` imports the test rig into the packed server on Linux
   and Windows CI, which proves the upload check finds its runtime under `EIDOLON_APP_ROOT`, and the
   package's and the desktop stage's tests hold `data/psd2live/` in place.
-- **The Motion Viewer** (`pnpm test apps/motion-viewer`): `.vrma` files read back in normalized
-  space, a rotated rest counting as the T-pose; StayStill's skeleton stands up as the T-pose and a
-  knee bend lands on the lower leg alone; Unity clips parse in both curve layouts, their curves are
-  Hermite, mirrored muscles give mirrored poses within the fit's 10°, and a converted clip stands at
-  rest height; and the slot guesses.
+- **The Motion Viewer** (`pnpm test apps/motion-viewer`): StayStill's skeleton stands up as the
+  T-pose and a knee bend lands on the lower leg alone; a clip's numbers; and the slot guesses. Its
+  `.vrma` and Unity clips are the SDK's, and `avatar-vrma.test.ts` tests them.
 - **The test rig**, `apps/bot/test/local/fixtures/psd2live/tml.p2lrt`, is the CC0 `tml` character
   from psd2live-examples as PSD2Live 3.8.4's editor exports it: 3,471,396 bytes, six 1024² texture
   pages, zstd-compressed chunks, the clips `Idle`, `Blink`, `Nod`, `Shake` and `Talk` (each its

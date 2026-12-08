@@ -18,6 +18,7 @@ import {
   newOutfitName,
   nudgedBox,
   pinchStep,
+  poolOf,
   rebaseDraft,
   rigPointAt,
   sameValue,
@@ -31,8 +32,10 @@ import {
   withOutfit,
   withoutGesture,
   withoutMood,
+  withoutMotion,
   withoutOutfit,
   withParameter,
+  withPool,
   withPose,
 } from "./model-draft";
 
@@ -89,6 +92,7 @@ const SAVED: CharacterModel = {
   gestures: { nod: "wave" },
   outfits: [SCHOOL],
   outfit: null,
+  motions: {},
 };
 
 describe("the draft", () => {
@@ -101,6 +105,7 @@ describe("the draft", () => {
       gestures: { nod: "wave" },
       outfits: [SCHOOL],
       outfit: null,
+      motions: {},
     });
   });
 
@@ -450,6 +455,7 @@ describe("a new file", () => {
         },
       ],
       outfit: "outfit-1",
+      motions: { idle: ["sway"] },
     };
     expect(keptDraft(draft, rig)).toEqual({
       framing: draft.framing,
@@ -468,6 +474,8 @@ describe("a new file", () => {
         },
       ],
       outfit: "outfit-1",
+      // Motions play on any humanoid: a new file keeps them.
+      motions: { idle: ["sway"] },
     });
     expect(keptDraft(draft, rig, { resetFraming: true }).framing).toEqual({
       call: null,
@@ -506,5 +514,27 @@ describe("her active model", () => {
   test("is none while she shows none, and unknown until her setting loads", () => {
     expect(activeModelOf(list(null), { value: "gone", envValue: null })).toBeNull();
     expect(activeModelOf(list("tml"), undefined)).toBeNull();
+  });
+});
+
+describe("motion pools", () => {
+  test("hold only what the owner chose, each motion once, and lose a deleted one", () => {
+    expect(poolOf({}, "drag")).toEqual([]);
+    const pools = withPool({}, "drag", ["swing", "swing", "kick"]);
+    expect(pools).toEqual({ drag: ["swing", "kick"] });
+    expect(poolOf(pools, "drag")).toEqual(["swing", "kick"]);
+    // Back to the default, the choice goes.
+    expect(withPool(pools, "drag", [])).toEqual({});
+    const many = withPool(
+      {},
+      "idle",
+      Array.from({ length: 20 }, (_, i) => `m${i}`),
+    );
+    expect(many.idle).toHaveLength(16);
+    // A pool it empties plays the default again; one left empty stays so, as the server keeps them.
+    expect(withoutMotion({ drag: ["swing"], idle: ["swing", "sway"], sit: [] }, "swing")).toEqual({
+      idle: ["sway"],
+      sit: [],
+    });
   });
 });

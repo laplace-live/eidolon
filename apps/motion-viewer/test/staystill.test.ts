@@ -1,8 +1,8 @@
+import { readVrma } from "@laplace.live/eidolon-sdk/avatar";
 import { Quaternion, Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import { parseBvh, poseAt } from "../src/bvh.ts";
 import { stayStillToVrma } from "../src/staystill.ts";
-import { readVrma } from "../src/vrma.ts";
 
 // FreeMoCap's skeleton: a Z-up T-pose rest facing -Y, meters. The toes and heels end on the floor.
 function leg(side: "L" | "R", x: number): string {

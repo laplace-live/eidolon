@@ -1098,3 +1098,159 @@ describe("motion variation across stages", () => {
     expect(six.filter((m) => (m.away?.[0] ?? 0) > 0)).toHaveLength(3);
   });
 });
+
+describe("motion pools on a VRM model", () => {
+  const BYTES = new Uint8Array([1]);
+  const MOTIONS = ["calm", "sway", "perch", "chat", "bow", "beam"].map((id) => ({
+    id,
+    bytes: BYTES,
+  }));
+
+  function vrmModel() {
+    return {
+      ...fakeModel(),
+      kind: "vrm" as const,
+      motions: vi.fn<NonNullable<AvatarModel["motions"]>>(),
+    };
+  }
+
+  const POOLED = resolveSetup(INVENTORY, {
+    motions: {
+      idle: ["calm", "sway"],
+      sit: ["perch"],
+      talk: ["chat"],
+      nod: ["bow"],
+      happy: ["beam"],
+    },
+  });
+
+  const layerCalls = (model: ReturnType<typeof vrmModel>, layer: number) =>
+    model.play.mock.calls.filter(([, at]) => at === layer);
+
+  test("her idle pool plays in place of the model's own idle, the next one after a while", () => {
+    const stage = stageOf();
+    const model = vrmModel();
+    stage.motions(MOTIONS);
+    stage.show(model, POOLED);
+    clock.frame(0);
+    expect(model.motions).toHaveBeenCalledWith(MOTIONS);
+    const [first] = layerCalls(model, 0);
+    expect(first?.[0]).toMatch(/^motion:(calm|sway)$/);
+    expect(first?.[2]).toEqual({ loop: true, fade: 0.25 });
+    model.play.mockClear();
+    for (let now = 100; now <= 17_000; now += 100) clock.frame(now);
+    const [next] = layerCalls(model, 0);
+    expect(next?.[0]).toMatch(/^motion:(calm|sway)$/);
+    expect(next?.[0]).not.toBe(first?.[0]);
+    expect((next![2] as { fade: number }).fade).toBeGreaterThanOrEqual(2);
+  });
+
+  test("a previewed motion plays once on the gesture layer, seated as her sit stance would", () => {
+    const stage = stageOf();
+    const model = vrmModel();
+    stage.motions(MOTIONS);
+    stage.show(model, POOLED);
+    clock.frame(0);
+    stage.playMotion("perch", { seat: true });
+    clock.frame(100);
+    expect(layerCalls(model, 2)).toEqual([["motion:perch", 2, { fade: 0.25, seat: true }]]);
+  });
+
+  test("a stance holds her body: no talk motion, and while she sits her reactions show on her face", () => {
+    const stage = stageOf();
+    const model = vrmModel();
+    stage.motions(MOTIONS);
+    stage.show(model, POOLED);
+    stage.stance("sit");
+    stage.direct(direction({ speaking: true }));
+    clock.frame(0);
+    expect(model.play).toHaveBeenCalledWith("motion:perch", 0, {
+      loop: true,
+      fade: 0.45,
+      mirror: false,
+      seat: true,
+    });
+    expect(layerCalls(model, 1)).toEqual([]);
+    stage.gesture("tap-head");
+    clock.frame(100);
+    // The nod pool's motion would move her body: her head nods by itself.
+    expect(layerCalls(model, 2)).toEqual([[null, 2]]);
+    stage.stance(null);
+    clock.frame(200);
+    expect(layerCalls(model, 0).at(-1)?.[2]).toEqual({ loop: true, fade: 0.45 });
+    expect(layerCalls(model, 1)).toEqual([["motion:chat", 1, { loop: true, fade: 0.25 }]]);
+  });
+
+  test("a stance shows while its pool has a motion, and one deleted as she sits lets her go", () => {
+    const stage = stageOf();
+    const model = vrmModel();
+    // A model with no clips of its own, and no idle motion chosen for it.
+    const perched = resolveSetup(
+      { ...INVENTORY, clips: [] },
+      { motions: { idle: [], sit: ["perch"] } },
+    );
+    stage.motions(MOTIONS);
+    stage.show(model, perched);
+    stage.stance("peek");
+    clock.frame(0);
+    expect(stage.shownStance).toBeNull();
+    stage.stance("sit");
+    clock.frame(100);
+    expect(stage.shownStance).toBe("sit");
+    stage.motions(MOTIONS.filter(({ id }) => id !== "perch"));
+    clock.frame(200);
+    expect(stage.shownStance).toBeNull();
+    expect(layerCalls(model, 0).at(-1)).toEqual([null, 0, { loop: true, fade: 0.45 }]);
+  });
+
+  test("a reaction with no motions falls back to its nod; one with no fallback does nothing", () => {
+    const stage = stageOf();
+    const model = vrmModel();
+    stage.motions(MOTIONS);
+    stage.show(model, POOLED);
+    clock.frame(0);
+    stage.gesture("pat-head");
+    clock.frame(100);
+    expect(layerCalls(model, 2)).toEqual([["motion:bow", 2, { fade: 0.25 }]]);
+    model.play.mockClear();
+    stage.gesture("tap-body");
+    clock.frame(200);
+    expect(layerCalls(model, 2)).toEqual([]);
+  });
+
+  test("a mood that comes plays its motion once, unless a gesture comes with it", () => {
+    const stage = stageOf();
+    const model = vrmModel();
+    stage.motions(MOTIONS);
+    stage.show(model, POOLED);
+    clock.frame(0);
+    stage.direct(direction({ mood: ["happy"] }));
+    clock.frame(100);
+    clock.frame(200);
+    expect(layerCalls(model, 2)).toEqual([["motion:beam", 2, { fade: 0.25 }]]);
+    model.play.mockClear();
+    stage.direct(direction({ mood: [] }));
+    clock.frame(300);
+    stage.direct(direction({ mood: ["happy"], gesture: { name: "nod", seq: 1 } }));
+    clock.frame(400);
+    expect(layerCalls(model, 2)).toEqual([["motion:bow", 2, { fade: 0.25 }]]);
+  });
+
+  test("under reduced motion, or on a model of another kind, the pools play nothing", () => {
+    const reduced = stageOf({ reducedMotion: true });
+    const model = vrmModel();
+    reduced.motions(MOTIONS);
+    reduced.show(model, POOLED);
+    reduced.stance("sit");
+    clock.frame(0);
+    expect(model.motions).not.toHaveBeenCalled();
+    expect(model.play).not.toHaveBeenCalled();
+
+    const stage = stageOf();
+    const psd2live = fakeModel();
+    stage.motions(MOTIONS);
+    stage.show(psd2live, POOLED);
+    clock.frame(100);
+    expect(psd2live.play.mock.calls).toEqual([["idle-id", 0, { loop: true }]]);
+  });
+});

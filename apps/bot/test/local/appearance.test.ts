@@ -838,3 +838,86 @@ describe("a model.json the app didn't write", () => {
     }
   });
 });
+
+describe("her motions", () => {
+  const NOD_VRMA = readFileSync(join(import.meta.dirname, "fixtures/vrma/nod.vrma"));
+  const NOD_SHA256 = "5b8aeae93283d75538664c76d79f39441f423d57089b0da7fe9428fcdf5305f5";
+  const motionsFolder = join(personaHomeDir(MILKY), "motions");
+
+  function addMotion(filename: string, bytes: Uint8Array = NOD_VRMA) {
+    const query = `?filename=${encodeURIComponent(filename)}`;
+    return call("POST", `/personas/${MILKY}/motions${query}`, bytes, "application/octet-stream");
+  }
+
+  test("keeps a .vrma in her folder under an id of its own, and serves it by its sha256", async () => {
+    const added = await addMotion("Head Nod.vrma");
+    expect(added.status).toBe(201);
+    expect(added.body).toEqual({
+      id: "head-nod",
+      name: "Head Nod",
+      size: NOD_VRMA.length,
+      sha256: NOD_SHA256,
+      duration: 1,
+      importedAt: added.body.importedAt,
+    });
+    expect(readdirSync(join(motionsFolder, "head-nod")).sort()).toEqual([
+      "motion.json",
+      "motion.vrma",
+    ]);
+    expect((await addMotion("Head Nod.anim")).body).toMatchObject({
+      id: "head-nod-2",
+      name: "Head Nod 2",
+    });
+    const listed = await call("GET", `/personas/${MILKY}/motions`);
+    expect(listed.body.map(({ id }: { id: string }) => id)).toEqual(["head-nod", "head-nod-2"]);
+
+    const file = await api("GET", `/personas/${MILKY}/motions/head-nod/file?sha256=${NOD_SHA256}`);
+    expect([file.status, file.headers.get("cache-control")]).toEqual([
+      200,
+      "private, max-age=31536000, immutable",
+    ]);
+    expect(Buffer.from(await file.arrayBuffer())).toEqual(NOD_VRMA);
+    const stale = await call("GET", `/personas/${MILKY}/motions/head-nod/file?sha256=${SHA256}`);
+    expect(stale.status).toBe(404);
+  });
+
+  test("refuses what isn't a VRM Animation, keeping nothing", async () => {
+    for (const [bytes, status, code] of [
+      [PNG, 415, "unsupported-media-type"],
+      [VRM, 400, "invalid-motion"],
+      [new Uint8Array(0), 400, "bad-request"],
+    ] as const) {
+      const refused = await addMotion("bad.vrma", bytes);
+      expect([refused.status, refused.body.error.code]).toEqual([status, code]);
+    }
+    expect(existsSync(motionsFolder)).toBe(false);
+  });
+
+  test("a VRM model's pools name her motions, each once, and lose one she deletes", async () => {
+    await upload("Summer Suit.vrm", VRM);
+    await addMotion("sway.vrma");
+    await addMotion("perch.vrma");
+    const model = `/personas/${MILKY}/models/summer-suit`;
+    for (const motions of [
+      { idle: ["gone"] },
+      { idle: ["sway", "sway"] },
+      { idle: "sway" },
+      { "Not A Key": ["sway"] },
+      { idle: Array.from({ length: 17 }, () => "sway") },
+    ]) {
+      const refused = await call("PATCH", model, { motions });
+      expect([motions, refused.status]).toEqual([motions, 400]);
+    }
+    const pools = { idle: ["sway", "perch"], sit: ["perch"], drag: [] };
+    const patched = await call("PATCH", model, { motions: pools });
+    expect([patched.status, patched.body.motions]).toEqual([200, pools]);
+    expect(manifestOf("summer-suit").motions).toEqual(pools);
+
+    // A pool it empties plays the app's own again; one left empty by hand stays so.
+    expect((await call("DELETE", `/personas/${MILKY}/motions/perch`)).status).toBe(200);
+    expect(manifestOf("summer-suit").motions).toEqual({ idle: ["sway"], drag: [] });
+    expect(existsSync(join(motionsFolder, "perch"))).toBe(false);
+    const gone = await call("DELETE", `/personas/${MILKY}/motions/perch`);
+    expect([gone.status, gone.body.error.code]).toEqual([404, "unknown-motion"]);
+  });
+});

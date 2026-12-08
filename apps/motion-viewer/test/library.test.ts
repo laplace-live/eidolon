@@ -4,7 +4,7 @@ import { referenceSlot } from "../src/references.ts";
 
 describe("slot guesses", () => {
   test("CMU descriptions sort into slots, set routines and junk apart", () => {
-    expect(cmuSlot("Bow")).toBe("greet");
+    expect(cmuSlot("Bow")).toBe("appear");
     expect(cmuSlot("shooting bow and arrow")).toBe("skip");
     expect(cmuSlot("Stretch and yawn")).toBe("fidget");
     expect(cmuSlot("laughing")).toBe("react");
@@ -21,9 +21,12 @@ describe("slot guesses", () => {
 
   test("reference clips get a slot from their folders and names", () => {
     expect(referenceSlot("Animations/PET_SITTING/ME_02/suwari1.anim")).toBe("sit");
-    expect(referenceSlot("Animations/PET_SLEEPING/PET_SLEEPING.anim")).toBe("lie");
+    expect(referenceSlot("Animations/PET_SLEEPING/PET_SLEEPING.anim")).toBe("doze");
     expect(referenceSlot("Animations/PET_DANCING/PET_DANCING_3.anim")).toBe("dance");
     expect(referenceSlot("Animations/PET_IDLE/PET_IDLE_5.anim")).toBe("idle");
-    expect(referenceSlot("Animations/PET_MISC/PET_LAUGHING.anim")).toBe("react");
+    expect(referenceSlot("Animations/PET_MISC/PET_DRAGGING.anim")).toBe("drag");
+    expect(referenceSlot("Animations/PET_HIDING/PET_HIDE_SHOW_LOOP_RIGHT.anim")).toBe("peek");
+    expect(referenceSlot("Animations/PET_INTRO/PET_INTRO.anim")).toBe("appear");
+    expect(referenceSlot("Animations/PET_MISC/PET_LAUGHING.anim")).toBe("happy");
   });
 });

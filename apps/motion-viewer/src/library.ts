@@ -2,11 +2,11 @@
 // slot guess, quality numbers, and a "shortlist" flag marking the subset worth auditioning first.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { readVrma } from "@laplace.live/eidolon-sdk/avatar";
 import type { ViewerPaths } from "./home.ts";
 import { type ClipMetrics, measure } from "./metrics.ts";
 import type { Slot } from "./slots.ts";
 import { STAYSTILL_LICENSE, type StayStillMeta } from "./staystill.ts";
-import { readVrma } from "./vrma.ts";
 
 export interface Clip {
   readonly id: string;
@@ -51,7 +51,7 @@ const RULES: readonly [Slot, RegExp][] = [
     /\(human subject\)|^(cat|dog|bear|bird|chicken|cow|elephant|fish|gorilla|horse|monkey|mouse|panther|penguin|snake|tiger|t-rex|dinosaur|chip ?monk|prairie dog|squirrel|devil|genie|ghost|insect|dragon|hummingbird|pterosaur|roadrunner|tyrannosaurus)\b/,
   ],
   [
-    "greet",
+    "appear",
     /\bbow\b|curtsey|\bwav(e|ing)\b|salute|hand ?shake|shak(e|ing) hands|high[- ]five|hello|greet/,
   ],
   ["talk", /\bstory\b|conversation|explain|teaching|giving directions|arguing|talk|quarrel/],
@@ -69,7 +69,7 @@ const RULES: readonly [Slot, RegExp][] = [
     /\bidle\b|standing|stand still|static pose|shifting weight|\bwait(ing)?\b|wait for bus|relaxed/,
   ],
   ["sit", /\bsit|sitting|chin in hand/],
-  ["lie", /\blay down\b|\blaying\b|\blying\b|roll over/],
+  ["doze", /\blay down\b|\blaying\b|\blying\b|roll over/],
   ["dance", /danc|salsa|charleston|lindy|lambada|moonwalk|twist|tai chi|sun salutation/],
 ];
 const STYLED_WALK =
@@ -87,11 +87,11 @@ const QUATERNIUS: Readonly<Record<string, Slot>> = {
   Idle_Loop: "idle",
   Idle_FoldArms_Loop: "idle",
   Idle_Rail_Loop: "idle",
-  Idle_Rail_Call: "greet",
+  Idle_Rail_Call: "appear",
   Idle_Talking_Loop: "talk",
   Idle_TalkingPhone_Loop: "fidget",
-  Idle_No_Loop: "react",
-  Yes: "react",
+  Idle_No_Loop: "shake",
+  Yes: "nod",
   Consume: "fidget",
   Interact: "fidget",
   Sitting_Idle_Loop: "sit",
@@ -99,13 +99,13 @@ const QUATERNIUS: Readonly<Record<string, Slot>> = {
   Sitting_Enter: "sit",
   Sitting_Exit: "sit",
   Crouch_Idle_Loop: "sit",
-  LayToIdle: "lie",
+  LayToIdle: "doze",
   Dance_Loop: "dance",
   Walk_Loop: "walk",
   Walk_Formal_Loop: "walk",
 };
 const KAYKIT: Readonly<Record<string, Slot>> = {
-  waving: "greet",
+  waving: "appear",
   cheering: "react",
   idle_a: "idle",
   idle_b: "idle",
@@ -115,9 +115,9 @@ const KAYKIT: Readonly<Record<string, Slot>> = {
   sit_chair_standup: "sit",
   sit_floor_down: "sit",
   sit_floor_standup: "sit",
-  lie_idle: "lie",
-  lie_down: "lie",
-  lie_standup: "lie",
+  lie_idle: "doze",
+  lie_down: "doze",
+  lie_standup: "doze",
   flexing: "react",
   walking_a: "walk",
   walking_b: "walk",
@@ -223,14 +223,14 @@ export function buildLibrary(paths: ViewerPaths, log: (line: string) => void = (
         if (twoPeople) flags.push("acted with a partner");
         shortlist =
           (
-            ["greet", "talk", "react", "fidget", "idle", "sit", "lie", "dance", "walk"] as Slot[]
+            ["appear", "talk", "react", "fidget", "idle", "sit", "doze", "dance", "walk"] as Slot[]
           ).includes(slot) &&
           (!twoPeople || slot === "talk") &&
           metrics.duration >= 1 &&
           metrics.duration <= 60 &&
           !row.airborne &&
           (slot === "dance" || slot === "walk" || (metrics.maxTravel ?? 0) <= 1) &&
-          (slot === "sit" || slot === "lie" || !row.floorWork) &&
+          (slot === "sit" || slot === "doze" || !row.floorWork) &&
           (slot !== "walk" || (STYLED_WALK.test(lower) && !AVOID_WALK.test(lower)));
       } else if (source === "quaternius") {
         slot = QUATERNIUS[row.name] ?? "other";

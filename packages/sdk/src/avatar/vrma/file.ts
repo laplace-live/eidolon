@@ -1,10 +1,23 @@
-// VRM Animation (.vrma) files: binary glTF 2.0 with VRMC_vrm_animation. Runs in Node and the page.
-// readVrma returns rotations in VRM normalized space (rest = T-pose, every bone identity), the
-// transform @pixiv/three-vrm-animation applies: q' = parentWorldRest * q * selfWorldRest^-1.
-import { Matrix4, Quaternion, Vector3 } from "three";
+// VRM Animation (.vrma) files: binary glTF 2.0 with VRMC_vrm_animation. readVrma returns rotations
+// in VRM normalized space (rest = T-pose, every bone identity), the transform
+// @pixiv/three-vrm-animation applies: q' = parentWorldRest × q × selfWorldRest⁻¹.
+import {
+  compose,
+  decompose,
+  identityMatrix,
+  invert,
+  type Mat4,
+  multiply,
+  multiplyMatrices,
+  normalize,
+  type Quat,
+  quatAt,
+  transformPoint,
+  type Vec3,
+} from "./math.ts";
 
 /** VRM 1.0 humanoid parents, top-down. */
-export const PARENT: Readonly<Record<string, string | null>> = (() => {
+export const VRM_BONE_PARENTS: Readonly<Record<string, string | null>> = (() => {
   const parent: Record<string, string | null> = {
     hips: null,
     spine: "hips",
@@ -27,7 +40,7 @@ export const PARENT: Readonly<Record<string, string | null>> = (() => {
       [`${side}LowerArm`]: `${side}UpperArm`,
       [`${side}Hand`]: `${side}LowerArm`,
     });
-    const chain = (finger: string, parts: string[]) => {
+    const chain = (finger: string, parts: readonly string[]) => {
       let up = `${side}Hand`;
       for (const part of parts) {
         parent[`${side}${finger}${part}`] = up;
@@ -42,33 +55,7 @@ export const PARENT: Readonly<Record<string, string | null>> = (() => {
   return parent;
 })();
 
-/** The bones a clip's quality numbers look at: no fingers, eyes or jaw. */
-export const BODY_BONES = [
-  "hips",
-  "spine",
-  "chest",
-  "upperChest",
-  "neck",
-  "head",
-  "leftShoulder",
-  "leftUpperArm",
-  "leftLowerArm",
-  "leftHand",
-  "rightShoulder",
-  "rightUpperArm",
-  "rightLowerArm",
-  "rightHand",
-  "leftUpperLeg",
-  "leftLowerLeg",
-  "leftFoot",
-  "leftToes",
-  "rightUpperLeg",
-  "rightLowerLeg",
-  "rightFoot",
-  "rightToes",
-] as const;
-
-export interface Track {
+export interface VrmaTrack {
   readonly times: Float32Array;
   readonly values: Float32Array;
 }
@@ -76,14 +63,16 @@ export interface Track {
 export interface VrmaAnimation {
   readonly specVersion: string;
   readonly generator: string;
+  /** Seconds. */
   readonly duration: number;
-  /** The hips' height in the rest pose, in the file's units (the player scales hips by it). */
+  /** The hips' height in the rest pose, in the file's units (a player scales the hips by it). */
   readonly restHipsY: number;
+  /** The humanoid bones the file names. */
   readonly bones: readonly string[];
   /** Normalized local rotations, by bone. */
-  readonly rotations: ReadonlyMap<string, Track>;
+  readonly rotations: ReadonlyMap<string, VrmaTrack>;
   /** The hips' position, in the file's units. */
-  readonly hips: Track | null;
+  readonly hips: VrmaTrack | null;
 }
 
 interface GltfNode {
@@ -94,6 +83,7 @@ interface GltfNode {
   scale?: number[];
   matrix?: number[];
 }
+
 interface GltfAccessor {
   bufferView?: number;
   byteOffset?: number;
@@ -101,12 +91,14 @@ interface GltfAccessor {
   count: number;
   type: keyof typeof COMPONENTS;
 }
+
 interface GltfSampler {
   input: number;
   output: number;
   interpolation?: string;
 }
-interface GltfJson {
+
+export interface GltfJson {
   asset?: { generator?: string };
   nodes?: GltfNode[];
   accessors: GltfAccessor[];
@@ -127,11 +119,18 @@ const GLB_MAGIC = 0x46546c67;
 const CHUNK_JSON = 0x4e4f534a;
 const CHUNK_BIN = 0x004e4942;
 const COMPONENTS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 } as const;
+const COMPONENT_BYTES: Readonly<Record<number, number>> = {
+  5126: 4,
+  5122: 2,
+  5123: 2,
+  5120: 1,
+  5121: 1,
+};
 
 export function readGlb(bytes: Uint8Array): { json: GltfJson; bin: Uint8Array | null } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.byteLength < 12 || view.getUint32(0, true) !== GLB_MAGIC) {
-    throw new Error("not a binary glTF file");
+    throw new Error("Not a binary glTF file");
   }
   let offset = 12;
   let json: GltfJson | null = null;
@@ -144,25 +143,27 @@ export function readGlb(bytes: Uint8Array): { json: GltfJson; bin: Uint8Array | 
     else if (type === CHUNK_BIN) bin = data;
     offset += 8 + length;
   }
-  if (!json) throw new Error("glTF file has no JSON chunk");
+  if (json === null) throw new Error("The glTF file has no JSON chunk");
   return { json, bin };
 }
 
 function readAccessor(gltf: GltfJson, bin: Uint8Array | null, index: number): Float32Array {
   const acc = gltf.accessors[index];
-  if (!acc) throw new Error(`no accessor ${index}`);
+  if (!acc) throw new Error(`No accessor ${index}`);
   const n = COMPONENTS[acc.type];
+  if (n === undefined) throw new Error(`Unsupported accessor type ${String(acc.type)}`);
   const out = new Float32Array(acc.count * n);
   if (acc.bufferView === undefined) return out;
-  if (!bin) throw new Error("accessor data without a BIN chunk");
+  if (bin === null) throw new Error("Accessor data without a BIN chunk");
   const view = gltf.bufferViews[acc.bufferView];
-  if (!view || (view.buffer ?? 0) !== 0) throw new Error("only the GLB buffer is supported");
-  const size = ({ 5126: 4, 5122: 2, 5123: 2, 5120: 1, 5121: 1 } as Record<number, number>)[
-    acc.componentType
-  ];
-  if (!size) throw new Error(`unsupported componentType ${acc.componentType}`);
+  if (!view || (view.buffer ?? 0) !== 0) throw new Error("Only the GLB buffer is supported");
+  const size = COMPONENT_BYTES[acc.componentType];
+  if (size === undefined) throw new Error(`Unsupported componentType ${acc.componentType}`);
   const base = (view.byteOffset ?? 0) + (acc.byteOffset ?? 0);
   const stride = view.byteStride ?? size * n;
+  if (acc.count > 0 && base + (acc.count - 1) * stride + n * size > bin.byteLength) {
+    throw new Error(`Accessor ${index} runs past the BIN chunk`);
+  }
   const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
   for (let i = 0; i < acc.count; i++) {
     for (let c = 0; c < n; c++) {
@@ -190,13 +191,12 @@ function readAccessor(gltf: GltfJson, bin: Uint8Array | null, index: number): Fl
   return out;
 }
 
-function localMatrix(node: GltfNode): Matrix4 {
-  const m = new Matrix4();
-  if (node.matrix) return m.fromArray(node.matrix);
-  return m.compose(
-    new Vector3().fromArray(node.translation ?? [0, 0, 0]),
-    new Quaternion().fromArray(node.rotation ?? [0, 0, 0, 1]),
-    new Vector3().fromArray(node.scale ?? [1, 1, 1]),
+function localMatrix(node: GltfNode): Mat4 {
+  if (node.matrix) return Float64Array.from(node.matrix);
+  return compose(
+    node.translation ?? [0, 0, 0],
+    node.rotation ?? [0, 0, 0, 1],
+    node.scale ?? [1, 1, 1],
   );
 }
 
@@ -212,10 +212,11 @@ function samplerValues(gltf: GltfJson, bin: Uint8Array | null, sampler: GltfSamp
   return out;
 }
 
+/** Reads a .vrma file's first animation; throws an Error saying why for a file it can't read. */
 export function readVrma(bytes: Uint8Array): VrmaAnimation {
   const { json: gltf, bin } = readGlb(bytes);
   const ext = gltf.extensions?.VRMC_vrm_animation;
-  if (!ext) throw new Error("no VRMC_vrm_animation extension");
+  if (!ext) throw new Error("The file has no VRMC_vrm_animation extension");
   const humanBones = ext.humanoid?.humanBones ?? {};
   const nodes = gltf.nodes ?? [];
   const nodeToBone = new Map<number, string>();
@@ -224,37 +225,34 @@ export function readVrma(bytes: Uint8Array): VrmaAnimation {
   }
   const parentOf = new Map<number, number>();
   for (const [i, node] of nodes.entries()) for (const c of node.children ?? []) parentOf.set(c, i);
-  const worldCache = new Map<number, Matrix4>();
-  const world = (i: number): Matrix4 => {
+  const worldCache = new Map<number, Mat4>();
+  const world = (i: number, depth = 0): Mat4 => {
     const cached = worldCache.get(i);
     if (cached) return cached;
     const node = nodes[i];
-    if (!node) throw new Error(`no node ${i}`);
+    if (!node) throw new Error(`No node ${i}`);
+    if (depth > nodes.length) throw new Error("The file's nodes form a cycle");
     const p = parentOf.get(i);
-    const m = p === undefined ? localMatrix(node) : world(p).clone().multiply(localMatrix(node));
+    const local = localMatrix(node);
+    const m = p === undefined ? local : multiplyMatrices(world(p, depth + 1), local);
     worldCache.set(i, m);
     return m;
   };
-  const worldQuat = (i: number) => {
-    const q = new Quaternion();
-    world(i).decompose(new Vector3(), q, new Vector3());
-    return q;
-  };
+  const worldQuat = (i: number): Quat => decompose(world(i)).rotation;
   const hipsNode = humanBones.hips?.node;
-  const restHips = new Vector3();
-  if (hipsNode !== undefined) world(hipsNode).decompose(restHips, new Quaternion(), new Vector3());
-  const hipsParent = hipsNode !== undefined ? parentOf.get(hipsNode) : undefined;
-  const hipsParentMatrix = hipsParent !== undefined ? world(hipsParent) : new Matrix4();
-  const hipsParentQuat = new Quaternion();
-  hipsParentMatrix.decompose(new Vector3(), hipsParentQuat, new Vector3());
+  if (hipsNode === undefined) throw new Error("The file names no hips bone");
+  const restHips = decompose(world(hipsNode)).position;
+  const hipsParent = parentOf.get(hipsNode);
+  const hipsParentMatrix = hipsParent !== undefined ? world(hipsParent) : identityMatrix();
+  const hipsParentQuat = decompose(hipsParentMatrix).rotation;
 
   const anim = gltf.animations?.[0];
-  if (!anim) throw new Error("the file has no animation");
-  const rotations = new Map<string, Track>();
-  let hips: Track | null = null;
+  if (!anim) throw new Error("The file has no animation");
+  const rotations = new Map<string, VrmaTrack>();
+  let hips: VrmaTrack | null = null;
   let duration = 0;
-  const q = new Quaternion();
-  const v = new Vector3();
+  const q: Quat = [0, 0, 0, 1];
+  const v: Vec3 = [0, 0, 0];
   for (const channel of anim.channels) {
     const node = channel.target.node;
     const bone = node === undefined ? undefined : nodeToBone.get(node);
@@ -264,35 +262,41 @@ export function readVrma(bytes: Uint8Array): VrmaAnimation {
     const times = readAccessor(gltf, bin, sampler.input);
     duration = Math.max(duration, times[times.length - 1] ?? 0);
     if (channel.target.path === "rotation") {
-      let parent = PARENT[bone] ?? null;
-      while (parent && humanBones[parent]?.node === undefined) parent = PARENT[parent] ?? null;
+      let parent = VRM_BONE_PARENTS[bone] ?? null;
+      while (parent && humanBones[parent]?.node === undefined) {
+        parent = VRM_BONE_PARENTS[parent] ?? null;
+      }
       const parentNode = parent ? humanBones[parent]?.node : undefined;
       const parentQuat = parentNode !== undefined ? worldQuat(parentNode) : hipsParentQuat;
-      const selfInv = worldQuat(node).invert();
+      const selfInv = invert(worldQuat(node));
       const raw = samplerValues(gltf, bin, sampler, 4);
       const values = new Float32Array(raw.length);
-      for (let i = 0; i < raw.length; i += 4) {
-        q.fromArray(raw, i)
-          .premultiply(parentQuat)
-          .multiply(selfInv)
-          .normalize()
-          .toArray(values, i);
+      for (let i = 0; i + 3 < raw.length; i += 4) {
+        multiply(parentQuat, quatAt(raw, i), q);
+        normalize(multiply(q, selfInv, q));
+        values.set(q, i);
       }
+      if (values.length / 4 !== times.length)
+        throw new Error(`${bone}'s keys don't match its times`);
       rotations.set(bone, { times, values });
     } else if (channel.target.path === "translation" && bone === "hips") {
       const raw = samplerValues(gltf, bin, sampler, 3);
       const values = new Float32Array(raw.length);
-      for (let i = 0; i < raw.length; i += 3) {
-        v.fromArray(raw, i).applyMatrix4(hipsParentMatrix).toArray(values, i);
+      for (let i = 0; i + 2 < raw.length; i += 3) {
+        values.set(transformPoint(hipsParentMatrix, raw.subarray(i, i + 3), v), i);
       }
+      if (values.length / 3 !== times.length)
+        throw new Error("The hips' keys don't match its times");
       hips = { times, values };
     }
   }
+  if (rotations.size === 0 && hips === null)
+    throw new Error("The animation moves no humanoid bone");
   return {
     specVersion: ext.specVersion ?? "",
     generator: gltf.asset?.generator ?? "",
     duration,
-    restHipsY: restHips.y,
+    restHipsY: restHips[1],
     bones: Object.keys(humanBones),
     rotations,
     hips,
@@ -302,9 +306,9 @@ export function readVrma(bytes: Uint8Array): VrmaAnimation {
 export interface VrmaInput {
   readonly fps: number;
   readonly frames: number;
-  /** Bone -> offset from its parent bone in the T-pose (hips: its position). Hips first. */
+  /** Bone → offset from its parent bone in the T-pose (hips: its position). Hips first. */
   readonly rest: Readonly<Record<string, readonly number[]>>;
-  /** Bone -> normalized local rotations, 4 floats per frame. */
+  /** Bone → normalized local rotations, 4 floats per frame. */
   readonly rotations: Readonly<Record<string, Float32Array>>;
   /** The hips' position, 3 floats per frame, in the rest's units. */
   readonly hips: Float32Array;
@@ -313,13 +317,14 @@ export interface VrmaInput {
 
 const pad4 = (n: number) => (n + 3) & ~3;
 
+/** A .vrma file of rotations sampled at a steady rate over a T-pose rest. */
 export function writeVrma(input: VrmaInput): Uint8Array {
   const bones = Object.keys(input.rest);
-  if (bones[0] !== "hips") throw new Error("rest must start with hips");
+  if (bones[0] !== "hips") throw new Error("The rest must start with hips");
   const index = new Map(bones.map((b, i) => [b, i]));
   const parentIn = (bone: string) => {
-    let p = PARENT[bone] ?? null;
-    while (p && !index.has(p)) p = PARENT[p] ?? null;
+    let p = VRM_BONE_PARENTS[bone] ?? null;
+    while (p && !index.has(p)) p = VRM_BONE_PARENTS[p] ?? null;
     return p;
   };
   const nodes: GltfNode[] = bones.map((bone) => ({
@@ -328,7 +333,7 @@ export function writeVrma(input: VrmaInput): Uint8Array {
   }));
   for (const bone of bones.slice(1)) {
     const p = parentIn(bone);
-    if (!p) throw new Error(`no parent for ${bone}`);
+    if (!p) throw new Error(`No parent for ${bone}`);
     const parent = nodes[index.get(p)!]!;
     parent.children ??= [];
     parent.children.push(index.get(bone)!);

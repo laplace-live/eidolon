@@ -1,5 +1,10 @@
 // The model each member of a call shows, read fresh as the call is placed.
-import type { AvatarModel, Box, ResolvedSetup } from "@laplace.live/eidolon-sdk/avatar";
+import type {
+  AvatarModel,
+  AvatarMotion,
+  Box,
+  ResolvedSetup,
+} from "@laplace.live/eidolon-sdk/avatar";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ModelOutfit } from "@/lib/api";
 import {
@@ -9,6 +14,7 @@ import {
   outfitOf,
   setupOf,
 } from "@/lib/character-models";
+import { loadPoolMotions, poolsOf } from "@/lib/motions";
 import type { CastMember } from "./target";
 
 export interface LoadedModel {
@@ -16,6 +22,8 @@ export interface LoadedModel {
   readonly setup: ResolvedSetup;
   readonly box: Box;
   readonly outfit: ModelOutfit | null;
+  /** The files of the motions her model's pools name. */
+  readonly motions: readonly AvatarMotion[];
 }
 
 /**
@@ -32,7 +40,10 @@ export async function loadCastModel(
   signal.throwIfAborted();
   const model = list.models.find(({ id }) => id === list.active);
   if (model === undefined) return null;
-  const bytes = await queryClient.query(characterModelFileQuery(member.id, model.id, model.sha256));
+  const [bytes, motions] = await Promise.all([
+    queryClient.query(characterModelFileQuery(member.id, model.id, model.sha256)),
+    loadPoolMotions(queryClient, member.id, poolsOf(model)),
+  ]);
   signal.throwIfAborted();
   const { loadAvatarModel } = await import("./avatar-loader");
   const loaded = await loadAvatarModel(canvas, new Uint8Array(bytes));
@@ -41,7 +52,7 @@ export async function loadCastModel(
     // Bounds are read at the pose of the last update, which is none until the first.
     loaded.update(0);
     const box = model.framing.call ?? defaultCallBox(loaded);
-    return { model: loaded, setup: setupOf(model), box, outfit: outfitOf(model) };
+    return { model: loaded, setup: setupOf(model), box, outfit: outfitOf(model), motions };
   } catch (error) {
     loaded.dispose();
     throw error;

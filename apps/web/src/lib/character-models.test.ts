@@ -1,4 +1,4 @@
-import type { Bounds } from "@laplace.live/eidolon-sdk/avatar";
+import { type Bounds, MOTION_ROOM } from "@laplace.live/eidolon-sdk/avatar";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { CharacterModel, ModelInventory, ModelOutfit } from "./api";
 import {
@@ -9,6 +9,7 @@ import {
   headAreaOf,
   outfitOf,
   setupOf,
+  standingBox,
 } from "./character-models";
 
 afterEach(() => {
@@ -95,10 +96,15 @@ describe("defaultCallBox", () => {
   const head: Bounds = { x0: 900, y0: 400, x1: 1100, y1: 610 };
   const character: Bounds = { x0: 500, y0: 300, x1: 1500, y1: 2900 };
 
-  function model(inventory: ModelInventory, bounds: Readonly<Record<string, Bounds | null>>) {
+  function model(
+    inventory: ModelInventory,
+    bounds: Readonly<Record<string, Bounds | null>>,
+    kind: "psd2live" | "vrm" = "psd2live",
+  ) {
     const asked: (string | null | undefined)[] = [];
     return {
       asked,
+      kind,
       inventory,
       bounds(area?: string | null) {
         asked.push(area);
@@ -142,6 +148,15 @@ describe("defaultCallBox", () => {
     expect(fake.asked).toEqual([null]);
   });
 
+  test("a VRM model's companion keeps room above her and below her feet for her motions", () => {
+    const fake = model(INVENTORY, { "": character }, "vrm");
+    const box = defaultCompanionBox(fake);
+    expect(box.y).toBeCloseTo(300 - 2600 * (0.04 + MOTION_ROOM.above));
+    expect(box.height).toBeCloseTo(2600 * (1.08 + MOTION_ROOM.above + MOTION_ROOM.below));
+    // Her window stands by all of her as she stands, the room left out.
+    expect(standingBox(fake)).toEqual(defaultCompanionBox(model(INVENTORY, { "": character })));
+  });
+
   test("the desktop companion, with nothing drawn, frames the whole canvas", () => {
     const box = defaultCompanionBox(model(INVENTORY, {}));
     expect(box.x).toBeCloseTo(-80);
@@ -173,16 +188,27 @@ describe("outfitOf", () => {
 
 describe("setupOf", () => {
   const model = (moods: CharacterModel["moods"], gestures: CharacterModel["gestures"]) =>
-    setupOf({ inventory: INVENTORY, moods, moodParameters: {}, gestures, look: 1 });
+    setupOf({
+      kind: "psd2live",
+      inventory: INVENTORY,
+      moods,
+      moodParameters: {},
+      gestures,
+      look: 1,
+      motions: {},
+    });
 
   test("turns her as far as her model's look says, and holds each mood's parameters", () => {
     const setup = setupOf({
+      kind: "vrm",
       inventory: INVENTORY,
       moods: {},
       moodParameters: { shy: [{ id: "ParamCheek", value: 1 }] },
       gestures: {},
       look: 0.25,
+      motions: { idle: ["sway"] },
     });
+    expect(setup.motions.idle).toEqual(["sway"]);
     expect(setup.look).toBe(0.25);
     expect(setup.moodParameters.shy).toEqual([{ id: "ParamCheek", value: 1 }]);
     expect(setup.moodParameters.happy).toEqual([]);

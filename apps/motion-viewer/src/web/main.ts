@@ -1,4 +1,10 @@
 // The Motion Viewer page: her VRM on a stage, the clip list, ratings saved to picks.json.
+
+import {
+  VRM_BONE_PARENTS as PARENT,
+  readVrma,
+  unityAnimToVrma,
+} from "@laplace.live/eidolon-sdk/avatar";
 import {
   type VRM,
   VRMExpressionPresetName,
@@ -18,8 +24,6 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { ClipPick, Picks } from "../export.ts";
 import type { Clip } from "../library.ts";
 import { SLOTS, type Slot, slotLabel } from "../slots.ts";
-import { unityAnimToVrma } from "../unity-anim.ts";
-import { PARENT } from "../vrma.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -673,7 +677,6 @@ async function dropFile(file: File): Promise<void> {
   else throw new Error(`${file.name}: drop a .vrma, a Unity .anim or a .vrm`);
   const id = `dropped:${file.name}`;
   state.dropped.set(id, bytes);
-  const { readVrma } = await import("../vrma.ts");
   const { measure } = await import("../metrics.ts");
   const clip: Clip = {
     id,
