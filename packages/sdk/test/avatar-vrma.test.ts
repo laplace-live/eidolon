@@ -133,6 +133,81 @@ describe("VRMA files", () => {
     expect(quat(anim.rotations.get("spine")?.values).angleTo(new Quaternion())).toBeCloseTo(0, 5);
   });
 
+  test("a key is local to the node's own parent, a rotated helper between two bones included", () => {
+    const bytes = writeVrma({
+      fps: 30,
+      frames: 2,
+      rest: { hips: [0, 0.9, 0], spine: [0, 0.1, 0] },
+      rotations: { spine: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]) },
+      hips: new Float32Array([0, 0.9, 0, 0, 0.9, 0]),
+      generator: "test",
+    });
+    const { json, bin } = readGlb(bytes);
+    // hips → a helper turned 90° → spine, whose keys hold its rest.
+    json.nodes!.push({
+      name: "helper",
+      rotation: turn([0, 1, 0], Math.PI / 2).toArray(),
+      children: [1],
+    });
+    json.nodes![0]!.children = [json.nodes!.length - 1];
+    const anim = readVrma(repack(json, bin!));
+    expect(quat(anim.rotations.get("spine")?.values).angleTo(new Quaternion())).toBeCloseTo(0, 5);
+  });
+
+  test("a STEP key holds until the next, and a CUBICSPLINE curve follows its tangents", () => {
+    // The spine turns 0.6 rad about x over a second.
+    const spine = new Float32Array(8);
+    turn([1, 0, 0], 0.6).toArray(spine, 4);
+    spine[3] = 1;
+    const written = writeVrma({
+      fps: 1,
+      frames: 2,
+      rest: { hips: [0, 1, 0], spine: [0, 0.1, 0] },
+      rotations: { spine },
+      hips: new Float32Array([0, 1, 0, 0, 1, 0]),
+      generator: "test",
+    });
+    const spineAt = (bytes: Uint8Array, t: number) => {
+      const { vrm, nodes } = fakeVrm(BODY);
+      const player = new VrmMotionPlayer(vrm);
+      player.register([{ id: "clip", bytes }]);
+      player.play("motion:clip", 0, { fade: 0 });
+      player.apply(t);
+      return nodes.get("spine")!.quaternion.angleTo(new Quaternion());
+    };
+    expect(spineAt(written, 0.5)).toBeCloseTo(0.3, 3);
+
+    const { json, bin } = readGlb(written);
+    const sampler = json.animations![0]!.samplers[1]!;
+    sampler.interpolation = "STEP";
+    const stepped = repack(json, bin!);
+    expect(spineAt(stepped, 0.5)).toBeCloseTo(0, 5);
+    expect(spineAt(stepped, 1)).toBeCloseTo(0.6, 3);
+
+    // Both keys at rest, the first leaving along +x and the second arriving from it: half-way the
+    // curve is at x = 0.25, a 2·atan(0.25) turn, where a line between the keys never leaves rest.
+    // A key a row: in-tangent, value, out-tangent.
+    const curve = Float32Array.from([
+      ...[0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0],
+      ...[-1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0],
+    ]);
+    const data = new Uint8Array(bin!.length + curve.byteLength);
+    data.set(bin!);
+    data.set(new Uint8Array(curve.buffer), bin!.length);
+    json.bufferViews.push({ buffer: 0, byteOffset: bin!.length, byteLength: curve.byteLength });
+    json.accessors.push({
+      bufferView: json.bufferViews.length - 1,
+      componentType: 5126,
+      count: 6,
+      type: "VEC4",
+    });
+    sampler.interpolation = "CUBICSPLINE";
+    sampler.output = json.accessors.length - 1;
+    const curved = repack(json, data);
+    expect(spineAt(curved, 0.5)).toBeCloseTo(2 * Math.atan(0.25), 4);
+    expect(readVrma(curved).duration).toBe(1);
+  });
+
   test("anything but a binary glTF with a humanoid animation is refused", () => {
     expect(() => readVrma(new TextEncoder().encode("not a glb"))).toThrow(/binary glTF/);
     const { json, bin } = readGlb(writeVrmaOf());
@@ -220,6 +295,15 @@ describe("Unity humanoid clips", () => {
     }
   });
 
+  test("a clip checked out with CRLF line endings reads as it does with LF", () => {
+    for (const old of [false, true]) {
+      const text = anim({ "Spine Front-Back": still(0.5) }, 1.5, old);
+      const parsed = parseUnityAnim(text.replace(/\n/g, "\r\n"));
+      expect(parsed.curves.get("Spine Front-Back")?.length).toBe(2);
+      expect(parsed).toEqual(parseUnityAnim(text));
+    }
+  });
+
   test("curves are Hermite between keys and hold across an infinite tangent", () => {
     const line = [
       { t: 0, v: 0, inSlope: 2, outSlope: 2 },
@@ -286,6 +370,26 @@ describe("Unity humanoid clips", () => {
   test("a clip without muscles is refused", () => {
     expect(() => unityAnimToVrma(anim({ m_IsActive: still(1) }, 1))).toThrow(/no humanoid muscles/);
   });
+
+  test("a clip keying a few muscles moves only their body parts, as under an avatar mask", () => {
+    const nod = anim(
+      {
+        "Head Nod Down-Up": [
+          [0, 0],
+          [1, 0.5],
+        ],
+      },
+      1,
+    );
+    expect(isHumanoid(parseUnityAnim(nod))).toBe(true);
+    const vrma = readVrma(unityAnimToVrma(nod).vrma);
+    // Her legs, arms and hips stay with whatever plays under it, not at Unity's muscle-zero crouch.
+    expect([...vrma.rotations.keys()].sort()).toEqual(["head", "neck"]);
+    expect(vrma.hips).toBeNull();
+    expect(
+      quat(vrma.rotations.get("head")?.values, 30).angleTo(new Quaternion()) * DEG,
+    ).toBeCloseTo(20, 0);
+  });
 });
 
 describe("motions on a model", () => {
@@ -338,8 +442,8 @@ describe("motions on a model", () => {
       x += hips[i]!;
       z += hips[i + 2]!;
     }
-    expect(x).toBeLessThan(2e-3);
-    expect(z).toBeLessThan(2e-3);
+    expect(Math.abs(x)).toBeLessThan(2e-3);
+    expect(Math.abs(z)).toBeLessThan(2e-3);
   });
 
   test("hips a clip puts under her floor rest on her seat instead, as they move", () => {

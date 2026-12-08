@@ -55,7 +55,7 @@ const GROUPS: readonly {
 const PROBLEMS: Readonly<Record<MotionFileProblem, MessageDescriptor>> = {
   type: msg`A motion is a VRM Animation (.vrma) or a Unity clip (.anim).`,
   size: msg`A motion can be up to 32 MiB.`,
-  convert: msg`Eidolon can't read that Unity clip: it needs a humanoid's.`,
+  convert: msg`Eidolon can't read that Unity clip: it must be a humanoid clip.`,
 };
 
 /** What a motion is called, a bundled one's name in the page's language. */
@@ -157,6 +157,7 @@ function PoolRow({
   library,
   nameOf,
   disabled,
+  importing,
   onMotions,
   onPlay,
   onImport,
@@ -167,6 +168,8 @@ function PoolRow({
   readonly library: readonly string[];
   readonly nameOf: (id: string) => string;
   readonly disabled: boolean;
+  /** Motions are importing, each joining its pool as it lands, so none may be added meanwhile. */
+  readonly importing: boolean;
   readonly onMotions: (change: (motions: Motions) => Motions) => void;
   readonly onPlay: (id: string, o?: { readonly seat?: boolean }) => void;
   readonly onImport: () => void;
@@ -196,7 +199,7 @@ function PoolRow({
         <MotionPicker
           name={label}
           motions={left}
-          disabled={pool.length >= MAX_POOL_MOTIONS}
+          disabled={importing || pool.length >= MAX_POOL_MOTIONS}
           nameOf={nameOf}
           onPick={(id) =>
             onMotions((current) => withPool(current, category, [...poolOf(current, category), id]))
@@ -376,6 +379,7 @@ export function MotionsGroups({
                     library={all}
                     nameOf={nameOf}
                     disabled={stage === null}
+                    importing={importing}
                     onMotions={onMotions}
                     onPlay={onPlay}
                     onImport={() => pick(category)}

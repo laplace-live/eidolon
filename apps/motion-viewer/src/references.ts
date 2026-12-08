@@ -10,7 +10,7 @@ import {
 } from "@laplace.live/eidolon-sdk/avatar";
 import type { ReferenceFolder } from "./home.ts";
 import type { Clip } from "./library.ts";
-import { measure } from "./metrics.ts";
+import { type ClipMetrics, measure } from "./metrics.ts";
 
 const SKIP_DIRS = new Set(["node_modules", ".git", "Library", "Temp", "Logs", "obj"]);
 
@@ -76,6 +76,7 @@ export class References {
         let bytes: Uint8Array;
         let name: string;
         let loopable = false;
+        let metrics: ClipMetrics;
         try {
           if (extname(file).toLowerCase() === ".vrma") {
             bytes = readFileSync(file);
@@ -92,10 +93,10 @@ export class References {
             name = converted.name || rel;
             loopable = converted.loop;
           }
+          metrics = measure(readVrma(bytes));
         } catch {
           continue;
         }
-        const metrics = measure(readVrma(bytes));
         this.#files.set(id, file);
         clips.push({
           id,
@@ -143,7 +144,12 @@ export class References {
   /** The clip as VRMA bytes, converted on first use and kept in memory only. */
   vrma(id: string): Uint8Array | null {
     const cached = this.#converted.get(id);
-    if (cached) return cached;
+    if (cached) {
+      // To the back of the eviction order below.
+      this.#converted.delete(id);
+      this.#converted.set(id, cached);
+      return cached;
+    }
     const file = this.#files.get(id);
     if (!file) return null;
     const bytes = file.toLowerCase().endsWith(".vrma")

@@ -56,6 +56,7 @@ const state = {
   loopIn: null as number | null,
   loopOut: null as number | null,
   loadToken: 0,
+  modelToken: 0,
   folded: [] as string[],
   dropped: new Map<string, Uint8Array>(),
 };
@@ -165,11 +166,14 @@ async function fetchWithProgress(
   return buf.buffer;
 }
 
-async function loadModel(buffer: ArrayBuffer): Promise<void> {
+/** `token` is the load's `state.modelToken`: a model picked since then wins. */
+async function loadModel(buffer: ArrayBuffer, token: number): Promise<void> {
+  if (token !== state.modelToken) return;
   $("loading").textContent = "Building the model…";
   const loader = new GLTFLoader();
   loader.register((parser) => new VRMLoaderPlugin(parser));
   const gltf = await loader.parseAsync(buffer, "");
+  if (token !== state.modelToken) return;
   const vrm = gltf.userData.vrm as VRM;
   VRMUtils.removeUnnecessaryVertices(gltf.scene);
   VRMUtils.combineSkeletons(gltf.scene);
@@ -209,11 +213,13 @@ async function loadModel(buffer: ArrayBuffer): Promise<void> {
 }
 
 async function loadModelFromServer(index: number): Promise<void> {
+  const token = ++state.modelToken;
   const buffer = await fetchWithProgress(`/api/model?i=${index}`, (got, total) => {
+    if (token !== state.modelToken) return;
     $("loading").textContent =
       `Loading the model… ${total ? `${Math.round((100 * got) / total)}%` : `${Math.round(got / 1e6)} MB`}`;
   });
-  await loadModel(buffer);
+  await loadModel(buffer, token);
 }
 
 function buildExpressionToggles(vrm: VRM): void {
@@ -409,6 +415,8 @@ function replayCurrent(): void {
 
 // ---------- list ----------
 const rating = (id: string) => state.picks.picks[id]?.rating ?? 0;
+/** The category chosen with Use As, which export goes by, else the library's guess. */
+const slotOf = (c: Clip) => state.picks.picks[c.id]?.slot ?? c.slot;
 
 function filtered(): Clip[] {
   const view = $<HTMLSelectElement>("view").value;
@@ -423,11 +431,11 @@ function filtered(): Clip[] {
     if (view === "unrated" && rating(c.id)) return false;
     if (view === "picked" && rating(c.id) < 3) return false;
     if (view === "rated" && !rating(c.id)) return false;
-    if (slot && c.slot !== slot) return false;
+    if (slot && slotOf(c) !== slot) return false;
     if (source && c.source !== source) return false;
     if (
       q &&
-      !`${c.id} ${c.name} ${c.description} ${c.slot} ${JSON.stringify(c.tags)}`
+      !`${c.id} ${c.name} ${c.description} ${slotOf(c)} ${JSON.stringify(c.tags)}`
         .toLowerCase()
         .includes(q)
     )
@@ -436,7 +444,7 @@ function filtered(): Clip[] {
   });
   const sort = $<HTMLSelectElement>("sort").value;
   const bySlot = (c: Clip) => {
-    const i = SLOTS.indexOf(c.slot as Slot);
+    const i = SLOTS.indexOf(slotOf(c) as Slot);
     return i < 0 ? 99 : i;
   };
   // ChatVRM's idle is the one laplace-persona already ships: audition it first.
@@ -455,8 +463,11 @@ function badge(c: Clip): { text: string; cls: string } {
   const r = rating(c.id);
   if (r) return { text: RATING_LABEL[r] ?? "", cls: `r${r}` };
   if (c.reference) return { text: "Ref", cls: "ref" };
-  return { text: slotLabel(c.slot).split(" ")[0], cls: "" };
+  return { text: slotLabel(slotOf(c)).split(" ")[0], cls: "" };
 }
+
+const rowMeta = (c: Clip) =>
+  `${slotLabel(slotOf(c))} · ${sourceLabel(c)} ${c.reference ? "" : c.name} · ${c.metrics.duration}s · shake ${c.metrics.jitter}°`;
 
 function renderList(): void {
   state.rows = filtered();
@@ -476,13 +487,33 @@ function renderList(): void {
     name.textContent = c.description;
     const meta = document.createElement("span");
     meta.className = "meta";
-    meta.textContent = `${slotLabel(c.slot)} · ${sourceLabel(c)} ${c.reference ? "" : c.name} · ${c.metrics.duration}s · shake ${c.metrics.jitter}°`;
+    meta.textContent = rowMeta(c);
     li.append(span, name, meta);
     frag.append(li);
   });
   ol.append(frag);
   renderCounts();
   markCurrentRow();
+}
+
+/** Redraws a clip's row where it stands; it leaves the list only when the filters change. */
+function refreshRow(c: Clip): void {
+  const li = $("rows").querySelector(`li[data-id="${CSS.escape(c.id)}"]`);
+  if (!li) return;
+  const b = badge(c);
+  const span = li.querySelector(".badge")!;
+  span.className = `badge ${b.cls}`;
+  span.textContent = b.text;
+  li.querySelector(".meta")!.textContent = rowMeta(c);
+}
+
+/** The Slot menu: every category a clip is in, chosen or guessed, and the one selected now. */
+function renderSlotFilter(): void {
+  const select = $<HTMLSelectElement>("slot");
+  const selected = select.value;
+  const slots = SLOTS.filter((s) => s === selected || state.clips.some((c) => slotOf(c) === s));
+  select.innerHTML = `<option value="">All Slots</option>${slots.map((s) => `<option value="${s}">${slotLabel(s)}</option>`).join("")}`;
+  select.value = selected;
 }
 
 function renderCounts(): void {
@@ -516,7 +547,7 @@ function renderInfo(): void {
   if (!c) return;
   $("clip-title").textContent = c.description;
   $("clip-sub").textContent =
-    `${sourceLabel(c)} ${c.reference ? "" : c.name} · ${slotLabel(c.slot)} · ${c.license}`;
+    `${sourceLabel(c)} ${c.reference ? "" : c.name} · ${slotLabel(slotOf(c))} · ${c.license}`;
   $("reference-banner").hidden = !c.reference;
   const m = c.metrics;
   const rows: [string, string][] = [
@@ -581,14 +612,19 @@ function savePicks(): void {
       updatedAt: new Date().toISOString(),
       model: $<HTMLSelectElement>("model").selectedOptions[0]?.textContent ?? "",
     };
-    const res = await fetch("/api/picks", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    $("saved").textContent = res.ok
-      ? `Saved to picks.json · ${new Date().toLocaleTimeString()}`
-      : `Save failed: ${res.status}`;
+    try {
+      const res = await fetch("/api/picks", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      $("saved").textContent = res.ok
+        ? `Saved to picks.json · ${new Date().toLocaleTimeString()}`
+        : `Save failed: ${res.status}`;
+    } catch (error) {
+      // A restarting server refuses it, and Vite's client then reloads the page from picks.json.
+      $("saved").textContent = `Save failed: ${(error as Error).message}`;
+    }
   }, 300);
 }
 
@@ -612,12 +648,7 @@ function rate(r: number): void {
   const c = state.current;
   if (!c || c.reference || c.source === "dropped") return;
   updatePick({ rating: r || null });
-  const span = $("rows").querySelector(`li[data-id="${CSS.escape(c.id)}"] .badge`);
-  if (span) {
-    const b = badge(c);
-    span.className = `badge ${b.cls}`;
-    span.textContent = b.text;
-  }
+  refreshRow(c);
   renderInfo();
   renderCounts();
   if (r && $<HTMLInputElement>("opt-advance").checked) move(1);
@@ -667,8 +698,9 @@ function clearMarks(): void {
 async function dropFile(file: File): Promise<void> {
   const ext = file.name.split(".").pop()?.toLowerCase();
   if (ext === "vrm") {
+    const token = ++state.modelToken;
     $("loading").textContent = "Loading the model…";
-    await loadModel(await file.arrayBuffer());
+    await loadModel(await file.arrayBuffer(), token);
     return;
   }
   let bytes: Uint8Array;
@@ -737,9 +769,12 @@ function bindUi(): void {
   for (const b of $("rating").querySelectorAll<HTMLButtonElement>("button")) {
     b.addEventListener("click", () => rate(Number(b.dataset.rating)));
   }
-  $("use-slot").addEventListener("change", () =>
-    updatePick({ slot: $<HTMLSelectElement>("use-slot").value }),
-  );
+  $("use-slot").addEventListener("change", () => {
+    updatePick({ slot: $<HTMLSelectElement>("use-slot").value });
+    if (state.current) refreshRow(state.current);
+    renderInfo();
+    renderSlotFilter();
+  });
   $("note").addEventListener("change", () =>
     updatePick({ note: $<HTMLTextAreaElement>("note").value.trim() }),
   );
@@ -900,9 +935,7 @@ async function boot(): Promise<void> {
   ]);
   state.clips = lib.clips;
   state.picks = picks.picks ? picks : { version: 1, picks: {} };
-  const slots = SLOTS.filter((s) => lib.clips.some((c) => c.slot === s));
-  $("slot").innerHTML =
-    `<option value="">All Slots</option>${slots.map((s) => `<option value="${s}">${slotLabel(s)}</option>`).join("")}`;
+  renderSlotFilter();
   $("use-slot").innerHTML = SLOTS.map((s) => `<option value="${s}">${slotLabel(s)}</option>`).join(
     "",
   );

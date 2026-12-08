@@ -734,6 +734,14 @@ describe("her menu", () => {
     ]);
   });
 
+  test("Large grows her past a display's side as she sits there: she peeks in from it", async () => {
+    // Her feet 24 DIP in from the laptop's left side: 38% of her past it at Medium, 41% at Large.
+    const fake = shownCompanion({ feet: { x: 24, y: 900 }, sitting: true });
+    await choose(fake, idle, "Large");
+    expect(fake.values("place")).toEqual(["peek-left"]);
+    expect(fake.values("save").at(-1)).toMatchObject({ sitting: true });
+  });
+
   test("Always on Top turns floating off, and saves it", async () => {
     const fake = shownCompanion();
     fake.reset();

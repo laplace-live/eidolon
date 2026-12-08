@@ -475,7 +475,9 @@ function parseNumber(s: string): number {
 }
 
 /** Reads a text-serialized AnimationClip's float curves; binary .anim files aren't supported. */
-export function parseUnityAnim(text: string): UnityAnim {
+export function parseUnityAnim(source: string): UnityAnim {
+  // A Windows checkout (Git's autocrlf) ends its lines with CRLF, which the patterns below don't take.
+  const text = source.replace(/\r\n?/g, "\n");
   if (!text.includes("AnimationClip:")) throw new Error("Not a Unity AnimationClip (.anim) file");
   let section = text.split("  m_FloatCurves:")[1]?.split("  m_PPtrCurves:")[0] ?? "";
   if (!section.includes("attribute:")) {
@@ -510,9 +512,17 @@ export function parseUnityAnim(text: string): UnityAnim {
 
 /** Whether the clip animates a humanoid's muscles (not a prop, a material or blend shapes). */
 export function isHumanoid(anim: UnityAnim): boolean {
-  let muscles = 0;
-  for (const name of anim.curves.keys()) if (name in LIMITS) muscles++;
-  return muscles >= 10;
+  for (const name of anim.curves.keys()) if (name in LIMITS) return true;
+  return false;
+}
+
+/** The body part of Unity's avatar masks a bone is in; the hips go with the spine, as "body". */
+function partOf(bone: string): string {
+  const side = bone.startsWith("left") ? "left" : bone.startsWith("right") ? "right" : "";
+  if (/Thumb|Index|Middle|Ring|Little/.test(bone)) return `${side}Fingers`;
+  if (/Leg|Foot|Toes/.test(bone)) return `${side}Leg`;
+  if (/Shoulder|Arm|Hand/.test(bone)) return `${side}Arm`;
+  return bone === "neck" || bone === "head" ? "head" : "body";
 }
 
 /** Unity's Hermite curve between keyframes; an infinite tangent holds the value (stepped). */
@@ -597,14 +607,25 @@ export interface ConvertedAnim {
   readonly vrma: Uint8Array;
 }
 
-/** A humanoid .anim as a VRMA at `fps`, in Unity's normalized units (the player rescales). */
+/**
+ * A humanoid .anim as a VRMA at `fps`, in Unity's normalized units (the player rescales). Only the
+ * body parts it keys move, as under an avatar mask of them: Unity plays a muscle the clip lacks at
+ * 0, which bends knees and elbows 80°, so a hand pose played whole would crouch her.
+ */
 export function unityAnimToVrma(text: string, fps = 30): ConvertedAnim {
   const anim = parseUnityAnim(text);
   if (!isHumanoid(anim)) throw new Error(`${anim.name || "The clip"} animates no humanoid muscles`);
+  const parts = new Set<string>();
+  for (const bone of MUSCLE_BONES) {
+    if (BONES[bone]!.muscles.some((m) => m !== null && anim.curves.has(m))) parts.add(partOf(bone));
+  }
+  for (const name of anim.curves.keys()) if (/^Root[TQ]\./.test(name)) parts.add("body");
+  const bones = MUSCLE_BONES.filter((bone) => parts.has(partOf(bone)));
+  const moved = parts.has("body");
   const frames = Math.max(2, Math.round(anim.duration * fps) + 1);
   const rotations: Record<string, Float32Array> = {};
-  for (const bone of MUSCLE_BONES) rotations[bone] = new Float32Array(frames * 4);
-  rotations.hips = new Float32Array(frames * 4);
+  for (const bone of bones) rotations[bone] = new Float32Array(frames * 4);
+  if (moved) rotations.hips = new Float32Array(frames * 4);
   const hips = new Float32Array(frames * 3);
   const curve = (name: string, t: number, fallback: number) => {
     const keys = anim.curves.get(name);
@@ -618,9 +639,10 @@ export function unityAnimToVrma(text: string, fps = 30): ConvertedAnim {
   for (let f = 0; f < frames; f++) {
     const t = Math.min(anim.duration, f / fps);
     const value = (name: string) => curve(name, t, 0);
-    for (const bone of MUSCLE_BONES) {
+    for (const bone of bones) {
       rotations[bone]!.set(boneRotation(bone, value, q), f * 4);
     }
+    if (!moved) continue;
     boneRotation("spine", value, spine);
     multiply(spine, boneRotation("chest", value, q), spine);
     multiply(spine, boneRotation("upperChest", value, q), spine);
@@ -631,7 +653,7 @@ export function unityAnimToVrma(text: string, fps = 30): ConvertedAnim {
     body[3] = curve("RootQ.w", t, 1);
     normalize(body);
     invert(slerp(identity, spine, SPINE_SHARE, q), q);
-    rotations.hips.set(normalize(multiply(body, q, q)), f * 4);
+    rotations.hips!.set(normalize(multiply(body, q, q)), f * 4);
     rotate(body, HIPS_FROM_BODY, pos);
     pos[0] += -curve("RootT.x", t, 0);
     pos[1] += curve("RootT.y", t, REST_HIPS_Y - HIPS_FROM_BODY[1]);
@@ -649,7 +671,7 @@ export function unityAnimToVrma(text: string, fps = 30): ConvertedAnim {
       frames,
       rest,
       rotations,
-      hips,
+      hips: moved ? hips : undefined,
       generator: "eidolon unity-anim",
     }),
   };

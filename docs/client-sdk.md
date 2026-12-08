@@ -308,10 +308,12 @@ call's turns. The local app's Studio previews a persona's models with it.
   `AvatarMotion`s (`{id, bytes}`), replacing those it had and leaving out one it can't read, and
   `play("motion:<id>", layer, {loop?, fade?, mirror?, seat?})` plays one, blending in over `fade`
   seconds; `mirror` plays it left for right, and `seat` lowers its hips until their lowest rests on
-  her seat. `readVrma(bytes)` reads a file into VRM normalized rotations and hips, `writeVrma`
-  writes one, and `unityAnimToVrma(text)` converts a Unity humanoid `.anim` (`parseUnityAnim`,
-  `isHumanoid`), close to what Unity plays, not exact. A PSD2Live model has no `motions`
-  ([avatar.md](avatar.md#vrm-motions) has the player).
+  her seat. `readVrma(bytes)` reads a file into VRM normalized rotations and hips as linear keys
+  (a STEP key held, a CUBICSPLINE curve sampled), refusing one that decodes past 2^24 values;
+  `writeVrma` writes one; and `unityAnimToVrma(text)` converts a Unity humanoid `.anim`
+  (`parseUnityAnim`, `isHumanoid`), close to what Unity plays, not exact, moving only the body
+  parts it keys. A PSD2Live model has no `motions` ([avatar.md](avatar.md#vrm-motions) has the
+  player).
 - **`AvatarModel`**, the adapter the stage drives (`kind`: `"psd2live"` or `"vrm"`,
   `CHARACTER_MODEL_KINDS`), besides drawing
   and playing scales how far gaze turns her and how strongly breathing sways her (`lookStrength`),

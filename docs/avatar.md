@@ -166,12 +166,13 @@ beside her models, in her folder in the data home alone:
 ```
 
 - **Only a `.vrma`:** a GLB 2.0 file whose `VRMC_vrm_animation` animation moves a humanoid bone,
-  checked by `vrma.ts` without Three.js, which refuses what the SDK's `readVrma` can't read and
-  reads the same duration (`parity.test.ts`). An empty file is 400 `bad-request`, bytes without a
-  GLB 2.0 header 415 `unsupported-media-type`, what the check refuses 400 `invalid-motion` with its
-  reason, and a file past 32 MiB (`MAX_MOTION_BYTES`) 413 `payload-too-large`. Studio converts a
-  Unity humanoid `.anim` into a `.vrma` in the page before uploading it, so the limit holds the
-  `.vrma` it makes, a small part of the clip's text.
+  checked by `vrma.ts` without Three.js, which refuses what the SDK's `readVrma` can't read, a file
+  decoding past 2^24 key values (`MAX_MOTION_VALUES`) or running past 10 minutes
+  (`MAX_MOTION_SECONDS`) included, and reads the same duration (`parity.test.ts`). An empty file
+  is 400 `bad-request`, bytes without a GLB 2.0 header 415 `unsupported-media-type`, what the
+  check refuses 400 `invalid-motion` with its reason, and a file past 32 MiB (`MAX_MOTION_BYTES`)
+  413 `payload-too-large`. Studio converts a Unity humanoid `.anim` into a `.vrma` in the page
+  before uploading it, so the limit holds the `.vrma` it makes, a small part of the clip's text.
 - **The id** comes from the file's name as a model's does, `motion` when nothing is left, never one
   of the bundled motions' (`BUILT_IN_MOTIONS`), and the name is numbered past her other motions'.
   Unlike a model, a motion imports during a call too: its check is a quick read.
@@ -213,10 +214,11 @@ preview ([web-app.md](web-app.md)):
       bundled ones with their credits, hers, and **Import Files…**, which imports into that
       category. A pool takes up to 16 motions.
     - **Import Motions**, or a category's Import Files…, takes `.vrma` files and Unity humanoid
-      `.anim` clips, which the page converts (`unityAnimToVrma`). Each is hers at once; the pool it
-      joins is the draft's, which Save sends: the category Import Files was picked in, or for a file
-      named like `drag__swing.vrma` the category before the `__`, which leaves its name. The Motion
-      Viewer's `export/` copies are named so. A file whose pool is already full isn't imported.
+      `.anim` clips, which the page converts (`unityAnimToVrma`), a clip that keys some body parts
+      moving only those, as under an avatar mask. Each is hers at once; the pool it joins is the
+      draft's, which Save sends: the category Import Files was picked in, or for a file named like
+      `drag__swing.vrma` the category before the `__`, which leaves its name. The Motion Viewer's
+      `export/` copies are named so. A file whose pool is already full isn't imported.
     - **Her Motions** lists what she has, with its length, **Play** (unseated) and **Delete**,
       which takes it out of every model's pools.
   - **Moods** sets the expressions each mood shows and the parameters it holds, and the clip each
@@ -503,15 +505,16 @@ one of its pool's at random each time. A PSD2Live model plays its own clips alon
   0.45 s, a peek 0.25 s), any other motion over 0.25 s. `playMotion(id, {seat})` plays one once on
   the gesture layer, as Studio's Play does.
 - **The player** (`vrm/motion-player.ts`) reads a file with `readVrma` into VRM normalized space,
-  as `@pixiv/three-vrm-animation` does, then folds a bone the model lacks into its parent when it is
-  that parent's only child (an `upperChest` into the chest), else into its children (a shoulder into
-  its upper arm); turns the motion for a VRM 0.x model; scales the hips to her rest height and
-  centres them where she stands; and leaves her eyes to her gaze and her jaw to her mouth, while her
-  gaze and breathing turn the motion's head, chest and spine further. Each motion blends over the
-  one before it on its layer, and each layer over those below; a loop blends its last 0.3 s into its
-  start, so it never pops; `mirror` plays it left for right, as she peeks in from a display's left
-  side; a one-frame pose played once holds 1.5 s; and the file's own clips wait while a motion
-  plays.
+  as `@pixiv/three-vrm-animation` does, a STEP key held until the next and a CUBICSPLINE curve
+  sampled into the linear keys it blends between; then folds a bone the model lacks into its parent
+  when it is that parent's only child (an `upperChest` into the chest), else into its children (a
+  shoulder into its upper arm); turns the motion for a VRM 0.x model; scales the hips to her rest
+  height and centres them where she stands; and leaves her eyes to her gaze and her jaw to her
+  mouth, while her gaze and breathing turn the motion's head, chest and spine further. Each motion
+  blends over the one before it on its layer, and each layer over those below; a loop blends its
+  last 0.3 s into its start, so it never pops; `mirror` plays it left for right, as she peeks in
+  from a display's left side; a one-frame pose played once holds 1.5 s; and the file's own clips
+  wait while a motion plays.
 - **Her seat.** Her hips never play below 0.12 of their rest height (`SEAT`): a clip that sits her
   on the ground holds them about there, and one made to sit her on an edge from beside it puts them
   under the floor her feet stand on, which the desktop companion makes the edge she sits on. A
@@ -800,7 +803,8 @@ folders), `picks.json` (the page's ratings, trims and notes), and `export/` (wha
   `Pre * Swing * Twist * Post^-1`, its constants fitted to takes known both as muscles and as
   T-pose bones: the spine, neck and head match exactly, legs, feet and fingers within ~3°, hands
   within ~7° and upper arms within ~10°, so a converted clip is close to what Unity plays, not
-  exact.
+  exact. A clip moves only the body parts it keys, as under an avatar mask of them (a hand pose
+  only her fingers), since Unity plays a muscle a clip lacks at 0, which bends knees and elbows.
 - **Her model has no `upperChest`.** `@pixiv/three-vrm-animation` drops a clip's track for a bone
   the model lacks, which loses that rotation for the neck, head and arms; the page folds such a
   track into the bone's children, and the SDK's player folds it too ([VRM motions](#vrm-motions)).
@@ -865,11 +869,12 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
     face alone while she sits, a reaction's fallback, a mood's motion, and none under reduced motion
     or on a PSD2Live model.
   - `avatar-vrma.test.ts`: `.vrma` files written and read back in normalized space, a rotated rest
-    counting as the T-pose, and refusals; Unity clips in both curve layouts, Hermite curves,
-    mirrored muscles giving mirrored poses within the fit's 10°, and a converted clip standing at
-    rest height; motions on a model, folded, turned for VRM 0.x, its hips scaled and kept in place
-    and never below her seat, blended in and out, mirrored, seated and looped; and the pools'
-    shuffle bag.
+    counting as the T-pose, a rotated helper bone between two of hers, STEP and CUBICSPLINE keys,
+    and refusals; Unity clips in both curve layouts and with CRLF line ends, Hermite curves,
+    mirrored muscles giving mirrored poses within the fit's 10°, a converted clip standing at rest
+    height, and one muscle moving only its part; motions on a model, folded, turned for VRM 0.x,
+    its hips scaled and kept in place and never below her seat, blended in and out, mirrored,
+    seated and looped; and the pools' shuffle bag.
   - `avatar-psd2live.test.ts` runs the vendored runtime on the test rig: its SHA-256, exports and
     ABI; the rig's inventory; clips found by group; a role's parameters; lip sync; two expressions
     at once; ids it lacks; the head's bounds and a hit test; refusals with the runtime's reasons;

@@ -99,20 +99,23 @@ async function fetchOpenVrma(dir: string, log: (line: string) => void): Promise<
   if (existsSync(join(repo, ".git"))) {
     log("open-vrma: updating the clone");
     await run(["git", "-C", repo, "pull", "--ff-only"]);
-    return;
+  } else {
+    log("open-vrma: cloning (≈440 MB with Git LFS; needs git-lfs installed)");
+    await run(["git", "lfs", "version"]);
+    await run([
+      "git",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "clone",
+      "--depth",
+      "1",
+      OPEN_VRMA_REPO,
+      repo,
+    ]);
   }
-  log("open-vrma: cloning (≈440 MB with Git LFS; needs git-lfs installed)");
-  await run(["git", "lfs", "version"]);
-  await run([
-    "git",
-    "-c",
-    "core.hooksPath=/dev/null",
-    "clone",
-    "--depth",
-    "1",
-    OPEN_VRMA_REPO,
-    repo,
-  ]);
+  // A git-lfs installed but never set up (`git lfs install`) leaves pointer files in the checkout.
+  await run(["git", "-C", repo, "lfs", "install", "--local", "--skip-repo"]);
+  await run(["git", "-C", repo, "lfs", "pull"]);
 }
 
 async function fetchStayStill(dir: string, log: (line: string) => void): Promise<void> {

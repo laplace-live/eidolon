@@ -1174,11 +1174,38 @@ describe("motion pools on a VRM model", () => {
     stage.gesture("tap-head");
     clock.frame(100);
     // The nod pool's motion would move her body: her head nods by itself.
-    expect(layerCalls(model, 2)).toEqual([[null, 2]]);
+    expect(layerCalls(model, 2)).toEqual([
+      [null, 2, { fade: 0.45 }],
+      [null, 2],
+    ]);
     stage.stance(null);
     clock.frame(200);
     expect(layerCalls(model, 0).at(-1)?.[2]).toEqual({ loop: true, fade: 0.45 });
     expect(layerCalls(model, 1)).toEqual([["motion:chat", 1, { loop: true, fade: 0.25 }]]);
+  });
+
+  test("sitting or peeking lets go of a reaction still moving her body", () => {
+    const perched = resolveSetup(INVENTORY, {
+      motions: { sit: ["perch"], peek: ["perch"], nod: ["bow"] },
+    });
+    for (const [stance, fade] of [
+      ["sit", 0.45],
+      ["peek", 0.25],
+    ] as const) {
+      clock = new FakeClock();
+      const stage = stageOf();
+      const model = vrmModel();
+      stage.motions(MOTIONS);
+      stage.show(model, perched);
+      clock.frame(0);
+      stage.gesture("tap-head");
+      clock.frame(100);
+      expect(layerCalls(model, 2)).toEqual([["motion:bow", 2, { fade: 0.25 }]]);
+      // Dropped on an edge while the tap's reaction plays.
+      stage.stance(stance);
+      clock.frame(200);
+      expect(layerCalls(model, 2).at(-1)).toEqual([null, 2, { fade }]);
+    }
   });
 
   test("a stance shows while its pool has a motion, and one deleted as she sits lets her go", () => {

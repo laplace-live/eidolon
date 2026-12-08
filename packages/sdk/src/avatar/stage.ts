@@ -638,6 +638,8 @@ export class AvatarStage {
         mirror: stance.mirror,
         seat: stance.name === "sit",
       });
+      // Her body is the stance's while she sits or peeks: a reaction under way lets go of it too.
+      if (stance.name === "sit" || stance.name === "peek") model.play(null, GESTURE, { fade });
       applied.base = key;
       applied.idle = null;
       this.#stanceShown = stance.name;

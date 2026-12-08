@@ -7,8 +7,9 @@
 //   pnpm motion-viewer reference add <name> <folder> [--note …] | remove <id> | list
 // Every command takes --home <dir> (default <data home>/motion-viewer).
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { expandUser } from "@eidolon/config";
 import { isHumanoid, parseUnityAnim, unityAnimToVrma } from "@laplace.live/eidolon-sdk/avatar";
 import { exportPicks } from "./export.ts";
 import { fetchSources, SOURCES, type SourceName } from "./fetch.ts";
@@ -145,10 +146,12 @@ async function main(): Promise<void> {
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-|-$/g, "");
+        // Absolute: every checkout and worktree reads this config from its own folder.
+        const path = resolve(expandUser(folder));
         const next = references.filter((r) => r.id !== id);
-        next.push({ id, name, path: folder, ...(values.note ? { note: values.note } : {}) });
+        next.push({ id, name, path, ...(values.note ? { note: values.note } : {}) });
         saveReferences(next);
-        log(`reference ${id} → ${folder}`);
+        log(`reference ${id} → ${path}`);
       } else if (action === "remove") {
         saveReferences(references.filter((r) => r.id !== rest[0]));
       } else {

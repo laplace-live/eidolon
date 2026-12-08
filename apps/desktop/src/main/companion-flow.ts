@@ -446,7 +446,9 @@ export class Companion {
     const first = this.#feet !== feet;
     if (first) this.#sitting = false;
     const bounds = placement(this.#feet, size, room, areas, displays);
-    const place = this.#sitting ? "sit" : peekOf(figureIn(bounds, room), displays);
+    // As at a drop, enough of her past a side peeks rather than sits: a new size can put her there.
+    const peek = peekOf(figureIn(bounds, room), displays);
+    const place = this.#sitting && peek === "stand" ? "sit" : peek;
     return { size, bounds, first, place };
   }
 

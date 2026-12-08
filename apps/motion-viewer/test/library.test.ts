@@ -1,5 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writeVrma } from "@laplace.live/eidolon-sdk/avatar";
 import { describe, expect, test } from "vitest";
-import { cmuSlot } from "../src/library.ts";
+import { viewerPaths } from "../src/home.ts";
+import { buildLibrary, cmuSlot } from "../src/library.ts";
 import { referenceSlot } from "../src/references.ts";
 
 describe("slot guesses", () => {
@@ -28,5 +33,35 @@ describe("slot guesses", () => {
     expect(referenceSlot("Animations/PET_HIDING/PET_HIDE_SHOW_LOOP_RIGHT.anim")).toBe("peek");
     expect(referenceSlot("Animations/PET_INTRO/PET_INTRO.anim")).toBe("appear");
     expect(referenceSlot("Animations/PET_MISC/PET_LAUGHING.anim")).toBe("happy");
+  });
+});
+
+describe("building the library", () => {
+  test("an open-vrma catalog row can't name a file outside the clone", () => {
+    const root = mkdtempSync(join(tmpdir(), "motion-viewer-library-"));
+    try {
+      const paths = viewerPaths(join(root, "home"));
+      const repo = join(paths.sources, "open-vrma", "repo");
+      mkdirSync(repo, { recursive: true });
+      mkdirSync(paths.library, { recursive: true });
+      // A readable clip beside the viewer home, which the row reaches with ../
+      writeFileSync(
+        join(root, "outside.vrma"),
+        writeVrma({
+          fps: 30,
+          frames: 2,
+          rest: { hips: [0, 0.9, 0] },
+          rotations: {},
+          hips: new Float32Array([0, 0.9, 0, 0, 0.9, 0]),
+          generator: "test",
+        }),
+      );
+      writeFileSync(join(root, "outside.motion.json"), '{"license":{"spdx":"CC0-1.0"}}');
+      const row = { id: "x", file: "../../../../outside.vrma", name: "x" };
+      writeFileSync(join(repo, "catalog.jsonl"), `${JSON.stringify(row)}\n`);
+      expect(() => buildLibrary(paths)).toThrow("outside the clone");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
