@@ -9,8 +9,8 @@
 // fingers within ~3°, hands within ~7°, and upper arms within ~10°, so a converted clip is close to
 // what Unity plays, not exact. Twist muscles land on the distal bone: forearm twist turns the hand,
 // lower-leg twist turns the foot.
-import { Quaternion, Vector3 } from "three";
-import { writeVrma } from "./vrma.ts";
+import { writeVrma } from "./file.ts";
+import { invert, multiply, normalize, type Quat, rotate, slerp, type Vec3 } from "./math.ts";
 
 export interface CurveKey {
   readonly t: number;
@@ -421,7 +421,7 @@ const BONES: Record<string, BoneMuscles> = {
 // Fitted with the bones above: hips within ~4° and ~2 cm.
 const SPINE_SHARE = 0.6;
 /** The hips below the body centre, in the body's frame, in Unity's normalized (human scale) units. */
-const HIPS_FROM_BODY = new Vector3(0.00254, -0.1825, -0.00449);
+const HIPS_FROM_BODY: Vec3 = [0.00254, -0.1825, -0.00449];
 /** Rest hips height in the same units: a T-pose with the body centre at Unity's default height. */
 const REST_HIPS_Y = 0.8089;
 
@@ -476,7 +476,7 @@ function parseNumber(s: string): number {
 
 /** Reads a text-serialized AnimationClip's float curves; binary .anim files aren't supported. */
 export function parseUnityAnim(text: string): UnityAnim {
-  if (!text.includes("AnimationClip:")) throw new Error("not a Unity AnimationClip (.anim) file");
+  if (!text.includes("AnimationClip:")) throw new Error("Not a Unity AnimationClip (.anim) file");
   let section = text.split("  m_FloatCurves:")[1]?.split("  m_PPtrCurves:")[0] ?? "";
   if (!section.includes("attribute:")) {
     section = text.split("  m_EditorCurves:")[1]?.split("  m_EulerEditorCurves:")[0] ?? "";
@@ -552,21 +552,21 @@ function muscleAngle(name: string | null, value: (name: string) => number): numb
   return (m >= 0 ? m * max : -m * min) * RAD;
 }
 
-const pre = new Map<string, Quaternion>();
-const postInv = new Map<string, Quaternion>();
+const pre = new Map<string, Quat>();
+const postInv = new Map<string, Quat>();
 for (const [bone, def] of Object.entries(BONES)) {
-  pre.set(bone, new Quaternion(...def.pre));
-  postInv.set(bone, new Quaternion(...def.post).invert());
+  pre.set(bone, [...def.pre]);
+  postInv.set(bone, invert(def.post));
 }
 
 /** One bone's normalized local rotation for the muscles `value` reads, written into `out`. */
 export function boneRotation(
   bone: string,
   value: (name: string) => number,
-  out = new Quaternion(),
-): Quaternion {
+  out: Quat = [0, 0, 0, 1],
+): Quat {
   const def = BONES[bone];
-  if (!def) throw new Error(`no muscles for ${bone}`);
+  if (!def) throw new Error(`No muscles for ${bone}`);
   const x = def.signs[0] * muscleAngle(def.muscles[0], value);
   const y = def.signs[1] * muscleAngle(def.muscles[1], value);
   const z = def.signs[2] * muscleAngle(def.muscles[2], value);
@@ -574,13 +574,18 @@ export function boneRotation(
   const ty = Math.tan(y / 2);
   const tz = Math.tan(z / 2);
   if (def.twistLast) {
-    const twist = new Quaternion(tx, 0, 0, 1).normalize();
-    out.set(0, ty, tz, 1).normalize().premultiply(twist);
+    const twist = normalize([tx, 0, 0, 1]);
+    multiply(twist, normalize([0, ty, tz, 1]), out);
   } else {
     // Swing(y, z) * Twist(x), multiplied out.
-    out.set(tx, ty + tx * tz, tz - tx * ty, 1).normalize();
+    out[0] = tx;
+    out[1] = ty + tx * tz;
+    out[2] = tz - tx * ty;
+    out[3] = 1;
+    normalize(out);
   }
-  return out.premultiply(pre.get(bone)!).multiply(postInv.get(bone)!);
+  multiply(pre.get(bone)!, out, out);
+  return multiply(out, postInv.get(bone)!, out);
 }
 
 export const MUSCLE_BONES: readonly string[] = Object.keys(BONES);
@@ -595,7 +600,7 @@ export interface ConvertedAnim {
 /** A humanoid .anim as a VRMA at `fps`, in Unity's normalized units (the player rescales). */
 export function unityAnimToVrma(text: string, fps = 30): ConvertedAnim {
   const anim = parseUnityAnim(text);
-  if (!isHumanoid(anim)) throw new Error(`${anim.name || "the clip"} animates no humanoid muscles`);
+  if (!isHumanoid(anim)) throw new Error(`${anim.name || "The clip"} animates no humanoid muscles`);
   const frames = Math.max(2, Math.round(anim.duration * fps) + 1);
   const rotations: Record<string, Float32Array> = {};
   for (const bone of MUSCLE_BONES) rotations[bone] = new Float32Array(frames * 4);
@@ -605,36 +610,33 @@ export function unityAnimToVrma(text: string, fps = 30): ConvertedAnim {
     const keys = anim.curves.get(name);
     return keys ? evalCurve(keys, t) : fallback;
   };
-  const q = new Quaternion();
-  const spine = new Quaternion();
-  const body = new Quaternion();
-  const pos = new Vector3();
-  const identity = new Quaternion();
+  const q: Quat = [0, 0, 0, 1];
+  const spine: Quat = [0, 0, 0, 1];
+  const body: Quat = [0, 0, 0, 1];
+  const pos: Vec3 = [0, 0, 0];
+  const identity: Quat = [0, 0, 0, 1];
   for (let f = 0; f < frames; f++) {
     const t = Math.min(anim.duration, f / fps);
     const value = (name: string) => curve(name, t, 0);
     for (const bone of MUSCLE_BONES) {
-      boneRotation(bone, value, q).toArray(rotations[bone]!, f * 4);
+      rotations[bone]!.set(boneRotation(bone, value, q), f * 4);
     }
-    spine.copy(boneRotation("spine", value, q));
-    spine.multiply(boneRotation("chest", value, q)).multiply(boneRotation("upperChest", value, q));
+    boneRotation("spine", value, spine);
+    multiply(spine, boneRotation("chest", value, q), spine);
+    multiply(spine, boneRotation("upperChest", value, q), spine);
     // Unity is left-handed: mirroring X keeps a quaternion's x and w and negates y and z.
-    body.set(
-      curve("RootQ.x", t, 0),
-      -curve("RootQ.y", t, 0),
-      -curve("RootQ.z", t, 0),
-      curve("RootQ.w", t, 1),
-    );
-    body.normalize();
-    q.copy(identity).slerp(spine, SPINE_SHARE).invert();
-    q.premultiply(body)
-      .normalize()
-      .toArray(rotations.hips, f * 4);
-    pos.copy(HIPS_FROM_BODY).applyQuaternion(body);
-    pos.x += -curve("RootT.x", t, 0);
-    pos.y += curve("RootT.y", t, REST_HIPS_Y - HIPS_FROM_BODY.y);
-    pos.z += curve("RootT.z", t, 0);
-    pos.toArray(hips, f * 3);
+    body[0] = curve("RootQ.x", t, 0);
+    body[1] = -curve("RootQ.y", t, 0);
+    body[2] = -curve("RootQ.z", t, 0);
+    body[3] = curve("RootQ.w", t, 1);
+    normalize(body);
+    invert(slerp(identity, spine, SPINE_SHARE, q), q);
+    rotations.hips.set(normalize(multiply(body, q, q)), f * 4);
+    rotate(body, HIPS_FROM_BODY, pos);
+    pos[0] += -curve("RootT.x", t, 0);
+    pos[1] += curve("RootT.y", t, REST_HIPS_Y - HIPS_FROM_BODY[1]);
+    pos[2] += curve("RootT.z", t, 0);
+    hips.set(pos, f * 3);
   }
   const rest: Record<string, readonly number[]> = { hips: REST.hips! };
   for (const bone of MUSCLE_BONES) rest[bone] = REST[bone]!;
@@ -648,7 +650,7 @@ export function unityAnimToVrma(text: string, fps = 30): ConvertedAnim {
       rest,
       rotations,
       hips,
-      generator: "eidolon motion-viewer unity-anim",
+      generator: "eidolon unity-anim",
     }),
   };
 }

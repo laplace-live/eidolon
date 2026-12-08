@@ -1,7 +1,34 @@
 // Quality numbers for one normalized clip, sampled at 30 Hz. They sort the list; the owner's eye
 // decides.
+
+import type { VrmaAnimation, VrmaTrack } from "@laplace.live/eidolon-sdk/avatar";
 import { Quaternion } from "three";
-import { BODY_BONES, type Track, type VrmaAnimation } from "./vrma.ts";
+
+/** The bones a clip's quality numbers look at: no fingers, eyes or jaw. */
+const BODY_BONES = [
+  "hips",
+  "spine",
+  "chest",
+  "upperChest",
+  "neck",
+  "head",
+  "leftShoulder",
+  "leftUpperArm",
+  "leftLowerArm",
+  "leftHand",
+  "rightShoulder",
+  "rightUpperArm",
+  "rightLowerArm",
+  "rightHand",
+  "leftUpperLeg",
+  "leftLowerLeg",
+  "leftFoot",
+  "leftToes",
+  "rightUpperLeg",
+  "rightLowerLeg",
+  "rightFoot",
+  "rightToes",
+] as const;
 
 const HZ = 30;
 const DEG = 180 / Math.PI;
@@ -27,7 +54,7 @@ export interface ClipMetrics {
   readonly upperChest: boolean;
 }
 
-export function sampleTrack(track: Track, n: number, stride: 3 | 4): Float32Array {
+export function sampleTrack(track: VrmaTrack, n: number, stride: 3 | 4): Float32Array {
   const out = new Float32Array(n * stride);
   const { times, values } = track;
   const qa = new Quaternion();

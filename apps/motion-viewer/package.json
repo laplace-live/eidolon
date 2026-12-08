@@ -4,6 +4,7 @@
   "type": "module",
   "devDependencies": {
     "@eidolon/config": "workspace:*",
+    "@laplace.live/eidolon-sdk": "workspace:*",
     "@pixiv/three-vrm": "3.6.1",
     "@pixiv/three-vrm-animation": "3.6.1",
     "@types/three": "0.187.0",

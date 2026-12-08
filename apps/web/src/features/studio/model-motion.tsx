@@ -1,22 +1,36 @@
 // The Motion tab: how far her gaze turns her toward what she looks at, which the preview shows by
-// having her look at the pointer while the tab is open.
+// having her look at the pointer while the tab is open, and a VRM model's motions.
 import type { AvatarStage } from "@laplace.live/eidolon-sdk/avatar";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useId } from "react";
+import type { CharacterModel } from "@/lib/api";
 import { cached } from "@/lib/format";
 import { useLang } from "@/locales/i18n";
 import { ControlGroup, ResetButton } from "./model-controls";
+import type { ModelDraft } from "./model-draft";
+import { MotionsGroups } from "./model-motions";
 
 export function MotionPanel({
+  persona,
+  kind,
   stage,
   look,
   onLook,
+  motions,
+  onMotions,
+  onPlay,
 }: {
+  readonly persona: string;
+  readonly kind: CharacterModel["kind"];
   /** Null until her model shows. */
   readonly stage: AvatarStage | null;
   /** 0..1 of the runtime's turn. */
   readonly look: number;
   readonly onLook: (look: number) => void;
+  readonly motions: ModelDraft["motions"];
+  readonly onMotions: (change: (motions: ModelDraft["motions"]) => ModelDraft["motions"]) => void;
+  /** Plays a motion on the preview once its file is there. */
+  readonly onPlay: (id: string, o?: { readonly seat?: boolean }) => void;
 }) {
   const { t } = useLingui();
   const lang = useLang();
@@ -57,6 +71,15 @@ export function MotionPanel({
           <output className="w-12 shrink-0 text-right text-sm tabular-nums">{shown}</output>
         </div>
       </ControlGroup>
+      {kind === "vrm" && (
+        <MotionsGroups
+          persona={persona}
+          stage={stage}
+          motions={motions}
+          onMotions={onMotions}
+          onPlay={onPlay}
+        />
+      )}
     </div>
   );
 }

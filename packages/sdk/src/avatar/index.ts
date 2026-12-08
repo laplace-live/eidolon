@@ -12,7 +12,9 @@ export {
   type Box,
   bustBox,
   companionBox,
+  MOTION_ROOM,
   panBox,
+  type Room,
   type View,
   viewFor,
   zoomBox,
@@ -28,6 +30,7 @@ export {
   AvatarError,
   type AvatarErrorCode,
   type AvatarModel,
+  type AvatarMotion,
   type CanvasSurface,
   CHARACTER_MODEL_KINDS,
   type CharacterModelKind,
@@ -41,6 +44,7 @@ export {
   type ModelParameter,
   type ParameterHold,
   type ParameterSetting,
+  type PlayOptions,
   type ResolvedSetup,
   resolveSetup,
   type SetupOverrides,
@@ -62,6 +66,21 @@ export {
   type MouthSource,
   mouthCurve,
 } from "./mouth.ts";
+export {
+  type GestureName,
+  isMotionCategory,
+  MAX_POOL_MOTIONS,
+  MOTION_CATEGORIES,
+  MOTION_ID,
+  type MotionCategory,
+  type MotionPools,
+  motionPools,
+  REACTION_FALLBACKS,
+  REACTIONS,
+  type Reaction,
+  STANCES,
+  type Stance,
+} from "./pools.ts";
 export { loadPsd2liveModel, type Psd2liveModel } from "./psd2live/model.ts";
 export { inspectPsd2liveRig, Psd2liveRig } from "./psd2live/rig.ts";
 export {
@@ -82,3 +101,18 @@ export type {
   VrmModel,
   VrmSurface,
 } from "./vrm/model.ts";
+export {
+  readVrma,
+  VRM_BONE_PARENTS,
+  type VrmaAnimation,
+  type VrmaInput,
+  type VrmaTrack,
+  writeVrma,
+} from "./vrma/file.ts";
+export {
+  type ConvertedAnim,
+  isHumanoid,
+  parseUnityAnim,
+  type UnityAnim,
+  unityAnimToVrma,
+} from "./vrma/unity.ts";

@@ -61,6 +61,14 @@ test("companionBox keeps 4% of her size around her on each side", () => {
   expect(box.height).toBeCloseTo(1080);
 });
 
+test("companionBox adds the room her motions take above and below her", () => {
+  const box = companionBox({ x0: 100, y0: 0, x1: 200, y1: 1000 }, { above: 0.25, below: 0.45 });
+  expect(box.x).toBeCloseTo(96);
+  expect(box.y).toBeCloseTo(-290);
+  expect(box.width).toBeCloseTo(108);
+  expect(box.height).toBeCloseTo(1780);
+});
+
 describe("viewFor", () => {
   test("shows all of the box, centred, in wide and tall elements alike", () => {
     const box = bustBox(HEAD, CHARACTER);

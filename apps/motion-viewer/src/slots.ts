@@ -1,12 +1,10 @@
-// What a clip is for, in the order the page lists them. Runs in Node and the page.
-export const SLOTS = [
-  "idle",
+// What a clip is for, in the order the page lists them: her motion categories, which a pick exports
+// straight into, then the library's own buckets for clips no category takes. Runs in Node and the page.
+import { MOTION_CATEGORIES } from "@laplace.live/eidolon-sdk/avatar";
+
+const BUCKETS = [
   "fidget",
-  "greet",
   "react",
-  "talk",
-  "sit",
-  "lie",
   "dance",
   "walk",
   "other",
@@ -16,16 +14,39 @@ export const SLOTS = [
   "dance-noisy",
   "exclude",
 ] as const;
+
+export const SLOTS = [...MOTION_CATEGORIES, ...BUCKETS] as const;
 export type Slot = (typeof SLOTS)[number];
 
 export const SLOT_LABEL: Readonly<Record<Slot, string>> = {
   idle: "Idle",
-  fidget: "Idle action",
-  greet: "Greeting",
-  react: "Reaction",
   talk: "Talking",
-  sit: "Sitting",
-  lie: "Lying down",
+  drag: "Dragged",
+  doze: "Dozing",
+  sit: "Sitting on an edge",
+  peek: "Peeking in",
+  appear: "Appearing",
+  land: "Landing",
+  wake: "Waking up",
+  "tap-head": "Head tapped",
+  "pat-head": "Head patted",
+  "tap-body": "Body tapped",
+  annoyed: "Annoyed",
+  nod: "Nod",
+  shake: "Head shake",
+  happy: "Happy",
+  gentle: "Gentle",
+  lazy: "Lazy",
+  pout: "Pout",
+  wry: "Wry",
+  shy: "Shy",
+  sad: "Sad",
+  angry: "Angry",
+  surprised: "Surprised",
+  thinking: "Thinking",
+  gloom: "Gloom",
+  fidget: "Idle action",
+  react: "Reaction",
   dance: "Dance",
   walk: "Walk",
   other: "Other",

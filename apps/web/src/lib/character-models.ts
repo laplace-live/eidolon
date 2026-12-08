@@ -6,11 +6,13 @@ import {
   type Box,
   bustBox,
   companionBox,
+  MOTION_ROOM,
   type ResolvedSetup,
   resolveSetup,
 } from "@laplace.live/eidolon-sdk/avatar";
 import { queryOptions } from "@tanstack/react-query";
 import { bytes, type CharacterModel, call, type ModelInventory, type ModelOutfit } from "./api";
+import { poolsOf } from "./motions";
 
 /** Her models, and which one her appearance.model makes active. */
 export function characterModelsQuery(persona: string) {
@@ -59,8 +61,18 @@ export function defaultCallBox(model: Pick<AvatarModel, "inventory" | "bounds">)
   return bustBox(head === null ? null : model.bounds(head), character);
 }
 
-/** What her desktop companion frames of a loaded model while the owner framed none: all of her, at its last update's pose. */
-export function defaultCompanionBox(model: Pick<AvatarModel, "inventory" | "bounds">): Box {
+/**
+ * What her desktop companion frames of a loaded model while the owner framed none: all of her, at
+ * its last update's pose, and for a VRM model the room its motions take.
+ */
+export function defaultCompanionBox(
+  model: Pick<AvatarModel, "kind" | "inventory" | "bounds">,
+): Box {
+  return companionBox(characterOf(model), model.kind === "vrm" ? MOTION_ROOM : undefined);
+}
+
+/** All of her as she stands, at its last update's pose: what her companion's window stands her by. */
+export function standingBox(model: Pick<AvatarModel, "inventory" | "bounds">): Box {
   return companionBox(characterOf(model));
 }
 
@@ -78,11 +90,20 @@ export function outfitOf(model: Pick<CharacterModel, "outfits" | "outfit">): Mod
 
 /**
  * Each mood's expressions and each gesture's clip, the owner's choices, then the defaults; the
- * parameters each mood holds; and how far her gaze turns her.
+ * parameters each mood holds; how far her gaze turns her; and a VRM model's motion pools.
  */
 export function setupOf(
-  model: Pick<CharacterModel, "inventory" | "moods" | "moodParameters" | "gestures" | "look">,
+  model: Pick<
+    CharacterModel,
+    "kind" | "inventory" | "moods" | "moodParameters" | "gestures" | "look" | "motions"
+  >,
 ): ResolvedSetup {
   const { inventory, moods, moodParameters, gestures, look } = model;
-  return resolveSetup(inventory, { moods, moodParameters, gestures, look });
+  return resolveSetup(inventory, {
+    moods,
+    moodParameters,
+    gestures,
+    look,
+    motions: poolsOf(model),
+  });
 }

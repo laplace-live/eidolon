@@ -2,20 +2,20 @@
 //   pnpm motion-viewer [serve] [--port 7431] [--vrm <file.vrm>]   open the viewer
 //   pnpm motion-viewer fetch [open-vrma|staystill|chatvrm ...]     download the sources
 //   pnpm motion-viewer build                                       convert StayStill, index everything
-//   pnpm motion-viewer export [--min 3]                            Keep and Love picks -> manifest, credits
+//   pnpm motion-viewer export [--min 3]                            Keep and Love picks -> manifest, credits, export/
 //   pnpm motion-viewer convert <clip.anim|folder> [out]           Unity humanoid clips as VRMA
 //   pnpm motion-viewer reference add <name> <folder> [--note …] | remove <id> | list
 // Every command takes --home <dir> (default <data home>/motion-viewer).
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
+import { isHumanoid, parseUnityAnim, unityAnimToVrma } from "@laplace.live/eidolon-sdk/avatar";
 import { exportPicks } from "./export.ts";
 import { fetchSources, SOURCES, type SourceName } from "./fetch.ts";
 import { type ReferenceFolder, readConfig, viewerPaths } from "./home.ts";
 import { buildLibrary, type Library } from "./library.ts";
 import { clipFiles } from "./references.ts";
 import { convertStayStill } from "./staystill.ts";
-import { isHumanoid, parseUnityAnim, unityAnimToVrma } from "./unity-anim.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -99,7 +99,7 @@ async function main(): Promise<void> {
       const library = JSON.parse(readFileSync(paths.libraryJson, "utf8")) as Library;
       const result = exportPicks(paths, library, Number(values.min));
       log(
-        `${result.count} picked: ${JSON.stringify(result.bySlot)}\n${result.manifest}\n${result.credits}`,
+        `${result.count} picked: ${JSON.stringify(result.bySlot)}\n${result.manifest}\n${result.credits}\n${result.copied} to import from ${result.copies}${result.untrimmed > 0 ? ` (${result.untrimmed} whole: their trim is in the manifest only)` : ""}`,
       );
       return;
     }

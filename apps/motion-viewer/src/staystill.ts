@@ -5,10 +5,10 @@
 // isn't used.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { writeVrma } from "@laplace.live/eidolon-sdk/avatar";
 import { Quaternion, Vector3 } from "three";
 import { type Bvh, jointIndex, parseBvh, poseAt } from "./bvh.ts";
 import { smoothQuats, smoothVec3 } from "./metrics.ts";
-import { writeVrma } from "./vrma.ts";
 
 const MAP: Record<string, string> = {
   hips: "pelvis",

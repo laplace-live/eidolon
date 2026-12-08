@@ -1,8 +1,19 @@
 // Turns the owner's Keep and Love picks into the draft of what would ship: picks-manifest.json (a
-// row per clip with its file, trim, license and credit) and CREDITS.md (the notices those
-// licenses ask for). Reference clips never make the list. Nothing is copied into the repository.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+// row per clip with its file, trim, license and credit), CREDITS.md (the notices those licenses ask
+// for), and in export/ a copy of each pick of one of her categories, named <category>__<id>.vrma so
+// Studio's import drops it straight into that pool. Reference clips never make the list. Nothing is
+// copied into the repository.
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+import { isMotionCategory } from "@laplace.live/eidolon-sdk/avatar";
 import type { ViewerPaths } from "./home.ts";
 import type { Library } from "./library.ts";
 
@@ -70,7 +81,15 @@ export function exportPicks(
   paths: ViewerPaths,
   library: Library,
   minRating = 3,
-): { manifest: string; credits: string; count: number; bySlot: Record<string, number> } {
+): {
+  manifest: string;
+  credits: string;
+  count: number;
+  bySlot: Record<string, number>;
+  copies: string;
+  copied: number;
+  untrimmed: number;
+} {
   const byId = new Map(library.clips.map((c) => [c.id, c]));
   const rows = [];
   for (const [id, pick] of Object.entries(readPicks(paths).picks)) {
@@ -123,5 +142,24 @@ export function exportPicks(
   writeFileSync(credits, lines.join("\n"));
   const bySlot: Record<string, number> = {};
   for (const r of rows) bySlot[r.slot] = (bySlot[r.slot] ?? 0) + 1;
-  return { manifest, credits, count: rows.length, bySlot };
+
+  // The last export's copies go first, so a pick taken back leaves none behind.
+  const copies = join(paths.home, "export");
+  mkdirSync(copies, { recursive: true });
+  for (const name of readdirSync(copies)) {
+    if (name.endsWith(".vrma")) unlinkSync(join(copies, name));
+  }
+  const exported = rows.filter((r) => isMotionCategory(r.slot));
+  for (const r of exported) {
+    copyFileSync(join(paths.home, r.file), join(copies, `${r.slot}__${r.id}.vrma`));
+  }
+  return {
+    manifest,
+    credits,
+    count: rows.length,
+    bySlot,
+    copies,
+    copied: exported.length,
+    untrimmed: exported.filter((r) => r.trim !== null).length,
+  };
 }
