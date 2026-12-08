@@ -561,10 +561,11 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
   display to the next with it. A drop sets and saves her feet; one with her feet within 24 DIP of
   the bottom of the work area over them stands her on it, and one farther below it, onto no work
   area, sits her on that edge, saved as `sitting` until a drop or Reset Position stands her
-  elsewhere. A drop that leaves 40% of her figure (`PEEK_SHARE`) past a display's left or right
-  side, onto no display, has her peek in from it; one below the work area stands her on its bottom
-  to peek rather than sit. Main tells her page each change of her place, a pick-up standing her on
-  both sides, and again after each shape (`companion-place`: `stand`, `sit`, `peek-left` or
+  elsewhere. Wherever 40% of her figure (`PEEK_SHARE`) lies past a display's left or right side,
+  onto no display, she peeks in from it rather than sit: such a drop below the work area stands her
+  on its bottom to peek, and a new size that leaves her sitting that far past a side has her peek
+  until she is smaller again. Main tells her page each change of her place, a pick-up standing her
+  on both sides, and again after each shape (`companion-place`: `stand`, `sit`, `peek-left` or
   `peek-right`), and her page holds her in its stance
   ([avatar.md](avatar.md#the-desktop-companion)). A new size or shape during a drag stands her
   under the pointer, and the rest of the drag keeps her new size. A shorter press is a tap, which
@@ -625,7 +626,7 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
   window's webContents alone, so her page gets neither, nor anything else. Main takes from her page
   only her own channels (`SENDERS`), and her preload gives her `window.eidolonCompanion` alone:
   `platform`, `link`, `hit`, `drag`, `shape`, `drawn`, `follow`, `onCursor`, `onPlace` and `menu`,
-  each sending only what main takes.
+  whose senders send only what main takes, while `onCursor` and `onPlace` hear main's answers.
 - **Show at Login,** her own setting in `companion.json`, never a second login item: at a launch at
   login she shows once drawn while the window stays hidden, or with it off only once the window
   first shows. Her showing releases nothing the window's first showing does, the held update check

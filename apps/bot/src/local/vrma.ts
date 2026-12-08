@@ -12,6 +12,10 @@ export type MotionCheck =
       readonly message: string;
     };
 
+/** The most values readVrma decodes from a file, summed over every accessor it reads. */
+export const MAX_MOTION_VALUES = 2 ** 24;
+/** The longest motion readVrma reads. */
+export const MAX_MOTION_SECONDS = 600;
 const COMPONENTS: Readonly<Record<string, number>> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
 const COMPONENT_BYTES: Readonly<Record<number, number>> = {
   5126: 4,
@@ -131,6 +135,13 @@ export function checkVrma(bytes: Uint8Array): MotionCheck {
     }
     let duration = 0;
     let moves = false;
+    let decoded = 0;
+    const read = (index: unknown): Accessor => {
+      const accessor = accessorOf(json, bin, index);
+      decoded += accessor.length;
+      if (decoded > MAX_MOTION_VALUES) fail("The motion has too many keys");
+      return accessor;
+    };
     for (const channel of anim.channels) {
       if (!isPlainObject(channel) || !isPlainObject(channel.target)) {
         fail("The file's animation is malformed");
@@ -142,12 +153,13 @@ export function checkVrma(bytes: Uint8Array): MotionCheck {
         ? anim.samplers[channel.sampler]
         : undefined;
       if (!isPlainObject(sampler)) continue;
-      const times = accessorOf(json, bin, sampler.input);
+      const times = read(sampler.input);
       if (!Number.isFinite(times.last)) fail(`${bone}'s times aren't numbers`);
       duration = Math.max(duration, times.last);
+      if (duration > MAX_MOTION_SECONDS) fail("The motion runs past 10 minutes");
       const n = path === "rotation" ? 4 : path === "translation" && bone === "hips" ? 3 : 0;
       if (n === 0) continue;
-      let keys = accessorOf(json, bin, sampler.output).length;
+      let keys = read(sampler.output).length;
       if (sampler.interpolation === "CUBICSPLINE") {
         if (keys % (3 * n) !== 0) fail(`${bone}'s keys don't match its times`);
         keys /= 3;

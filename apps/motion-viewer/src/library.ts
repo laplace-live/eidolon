@@ -1,7 +1,7 @@
 // The candidate library: every clip from the redistributable sources, with its license, credit, a
 // slot guess, quality numbers, and a "shortlist" flag marking the subset worth auditioning first.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { readVrma } from "@laplace.live/eidolon-sdk/avatar";
 import type { ViewerPaths } from "./home.ts";
 import { type ClipMetrics, measure } from "./metrics.ts";
@@ -205,6 +205,10 @@ export function buildLibrary(paths: ViewerPaths, log: (line: string) => void = (
     for (const line of readFileSync(catalog, "utf8").trim().split("\n")) {
       const row = JSON.parse(line) as OpenVrmaRow;
       const file = join(openVrma, row.file);
+      // The catalog is downloaded, and the server and export read the file a row names.
+      if (!file.startsWith(`${openVrma}${sep}`)) {
+        throw new Error(`open-vrma: ${row.file} is outside the clone`);
+      }
       const meta = JSON.parse(
         readFileSync(file.replace(/\.vrma$/, ".motion.json"), "utf8"),
       ) as OpenVrmaMeta;

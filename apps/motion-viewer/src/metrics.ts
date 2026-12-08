@@ -130,7 +130,9 @@ export function smoothVec3(values: Float32Array, n: number, sigma: number): void
 const round = (x: number, digits: number) => Number(x.toFixed(digits));
 
 export function measure(anim: VrmaAnimation): ClipMetrics {
-  const n = Math.max(2, Math.floor(anim.duration * HZ) + 1);
+  // Ceil: a 30 fps clip's float32 end time can sit just under its last frame (sampleTrack clamps a
+  // sample past the end to the last key).
+  const n = Math.max(2, Math.ceil(anim.duration * HZ) + 1);
   const bones = BODY_BONES.filter((b) => anim.rotations.has(b));
   let jitterSum = 0;
   let jitterMax = 0;

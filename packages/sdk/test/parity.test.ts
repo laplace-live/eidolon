@@ -35,7 +35,11 @@ import {
 } from "../../../apps/bot/src/local/api.ts";
 import { checkRig } from "../../../apps/bot/src/local/psd2live.ts";
 import { checkVrm } from "../../../apps/bot/src/local/vrm.ts";
-import { checkVrma } from "../../../apps/bot/src/local/vrma.ts";
+import {
+  checkVrma,
+  MAX_MOTION_SECONDS as SERVER_MAX_MOTION_SECONDS,
+  MAX_MOTION_VALUES as SERVER_MAX_MOTION_VALUES,
+} from "../../../apps/bot/src/local/vrma.ts";
 import { AUDIO_QUALITIES as SERVER_AUDIO_QUALITIES } from "../../access/src/audio-quality.ts";
 import { BOT_ABOUT } from "../../runtime/src/rtvi.ts";
 import {
@@ -49,7 +53,12 @@ import {
   writeVrma,
 } from "../src/avatar/index.ts";
 import { psd2liveRuntimeUrl } from "../src/avatar/psd2live/runtime.ts";
-import { type GltfJson, readGlb } from "../src/avatar/vrma/file.ts";
+import {
+  type GltfJson,
+  MAX_MOTION_SECONDS,
+  MAX_MOTION_VALUES,
+  readGlb,
+} from "../src/avatar/vrma/file.ts";
 import { fittedSize } from "../src/chat/files.ts";
 import {
   AUDIO_QUALITIES,
@@ -442,6 +451,8 @@ describe("a motion, read by the SDK and by the server", () => {
 
   test("checkVrma refuses what readVrma can't read, and reads the same length", () => {
     expect(SERVER_MAX_POOL_MOTIONS).toBe(MAX_POOL_MOTIONS);
+    expect(SERVER_MAX_MOTION_VALUES).toBe(MAX_MOTION_VALUES);
+    expect(SERVER_MAX_MOTION_SECONDS).toBe(MAX_MOTION_SECONDS);
     const frames = 46;
     const head = new Float32Array(frames * 4);
     for (let f = 0; f < frames; f++) head.set([Math.sin(f / 20), 0, 0, Math.cos(f / 20)], f * 4);
@@ -489,6 +500,40 @@ describe("a motion, read by the SDK and by the server", () => {
       "a node that is null": edit((gltf) => {
         gltf.nodes?.push(null as never);
       }),
+      // The times read for the hips and for the head, 3 values a key of hips and 4 of head: 9.
+      "keys with no data past the limit": edit((gltf) => {
+        for (const accessor of gltf.accessors) {
+          delete accessor.bufferView;
+          accessor.count = Math.floor(MAX_MOTION_VALUES / 9) + 1;
+        }
+      }),
+      "keys at one place past the limit": edit((gltf) => {
+        for (const view of gltf.bufferViews) view.byteStride = 0;
+        for (const accessor of gltf.accessors)
+          accessor.count = Math.floor(MAX_MOTION_VALUES / 9) + 1;
+      }),
+      "keys held (STEP)": edit((gltf) => {
+        for (const sampler of gltf.animations?.[0]?.samplers ?? []) sampler.interpolation = "STEP";
+      }),
+      "keys on a curve (CUBICSPLINE)": edit((gltf) => {
+        const sampler = gltf.animations?.[0]?.samplers[1];
+        if (!sampler) return;
+        sampler.interpolation = "CUBICSPLINE";
+        gltf.accessors.push({ componentType: 5126, count: frames * 3, type: "VEC4" });
+        sampler.output = gltf.accessors.length - 1;
+      }),
+      "keys on a curve short of its tangents": edit((gltf) => {
+        const sampler = gltf.animations?.[0]?.samplers[1];
+        if (sampler) sampler.interpolation = "CUBICSPLINE";
+      }),
+      // Two keys, the last past ten minutes: the player could resample it frame by frame.
+      "keys past ten minutes": writeVrma({
+        fps: 1 / (MAX_MOTION_SECONDS + 1),
+        frames: 2,
+        rest: { hips: [0, 0.9, 0], spine: [0, 0.1, 0], neck: [0, 0.4, 0], head: [0, 0.1, 0] },
+        rotations: { head: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]) },
+        generator: "parity",
+      }),
       "no BIN chunk": glb(json, null),
       "not a GLB": new TextEncoder().encode("not a motion"),
     };
@@ -503,5 +548,14 @@ describe("a motion, read by the SDK and by the server", () => {
       expect([name, server.ok ? server.duration : null]).toEqual([name, sdk]);
     }
     expect(checkVrma(written)).toEqual({ ok: true, duration: 1.5 });
+    // Both would read these, so only the server's answer shows that both refuse them.
+    for (const name of [
+      "keys with no data past the limit",
+      "keys at one place past the limit",
+      "keys past ten minutes",
+    ]) {
+      expect([name, checkVrma(cases[name]!).ok]).toEqual([name, false]);
+    }
+    expect(checkVrma(cases["keys on a curve (CUBICSPLINE)"]!)).toEqual({ ok: true, duration: 1.5 });
   });
 });

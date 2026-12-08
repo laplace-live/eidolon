@@ -1,6 +1,8 @@
 // VRM Animation (.vrma) files: binary glTF 2.0 with VRMC_vrm_animation. readVrma returns rotations
 // in VRM normalized space (rest = T-pose, every bone identity), the transform
-// @pixiv/three-vrm-animation applies: q' = parentWorldRest × q × selfWorldRest⁻¹.
+// @pixiv/three-vrm-animation applies: q' = parentWorldRest × q × selfWorldRest⁻¹, but with the
+// node's own parent where that takes the nearest humanoid bone's, which leaves a rotated helper
+// node between two bones in every key.
 import {
   compose,
   decompose,
@@ -115,6 +117,17 @@ export interface GltfJson {
   };
 }
 
+/**
+ * The most values readVrma decodes from a file, every accessor it reads counted: one with no data
+ * or a byteStride of 0 can declare any count. Twice the floats a 32 MiB upload holds, so a float
+ * file within it fits with its times read once a channel.
+ */
+export const MAX_MOTION_VALUES = 2 ** 24;
+/** The longest motion readVrma reads: the player may resample one at 30 fps over its whole length. */
+export const MAX_MOTION_SECONDS = 600;
+/** Linear keys a CUBICSPLINE segment becomes: a count, not a rate, so a long segment makes no more. */
+const SPLINE_STEPS = 8;
+
 const GLB_MAGIC = 0x46546c67;
 const CHUNK_JSON = 0x4e4f534a;
 const CHUNK_BIN = 0x004e4942;
@@ -147,11 +160,18 @@ export function readGlb(bytes: Uint8Array): { json: GltfJson; bin: Uint8Array | 
   return { json, bin };
 }
 
-function readAccessor(gltf: GltfJson, bin: Uint8Array | null, index: number): Float32Array {
+/** Accessor `index`'s values, refused past `most` of them. */
+function readAccessor(
+  gltf: GltfJson,
+  bin: Uint8Array | null,
+  index: number,
+  most: number,
+): Float32Array {
   const acc = gltf.accessors[index];
   if (!acc) throw new Error(`No accessor ${index}`);
   const n = COMPONENTS[acc.type];
   if (n === undefined) throw new Error(`Unsupported accessor type ${String(acc.type)}`);
+  if (acc.count * n > most) throw new Error("The motion has too many keys");
   const out = new Float32Array(acc.count * n);
   if (acc.bufferView === undefined) return out;
   if (bin === null) throw new Error("Accessor data without a BIN chunk");
@@ -200,16 +220,55 @@ function localMatrix(node: GltfNode): Mat4 {
   );
 }
 
-/** Keyframe values of a sampler's output; CUBICSPLINE keeps the middle of each triplet. */
-function samplerValues(gltf: GltfJson, bin: Uint8Array | null, sampler: GltfSampler, n: number) {
-  const values = readAccessor(gltf, bin, sampler.output);
-  if (sampler.interpolation !== "CUBICSPLINE") return values;
-  const count = values.length / (3 * n);
-  const out = new Float32Array(count * n);
-  for (let i = 0; i < count; i++) {
-    for (let c = 0; c < n; c++) out[i * n + c] = values[(i * 3 + 1) * n + c]!;
+/**
+ * A sampler's keys as the linear keys a player blends between: a STEP key held until the next, a
+ * CUBICSPLINE curve (in-tangent, value, out-tangent a key) sampled SPLINE_STEPS times a segment.
+ */
+function linearTrack(
+  interpolation: string | undefined,
+  times: Float32Array,
+  output: Float32Array,
+  n: number,
+  whose: string,
+): VrmaTrack {
+  const keys = times.length;
+  const cubic = interpolation === "CUBICSPLINE";
+  if (output.length !== keys * n * (cubic ? 3 : 1)) {
+    throw new Error(`${whose} keys don't match its times`);
   }
-  return out;
+  const steps = cubic ? SPLINE_STEPS : interpolation === "STEP" ? 2 : 1;
+  if (steps === 1) return { times, values: output };
+  const count = Math.max(0, (keys - 1) * steps + 1);
+  const outTimes = new Float32Array(count);
+  const values = new Float32Array(count * n);
+  for (let i = 0; i < count; i++) {
+    const k = Math.floor(i / steps);
+    const j = i % steps;
+    const t0 = times[k]!;
+    if (j === 0) {
+      outTimes[i] = t0;
+      const at = (cubic ? 3 * k + 1 : k) * n;
+      values.set(output.subarray(at, at + n), i * n);
+    } else if (!cubic) {
+      // The STEP key again at the next key's time, where that one takes over.
+      outTimes[i] = times[k + 1]!;
+      values.set(output.subarray(k * n, k * n + n), i * n);
+    } else {
+      const span = times[k + 1]! - t0;
+      const s = j / steps;
+      const s2 = s * s;
+      const s3 = s2 * s;
+      outTimes[i] = t0 + s * span;
+      for (let c = 0; c < n; c++) {
+        values[i * n + c] =
+          (2 * s3 - 3 * s2 + 1) * output[(3 * k + 1) * n + c]! +
+          (s3 - 2 * s2 + s) * span * output[(3 * k + 2) * n + c]! +
+          (-2 * s3 + 3 * s2) * output[(3 * k + 4) * n + c]! +
+          (s3 - s2) * span * output[(3 * k + 3) * n + c]!;
+      }
+    }
+  }
+  return { times: outTimes, values };
 }
 
 /** Reads a .vrma file's first animation; throws an Error saying why for a file it can't read. */
@@ -244,13 +303,18 @@ export function readVrma(bytes: Uint8Array): VrmaAnimation {
   const restHips = decompose(world(hipsNode)).position;
   const hipsParent = parentOf.get(hipsNode);
   const hipsParentMatrix = hipsParent !== undefined ? world(hipsParent) : identityMatrix();
-  const hipsParentQuat = decompose(hipsParentMatrix).rotation;
 
   const anim = gltf.animations?.[0];
   if (!anim) throw new Error("The file has no animation");
   const rotations = new Map<string, VrmaTrack>();
   let hips: VrmaTrack | null = null;
   let duration = 0;
+  let left = MAX_MOTION_VALUES;
+  const read = (index: number): Float32Array => {
+    const values = readAccessor(gltf, bin, index, left);
+    left -= values.length;
+    return values;
+  };
   const q: Quat = [0, 0, 0, 1];
   const v: Vec3 = [0, 0, 0];
   for (const channel of anim.channels) {
@@ -259,35 +323,28 @@ export function readVrma(bytes: Uint8Array): VrmaAnimation {
     if (!bone || node === undefined) continue;
     const sampler = anim.samplers[channel.sampler];
     if (!sampler) continue;
-    const times = readAccessor(gltf, bin, sampler.input);
+    const times = read(sampler.input);
     duration = Math.max(duration, times[times.length - 1] ?? 0);
+    if (duration > MAX_MOTION_SECONDS) throw new Error("The motion runs past 10 minutes");
     if (channel.target.path === "rotation") {
-      let parent = VRM_BONE_PARENTS[bone] ?? null;
-      while (parent && humanBones[parent]?.node === undefined) {
-        parent = VRM_BONE_PARENTS[parent] ?? null;
-      }
-      const parentNode = parent ? humanBones[parent]?.node : undefined;
-      const parentQuat = parentNode !== undefined ? worldQuat(parentNode) : hipsParentQuat;
+      const parent = parentOf.get(node);
+      const parentQuat: Quat = parent !== undefined ? worldQuat(parent) : [0, 0, 0, 1];
       const selfInv = invert(worldQuat(node));
-      const raw = samplerValues(gltf, bin, sampler, 4);
-      const values = new Float32Array(raw.length);
-      for (let i = 0; i + 3 < raw.length; i += 4) {
-        multiply(parentQuat, quatAt(raw, i), q);
+      const track = linearTrack(sampler.interpolation, times, read(sampler.output), 4, `${bone}'s`);
+      const { values } = track;
+      for (let i = 0; i + 3 < values.length; i += 4) {
+        multiply(parentQuat, quatAt(values, i), q);
         normalize(multiply(q, selfInv, q));
         values.set(q, i);
       }
-      if (values.length / 4 !== times.length)
-        throw new Error(`${bone}'s keys don't match its times`);
-      rotations.set(bone, { times, values });
+      rotations.set(bone, track);
     } else if (channel.target.path === "translation" && bone === "hips") {
-      const raw = samplerValues(gltf, bin, sampler, 3);
-      const values = new Float32Array(raw.length);
-      for (let i = 0; i + 2 < raw.length; i += 3) {
-        values.set(transformPoint(hipsParentMatrix, raw.subarray(i, i + 3), v), i);
+      const track = linearTrack(sampler.interpolation, times, read(sampler.output), 3, "The hips'");
+      const { values } = track;
+      for (let i = 0; i + 2 < values.length; i += 3) {
+        values.set(transformPoint(hipsParentMatrix, values.subarray(i, i + 3), v), i);
       }
-      if (values.length / 3 !== times.length)
-        throw new Error("The hips' keys don't match its times");
-      hips = { times, values };
+      hips = track;
     }
   }
   if (rotations.size === 0 && hips === null)
@@ -310,8 +367,8 @@ export interface VrmaInput {
   readonly rest: Readonly<Record<string, readonly number[]>>;
   /** Bone → normalized local rotations, 4 floats per frame. */
   readonly rotations: Readonly<Record<string, Float32Array>>;
-  /** The hips' position, 3 floats per frame, in the rest's units. */
-  readonly hips: Float32Array;
+  /** The hips' position, 3 floats per frame, in the rest's units; none leaves them as they are. */
+  readonly hips?: Float32Array;
   readonly generator: string;
 }
 
@@ -371,18 +428,20 @@ export function writeVrma(input: VrmaInput): Uint8Array {
   });
   const samplers: GltfSampler[] = [];
   const channels: { sampler: number; target: { node: number; path: string } }[] = [];
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < input.hips.length; i++) {
-    min[i % 3] = Math.min(min[i % 3]!, input.hips[i]!);
-    max[i % 3] = Math.max(max[i % 3]!, input.hips[i]!);
+  if (input.hips) {
+    const min = [Infinity, Infinity, Infinity];
+    const max = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < input.hips.length; i++) {
+      min[i % 3] = Math.min(min[i % 3]!, input.hips[i]!);
+      max[i % 3] = Math.max(max[i % 3]!, input.hips[i]!);
+    }
+    samplers.push({
+      input: timesInput,
+      output: addAccessor(input.hips, "VEC3", { min, max }),
+      interpolation: "LINEAR",
+    });
+    channels.push({ sampler: 0, target: { node: 0, path: "translation" } });
   }
-  samplers.push({
-    input: timesInput,
-    output: addAccessor(input.hips, "VEC3", { min, max }),
-    interpolation: "LINEAR",
-  });
-  channels.push({ sampler: 0, target: { node: 0, path: "translation" } });
   for (const bone of bones) {
     const values = input.rotations[bone];
     if (!values) continue;

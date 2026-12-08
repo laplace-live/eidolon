@@ -2379,8 +2379,8 @@ msgid "Eidolon can't price what this task's model spends, so its spend pause can
 msgstr "Eidolon can't price what this task's model spends, so its spend pause can't work. Continuing turns its spend pause off."
 
 #: src/features/studio/model-motions.tsx
-msgid "Eidolon can't read that Unity clip: it needs a humanoid's."
-msgstr "Eidolon can't read that Unity clip: it needs a humanoid's."
+msgid "Eidolon can't read that Unity clip: it must be a humanoid clip."
+msgstr "Eidolon can't read that Unity clip: it must be a humanoid clip."
 
 #: src/lib/labels.ts
 msgid "Eidolon can't use that model file."
