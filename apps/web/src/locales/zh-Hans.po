@@ -47,6 +47,10 @@ msgstr "{amount} 分钟音频"
 msgid "{amount} of it is estimated from list prices."
 msgstr "其中 {amount} 是按标价估算的。"
 
+#: src/features/studio/model-motions.tsx
+msgid "{category} is full: a category plays up to 16 motions."
+msgstr "{category}已满：每个类别最多 16 个动画。"
+
 #: src/features/studio/text-editor.tsx
 msgid "{chars} characters · {lines} lines"
 msgstr "{chars} 个字符 · {lines} 行"

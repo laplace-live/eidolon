@@ -170,7 +170,8 @@ beside her models, in her folder in the data home alone:
   reads the same duration (`parity.test.ts`). An empty file is 400 `bad-request`, bytes without a
   GLB 2.0 header 415 `unsupported-media-type`, what the check refuses 400 `invalid-motion` with its
   reason, and a file past 32 MiB (`MAX_MOTION_BYTES`) 413 `payload-too-large`. Studio converts a
-  Unity humanoid `.anim` into a `.vrma` in the page before uploading it.
+  Unity humanoid `.anim` into a `.vrma` in the page before uploading it, so the limit holds the
+  `.vrma` it makes, a small part of the clip's text.
 - **The id** comes from the file's name as a model's does, `motion` when nothing is left, never one
   of the bundled motions' (`BUILT_IN_MOTIONS`), and the name is numbered past her other motions'.
   Unlike a model, a motion imports during a call too: its check is a quick read.
@@ -215,7 +216,7 @@ preview ([web-app.md](web-app.md)):
       `.anim` clips, which the page converts (`unityAnimToVrma`). Each is hers at once; the pool it
       joins is the draft's, which Save sends: the category Import Files was picked in, or for a file
       named like `drag__swing.vrma` the category before the `__`, which leaves its name. The Motion
-      Viewer's `export/` copies are named so.
+      Viewer's `export/` copies are named so. A file whose pool is already full isn't imported.
     - **Her Motions** lists what she has, with its length, **Play** (unseated) and **Delete**,
       which takes it out of every model's pools.
   - **Moods** sets the expressions each mood shows and the parameters it holds, and the clip each
@@ -696,12 +697,13 @@ window, her menu and how main places and shows her, and
   toward, and wander on their own again 4 s after it stops (`gaze.ts`).
 - **Her body,** a VRM model's, moves through her pools ([VRM motions](#vrm-motions)): `appear` as
   her model first shows, which waits until her pools' files are in so she appears with them; the
-  `drag` stance while she is held and `doze` while she dozes; else where main says a drop left her
-  (`onPlace`, [desktop.md](desktop.md#the-desktop-companion)): `sit` on the edge below her, or
-  `peek` from past a display's side, the right's motions mirrored for the left. A pick-up stands
-  her until main says again. Her framing keeps `MOTION_ROOM` above and below all of her as she
-  stands (`standingBox`), and her shape tells main that room, so her window stands her by her
-  standing figure and a motion that lifts her or hangs her legs stays inside it.
+  `drag` stance while she is held and `doze` while she dozes, if her `doze` pool has motions; else
+  where main says a drop left her (`onPlace`, [desktop.md](desktop.md#the-desktop-companion)):
+  `sit` on the edge below her, or `peek` from past a display's side, the right's motions mirrored
+  for the left. A pick-up stands her until main says again. Her framing keeps `MOTION_ROOM` above
+  and below all of her as she stands (`standingBox`), and her shape tells main that room, so her
+  window stands her by her standing figure and a motion that lifts her or hangs her legs stays
+  inside it.
 - **Her mouth.** On a call of hers the main window reads a second `MouthMeter` on the call's track
   (`CallSignals.feedMouth`: a meter's follower steps with each read, so the stages' meter and the
   feed's are two) and sends her its widest opening about 30 times a second, a message up to 8 ms
@@ -744,14 +746,14 @@ Her root carries these attributes, written each 100 ms tick and never through Re
 since one page can reload onto a newer build before the other, an unknown field dropped and a
 message that doesn't read ignored; none carries a time, since each window's clock has its own
 origin. To her: `persona`, the active persona's id and her active model's stamp
-(`<id>:<sha256>:<updatedAt>`, empty for none), at whose change her page reads status and her models
-again, and the main window's version of her picture, which grows as Studio changes it there, at
-whose change her page loads her picture again and reads status (`pictures.ts`); `call`, whether one
-is up, live and hers, the microphone, and whether `/call` can call now; `direction`, the call's;
-`mouth`, a level from 0 to 1; and her chat's `said` and `voice` facts, a voice fact naming the
-message's file, `playing`, `paused` or `ended`, and its position. From her only `appearance`, after
-her menu changed her model or her outfit. Nothing that acts on the call crosses it: her menu's call
-picks go from main to the app page.
+(`<id>:<sha256>:<updatedAt>`, empty for none), at whose change her page reads status, her models and
+her motions again, and the main window's version of her picture, which grows as Studio changes it
+there, at whose change her page loads her picture again and reads status (`pictures.ts`); `call`,
+whether one is up, live and hers, the microphone, and whether `/call` can call now; `direction`, the
+call's; `mouth`, a level from 0 to 1; and her chat's `said` and `voice` facts, a voice fact naming
+the message's file, `playing`, `paused` or `ended`, and its position. From her only `appearance`,
+after her menu changed her model or her outfit. Nothing that acts on the call crosses it: her menu's
+call picks go from main to the app page.
 
 ## The Motion Viewer
 
@@ -916,7 +918,8 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
 - **Studio's Appearance** (`pnpm test apps/web`): `model-draft.test.ts` holds the draft Save
   sends, its look, mood parameters and motion pools included, and what of it a new file keeps,
   `character-models.test.ts` the setup a model's settings resolve to and a VRM companion's room,
-  and `appearance-labels.test.ts` a name for every motion category.
+  `motion-files.test.ts` a Unity clip held to the limit as the `.vrma` it makes, and
+  `appearance-labels.test.ts` a name for every motion category.
 - **The desktop companion** (`pnpm test apps/web apps/desktop`), on Node with no browser:
   `director.test.ts` holds her moods, taps, pokes, pats, dozing, her stances, a call's direction
   and the gesture numbering, `gaze.test.ts` her eyes and how near them a tap is on her head,

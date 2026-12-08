@@ -47,6 +47,10 @@ msgstr "{amount} min of audio"
 msgid "{amount} of it is estimated from list prices."
 msgstr "{amount} of it is estimated from list prices."
 
+#: src/features/studio/model-motions.tsx
+msgid "{category} is full: a category plays up to 16 motions."
+msgstr "{category} is full: a category plays up to 16 motions."
+
 #: src/features/studio/text-editor.tsx
 msgid "{chars} characters · {lines} lines"
 msgstr "{chars} characters · {lines} lines"
