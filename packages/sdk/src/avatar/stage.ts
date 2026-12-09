@@ -75,6 +75,21 @@ const IDLE_SWITCH_MIN_S = 10;
 const IDLE_SWITCH_MAX_S = 16;
 const IDLE_FADE_MIN_S = 2;
 const IDLE_FADE_MAX_S = 3;
+/**
+ * Her lean from her hips (`swing`, `poke`) is a damped spring: it swings past its mark a little
+ * and settles in about a second.
+ */
+const LEAN_HZ = 2.2;
+const LEAN_DAMPING = 0.3;
+/** Radians of lean per DIP a second her window moves, side to side and fore and aft; the most. */
+const LEAN_PER_SPEED = 0.0002;
+const LEAN_MAX = 0.21;
+const PITCH_PER_SPEED = 0.0001;
+const PITCH_MAX = 0.1;
+/** How fast, in radians a second, a poke at her edge starts her rocking. */
+const POKE_SPIN = 1.6;
+/** Below this, in radians and radians a second, her lean has settled. */
+const LEAN_REST = 1e-4;
 /** How far idle eyes wander from the viewer, and how long they rest between moves. */
 const SACCADE = 0.15;
 const SACCADE_MIN_MS = 2000;
@@ -181,6 +196,12 @@ export class AvatarStage {
   #idleSwitchAt = 0;
   /** The moods shown last frame, so a mood that comes plays its motion once. */
   #moodsShown: readonly MoodTag[] = [];
+  /** Her window's velocity while dragged, DIP a second, which her lean leans against. */
+  #swing: readonly [number, number] = [0, 0];
+  /** Her lean, side to side (z) and fore and aft (x), and how fast each changes. */
+  #lean = { z: 0, x: 0, vz: 0, vx: 0 };
+  /** The lean her model was last given. */
+  #leanSent: readonly [number, number] = [0, 0];
   /** Seconds of frames applied, scaled by `#pace`, so a pause holds it as it holds the clips. */
   #time = 0;
   /** A nod or a shake the stage plays through her head's parameters, from a `#time`. */
@@ -285,6 +306,8 @@ export class AvatarStage {
       this.#fresh = true;
       this.#motionsSent = false;
       this.#stanceShown = null;
+      this.#lean = { z: 0, x: 0, vz: 0, vx: 0 };
+      this.#leanSent = [0, 0];
     }
     this.#model = model;
     this.#setup = setup;
@@ -374,11 +397,25 @@ export class AvatarStage {
 
   /**
    * Holds her in a stance from the next frame, one of its pool's motions on her idle layer, until
-   * another or null; while she sits or peeks her reactions show on her face alone. A stance with no
-   * motion leaves her as she was.
+   * another or null: a reaction still moving her body stops as it comes, and while it holds her
+   * her reactions show on her face alone. A stance with no motion leaves her as she was.
    */
   stance(name: Stance | null, o: { readonly mirror?: boolean } = {}): void {
     this.#stance = name === null ? null : { name, mirror: o.mirror ?? false };
+  }
+
+  /**
+   * Her window's velocity while she is dragged, in DIP a second: her body leans from her hips
+   * against it, on a spring; (0, 0) lets her settle. A VRM model's only, not under reduced motion.
+   */
+  swing(vx: number, vy: number): void {
+    this.#swing = [Number.isFinite(vx) ? vx : 0, Number.isFinite(vy) ? vy : 0];
+  }
+
+  /** A poke at `x` across her, -1 her left on screen to 1 her right, rocks her away from it. */
+  poke(x: number): void {
+    if (!Number.isFinite(x)) return;
+    this.#lean.vz += POKE_SPIN * Math.min(Math.max(x, -1), 1);
   }
 
   /** Hits a model area under a point of the page, resolving asynchronously for worker models. */
@@ -577,6 +614,40 @@ export class AvatarStage {
     }
     const [x, y] = this.#lookTarget(direction, now);
     model.lookAt(x, y);
+    this.#applyLean(model, step);
+  }
+
+  /** Steps her lean's spring toward the lean her window's speed sets, and gives it her model. */
+  #applyLean(model: AvatarModel, step: number): void {
+    if (model.kind !== "vrm" || model.lean === undefined) return;
+    const lean = this.#lean;
+    if (this.#reducedMotion) {
+      this.#lean = { z: 0, x: 0, vz: 0, vx: 0 };
+    } else {
+      const [vx, vy] = this.#swing;
+      // `|| 0`: still, her target is 0, not -0.
+      const z = Math.min(Math.max(-vx * LEAN_PER_SPEED, -LEAN_MAX), LEAN_MAX) || 0;
+      const x = Math.min(Math.max(vy * PITCH_PER_SPEED, -PITCH_MAX), PITCH_MAX);
+      const omega = 2 * Math.PI * LEAN_HZ;
+      // In steps of a 60th of a second at most, a late frame's quarter-second at most, so a frame
+      // that comes late can't throw the spring.
+      for (let left = Math.min(step, 0.25); left > 0; left -= 1 / 60) {
+        const dt = Math.min(left, 1 / 60);
+        lean.vz += (omega * omega * (z - lean.z) - 2 * LEAN_DAMPING * omega * lean.vz) * dt;
+        lean.z += lean.vz * dt;
+        lean.vx += (omega * omega * (x - lean.x) - 2 * LEAN_DAMPING * omega * lean.vx) * dt;
+        lean.x += lean.vx * dt;
+      }
+      const still = [lean.z - z, lean.x - x, lean.vz, lean.vx].every(
+        (v) => Math.abs(v) < LEAN_REST,
+      );
+      if (still) this.#lean = { z, x, vz: 0, vx: 0 };
+    }
+    const { z, x } = this.#lean;
+    const [sentZ, sentX] = this.#leanSent;
+    if (z === sentZ && x === sentX) return;
+    model.lean(z, x);
+    this.#leanSent = [z, x];
   }
 
   /**
@@ -638,8 +709,9 @@ export class AvatarStage {
         mirror: stance.mirror,
         seat: stance.name === "sit",
       });
-      // Her body is the stance's while she sits or peeks: a reaction under way lets go of it too.
-      if (stance.name === "sit" || stance.name === "peek") model.play(null, GESTURE, { fade });
+      // The gesture layer plays over this one: a reaction still playing would hide the stance, a
+      // tap's as she is picked up.
+      model.play(null, GESTURE, { fade });
       applied.base = key;
       applied.idle = null;
       this.#stanceShown = stance.name;
@@ -768,13 +840,13 @@ export class AvatarStage {
   }
 
   /**
-   * A motion from the gesture's pool once on the gesture layer (while she sits or peeks, none), else
+   * A motion from the gesture's pool once on the gesture layer (while a stance holds her, none), else
    * its clip, or for a nod or a head shake with no clip, a turn of her head; a reaction with neither
    * makes its fallback's. Either replaces a gesture still playing.
    */
   #make(model: AvatarModel, setup: ResolvedSetup, name: GestureName): void {
     const fallback = isReaction(name) ? (REACTION_FALLBACKS[name] ?? null) : null;
-    const faceOnly = this.#stanceShown === "sit" || this.#stanceShown === "peek";
+    const faceOnly = this.#stanceShown !== null;
     if (this.#moving(model) && !faceOnly) {
       for (const category of fallback === null ? [name] : [name, fallback]) {
         const pool = this.#pool(setup, category);

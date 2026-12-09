@@ -157,6 +157,11 @@ export interface AvatarModel {
    * and optionally how strongly breathing sways her (1 unless given).
    */
   lookStrength(strength: number, o?: { readonly sway?: number }): void;
+  /**
+   * Leans her whole body from her hips over whatever she plays, in radians: `z` turns her on
+   * screen, positive counterclockwise, and `x` tips her, positive forward. A VRM model's only.
+   */
+  lean?(z: number, x: number): void;
   /** Advances her clips and idle behaviors by `seconds`, settling physics at that pose. */
   advance?(seconds: number): void;
   /** The ids of the parameters a role such as AngleX moves; none when the model gives it none. */

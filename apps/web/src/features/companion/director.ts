@@ -30,7 +30,7 @@ export const PAT_MS = 1_500;
 /** The least travel, in CSS px, that counts as a stroke's way. */
 export const STROKE_PX = 6;
 
-export type TapArea = "head" | "body";
+export type TapArea = "head" | "chest" | "hips" | "body";
 
 export interface VoiceKey {
   readonly chat: string;
@@ -149,9 +149,12 @@ export class CompanionDirector {
     if (area === "head") {
       this.#react("shy", at + PULSE_MS, at);
       this.#play("tap-head");
-    } else {
+    } else if (area === "body") {
       this.#react("surprised", at + PULSE_MS, at);
       this.#play("tap-body");
+    } else {
+      this.#react("pout", at + PULSE_MS, at);
+      this.#play(area === "chest" ? "tap-chest" : "tap-hips");
     }
   }
 

@@ -51,6 +51,7 @@ import {
   uploadStrips,
 } from "../src/avatar/vrm/gpu-textures.ts";
 import { disposeVrmScene, loadVrmScene } from "../src/avatar/vrm/loader.ts";
+import { torsoAreaAt } from "../src/avatar/vrm/regions.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const TEST_VRM = new Uint8Array(
@@ -322,6 +323,8 @@ describe("inspectVrm", () => {
       expressions: [{ id: "happy", name: "happy" }],
       hitAreas: [
         { id: "HitAreaHead", name: "Head" },
+        { id: "HitAreaChest", name: "Chest" },
+        { id: "HitAreaHips", name: "Hips" },
         { id: "HitAreaBody", name: "Body" },
       ],
       poseGroups: [],
@@ -556,6 +559,29 @@ describe("VrmModel", () => {
     model.dispose();
     expect(surface.disposed).toBe(true);
     expect(model.bounds()).toBeNull();
+  });
+
+  test("leans her whole body from her hips, a positive z turning her counterclockwise on screen", async () => {
+    for (const [file, seed] of [
+      [TEST_VRM, 3],
+      [syntheticVrm0(), 4],
+    ] as const) {
+      const model = await loadVrmModel(fakeCanvas(300, 400), file, {
+        seed,
+        surface: fakeSurface(),
+      });
+      model.lookStrength(0);
+      model.update(0);
+      const upright = model.bounds("HitAreaHead")!;
+      model.lean(0.3, 0);
+      model.update(1 / 60);
+      // Her head, above her hips, goes left.
+      expect(model.bounds("HitAreaHead")!.x0).toBeLessThan(upright.x0 - 2);
+      model.lean(0, 0);
+      model.update(1 / 60);
+      expect(Math.abs(model.bounds("HitAreaHead")!.x0 - upright.x0)).toBeLessThan(2);
+      model.dispose();
+    }
   });
 
   test("loads VRM 0.x with LAPLACE_outfit, plays Idle clip, wears outfits, and nods on AvatarStage", async () => {
@@ -2757,5 +2783,23 @@ describe("gpu-textures", () => {
     geom.dispose();
     mat1.dispose();
     mat2.dispose();
+  });
+});
+
+describe("where a hit lands on her torso", () => {
+  const bones = { hips: { x: 0, y: 0.9 }, chest: { x: 0, y: 1.15 }, neck: { x: 0, y: 1.4 } };
+
+  test("her hips around and just below her hips bone, her chest up to her neck, else her body", () => {
+    expect(torsoAreaAt({ x: 0, y: 0.82 }, bones, 1.6)).toBe("HitAreaHips");
+    expect(torsoAreaAt({ x: 0.1, y: 0.86 }, bones, 1.6)).toBe("HitAreaHips");
+    expect(torsoAreaAt({ x: 0, y: 1.27 }, bones, 1.6)).toBe("HitAreaChest");
+    // Her arm beside her chest, and her thigh.
+    expect(torsoAreaAt({ x: 0.2, y: 1.2 }, bones, 1.6)).toBeNull();
+    expect(torsoAreaAt({ x: 0.05, y: 0.62 }, bones, 1.6)).toBeNull();
+    // A model without a chest bone has no chest to hit.
+    expect(torsoAreaAt({ x: 0, y: 1.27 }, { ...bones, chest: null }, 1.6)).toBeNull();
+    // A figure twice as tall has circles twice as large.
+    const tall = { hips: { x: 0, y: 1.8 }, chest: { x: 0, y: 2.3 }, neck: { x: 0, y: 2.8 } };
+    expect(torsoAreaAt({ x: 0.2, y: 1.64 }, tall, 3.2)).toBe("HitAreaHips");
   });
 });

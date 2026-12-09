@@ -67,6 +67,7 @@ import {
   worldSpaceSpringBones,
 } from "./loader.ts";
 import { VrmMotionPlayer } from "./motion-player.ts";
+import { type TorsoBones, torsoAreaAt } from "./regions.ts";
 
 const VRM_FOV_DEG = 30;
 const MODEL_FIT_FRACTION = 0.85;
@@ -527,6 +528,7 @@ export class VrmModel implements AvatarModel {
   readonly #normChest: Object3D | null;
   readonly #normSpine: Object3D | null;
   readonly #normJaw: Object3D | null;
+  readonly #normHips: Object3D | null;
   readonly #procBones: readonly ProceduralBone[];
   readonly #humanoidSnapshots: readonly HumanoidBoneSnapshot[];
   readonly #hipsSnapshot: { readonly raw: Object3D; readonly animPos: Vector3 } | null;
@@ -542,6 +544,11 @@ export class VrmModel implements AvatarModel {
   readonly #raycaster = new Raycaster();
   readonly #ndc = new Vector2();
   readonly #scratchVec = new Vector3();
+  readonly #scratchOnCanvas = new Vector3();
+  readonly #scratchClosest = new Vector3();
+  readonly #scratchHipsAt = new Vector3();
+  readonly #scratchChestAt = new Vector3();
+  readonly #scratchNeckAt = new Vector3();
   readonly #scratchPad = new Vector3();
   readonly #scratchTriA = new Vector3();
   readonly #scratchTriB = new Vector3();
@@ -577,6 +584,9 @@ export class VrmModel implements AvatarModel {
   #mouthLevel = 0;
   #lookTargetX = 0;
   #lookTargetY = 0;
+  /** Her lean from her hips, as `lean` takes it. */
+  #leanZ = 0;
+  #leanX = 0;
   #lookX = 0;
   #lookY = 0;
   #lookStrength = 1;
@@ -658,6 +668,7 @@ export class VrmModel implements AvatarModel {
     this.#normChest = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Chest);
     this.#normSpine = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
     this.#normJaw = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Jaw);
+    this.#normHips = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
 
     this.#idle = new VrmIdle(this.#vrm, seed);
     this.#player = new VrmMotionPlayer(this.#vrm);
@@ -670,6 +681,7 @@ export class VrmModel implements AvatarModel {
       VRMHumanBoneName.Chest,
       VRMHumanBoneName.Spine,
       VRMHumanBoneName.Jaw,
+      VRMHumanBoneName.Hips,
     ]) {
       const raw = humanoid.getRawBoneNode(name);
       if (!raw) continue;
@@ -844,6 +856,13 @@ export class VrmModel implements AvatarModel {
     this.#run(() => {
       this.#lookTargetX = Number.isFinite(x) ? MathUtils.clamp(x, -1, 1) : 0;
       this.#lookTargetY = Number.isFinite(y) ? MathUtils.clamp(y, -1, 1) : 0;
+    });
+  }
+
+  lean(z: number, x: number): void {
+    this.#run(() => {
+      this.#leanZ = Number.isFinite(z) ? z : 0;
+      this.#leanX = Number.isFinite(x) ? x : 0;
     });
   }
 
@@ -1034,11 +1053,11 @@ export class VrmModel implements AvatarModel {
         return null;
       }
 
-      const hitY = this.#raycastClosestY();
-      if (hitY === null) return null;
+      const hit = this.#raycastClosest();
+      if (hit === null) return null;
       const neckY = this.#neckSplitY();
-      if (neckY !== null && hitY >= neckY) return "HitAreaHead";
-      return "HitAreaBody";
+      if (neckY !== null && hit.y >= neckY) return "HitAreaHead";
+      return torsoAreaAt(hit, this.#torsoBones(), this.#restHeight) ?? "HitAreaBody";
     });
   }
 
@@ -1134,6 +1153,14 @@ export class VrmModel implements AvatarModel {
       pitchRad * ss * TORSO_TILT,
       yawRad * ss,
       rollRad * ss * TORSO_TILT,
+      posed,
+    );
+    // Her whole body leans from her hips, about their parent's axes, turned on a VRM 0.x model.
+    this.#turn(
+      this.#normHips,
+      this.#axisSign * this.#leanX,
+      0,
+      this.#axisSign * this.#leanZ,
       posed,
     );
     if (this.#normJaw && this.#aaName === null && this.#jawMorphName === null) {
@@ -2078,7 +2105,22 @@ export class VrmModel implements AvatarModel {
     return out;
   }
 
-  #raycastClosestY(): number | null {
+  /** Her hips, chest (or upper chest) and neck in the world, for where a hit lands on her torso. */
+  #torsoBones(): TorsoBones {
+    const humanoid = this.#vrm.humanoid;
+    const at = (name: VRMHumanBoneName, out: Vector3) =>
+      humanoid.getRawBoneNode(name)?.getWorldPosition(out) ?? null;
+    return {
+      hips: at(VRMHumanBoneName.Hips, this.#scratchHipsAt),
+      chest:
+        at(VRMHumanBoneName.UpperChest, this.#scratchChestAt) ??
+        at(VRMHumanBoneName.Chest, this.#scratchChestAt),
+      neck: at(VRMHumanBoneName.Neck, this.#scratchNeckAt),
+    };
+  }
+
+  /** The nearest point of her the hit test's ray meets, in the world; null when it meets none. */
+  #raycastClosest(): Vector3 | null {
     const ray = this.#raycaster.ray;
     const nearSq = this.#raycaster.near * this.#raycaster.near;
     const farSq = Number.isFinite(this.#raycaster.far)
@@ -2089,7 +2131,7 @@ export class VrmModel implements AvatarModel {
     const vC = this.#scratchTriC;
     const hitPoint = this.#scratchHit;
     let closestDistSq = Infinity;
-    let closestY = 0;
+    const closest = this.#scratchClosest;
 
     const testRange = (
       verts: Float32Array,
@@ -2116,7 +2158,7 @@ export class VrmModel implements AvatarModel {
         const distSq = ray.origin.distanceToSquared(hitPoint);
         if (distSq >= nearSq && distSq <= farSq && distSq < closestDistSq) {
           closestDistSq = distSq;
-          closestY = hitPoint.y;
+          closest.copy(hitPoint);
         }
       }
     };
@@ -2181,13 +2223,20 @@ export class VrmModel implements AvatarModel {
       testMeshTriangles(entry, verts, rawMat, flipWinding);
     }
 
-    return closestDistSq < Infinity ? closestY : null;
+    return closestDistSq < Infinity ? closest : null;
   }
 
+  /**
+   * Her box in the world from a sample of her vertices, and with `includeHead` her head's, and each
+   * as drawn on the canvas, point by point: a box's near corners, which perspective draws larger,
+   * would put her soles and her crown inside its drawn bounds rather than on them.
+   */
   #sampleWorldBoxes(includeHead: boolean): {
     readonly charBox: { readonly min: Vector3; readonly max: Vector3 } | null;
     readonly headBox: { readonly min: Vector3; readonly max: Vector3 } | null;
     readonly headCenter: Vector3 | null;
+    readonly charRect: Bounds | null;
+    readonly headRect: Bounds | null;
   } {
     this.#syncWorldMatrices();
     let totalVertices = 0;
@@ -2197,7 +2246,7 @@ export class VrmModel implements AvatarModel {
       totalVertices += entry.count;
     }
     if (totalVertices === 0) {
-      return { charBox: null, headBox: null, headCenter: null };
+      return { charBox: null, headBox: null, headCenter: null, charRect: null, headRect: null };
     }
 
     this.#syncSkeletonMatrices();
@@ -2224,6 +2273,19 @@ export class VrmModel implements AvatarModel {
     const point = this.#scratchVec;
     let anyChar = false;
     let anyHead = false;
+    // On the canvas only for her bounds: the rest camera is framed from her box, before it exists.
+    const charRect = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    const headRect = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    const onCanvas = (at: Vector3, rect: { x0: number; y0: number; x1: number; y1: number }) => {
+      if (!includeHead) return;
+      const p = this.#scratchOnCanvas.copy(at).project(this.#baseCamera);
+      const x = (p.x * 0.5 + 0.5) * VRM_CANVAS.width;
+      const y = (0.5 - p.y * 0.5) * VRM_CANVAS.height;
+      if (x < rect.x0) rect.x0 = x;
+      if (x > rect.x1) rect.x1 = x;
+      if (y < rect.y0) rect.y0 = y;
+      if (y > rect.y1) rect.y1 = y;
+    };
 
     const transformVertex = (
       entry: BoundMeshEntry,
@@ -2273,10 +2335,15 @@ export class VrmModel implements AvatarModel {
       if (entry.instanced !== null) {
         const pad = this.#morphPad(entry, activeMorphs, this.#scratchPad);
         if (this.#instancedMorphedNodeBox(entry, pad, this.#scratchBox)) {
-          this.#scratchBox.applyMatrix4(entry.mesh.matrixWorld);
-          charMin.min(this.#scratchBox.min);
-          charMax.max(this.#scratchBox.max);
+          const box = this.#scratchBox.applyMatrix4(entry.mesh.matrixWorld);
+          charMin.min(box.min);
+          charMax.max(box.max);
           anyChar = true;
+          for (const x of [box.min.x, box.max.x]) {
+            for (const y of [box.min.y, box.max.y]) {
+              for (const z of [box.min.z, box.max.z]) onCanvas(point.set(x, y, z), charRect);
+            }
+          }
         }
         continue;
       }
@@ -2285,6 +2352,7 @@ export class VrmModel implements AvatarModel {
         transformVertex(entry, activeMorphs, relative, i);
         charMin.min(point);
         charMax.max(point);
+        onCanvas(point, charRect);
         anyChar = true;
         lastVisited = i;
       }
@@ -2292,6 +2360,7 @@ export class VrmModel implements AvatarModel {
         transformVertex(entry, activeMorphs, relative, entry.count - 1);
         charMin.min(point);
         charMax.max(point);
+        onCanvas(point, charRect);
         anyChar = true;
       }
       if (includeHead && headCenter !== null && entry.headSampleIndices.length > 0) {
@@ -2299,34 +2368,40 @@ export class VrmModel implements AvatarModel {
           transformVertex(entry, activeMorphs, relative, entry.headSampleIndices[s]!);
           charMin.min(point);
           charMax.max(point);
+          onCanvas(point, charRect);
           anyChar = true;
           if (point.y >= floorY) {
             headMin.min(point);
             headMax.max(point);
+            onCanvas(point, headRect);
             anyHead = true;
           }
         }
       }
     }
 
+    const drawn = (rect: Bounds) =>
+      includeHead && rect.x0 <= rect.x1 && rect.y0 <= rect.y1 ? rect : null;
     return {
       charBox: anyChar ? { min: charMin, max: charMax } : null,
       headBox: anyHead ? { min: headMin, max: headMax } : null,
       headCenter,
+      charRect: anyChar ? drawn(charRect) : null,
+      headRect: anyHead ? drawn(headRect) : null,
     };
   }
 
   #ensureBounds(): void {
     if (!this.#boundsDirty) return;
     this.#boundsDirty = false;
-    const { charBox, headBox, headCenter } = this.#sampleWorldBoxes(true);
-    this.#cachedCharBounds = charBox ? this.#projectWorldBox(charBox) : null;
+    const { charBox, headBox, headCenter, charRect, headRect } = this.#sampleWorldBoxes(true);
+    this.#cachedCharBounds = charRect;
     if (!headCenter || !charBox) {
       this.#cachedHeadBounds = null;
       return;
     }
     if (headBox && headBox.max.y > headBox.min.y + 0.02) {
-      this.#cachedHeadBounds = this.#projectWorldBox(headBox);
+      this.#cachedHeadBounds = headRect;
       return;
     }
     const r = this.#restHeight * 0.11;
