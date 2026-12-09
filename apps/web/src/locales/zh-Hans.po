@@ -1765,6 +1765,11 @@ msgstr "正在检查更新…"
 msgid "Checking on the task…"
 msgstr "正在查看任务…"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Chest Tapped"
+msgstr "被戳胸口"
+
 #: src/components/voice-picker/library.tsx
 msgid "Chinese"
 msgstr "中文"
@@ -3163,6 +3168,11 @@ msgstr "收起文字"
 #: src/components/settings-form/labels.ts
 msgid "Higher costs more and takes longer while you wait in the call."
 msgstr "画质越高越贵，通话中等待的时间也越长。"
+
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Hips Tapped"
+msgstr "被戳腰臀"
 
 #: src/features/chats/labels.ts
 msgid "Hold the microphone button while you talk, or click it to start and again to send."
@@ -8589,8 +8599,16 @@ msgid "When you tap her anywhere else."
 msgstr "你戳她身体其他地方时。"
 
 #: src/features/studio/appearance-labels.ts
+msgid "When you tap her chest."
+msgstr "你戳她胸口时。"
+
+#: src/features/studio/appearance-labels.ts
 msgid "When you tap her head; else she nods."
 msgstr "你戳她的头时；没有动画时她会点头。"
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you tap her hips."
+msgstr "你戳她腰臀时。"
 
 #: src/features/studio/appearance-labels.ts
 msgid "When you wake her."

@@ -366,9 +366,16 @@ real audio time.
   motion every 10 to 16 s; her `talk` pool while she speaks and `thinking` pool while she thinks; a
   gesture's or reaction's pool once; and a mood's pool once as the mood comes. `stance(name,
   {mirror})` holds her in one of `STANCES` (`drag`, `doze`, `sit`, `peek`) from its pool until
-  `stance(null)`, her talking left out and, while she sits or peeks, her reactions on her face
-  alone; a `sit` plays seated. `shownStance` reads the stance a pool holds her in now, null for
-  none. `playMotion(id, {seat})` plays one motion once on the gesture layer, for a preview.
+  `stance(null)`, her talking left out, a reaction still moving her body stopped as it comes and
+  her reactions on her face alone while it holds her; a `sit` plays seated. `shownStance` reads
+  the stance a pool holds her in now, null for none. `playMotion(id, {seat})` plays one motion
+  once on the gesture layer, for a preview.
+- **Her lean**, a VRM model's, never under `reducedMotion`: `swing(vx, vy)` gives the stage the
+  velocity her window is dragged at, in DIP a second, and her whole body leans from her hips
+  against it (up to about 12° side to side and 6° fore and aft) on a damped spring, which swings
+  her past upright and settles once `swing(0, 0)`; `poke(x)`, `x` from -1 at her left on screen to
+  1 at her right, flinches her upper body away from it from her waist on a spring of its own, her
+  legs and feet where they were. The model takes both as `lean(z, x, flinch)` in radians.
 - **`gaze(mode)`:** `"direction"` looks at the viewer while she listens, at `away` (`[0.35, 0.45]`
   unless given) while she thinks, and around the viewer (within 0.15, every 2 to 5 s scaled by
   `pace`) otherwise; `"pointer"` follows the pointer; a pair `[x, y]` holds a point. How far a look
