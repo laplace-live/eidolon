@@ -27,7 +27,7 @@ export function ToastHost() {
       style={{ top: insets.top + 8 }}
     >
       <View className="rounded-2xl bg-inverse-surface px-4 py-3">
-        <Text variant="subhead" className="text-inverse-on-surface" testID="toast">
+        <Text tone="none" variant="subhead" className="text-inverse-on-surface" testID="toast">
           {text}
         </Text>
       </View>

@@ -11,6 +11,8 @@ export const palette = {
     onPrimary: "#ffffff",
     primaryContainer: "#dbe5ff",
     onPrimaryContainer: "#0b2a8f",
+    bubble: "#1447e6",
+    onBubble: "#ffffff",
     secondaryContainer: "#e4e7f5",
     onSecondaryContainer: "#1f2740",
     error: "#ba1a1a",
@@ -36,6 +38,8 @@ export const palette = {
     onPrimary: "#061a5c",
     primaryContainer: "#1b3bb3",
     onPrimaryContainer: "#dbe5ff",
+    bubble: "#2f5cf2",
+    onBubble: "#ffffff",
     secondaryContainer: "#2a3050",
     onSecondaryContainer: "#dfe3f7",
     error: "#ffb4ab",
@@ -66,4 +70,19 @@ export type Palette = Record<ColorRole, string>;
 export function alpha(hex: string, opacity: number): string {
   const byte = Math.round(Math.min(1, Math.max(0, opacity)) * 255);
   return `${hex.slice(0, 7)}${byte.toString(16).padStart(2, "0")}`;
+}
+
+/**
+ * A palette with the wallpaper's Material 3 roles (`#RRGGBBAA`) in the brand's place. The roles
+ * Material has none of stay: the status hues as they are, the owner's bubble on the new primary.
+ */
+export function withWallpaper(brand: Palette, roles: Readonly<Record<string, string>>): Palette {
+  const out: Palette = { ...brand };
+  for (const role of Object.keys(out) as ColorRole[]) {
+    const value = roles[role];
+    if (value) out[role] = `#${value.slice(1, 7).toLowerCase()}`;
+  }
+  out.bubble = out.primary;
+  out.onBubble = out.onPrimary;
+  return out;
 }

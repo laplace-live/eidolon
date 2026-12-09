@@ -12,29 +12,57 @@ function folder(kind: string): Directory {
 }
 
 /**
- * The local URI of `name` among the active host's `kind` files, loading it when the cache has none
- * or `fresh` asks for it anew. Two callers of one file share one load.
+ * The local URI of `name` among the active host's `kind` files, loading it when the cache has none.
+ * Two callers of one file share one load.
  */
 export function cachedFile(
   kind: string,
   name: string,
   load: () => Promise<ArrayBuffer>,
-  fresh = false,
 ): Promise<string> {
   const key = `${activeHostId()}/${kind}/${name}`;
   const pending = loading.get(key);
   if (pending) return pending;
   const task = (async () => {
     const file = new File(folder(kind), name);
-    if (file.exists && !fresh) return file.uri;
+    if (file.exists) return file.uri;
     const bytes = new Uint8Array(await load());
-    if (file.exists) file.delete();
     file.create();
     file.write(bytes);
     return file.uri;
   })().finally(() => loading.delete(key));
   loading.set(key, task);
   return task;
+}
+
+/**
+ * A file whose content changes under one name, such as her picture: loaded anew, and kept under its
+ * content's hash. Image views keep what they drew under an address (Glide ignores expo-image's
+ * `cacheKey` for a file), so a changed picture needs a new one.
+ */
+export async function versionedFile(
+  kind: string,
+  name: string,
+  load: () => Promise<ArrayBuffer>,
+): Promise<string> {
+  const bytes = new Uint8Array(await load());
+  const part = new File(folder(kind), `${name}.part`);
+  if (part.exists) part.delete();
+  part.create();
+  part.write(bytes);
+  const kept = new File(folder(kind), `${name}.${(await part.digest("SHA-256")).slice(0, 16)}`);
+  if (kept.exists) {
+    part.delete();
+    return kept.uri;
+  }
+  // The copies of what she looked like before.
+  for (const other of folder(kind).list()) {
+    if (other instanceof File && other.name !== part.name && other.name.startsWith(`${name}.`)) {
+      other.delete();
+    }
+  }
+  part.move(kept);
+  return kept.uri;
 }
 
 /**

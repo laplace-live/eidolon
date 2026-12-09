@@ -4,9 +4,19 @@ import { Image } from "expo-image";
 import { View } from "react-native";
 import { bytes } from "@/lib/api";
 import { Text } from "~/components/ui/Text";
-import { cachedFile } from "~/lib/files";
+import { versionedFile } from "~/lib/files";
 import { usePersonas } from "~/lib/personas";
 import { activeHostId } from "~/lib/subspace/hosts";
+
+/**
+ * A persona without a picture gets a color of her own, the same wherever she shows: a hue from her
+ * id, as two stops dark enough for the white letter over them.
+ */
+function tint(id: string): string {
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 360;
+  return `linear-gradient(135deg, hsl(${hash} 62% 62%), hsl(${(hash + 32) % 360} 68% 46%))`;
+}
 
 /** Her picture, or the first letter of her name where she has none. */
 export function PersonaAvatar({ id, size = 40 }: { id: ParticipantId; size?: number }) {
@@ -15,11 +25,8 @@ export function PersonaAvatar({ id, size = 40 }: { id: ParticipantId; size?: num
   const picture = useQuery({
     queryKey: ["avatar", activeHostId(), id],
     queryFn: () =>
-      cachedFile(
-        "avatars",
-        id,
-        () => bytes("GET /api/local/personas/:id/avatar", { params: { id } }),
-        true,
+      versionedFile("avatars", id, () =>
+        bytes("GET /api/local/personas/:id/avatar", { params: { id } }),
       ),
     enabled: persona?.avatar === true,
     staleTime: 10 * 60_000,
@@ -37,11 +44,12 @@ export function PersonaAvatar({ id, size = 40 }: { id: ParticipantId; size?: num
   }
   return (
     <View
-      className="items-center justify-center bg-primary-container"
-      style={{ width: size, height: size, borderRadius: radius }}
+      className="items-center justify-center"
+      style={{ width: size, height: size, borderRadius: radius, backgroundImage: tint(id) }}
     >
       <Text
-        className="font-semibold text-on-primary-container"
+        tone="none"
+        className="font-semibold text-white"
         style={{ fontSize: size * 0.42, lineHeight: size * 0.56 }}
       >
         {[...personas.name(id)][0]?.toUpperCase() ?? "?"}

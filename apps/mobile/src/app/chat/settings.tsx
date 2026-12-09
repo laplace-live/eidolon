@@ -8,8 +8,7 @@ import {
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
-import { Alert, ScrollView, TextInput } from "react-native";
+import { useMemo } from "react";
 import { PERMISSION_HELP, PERMISSION_LABELS } from "@/features/chats/labels";
 import {
   chatQuery,
@@ -19,10 +18,10 @@ import {
   useSetPermissions,
 } from "@/features/chats/queries";
 import { PersonaAvatar } from "~/components/PersonaAvatar";
-import { ChoiceItem, ListGroup, ListItem } from "~/components/ui/List";
+import { Form, type FormSection } from "~/components/ui/Form";
 import { Screen } from "~/components/ui/Screen";
 import { LoadingState } from "~/components/ui/States";
-import { useColors } from "~/hooks/useColors";
+import { confirm } from "~/lib/confirm";
 import { usePersonas } from "~/lib/personas";
 
 const NO_EVENTS: readonly ChatEvent[] = [];
@@ -31,7 +30,6 @@ const NO_EVENTS: readonly ChatEvent[] = [];
 export default function ChatSettings() {
   const { t } = useLingui();
   const router = useRouter();
-  const colors = useColors();
   const personas = usePersonas();
   const { id } = useLocalSearchParams<{ id: string }>();
   const chat = useQuery(chatQuery(id));
@@ -45,9 +43,7 @@ export default function ChatSettings() {
   const listed = chats.data?.find((entry) => entry.id === id);
   const participants = summary?.participants ?? listed?.participants ?? [];
   const title = summary?.title ?? listed?.title ?? "";
-  // What is typed until it is saved; null shows the chat's own name.
-  const [typed, setTyped] = useState<string | null>(null);
-  const rename = useRenameChat(() => setTyped(null));
+  const rename = useRenameChat(() => {});
   const allow = useSetPermissions();
   // Back past the chat itself, which is gone.
   const remove = useDeleteChat(() => router.dismissTo("/chats"));
@@ -56,12 +52,6 @@ export default function ChatSettings() {
     ? allow.variables.permissions
     : (own ?? chat.data?.defaultPermissions);
 
-  const saveName = () => {
-    const next = typed?.trim() ?? "";
-    if (next === "" || next === title) setTyped(null);
-    else rename.mutate({ id, title: next });
-  };
-
   if (chat.data === undefined) {
     return (
       <Screen title={t`Chat Settings`} grouped back>
@@ -69,69 +59,84 @@ export default function ChatSettings() {
       </Screen>
     );
   }
+  const sections: FormSection[] = [
+    {
+      key: "name",
+      title: t`Name`,
+      rows: [
+        {
+          kind: "text",
+          testID: "chat-name",
+          label: t`Name`,
+          value: title,
+          maxLength: 120,
+          onSubmit: (typed) => {
+            const next = typed.trim();
+            if (next !== "" && next !== title) rename.mutate({ id, title: next });
+          },
+        },
+      ],
+    },
+    {
+      key: "who",
+      title: t`Who's in It`,
+      rows: participants.map((persona) => ({
+        kind: "value",
+        label: personas.name(persona),
+        value: "",
+        leading: <PersonaAvatar id={persona} size={36} />,
+      })),
+    },
+    ...(level === undefined
+      ? []
+      : [
+          {
+            key: "tasks",
+            title: t`Her Tasks in This Chat`,
+            footer: t(PERMISSION_HELP[level]),
+            rows: [
+              {
+                kind: "picker" as const,
+                inline: true,
+                testID: "permissions",
+                label: t`Her Tasks in This Chat`,
+                options: PERMISSION_LEVELS.map((each) => ({
+                  value: each,
+                  label: t(PERMISSION_LABELS[each]),
+                })),
+                selected: level,
+                onSelect: (each: string) => {
+                  if (each !== level) allow.mutate({ id, permissions: each as PermissionLevel });
+                },
+              },
+            ],
+          },
+        ]),
+    {
+      key: "delete",
+      rows: [
+        {
+          kind: "link",
+          testID: "chat-delete",
+          destructive: true,
+          label: t`Delete Chat`,
+          icon: "trash",
+          onPress: () =>
+            void confirm({
+              title: t`Delete Chat`,
+              message: title,
+              confirmLabel: t`Delete`,
+              destructive: true,
+            }).then((yes) => {
+              if (yes) remove.mutate(id);
+            }),
+        },
+      ],
+    },
+  ];
   return (
     <Screen title={t`Chat Settings`} grouped back>
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerClassName="pb-10"
-        keyboardShouldPersistTaps="handled"
-      >
-        <ListGroup title={t`Name`}>
-          <TextInput
-            testID="chat-name"
-            value={typed ?? title}
-            onChangeText={setTyped}
-            onBlur={saveName}
-            onSubmitEditing={saveName}
-            returnKeyType="done"
-            maxLength={120}
-            placeholderTextColor={colors.outline}
-            className="bg-surface px-4 py-3.5 text-on-surface dark:bg-surface-container-high"
-            style={{ fontSize: 17 }}
-          />
-        </ListGroup>
-
-        <ListGroup title={t`Who's in It`}>
-          {participants.map((persona) => (
-            <ListItem
-              key={persona}
-              headline={personas.name(persona)}
-              leading={<PersonaAvatar id={persona} size={36} />}
-            />
-          ))}
-        </ListGroup>
-
-        {level === undefined ? null : (
-          <ListGroup title={t`Her Tasks in This Chat`} footer={t(PERMISSION_HELP[level])}>
-            {PERMISSION_LEVELS.map((each) => (
-              <ChoiceItem
-                key={each}
-                testID={`permissions-${each}`}
-                headline={t(PERMISSION_LABELS[each])}
-                selected={level === each}
-                onSelect={() => {
-                  if (each !== level) allow.mutate({ id, permissions: each });
-                }}
-              />
-            ))}
-          </ListGroup>
-        )}
-
-        <ListGroup>
-          <ListItem
-            testID="chat-delete"
-            headline={t`Delete Chat`}
-            leading="trash"
-            destructive
-            onPress={() =>
-              Alert.alert(t`Delete Chat`, title, [
-                { text: t`Cancel`, style: "cancel" },
-                { text: t`Delete`, style: "destructive", onPress: () => remove.mutate(id) },
-              ])
-            }
-          />
-        </ListGroup>
-      </ScrollView>
+      <Form sections={sections} />
     </Screen>
   );
 }

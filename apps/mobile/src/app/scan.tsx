@@ -33,7 +33,7 @@ export default function Scan() {
         />
       ) : (
         <View className="flex-1 items-center justify-center gap-4 px-8">
-          <Text className="text-center text-white">
+          <Text tone="none" className="text-center text-white">
             <Trans>The camera reads the pairing QR code your computer shows.</Trans>
           </Text>
           {permission && !permission.canAskAgain ? (
@@ -48,7 +48,7 @@ export default function Scan() {
       </View>
       {permission?.granted ? (
         <View className="absolute inset-x-8 items-center" style={{ bottom: insets.bottom + 32 }}>
-          <Text variant="subhead" className="text-center text-white">
+          <Text variant="subhead" tone="none" className="text-center text-white">
             <Trans>Point the camera at the QR code in Settings, Subspace on your computer.</Trans>
           </Text>
         </View>

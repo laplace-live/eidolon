@@ -8,10 +8,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { captionOf } from "@/features/call/captions";
 import type { CallEnd, CallPhase } from "@/features/call/phase";
 import { AvatarStage } from "~/components/AvatarStage";
+import { CallControl } from "~/components/call/CallControl";
 import { PersonaAvatar } from "~/components/PersonaAvatar";
-import { Icon, type IconName } from "~/components/ui/Icon";
 import { Text } from "~/components/ui/Text";
-import { Touchable } from "~/components/ui/Touchable";
 import {
   callStore,
   clearCall,
@@ -45,6 +44,14 @@ const OVER_HER = {
   textShadowRadius: 6,
 } as const;
 
+const SHADE_TOP = {
+  backgroundImage: "linear-gradient(to bottom, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0))",
+} as const;
+const SHADE_BOTTOM = {
+  backgroundImage:
+    "linear-gradient(to top, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0.62) 45%, rgba(0, 0, 0, 0) 100%)",
+} as const;
+
 /** Her picture, with a ring that widens as she speaks. */
 function Speaking({ persona }: { persona: string }) {
   const open = useStore(mouthStore, (mouth) => mouth.open);
@@ -58,40 +65,6 @@ function Speaking({ persona }: { persona: string }) {
         style={{ width: ring, height: ring }}
       />
       <PersonaAvatar id={persona} size={160} />
-    </View>
-  );
-}
-
-function Control({
-  icon,
-  label,
-  active,
-  danger,
-  onPress,
-  testID,
-}: {
-  icon: IconName;
-  label: string;
-  active?: boolean;
-  danger?: boolean;
-  onPress(): void;
-  testID: string;
-}) {
-  return (
-    <View className="items-center gap-2">
-      <Touchable
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ selected: !!active }}
-        onPress={onPress}
-        className={`size-[60px] items-center justify-center rounded-full ${danger ? "bg-[#ff3b30]" : active ? "bg-white" : "bg-white/20"}`}
-      >
-        <Icon name={icon} size={26} color={active && !danger ? "#000000" : "#ffffff"} />
-      </Touchable>
-      <Text variant="caption" className="text-white/80">
-        {label}
-      </Text>
     </View>
   );
 }
@@ -185,6 +158,17 @@ export default function Call() {
             }}
             style={{ flex: 1, opacity: stage === "shown" ? 1 : 0 }}
           />
+          {/* Her hair and apron are white: what is written over them needs darker ground. */}
+          {onStage ? (
+            <>
+              <View className="absolute inset-x-0 top-0 h-52" style={SHADE_TOP} />
+              {/* The keyboard lifts the buttons to the middle of her: the shade reaches up to them. */}
+              <View
+                className={`absolute inset-x-0 bottom-0 ${typing && live ? "h-[80%]" : "h-96"}`}
+                style={SHADE_BOTTOM}
+              />
+            </>
+          ) : null}
         </View>
       ) : null}
       {/* Its padding is the keyboard's height, which would replace this screen's own. */}
@@ -198,6 +182,7 @@ export default function Call() {
         >
           <Text
             variant="title"
+            tone="none"
             className="text-white"
             style={onStage ? OVER_HER : undefined}
             numberOfLines={1}
@@ -206,6 +191,7 @@ export default function Call() {
           </Text>
           <Text
             testID="call-status"
+            tone="none"
             className={`mt-1 ${onStage ? "text-white" : "text-white/70"}`}
             style={[{ fontVariant: ["tabular-nums"] }, onStage ? OVER_HER : null]}
           >
@@ -224,12 +210,13 @@ export default function Call() {
               }
             >
               {speaker ? (
-                <Text variant="subhead" className="text-white/70">
+                <Text variant="subhead" tone="none" className="text-white/70">
                   {speaker.name || personas.name(speaker.persona)}
                 </Text>
               ) : null}
               <Text
                 testID="call-caption"
+                tone="none"
                 className={`text-center ${onStage ? "" : "min-h-16"} ${caption?.kind === "you" ? "text-white/60" : "text-white"}`}
                 numberOfLines={4}
               >
@@ -237,7 +224,12 @@ export default function Call() {
               </Text>
             </View>
             {call.error ? (
-              <Text variant="footnote" className="text-center text-[#ffb4ab]" numberOfLines={3}>
+              <Text
+                variant="footnote"
+                tone="none"
+                className="text-center text-[#ffb4ab]"
+                numberOfLines={3}
+              >
                 {call.error}
               </Text>
             ) : null}
@@ -260,18 +252,15 @@ export default function Call() {
               style={{ fontSize: 17 }}
             />
           ) : null}
-          {/* Over her the buttons stand on a ground of their own, as her words do. */}
-          <View
-            className={`flex-row items-start justify-center gap-6 ${onStage ? "rounded-[40px] bg-black/55 px-6 pt-4 pb-3" : ""}`}
-          >
-            <Control
+          <View className="flex-row items-start justify-center gap-6">
+            <CallControl
               testID="call-mute"
               icon={call.muted ? "micOff" : "mic"}
               label={call.muted ? t`Unmute` : t`Mute`}
               active={call.muted}
               onPress={() => setMuted(!call.muted)}
             />
-            <Control
+            <CallControl
               testID="call-hangup"
               icon="callEnd"
               label={t`Hang Up`}
@@ -282,14 +271,14 @@ export default function Call() {
                   : router.back()
               }
             />
-            <Control
+            <CallControl
               testID="call-speaker"
               icon="speaker"
               label={t`Speaker`}
               active={call.speaker}
               onPress={() => setSpeakerOn(!call.speaker)}
             />
-            <Control
+            <CallControl
               testID="call-type"
               icon="keyboard"
               label={t`Type`}

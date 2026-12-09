@@ -62,7 +62,7 @@ export default function Pair() {
   };
 
   return (
-    <Screen title={t`Pair`} grouped back>
+    <Screen title={t`Pair`} grouped back dismiss={() => router.back()}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"

@@ -129,6 +129,10 @@ msgstr "任何网站"
 msgid "App Lock"
 msgstr "应用锁"
 
+#: src/app/(tabs)/settings/index.tsx
+msgid "Appearance"
+msgstr "外观"
+
 #: ../web/src/features/chats/labels.ts
 msgid "Approve for Me"
 msgstr "自动审批"
@@ -212,7 +216,7 @@ msgstr "等待批准"
 
 #: src/components/ui/Header.android.tsx
 msgid "Back"
-msgstr "上一步"
+msgstr "返回"
 
 #: ../web/src/features/chats/labels.ts
 msgid "Browsers allow the microphone only on secure pages. Open Eidolon at http://localhost or http://127.0.0.1."
@@ -256,15 +260,16 @@ msgstr "通话"
 msgid "Can't Call Yet"
 msgstr "还不能通话"
 
-#: src/app/(tabs)/chats/index.tsx
-#: src/app/(tabs)/settings/host/[id].tsx
-#: src/app/chat/settings.tsx
-#: src/components/chat/TaskCard.tsx
+#: src/components/ui/Form.android.tsx
+#: src/lib/confirm.android.tsx
+#: src/lib/confirm.ios.ts
 msgid "Cancel"
 msgstr "取消"
 
 #: src/app/chat/[id].tsx
 #: src/app/chat/settings.tsx
+#: src/components/chat/ChatRowLink.android.tsx
+#: src/components/chat/ChatRowLink.ios.tsx
 msgid "Chat Settings"
 msgstr "聊天设置"
 
@@ -281,8 +286,13 @@ msgstr "请检查麦克风，然后再试一次。"
 msgid "Checking on the task…"
 msgstr "正在查看任务…"
 
+#: src/components/ui/Header.android.tsx
+msgid "Clear"
+msgstr "清除"
+
 #: src/app/scan.tsx
 #: src/app/viewer.tsx
+#: src/components/ui/Header.ios.tsx
 msgid "Close"
 msgstr "关闭"
 
@@ -334,12 +344,17 @@ msgstr "继续"
 msgid "Dark"
 msgstr "深色"
 
+#: src/app/(tabs)/chats/index.tsx
+#: src/app/chat/[id].tsx
 #: src/app/chat/settings.tsx
 msgid "Delete"
 msgstr "删除"
 
 #: src/app/(tabs)/chats/index.tsx
+#: src/app/chat/[id].tsx
 #: src/app/chat/settings.tsx
+#: src/components/chat/ChatRowLink.android.tsx
+#: src/components/chat/ChatRowLink.ios.tsx
 msgid "Delete Chat"
 msgstr "删除聊天"
 
@@ -422,6 +437,10 @@ msgstr "忘记这台电脑"
 #: ../web/src/features/chats/labels.ts
 msgid "Full Access"
 msgstr "完全权限"
+
+#: src/app/welcome.tsx
+msgid "Go to Settings, then Subspace"
+msgstr "进入「设置 → 亚空间」"
 
 #: src/app/call.tsx
 msgid "Hang Up"
@@ -601,6 +620,10 @@ msgstr "给大家发消息"
 msgid "Messages and Tasks"
 msgstr "消息和任务"
 
+#: src/app/chat/[id].tsx
+msgid "More"
+msgstr "更多"
+
 #: src/app/call.tsx
 msgid "Mute"
 msgstr "静音"
@@ -614,6 +637,11 @@ msgstr "名字"
 msgid "New Chat"
 msgstr "新聊天"
 
+#. placeholder {0}: sought.trim()
+#: src/app/(tabs)/chats/index.tsx
+msgid "No chat matches \"{0}\"."
+msgstr "没有与「{0}」匹配的聊天。"
+
 #: src/app/(tabs)/chats/index.tsx
 msgid "No Chats Yet"
 msgstr "还没有聊天"
@@ -625,6 +653,10 @@ msgstr "未找到麦克风"
 #: ../web/src/features/tasks/labels.ts
 msgid "No result"
 msgstr "没有结果"
+
+#: src/app/(tabs)/chats/index.tsx
+msgid "No Results"
+msgstr "无结果"
 
 #: src/app/(tabs)/tasks/index.tsx
 msgid "No Tasks Yet"
@@ -661,13 +693,22 @@ msgstr "未发送"
 msgid "Notifications"
 msgstr "通知"
 
+#: src/lib/confirm.android.tsx
+#: src/lib/confirm.ios.ts
+msgid "OK"
+msgstr "好"
+
 #: src/app/pair.tsx
 msgid "Once paired, this phone can do everything you can do in Eidolon on that computer: read your chats, answer her tasks' questions and change settings. Pair only with a computer of your own."
 msgstr "配对后，这部手机可以做你在那台电脑的 Eidolon 里能做的一切：阅读聊天、回答她任务里的问题、更改设置。只和你自己的电脑配对。"
 
-#: src/app/(tabs)/tasks/index.tsx
+#: src/components/chat/TaskCard.tsx
 msgid "Open Chat"
 msgstr "打开聊天"
+
+#: src/app/welcome.tsx
+msgid "Open Eidolon on your computer"
+msgstr "在电脑上打开 Eidolon"
 
 #: src/app/scan.tsx
 msgid "Open Settings"
@@ -801,9 +842,18 @@ msgstr "运行中"
 msgid "Scan QR Code"
 msgstr "扫描二维码"
 
+#: src/app/welcome.tsx
+msgid "Scan the pairing code it shows"
+msgstr "扫描它显示的配对码"
+
 #: src/components/chat/TaskCard.tsx
 msgid "Scripts run as you on your computer, with no sandbox."
 msgstr "脚本在你的电脑上以你的身份运行，没有沙盒。"
+
+#: src/app/(tabs)/chats/index.tsx
+#: src/components/ui/Header.android.tsx
+msgid "Search"
+msgstr "搜索"
 
 #: src/components/chat/Composer.tsx
 msgid "Send"
@@ -823,8 +873,8 @@ msgid "Settings"
 msgstr "设置"
 
 #: src/app/welcome.tsx
-msgid "She lives on your computer. Open Eidolon there, go to Settings, then Subspace, and show the pairing code."
-msgstr "她住在你的电脑上。在电脑上打开 Eidolon，前往「设置 → 亚空间」，显示配对码。"
+msgid "She lives on your computer. This phone is how you reach her from anywhere."
+msgstr "她住在你的电脑上。有了这部手机，你在哪里都能找到她。"
 
 #: ../web/src/features/chats/labels.ts
 msgid "She's the only persona in this chat, so she answers every line."
@@ -895,6 +945,10 @@ msgstr "正在停止任务…"
 #: src/app/(tabs)/settings/index.tsx
 msgid "System"
 msgstr "跟随系统"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Takes the app's colors from your wallpaper."
+msgstr "应用的颜色跟随壁纸。"
 
 #: ../web/src/features/chats/labels.ts
 msgid "Taking a selfie…"
@@ -1116,6 +1170,10 @@ msgstr "等你同意它读写 {folder} 里的所有内容"
 #: ../web/src/features/tasks/labels.ts
 msgid "Waiting for your OK to read everything in {folder}"
 msgstr "等你同意它读取 {folder} 里的所有内容"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Wallpaper Colors"
+msgstr "动态取色"
 
 #: src/app/chat/new.tsx
 #: src/app/chat/settings.tsx

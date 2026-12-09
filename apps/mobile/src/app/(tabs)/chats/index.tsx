@@ -1,17 +1,20 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { Alert, FlatList, View } from "react-native";
+import { useMemo, useState } from "react";
+import { FlatList, Platform, RefreshControl, View } from "react-native";
 import { previewText } from "@/features/chats/items";
 import { chatsQuery, useDeleteChat } from "@/features/chats/queries";
 import type { LocalChatSummary } from "@/lib/chats";
+import { ChatRowLink } from "~/components/chat/ChatRowLink";
 import { LinkBanner } from "~/components/LinkBanner";
 import { ChatAvatar } from "~/components/PersonaAvatar";
-import { IconButton } from "~/components/ui/Button";
+import { Fab } from "~/components/ui/Fab";
 import { Screen } from "~/components/ui/Screen";
 import { EmptyState, LoadingState } from "~/components/ui/States";
 import { Text } from "~/components/ui/Text";
-import { Touchable } from "~/components/ui/Touchable";
+import { useColors } from "~/hooks/useColors";
+import { confirm } from "~/lib/confirm";
 import { type Personas, usePersonas } from "~/lib/personas";
 import { useStore } from "~/lib/store";
 import { linkStore } from "~/lib/subspace/hosts";
@@ -25,84 +28,134 @@ export function chatTitle(
   return chat.title ?? chat.participants.map((id) => personas.name(id)).join(", ");
 }
 
+const AVATAR = 52;
+/** The row's left edge to its text: where the line between rows starts. */
+const TEXT_INSET = 16 + 12 + AVATAR + 12;
+
 function ChatRow({ chat, personas }: { chat: LocalChatSummary; personas: Personas }) {
   const { t, i18n } = useLingui();
-  const router = useRouter();
   const remove = useDeleteChat(() => {});
   const title = chatTitle(chat, personas);
-  const preview = chat.active && !chat.lastText ? t`Writing…` : previewText(chat.lastText ?? "");
+  const writing = chat.active && !chat.lastText;
+  const unread = chat.unread > 0;
   return (
-    <Touchable
+    <ChatRowLink
       testID={`chat-${chat.id}`}
-      onPress={() => router.push({ pathname: "/chat/[id]", params: { id: chat.id } })}
-      onLongPress={() =>
-        Alert.alert(title, undefined, [
-          { text: t`Cancel`, style: "cancel" },
-          { text: t`Delete Chat`, style: "destructive", onPress: () => remove.mutate(chat.id) },
-        ])
+      chat={chat.id}
+      title={title}
+      onDelete={() =>
+        void confirm({
+          title: t`Delete Chat`,
+          message: title,
+          confirmLabel: t`Delete`,
+          destructive: true,
+        }).then((yes) => {
+          if (yes) remove.mutate(chat.id);
+        })
       }
-      accessibilityRole="button"
-      className="flex-row items-center gap-3 px-edge py-2.5"
     >
-      <ChatAvatar participants={chat.participants} size={52} />
-      <View className="flex-1 gap-0.5">
-        <View className="flex-row items-baseline gap-2">
-          <Text variant="headline" numberOfLines={1} className="flex-1">
-            {title}
-          </Text>
-          <Text variant="footnote" tone={chat.unread > 0 ? "primary" : "muted"}>
-            {listTime(chat.updatedAt, i18n)}
-          </Text>
-        </View>
-        <View className="flex-row items-center gap-2">
-          <Text variant="subhead" tone="muted" numberOfLines={2} className="flex-1">
-            {preview}
-          </Text>
-          {chat.unread > 0 ? (
-            <View className="min-w-5 items-center rounded-full bg-primary px-1.5">
-              <Text variant="caption" className="font-semibold text-on-primary">
-                {chat.unread > 99 ? "99+" : chat.unread}
-              </Text>
-            </View>
+      <View className="flex-row items-center py-2 pr-edge">
+        {/* The mark of something unread stands before her picture, as the system's lists have it. */}
+        <View className="w-7 items-center">
+          {unread ? (
+            <View testID="chat-unread" className="size-2.5 rounded-full bg-primary" />
           ) : null}
         </View>
+        <ChatAvatar participants={chat.participants} size={AVATAR} />
+        <View className="ml-3 min-h-[60px] flex-1 justify-center gap-0.5">
+          <View className="flex-row items-baseline gap-2">
+            <Text variant="headline" numberOfLines={1} className="flex-1">
+              {title}
+            </Text>
+            <Text variant="subhead" tone={unread ? "primary" : "muted"}>
+              {listTime(chat.updatedAt, i18n)}
+            </Text>
+          </View>
+          <Text
+            variant="subhead"
+            tone={writing ? "primary" : unread ? "default" : "muted"}
+            numberOfLines={2}
+          >
+            {writing ? t`Writing…` : previewText(chat.lastText ?? "")}
+          </Text>
+        </View>
       </View>
-    </Touchable>
+    </ChatRowLink>
   );
 }
 
 export default function Chats() {
   const { t } = useLingui();
   const router = useRouter();
+  const colors = useColors();
   const connected = useStore(linkStore, (link) => link.status === "connected");
   const chats = useQuery({ ...chatsQuery, enabled: connected });
   const personas = usePersonas();
+  const [sought, setSought] = useState("");
+  const [pulled, setPulled] = useState(false);
+  // Android's New Chat button shortens to its icon once the list has moved.
+  const [atTop, setAtTop] = useState(true);
+  const compose = () => router.push("/chat/new");
+  const shown = useMemo(() => {
+    const all = chats.data ?? [];
+    const words = sought.trim().toLowerCase();
+    if (words === "") return all;
+    return all.filter(
+      (chat) =>
+        chatTitle(chat, personas).toLowerCase().includes(words) ||
+        (chat.lastText ?? "").toLowerCase().includes(words),
+    );
+  }, [chats.data, sought, personas]);
   return (
     <Screen
       title={t`Chats`}
       large
       back={false}
-      actions={
-        <IconButton
-          testID="new-chat"
-          icon="compose"
-          label={t`New Chat`}
-          onPress={() => router.push("/chat/new")}
-        />
+      search={{ placeholder: t`Search`, onChangeText: setSought }}
+      // Android starts a chat from the floating button below.
+      items={
+        Platform.OS === "ios"
+          ? [{ icon: "compose", label: t`New Chat`, onPress: compose }]
+          : undefined
       }
     >
       <FlatList
         testID="chat-list"
-        data={chats.data ?? []}
+        data={shown}
         keyExtractor={(chat) => chat.id}
         renderItem={({ item }) => <ChatRow chat={item} personas={personas} />}
+        ItemSeparatorComponent={Separator}
         contentInsetAdjustmentBehavior="automatic"
+        keyboardDismissMode="on-drag"
+        onScroll={
+          Platform.OS === "android"
+            ? (event) => setAtTop(event.nativeEvent.contentOffset.y < 8)
+            : undefined
+        }
+        refreshControl={
+          <RefreshControl
+            refreshing={pulled}
+            tintColor={colors.outline}
+            colors={[colors.primary]}
+            progressBackgroundColor={colors.surfaceContainerHigh}
+            onRefresh={() => {
+              setPulled(true);
+              void chats.refetch().finally(() => setPulled(false));
+            }}
+          />
+        }
         ListHeaderComponent={<LinkBanner />}
         ListEmptyComponent={
           chats.data === undefined ? (
             connected ? (
               <LoadingState />
             ) : undefined
+          ) : sought.trim() !== "" ? (
+            <EmptyState
+              icon="search"
+              title={t`No Results`}
+              body={t`No chat matches "${sought.trim()}".`}
+            />
           ) : (
             <EmptyState
               icon="chats"
@@ -111,8 +164,19 @@ export default function Chats() {
             />
           )
         }
-        contentContainerClassName="pb-8"
+        contentContainerClassName={Platform.OS === "android" ? "pb-24" : "pb-8"}
+      />
+      <Fab
+        testID="new-chat"
+        icon="compose"
+        label={t`New Chat`}
+        extended={atTop}
+        onPress={compose}
       />
     </Screen>
   );
+}
+
+function Separator() {
+  return <View className="h-px bg-outline-variant" style={{ marginLeft: TEXT_INSET }} />;
 }

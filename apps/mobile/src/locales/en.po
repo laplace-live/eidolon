@@ -129,6 +129,10 @@ msgstr "Any Site"
 msgid "App Lock"
 msgstr "App Lock"
 
+#: src/app/(tabs)/settings/index.tsx
+msgid "Appearance"
+msgstr "Appearance"
+
 #: ../web/src/features/chats/labels.ts
 msgid "Approve for Me"
 msgstr "Approve for Me"
@@ -256,15 +260,16 @@ msgstr "Calls"
 msgid "Can't Call Yet"
 msgstr "Can't Call Yet"
 
-#: src/app/(tabs)/chats/index.tsx
-#: src/app/(tabs)/settings/host/[id].tsx
-#: src/app/chat/settings.tsx
-#: src/components/chat/TaskCard.tsx
+#: src/components/ui/Form.android.tsx
+#: src/lib/confirm.android.tsx
+#: src/lib/confirm.ios.ts
 msgid "Cancel"
 msgstr "Cancel"
 
 #: src/app/chat/[id].tsx
 #: src/app/chat/settings.tsx
+#: src/components/chat/ChatRowLink.android.tsx
+#: src/components/chat/ChatRowLink.ios.tsx
 msgid "Chat Settings"
 msgstr "Chat Settings"
 
@@ -281,8 +286,13 @@ msgstr "Check your microphone, then try again."
 msgid "Checking on the task…"
 msgstr "Checking on the task…"
 
+#: src/components/ui/Header.android.tsx
+msgid "Clear"
+msgstr "Clear"
+
 #: src/app/scan.tsx
 #: src/app/viewer.tsx
+#: src/components/ui/Header.ios.tsx
 msgid "Close"
 msgstr "Close"
 
@@ -334,12 +344,17 @@ msgstr "Continue"
 msgid "Dark"
 msgstr "Dark"
 
+#: src/app/(tabs)/chats/index.tsx
+#: src/app/chat/[id].tsx
 #: src/app/chat/settings.tsx
 msgid "Delete"
 msgstr "Delete"
 
 #: src/app/(tabs)/chats/index.tsx
+#: src/app/chat/[id].tsx
 #: src/app/chat/settings.tsx
+#: src/components/chat/ChatRowLink.android.tsx
+#: src/components/chat/ChatRowLink.ios.tsx
 msgid "Delete Chat"
 msgstr "Delete Chat"
 
@@ -422,6 +437,10 @@ msgstr "Forget This Computer"
 #: ../web/src/features/chats/labels.ts
 msgid "Full Access"
 msgstr "Full Access"
+
+#: src/app/welcome.tsx
+msgid "Go to Settings, then Subspace"
+msgstr "Go to Settings, then Subspace"
 
 #: src/app/call.tsx
 msgid "Hang Up"
@@ -601,6 +620,10 @@ msgstr "Message everyone"
 msgid "Messages and Tasks"
 msgstr "Messages and Tasks"
 
+#: src/app/chat/[id].tsx
+msgid "More"
+msgstr "More"
+
 #: src/app/call.tsx
 msgid "Mute"
 msgstr "Mute"
@@ -614,6 +637,11 @@ msgstr "Name"
 msgid "New Chat"
 msgstr "New Chat"
 
+#. placeholder {0}: sought.trim()
+#: src/app/(tabs)/chats/index.tsx
+msgid "No chat matches \"{0}\"."
+msgstr "No chat matches \"{0}\"."
+
 #: src/app/(tabs)/chats/index.tsx
 msgid "No Chats Yet"
 msgstr "No Chats Yet"
@@ -625,6 +653,10 @@ msgstr "No microphone found"
 #: ../web/src/features/tasks/labels.ts
 msgid "No result"
 msgstr "No result"
+
+#: src/app/(tabs)/chats/index.tsx
+msgid "No Results"
+msgstr "No Results"
 
 #: src/app/(tabs)/tasks/index.tsx
 msgid "No Tasks Yet"
@@ -661,13 +693,22 @@ msgstr "Not sent"
 msgid "Notifications"
 msgstr "Notifications"
 
+#: src/lib/confirm.android.tsx
+#: src/lib/confirm.ios.ts
+msgid "OK"
+msgstr "OK"
+
 #: src/app/pair.tsx
 msgid "Once paired, this phone can do everything you can do in Eidolon on that computer: read your chats, answer her tasks' questions and change settings. Pair only with a computer of your own."
 msgstr "Once paired, this phone can do everything you can do in Eidolon on that computer: read your chats, answer her tasks' questions and change settings. Pair only with a computer of your own."
 
-#: src/app/(tabs)/tasks/index.tsx
+#: src/components/chat/TaskCard.tsx
 msgid "Open Chat"
 msgstr "Open Chat"
+
+#: src/app/welcome.tsx
+msgid "Open Eidolon on your computer"
+msgstr "Open Eidolon on your computer"
 
 #: src/app/scan.tsx
 msgid "Open Settings"
@@ -801,9 +842,18 @@ msgstr "Running"
 msgid "Scan QR Code"
 msgstr "Scan QR Code"
 
+#: src/app/welcome.tsx
+msgid "Scan the pairing code it shows"
+msgstr "Scan the pairing code it shows"
+
 #: src/components/chat/TaskCard.tsx
 msgid "Scripts run as you on your computer, with no sandbox."
 msgstr "Scripts run as you on your computer, with no sandbox."
+
+#: src/app/(tabs)/chats/index.tsx
+#: src/components/ui/Header.android.tsx
+msgid "Search"
+msgstr "Search"
 
 #: src/components/chat/Composer.tsx
 msgid "Send"
@@ -823,8 +873,8 @@ msgid "Settings"
 msgstr "Settings"
 
 #: src/app/welcome.tsx
-msgid "She lives on your computer. Open Eidolon there, go to Settings, then Subspace, and show the pairing code."
-msgstr "She lives on your computer. Open Eidolon there, go to Settings, then Subspace, and show the pairing code."
+msgid "She lives on your computer. This phone is how you reach her from anywhere."
+msgstr "She lives on your computer. This phone is how you reach her from anywhere."
 
 #: ../web/src/features/chats/labels.ts
 msgid "She's the only persona in this chat, so she answers every line."
@@ -895,6 +945,10 @@ msgstr "Stopping the task…"
 #: src/app/(tabs)/settings/index.tsx
 msgid "System"
 msgstr "System"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Takes the app's colors from your wallpaper."
+msgstr "Takes the app's colors from your wallpaper."
 
 #: ../web/src/features/chats/labels.ts
 msgid "Taking a selfie…"
@@ -1116,6 +1170,10 @@ msgstr "Waiting for your OK to read and write everything in {folder}"
 #: ../web/src/features/tasks/labels.ts
 msgid "Waiting for your OK to read everything in {folder}"
 msgstr "Waiting for your OK to read everything in {folder}"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Wallpaper Colors"
+msgstr "Wallpaper Colors"
 
 #: src/app/chat/new.tsx
 #: src/app/chat/settings.tsx

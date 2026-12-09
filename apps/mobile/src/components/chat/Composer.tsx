@@ -17,6 +17,8 @@ import type { VoiceClip } from "@/features/chats/stream";
 import { MIN_RECORDING_MS } from "@/features/chats/voice";
 import { uploadChatFile } from "@/lib/chats";
 import { IconButton } from "~/components/ui/Button";
+import { Glass } from "~/components/ui/Glass";
+import { Icon, type IconName } from "~/components/ui/Icon";
 import { Spinner } from "~/components/ui/Spinner";
 import { Text } from "~/components/ui/Text";
 import { Touchable } from "~/components/ui/Touchable";
@@ -45,6 +47,47 @@ export interface ComposerProps {
   onSendVoice?(clip: VoiceClip): void;
   onStop(): void;
   onTyping?(): void;
+}
+
+/** The box's height at one line, and its round button's. */
+const BOX = 40;
+const ROUND = 30;
+
+/** The button at the box's end: a filled circle, as the system's message box has. */
+function Round({
+  icon,
+  label,
+  fill,
+  ink,
+  disabled,
+  onPress,
+  testID,
+}: {
+  icon: IconName;
+  label: string;
+  fill: string;
+  ink: string;
+  disabled?: boolean;
+  onPress(): void;
+  testID: string;
+}) {
+  return (
+    <Touchable
+      testID={testID}
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={10}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
+      className="items-center justify-center rounded-full"
+      style={{ width: ROUND, height: ROUND, backgroundColor: fill }}
+    >
+      <View pointerEvents="none">
+        <Icon name={icon} size={17} color={ink} />
+      </View>
+    </Touchable>
+  );
 }
 
 /** The message box: photos to send with a line, the line, and Send or Stop. */
@@ -150,9 +193,18 @@ export function Composer({
     setDrafts([]);
   };
 
+  const IOS = Platform.OS === "ios";
+  // What the right end of the box does: stop her reply, record a voice message, or send.
+  const action =
+    busy && !sendable
+      ? ("stop" as const)
+      : !sendable && !disabled && onSendVoice !== undefined && words === "" && drafts.length === 0
+        ? ("mic" as const)
+        : ("send" as const);
   return (
     <View
-      className="border-outline-variant border-t bg-surface px-2 pt-2"
+      // iOS floats the box over the log on glass; Android stands it on the page's own surface.
+      className={IOS ? "px-3 pt-2" : "bg-surface px-3 pt-2"}
       style={{ paddingBottom: keyboardUp ? 8 : Math.max(insets.bottom, 8) }}
     >
       {drafts.length > 0 ? (
@@ -162,7 +214,8 @@ export function Composer({
               key={draft.uri}
               accessibilityLabel={t`Remove Photo`}
               onPress={() => setDrafts((current) => current.filter((other) => other !== draft))}
-              className="size-16 overflow-hidden rounded-xl bg-surface-container-high"
+              className="size-16 overflow-hidden rounded-2xl bg-surface-container-high"
+              style={{ borderCurve: "continuous" }}
             >
               <Image
                 source={{ uri: draft.uri }}
@@ -179,82 +232,103 @@ export function Composer({
         </View>
       ) : null}
       {recording ? (
-        <View className="h-10 flex-row items-center gap-2">
+        <Glass
+          className="flex-row items-center gap-2 pr-1.5 pl-1"
+          style={{ minHeight: BOX, borderRadius: BOX / 2 }}
+        >
           <IconButton
             testID="voice-cancel"
             icon="trash"
             label={t`Delete Recording`}
+            color={colors.error}
             onPress={() => void finish(false)}
           />
           <View className="size-2.5 rounded-full bg-error" />
           <Text testID="voice-time" className="flex-1" style={{ fontVariant: ["tabular-nums"] }}>
             {clock(take.durationMillis)}
           </Text>
-          <IconButton
+          <Round
             testID="voice-send"
             icon="send"
             label={t`Send Voice Message`}
-            variant="filled"
+            fill={colors.bubble}
+            ink={colors.onBubble}
             onPress={() => void finish(true)}
           />
-        </View>
+        </Glass>
       ) : (
-        <View className="flex-row items-end gap-1">
-          <IconButton
-            testID="composer-attach"
-            icon="add"
-            label={t`Add Photos`}
-            disabled={disabled || drafts.length >= 8}
-            onPress={() => void pick()}
-          />
-          <TextInput
-            testID="composer-input"
-            value={text}
-            onChangeText={(next) => {
-              setText(next);
-              if (next !== "") onTyping?.();
-            }}
-            editable={!disabled}
-            placeholder={placeholder}
-            placeholderTextColor={colors.outline}
-            multiline
-            className="max-h-36 min-h-10 flex-1 rounded-3xl bg-surface-container px-4 text-on-surface"
-            style={{
-              fontSize: Platform.OS === "ios" ? 17 : 16,
-              paddingTop: Platform.OS === "ios" ? 9 : 8,
-              paddingBottom: Platform.OS === "ios" ? 9 : 8,
-            }}
-          />
-          {busy && !sendable ? (
+        <View className="flex-row items-end gap-2">
+          <Glass
+            interactive
+            className="items-center justify-center"
+            style={{ width: BOX, height: BOX, borderRadius: BOX / 2 }}
+          >
             <IconButton
-              testID="composer-stop"
-              icon="stop"
-              label={t`Stop`}
-              variant="tonal"
-              onPress={onStop}
+              testID="composer-attach"
+              icon="add"
+              label={t`Add Photos`}
+              size={BOX}
+              iconSize={22}
+              color={colors.onSurface}
+              disabled={disabled || drafts.length >= 8}
+              onPress={() => void pick()}
             />
-          ) : !sendable &&
-            !disabled &&
-            onSendVoice !== undefined &&
-            words === "" &&
-            drafts.length === 0 ? (
-            <IconButton
-              testID="composer-mic"
-              icon="mic"
-              label={t`Record Voice Message`}
-              variant="tonal"
-              onPress={() => void record()}
+          </Glass>
+          <Glass
+            className="flex-row items-end"
+            style={{ flex: 1, minHeight: BOX, borderRadius: BOX / 2 }}
+          >
+            <TextInput
+              testID="composer-input"
+              value={text}
+              onChangeText={(next) => {
+                setText(next);
+                if (next !== "") onTyping?.();
+              }}
+              editable={!disabled}
+              placeholder={placeholder}
+              placeholderTextColor={colors.outline}
+              multiline
+              className="max-h-36 flex-1 pl-4 text-on-surface"
+              style={{
+                minHeight: BOX,
+                fontSize: IOS ? 17 : 16,
+                paddingTop: IOS ? 10 : 9,
+                paddingBottom: IOS ? 10 : 9,
+              }}
             />
-          ) : (
-            <IconButton
-              testID="composer-send"
-              icon="send"
-              label={t`Send`}
-              variant="filled"
-              disabled={!sendable}
-              onPress={send}
-            />
-          )}
+            <View className="justify-end" style={{ height: BOX, padding: (BOX - ROUND) / 2 }}>
+              {action === "stop" ? (
+                <Round
+                  testID="composer-stop"
+                  icon="stop"
+                  label={t`Stop`}
+                  fill={colors.onSurface}
+                  ink={colors.surface}
+                  onPress={onStop}
+                />
+              ) : action === "mic" ? (
+                <Round
+                  testID="composer-mic"
+                  icon="mic"
+                  label={t`Record Voice Message`}
+                  fill="transparent"
+                  ink={colors.onSurfaceVariant}
+                  onPress={() => void record()}
+                />
+              ) : (
+                <Round
+                  testID="composer-send"
+                  icon="send"
+                  label={t`Send`}
+                  fill={sendable ? colors.bubble : colors.surfaceContainerHighest}
+                  ink={sendable ? colors.onBubble : colors.outline}
+                  disabled={!sendable}
+                  onPress={send}
+                />
+              )}
+            </View>
+          </Glass>
         </View>
       )}
     </View>

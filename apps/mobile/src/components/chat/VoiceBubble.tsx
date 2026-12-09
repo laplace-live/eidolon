@@ -11,11 +11,14 @@ import { Touchable } from "~/components/ui/Touchable";
 import { useColors } from "~/hooks/useColors";
 import { clock } from "~/lib/time";
 import { useChatFile } from "./Attachment";
+import { bubbleShape, type Place } from "./Bubble";
 
 export interface VoiceBubbleProps {
   chat: string;
   voice: AudioAttachment;
   mine: boolean;
+  /** Where it stands in a run of one speaker's lines (ChatLog). */
+  place?: Place;
   /** Plays on its own once its file is here, as her reply to a line sent from this phone does. */
   autoPlay?: boolean;
   /** It stopped: `next` says whether the next one waiting may play. */
@@ -23,7 +26,14 @@ export interface VoiceBubbleProps {
 }
 
 /** A voice message: play and pause, how far it is, how long it runs. One plays at a time. */
-export function VoiceBubble({ chat, voice, mine, autoPlay, onAutoPlayEnded }: VoiceBubbleProps) {
+export function VoiceBubble({
+  chat,
+  voice,
+  mine,
+  place = "single",
+  autoPlay,
+  onAutoPlayEnded,
+}: VoiceBubbleProps) {
   const { t } = useLingui();
   const colors = useColors();
   const file = useChatFile(chat, voice.name);
@@ -62,7 +72,7 @@ export function VoiceBubble({ chat, voice, mine, autoPlay, onAutoPlayEnded }: Vo
     return () => releasePlayback(held);
   }, []);
 
-  const ink = mine ? colors.onPrimary : colors.onSurface;
+  const ink = mine ? colors.onBubble : colors.onSurface;
   const total = (voice.durationMs ?? status.duration * 1000) || 0;
   const shown = status.playing || status.currentTime > 0 ? status.currentTime * 1000 : total;
   return (
@@ -81,11 +91,12 @@ export function VoiceBubble({ chat, voice, mine, autoPlay, onAutoPlayEnded }: Vo
           }
         } else play();
       }}
-      className={`flex-row items-center gap-2.5 rounded-3xl px-3 py-2 ${mine ? "self-end rounded-br-lg bg-primary" : "self-start rounded-bl-lg bg-surface-container"}`}
+      className={`flex-row items-center gap-2.5 py-2 pr-4 pl-2 ${mine ? "self-end bg-bubble" : "self-start bg-surface-container-high"}`}
+      style={bubbleShape(mine, place)}
     >
       <View
         className="size-8 items-center justify-center rounded-full"
-        style={{ backgroundColor: mine ? `${colors.onPrimary}33` : colors.surfaceContainerHighest }}
+        style={{ backgroundColor: mine ? `${colors.onBubble}33` : colors.surfaceContainerHighest }}
       >
         {file.data ? (
           <Icon name={status.playing ? "pause" : "play"} size={15} color={ink} />

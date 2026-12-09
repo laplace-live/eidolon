@@ -1,14 +1,14 @@
 import { type ChatEvent, displayOf, summarize } from "@eidolon/chat";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useIsPreview, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { Alert, Platform, View } from "react-native";
+import { Platform, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { nextUp } from "@/features/chats/group";
 import { chatItems, displayedItems } from "@/features/chats/items";
-import { chatQuery, chatsQuery, useMarkRead } from "@/features/chats/queries";
+import { chatQuery, chatsQuery, useDeleteChat, useMarkRead } from "@/features/chats/queries";
 import { callOn, liveRows } from "@/features/chats/stream";
 import { useChat } from "@/features/chats/use-chat";
 import { useChatTasks } from "@/features/tasks/use-chat-tasks";
@@ -17,11 +17,14 @@ import { signalTyping } from "@/lib/chats";
 import { ChatLog } from "~/components/chat/ChatLog";
 import { Composer } from "~/components/chat/Composer";
 import { LinkBanner } from "~/components/LinkBanner";
-import { IconButton } from "~/components/ui/Button";
+import { ChatAvatar } from "~/components/PersonaAvatar";
 import { Screen } from "~/components/ui/Screen";
 import { EmptyState, LoadingState } from "~/components/ui/States";
+import { Text } from "~/components/ui/Text";
+import { Touchable } from "~/components/ui/Touchable";
 import { useAppActive } from "~/hooks/useAppActive";
 import { callStore, startCall } from "~/lib/call/call";
+import { confirm, inform } from "~/lib/confirm";
 import { usePersonas } from "~/lib/personas";
 import { dismissFor, setSeeing } from "~/lib/push/respond";
 import { useStore } from "~/lib/store";
@@ -35,9 +38,13 @@ export default function Chat() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const personas = usePersonas();
+  // The message box floats over the log, which keeps this much room under its last line.
+  const [boxHeight, setBoxHeight] = useState(0);
   // What the owner is reading needs no notification, and clears the ones it already has.
   const [onScreen, setOnScreen] = useState(false);
-  const watching = useAppActive() && onScreen;
+  // A long press on the chat list shows this page as a preview: a look, not a visit.
+  const preview = useIsPreview();
+  const watching = useAppActive() && onScreen && !preview;
   useFocusEffect(
     useCallback(() => {
       setSeeing(id);
@@ -75,6 +82,10 @@ export default function Chat() {
     () => displayedItems(chatItems(events ?? NO_EVENTS), display, NO_TASKS, "drop"),
     [events, display],
   );
+  const times = useMemo(
+    () => new Map((events ?? NO_EVENTS).map((event) => [event.seq, event.at])),
+    [events],
+  );
   const header = chat.data?.header;
   const summary = useMemo(
     () => (header === undefined ? null : summarize(header, events ?? NO_EVENTS)),
@@ -101,6 +112,8 @@ export default function Chat() {
     listed?.title ??
     participants.map((persona) => personas.name(persona)).join(", ");
   const missing = chat.error instanceof ApiError && chat.error.status === 404;
+  const openSettings = () => router.push({ pathname: "/chat/settings", params: { id } });
+  const remove = useDeleteChat(() => router.back());
   /** Why a call can't start from this chat, or null when it can. */
   const callBlock = (): string | null => {
     if (chat.data === undefined) return null;
@@ -119,37 +132,63 @@ export default function Chat() {
     <Screen
       title={title}
       back
-      actions={
-        <>
-          <IconButton
-            testID="chat-call"
-            icon="call"
-            label={mine ? t`Return to Call` : t`Call`}
-            disabled={chat.data === undefined || (onCall && !mine) || (inCall && !mine)}
-            onPress={() => {
-              if (mine) {
-                router.push("/call");
-                return;
-              }
-              const blocked = callBlock();
-              if (blocked !== null) {
-                Alert.alert(t`Can't Call Yet`, blocked);
-                return;
-              }
-              const host = only ?? participants[0];
-              if (host === undefined) return;
-              void startCall({ chat: id, persona: host, group, title });
-              router.push("/call");
-            }}
-          />
-          <IconButton
-            testID="chat-menu"
-            icon="more"
-            label={t`Chat Settings`}
-            onPress={() => router.push({ pathname: "/chat/settings", params: { id } })}
-          />
-        </>
+      titleView={
+        <Touchable
+          testID="chat-title"
+          accessibilityRole="button"
+          accessibilityLabel={t`Chat Settings`}
+          onPress={openSettings}
+          className="flex-row items-center gap-2"
+        >
+          <ChatAvatar participants={participants} size={30} />
+          <Text variant="headline" numberOfLines={1} className="max-w-48">
+            {title}
+          </Text>
+        </Touchable>
       }
+      items={[
+        {
+          icon: "call",
+          label: mine ? t`Return to Call` : t`Call`,
+          disabled: chat.data === undefined || (onCall && !mine) || (inCall && !mine),
+          onPress: () => {
+            if (mine) {
+              router.push("/call");
+              return;
+            }
+            const blocked = callBlock();
+            if (blocked !== null) {
+              void inform(t`Can't Call Yet`, blocked);
+              return;
+            }
+            const host = only ?? participants[0];
+            if (host === undefined) return;
+            void startCall({ chat: id, persona: host, group, title });
+            router.push("/call");
+          },
+        },
+        {
+          icon: "more",
+          label: t`More`,
+          menu: [
+            { icon: "settings", label: t`Chat Settings`, onPress: openSettings },
+            {
+              icon: "trash",
+              label: t`Delete Chat`,
+              destructive: true,
+              onPress: () =>
+                void confirm({
+                  title: t`Delete Chat`,
+                  message: title,
+                  confirmLabel: t`Delete`,
+                  destructive: true,
+                }).then((yes) => {
+                  if (yes) remove.mutate(id);
+                }),
+            },
+          ],
+        },
+      ]}
     >
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         {chat.data === undefined ? (
@@ -169,7 +208,9 @@ export default function Chat() {
             )}
           </View>
         ) : (
-          <>
+          // The keyboard's room is this page's padding, which an overlay ignores: the box is laid
+          // out against a view inside it.
+          <View className="flex-1">
             <ChatLog
               chat={id}
               items={items}
@@ -177,27 +218,37 @@ export default function Chat() {
               writer={writer}
               group={group}
               personas={personas}
+              times={times}
               topInset={Platform.OS === "ios" ? headerHeight : 0}
+              bottomInset={boxHeight}
               autoPlay={turns.autoPlay}
               onAutoPlayEnded={turns.autoPlayEnded}
               onOpenPhoto={(uri) => router.push({ pathname: "/viewer", params: { uri } })}
             />
-            <LinkBanner />
-            <Composer
-              chat={id}
-              placeholder={
-                group || only === undefined
-                  ? t`Message everyone`
-                  : t`Message ${personas.name(only)}`
-              }
-              busy={turns.busy}
-              disabled={inCall}
-              onSend={turns.send}
-              onSendVoice={chat.data.hearingRefusal === null ? turns.sendVoice : undefined}
-              onStop={turns.stop}
-              onTyping={group ? typing : undefined}
-            />
-          </>
+            {/* Over the log, which scrolls beneath it; a preview is only for reading. */}
+            {preview ? null : (
+              <View
+                className="absolute inset-x-0 bottom-0"
+                onLayout={(event) => setBoxHeight(event.nativeEvent.layout.height)}
+              >
+                <LinkBanner />
+                <Composer
+                  chat={id}
+                  placeholder={
+                    group || only === undefined
+                      ? t`Message everyone`
+                      : t`Message ${personas.name(only)}`
+                  }
+                  busy={turns.busy}
+                  disabled={inCall}
+                  onSend={turns.send}
+                  onSendVoice={chat.data.hearingRefusal === null ? turns.sendVoice : undefined}
+                  onStop={turns.stop}
+                  onTyping={group ? typing : undefined}
+                />
+              </View>
+            )}
+          </View>
         )}
       </KeyboardAvoidingView>
     </Screen>

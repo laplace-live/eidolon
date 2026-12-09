@@ -13,6 +13,8 @@ export interface Prefs {
   notifications: boolean;
   /** Whether a notice shows her words or only that she wrote. */
   notificationPreviews: boolean;
+  /** Takes the app's colors from the wallpaper (Android 12 and later). */
+  wallpaperColors: boolean;
 }
 
 export const prefsStore = createStore<Prefs>("prefs", {
@@ -21,6 +23,7 @@ export const prefsStore = createStore<Prefs>("prefs", {
   appLock: false,
   notifications: false,
   notificationPreviews: true,
+  wallpaperColors: false,
 });
 
 export const setPrefs = (patch: Partial<Prefs>) =>

@@ -1,12 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { FlatList, View } from "react-native";
+import { FlatList } from "react-native";
 import { tasksQuery } from "@/features/tasks/queries";
 import { listOrder, tasksPoll } from "@/features/tasks/state";
 import { Card } from "~/components/chat/TaskCard";
 import { LinkBanner } from "~/components/LinkBanner";
-import { Button } from "~/components/ui/Button";
 import { Screen } from "~/components/ui/Screen";
 import { EmptyState, LoadingState } from "~/components/ui/States";
 import { useStore } from "~/lib/store";
@@ -31,23 +30,19 @@ export default function Tasks() {
         testID="task-list"
         data={list}
         keyExtractor={(task) => task.id}
-        renderItem={({ item: task }) => (
-          <View>
-            <Card task={task} />
-            {task.chat ? (
-              <View className="-mt-1 mb-2 px-edge">
-                <Button
-                  label={t`Open Chat`}
-                  variant="text"
-                  size="sm"
-                  onPress={() =>
-                    router.push({ pathname: "/chat/[id]", params: { id: task.chat?.id ?? "" } })
-                  }
-                />
-              </View>
-            ) : null}
-          </View>
-        )}
+        renderItem={({ item: task }) => {
+          const chat = task.chat?.id;
+          return (
+            <Card
+              task={task}
+              onOpenChat={
+                chat
+                  ? () => router.push({ pathname: "/chat/[id]", params: { id: chat } })
+                  : undefined
+              }
+            />
+          );
+        }}
         contentInsetAdjustmentBehavior="automatic"
         ListHeaderComponent={<LinkBanner />}
         ListEmptyComponent={

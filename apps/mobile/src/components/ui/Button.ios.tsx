@@ -1,6 +1,26 @@
-import { ActivityIndicator, View } from "react-native";
+import {
+  Host,
+  HStack,
+  ProgressView,
+  Button as SwiftButton,
+  Image as SwiftImage,
+  Text as SwiftText,
+} from "@expo/ui/swift-ui";
+import {
+  buttonBorderShape,
+  buttonStyle,
+  controlSize,
+  disabled as disabledModifier,
+  font,
+  frame,
+  lineLimit,
+  tint,
+} from "@expo/ui/swift-ui/modifiers";
+import { isLiquidGlassAvailable } from "expo-glass-effect";
+import { View } from "react-native";
 import { alpha, type Palette } from "~/const/colors";
-import { useColors } from "~/hooks/useColors";
+import { ICONS } from "~/const/icons";
+import { useColorScheme, useColors } from "~/hooks/useColors";
 import type {
   ButtonProps,
   ButtonSize,
@@ -9,40 +29,29 @@ import type {
   IconButtonVariant,
 } from "./Button.types";
 import { Icon } from "./Icon";
-import { Text } from "./Text";
 import { Touchable } from "./Touchable";
 
 export type { ButtonProps, IconButtonProps };
 
-function tokens(
-  variant: ButtonVariant,
-  c: Palette,
-): { fill: string; border?: string; ink: string } {
-  switch (variant) {
-    case "filled":
-      return { fill: c.primary, ink: c.onPrimary };
-    case "tonal":
-      return { fill: alpha(c.primary, 0.14), ink: c.primary };
-    case "outlined":
-      return { fill: c.surfaceContainerHigh, ink: c.onSurface };
-    case "text":
-      return { fill: "transparent", ink: c.primary };
-    case "danger":
-      return { fill: alpha(c.error, 0.14), ink: c.error };
-  }
-}
-
-// UIKit's button sizes: small 28, medium 34, large 50, in the continuous capsule iOS 26 gives them.
-const SIZE: Record<
-  ButtonSize,
-  { height: number; pad: number; icon: number; text: "subhead" | "body" | "headline" }
-> = {
-  sm: { height: 30, pad: 12, icon: 15, text: "subhead" },
-  md: { height: 38, pad: 16, icon: 17, text: "body" },
-  lg: { height: 50, pad: 20, icon: 19, text: "headline" },
+/** SwiftUI's button styles by this kit's variants: iOS has no outlined button, its bordered one stands in. */
+const STYLE: Record<ButtonVariant, "borderedProminent" | "bordered" | "borderless"> = {
+  filled: "borderedProminent",
+  tonal: "bordered",
+  outlined: "bordered",
+  text: "borderless",
+  danger: "bordered",
 };
 
-/** A capsule button at UIKit's sizes; the press dims it, as the system's do. */
+const CONTROL: Record<ButtonSize, "small" | "regular" | "large"> = {
+  sm: "small",
+  md: "regular",
+  lg: "large",
+};
+
+/**
+ * SwiftUI's own button in the system's capsule: its press, its disabled look and its Dynamic Type
+ * are the system's. A large filled one, the kind a page ends on, is glass on iOS 26.
+ */
 export function Button({
   label,
   onPress,
@@ -55,39 +64,59 @@ export function Button({
   testID,
 }: ButtonProps) {
   const colors = useColors();
-  const s = SIZE[size];
-  const { fill, ink } = tokens(variant, colors);
+  const scheme = useColorScheme();
   const off = disabled || loading;
-  const content = disabled ? alpha(colors.onSurface, 0.3) : ink;
+  const style =
+    variant === "filled" && size === "lg" && isLiquidGlassAvailable()
+      ? "glassProminent"
+      : STYLE[variant];
   return (
-    <Touchable
-      testID={testID}
-      onPress={onPress}
-      disabled={off}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: !!off, busy: !!loading }}
-      className={`flex-row items-center justify-center gap-1.5 rounded-full ${block ? "self-stretch" : "self-start"}`}
-      style={{
-        height: s.height,
-        paddingHorizontal: variant === "text" ? 4 : s.pad,
-        backgroundColor: disabled && fill !== "transparent" ? alpha(colors.onSurface, 0.08) : fill,
-      }}
+    <Host
+      // The mode is read once, when the host mounts.
+      key={block ? "block" : "inline"}
+      matchContents={block ? { vertical: true } : true}
+      colorScheme={scheme}
+      style={block ? { alignSelf: "stretch" } : { alignSelf: "flex-start" }}
     >
-      {loading ? (
-        <ActivityIndicator size="small" color={content} />
-      ) : icon ? (
-        <Icon name={icon} size={s.icon} color={content} />
-      ) : null}
-      <Text
-        variant={s.text}
-        numberOfLines={1}
-        className={size === "lg" ? "" : "font-medium"}
-        style={{ color: content }}
+      <SwiftButton
+        testID={testID}
+        onPress={onPress}
+        role={variant === "danger" ? "destructive" : "default"}
+        modifiers={[
+          buttonStyle(style),
+          buttonBorderShape("capsule"),
+          controlSize(CONTROL[size]),
+          // A filled button's label is white, which the dark theme's pale primary can't carry.
+          tint(
+            variant === "danger"
+              ? colors.error
+              : variant === "filled"
+                ? colors.bubble
+                : colors.primary,
+          ),
+          disabledModifier(!!off),
+        ]}
       >
-        {label}
-      </Text>
-    </Touchable>
+        <HStack
+          spacing={6}
+          modifiers={block ? [frame({ maxWidth: Number.POSITIVE_INFINITY })] : undefined}
+        >
+          {loading ? (
+            <ProgressView />
+          ) : icon ? (
+            <SwiftImage systemName={ICONS[icon].ios} size={size === "sm" ? 14 : 16} />
+          ) : null}
+          <SwiftText
+            modifiers={[
+              font({ textStyle: size === "sm" ? "subheadline" : "body", weight: "medium" }),
+              lineLimit(1),
+            ]}
+          >
+            {label}
+          </SwiftText>
+        </HStack>
+      </SwiftButton>
+    </Host>
   );
 }
 

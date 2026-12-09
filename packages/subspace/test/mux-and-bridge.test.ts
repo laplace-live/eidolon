@@ -518,6 +518,15 @@ describe("MuxEndpoint", () => {
       serverMux.close();
     }
   });
+
+  test("a ping that times out while its frame is still being sent rejects only for its caller", async () => {
+    // A slow link: the PING frame takes longer to leave than the ping waits for its PONG.
+    const slow = new MuxEndpoint({
+      sendFrame: () => new Promise((resolve) => setTimeout(resolve, 60)),
+    });
+    await expect(slow.ping(10)).rejects.toThrow("Subspace ping timeout");
+    slow.close();
+  });
 });
 
 describe("WebRTC SDP rewrite & UDP call bridge", () => {

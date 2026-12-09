@@ -17,6 +17,7 @@ import { LockGate } from "~/components/LockGate";
 import { ICON_FONT } from "~/components/ui/Icon";
 import { ToastHost } from "~/components/ui/ToastHost";
 import { useColorScheme, useColors } from "~/hooks/useColors";
+import { DialogHost } from "~/lib/confirm";
 import { activateLocale, i18n, systemLocale } from "~/lib/i18n";
 import { prefsStore } from "~/lib/prefs";
 import { watchPush } from "~/lib/push/register";
@@ -24,6 +25,7 @@ import { usePushTaps } from "~/lib/push/respond";
 import { queryClient } from "~/lib/query";
 import { useStore } from "~/lib/store";
 import { connectActive, hostsStore, watchReachability } from "~/lib/subspace/hosts";
+import { useWallpaperColors } from "~/lib/theme";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -31,6 +33,7 @@ export default function RootLayout() {
   const [ready, setReady] = useState(false);
   const theme = useStore(prefsStore, (prefs) => prefs.theme);
   const locale = useStore(prefsStore, (prefs) => prefs.locale);
+  useWallpaperColors(useStore(prefsStore, (prefs) => prefs.wallpaperColors));
 
   useEffect(() => {
     Promise.all([
@@ -73,6 +76,7 @@ export default function RootLayout() {
                 <RootStack />
               </LockGate>
               <ToastHost />
+              <DialogHost />
             </NavigationTheme>
           </QueryClientProvider>
         </I18nProvider>
@@ -128,7 +132,16 @@ function RootStack() {
       <Stack.Screen name="chat/[id]" />
       <Stack.Screen
         name="chat/new"
-        options={{ presentation: "modal", headerShown: Platform.OS === "ios" }}
+        options={
+          Platform.OS === "ios"
+            ? {
+                presentation: "formSheet",
+                headerShown: true,
+                sheetAllowedDetents: [0.6, 1],
+                sheetGrabberVisible: true,
+              }
+            : { presentation: "modal" }
+        }
       />
       <Stack.Screen name="chat/settings" />
       <Stack.Screen

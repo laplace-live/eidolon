@@ -9,7 +9,7 @@ export function Switch({ value, disabled }: { value: boolean; disabled?: boolean
       value={value}
       disabled={disabled}
       pointerEvents="none"
-      trackColor={{ true: colors.primary }}
+      trackColor={{ true: colors.bubble }}
     />
   );
 }
