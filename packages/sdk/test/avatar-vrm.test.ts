@@ -34,6 +34,7 @@ import {
   type VrmSurface,
   viewFor,
 } from "../src/avatar/index.ts";
+import { motionClip } from "../src/avatar/model.ts";
 import {
   adoptSceneTextures,
   closeBitmapOnce,
@@ -52,6 +53,7 @@ import {
 } from "../src/avatar/vrm/gpu-textures.ts";
 import { disposeVrmScene, loadVrmScene } from "../src/avatar/vrm/loader.ts";
 import { torsoAreaAt } from "../src/avatar/vrm/regions.ts";
+import { readGlb, writeVrma } from "../src/avatar/vrma/file.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const TEST_VRM = new Uint8Array(
@@ -589,6 +591,46 @@ describe("VrmModel", () => {
       expect(Math.abs(model.bounds("HitAreaHead")!.x0 - upright.x0)).toBeLessThan(2);
       model.dispose();
     }
+  });
+
+  test("plants her feet while she stands: raised out of a motion that sinks them, a hop left be", async () => {
+    // Both its meshes hung on her left foot, so the bottom of all of her is where that foot is.
+    const { json, bin } = readGlb(syntheticVrm0());
+    const nodes = json.nodes as { children?: number[] }[];
+    nodes[5] = { ...nodes[5], children: [15, 16] };
+    nodes[17] = { ...nodes[17], children: [] };
+    (json as unknown as { scenes: { nodes: number[] }[] }).scenes[0]!.nodes = [0, 17];
+    const model = await loadVrmModel(
+      fakeCanvas(300, 400),
+      buildGlb(json as unknown as Record<string, unknown>, bin ?? undefined),
+      { seed: 9, surface: fakeSurface() },
+    );
+    model.update(0);
+    const rest = model.bounds()!.y1;
+    // Her hips 0.1 m under their rest on straight legs, and 0.1 m over: a hop.
+    const hipsAt = (y: number) =>
+      writeVrma({
+        fps: 30,
+        frames: 31,
+        rest: { hips: [0, 0.9, 0] },
+        rotations: { hips: new Float32Array(31 * 4).map((_, i) => (i % 4 === 3 ? 1 : 0)) },
+        hips: new Float32Array(31 * 3).map((_, i) => (i % 3 === 1 ? y : 0)),
+        generator: "test",
+      });
+    model.motions?.([
+      { id: "sink", bytes: hipsAt(0.8) },
+      { id: "hop", bytes: hipsAt(1) },
+    ]);
+    model.play(motionClip("sink"), 0, { loop: true, fade: 0 });
+    model.update(0.1);
+    expect(model.bounds()!.y1).toBeGreaterThan(rest + 2);
+    model.play(motionClip("sink"), 0, { loop: true, fade: 0, plant: true });
+    model.update(0.1);
+    expect(model.bounds()!.y1).toBeCloseTo(rest, 0);
+    model.play(motionClip("hop"), 0, { loop: true, fade: 0, plant: true });
+    model.update(0.1);
+    expect(model.bounds()!.y1).toBeLessThan(rest - 2);
+    model.dispose();
   });
 
   test("bounds her chest and her hips by their circles, her chest above her hips", async () => {

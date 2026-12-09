@@ -493,6 +493,29 @@ describe("motions on a model", () => {
     expect(nodes.get("rightUpperArm")!.quaternion.angleTo(mirrored)).toBeLessThan(2e-3);
   });
 
+  test("her plays she stands in plant her, each layer covering those below as it fades in", () => {
+    const { vrm } = fakeVrm(BODY);
+    const player = new VrmMotionPlayer(vrm);
+    // Three seconds long, so none ends by itself here.
+    player.register([
+      { id: "calm", bytes: writeVrma(writeInput({ spine: new Quaternion() }, 91)) },
+    ]);
+    player.play("motion:calm", 0, { loop: true, fade: 0, plant: true });
+    player.apply(0.1);
+    expect(player.planted).toBe(1);
+    // A seated preview over her idle, half in, then all.
+    player.play("motion:calm", 2, { fade: 0.5, seat: true });
+    player.apply(0.25);
+    expect(player.planted).toBeCloseTo(0.5, 5);
+    player.apply(0.5);
+    expect(player.planted).toBe(0);
+    // The preview gone, a stance blends in over her idle on its layer, a quarter of the way.
+    player.play(null, 2, { fade: 0 });
+    player.play("motion:calm", 0, { loop: true, fade: 1 });
+    player.apply(0.25);
+    expect(player.planted).toBeCloseTo(0.75, 5);
+  });
+
   test("a seated play rests a clip's lowest hips on her seat, however high the clip sat her", () => {
     const { vrm, nodes } = fakeVrm(BODY);
     const player = new VrmMotionPlayer(vrm);

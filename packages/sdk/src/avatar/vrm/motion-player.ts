@@ -224,6 +224,7 @@ interface Entry {
   readonly loop: boolean;
   readonly mirror: boolean;
   readonly seat: boolean;
+  readonly plant: boolean;
   /** Seconds it blended in over, and blends out over when it ends by itself. */
   readonly fade: number;
   time: number;
@@ -277,6 +278,7 @@ export class VrmMotionPlayer {
   #motions = new Map<string, { readonly bytes: Uint8Array; readonly motion: PreparedMotion }>();
   /** Whether it posed her last frame, so the frame after its last puts her rest pose back. */
   #posing = false;
+  #planted = 1;
   readonly #acc = new Quaternion();
   readonly #sample = new Quaternion();
   readonly #hipsPose = new Vector3();
@@ -361,6 +363,7 @@ export class VrmMotionPlayer {
       loop: o.loop ?? false,
       mirror: o.mirror ?? false,
       seat: o.seat ?? false,
+      plant: o.plant ?? false,
       fade,
       time: 0,
       weight: state.entries.length === 0 ? 1 : 0,
@@ -369,6 +372,14 @@ export class VrmMotionPlayer {
       key: 0,
       alpha: 0,
     });
+  }
+
+  /**
+   * How far the pose it gave her last is one she stands in (`plant`), 0 to 1: each layer's plays
+   * over those before them as they cover them, each layer over those below as it shows.
+   */
+  get planted(): number {
+    return this.#planted;
   }
 
   /** Whether a motion plays, or blends out, on any layer. */
@@ -392,8 +403,15 @@ export class VrmMotionPlayer {
     }
     for (const bone of this.#bones) bone.pose.copy(bone.base);
     this.#hipsPose.copy(this.#restHips);
+    this.#planted = 1;
     for (const { entries, presence } of this.#layers) {
       if (entries.length === 0 || presence <= 0) continue;
+      let planted = 0;
+      for (const [i, entry] of entries.entries()) {
+        const weight = i === 0 ? 1 : entry.weight;
+        planted = planted * (1 - weight) + (entry.plant ? weight : 0);
+      }
+      this.#planted = this.#planted * (1 - presence) + planted * presence;
       for (const entry of entries) {
         [entry.key, entry.alpha] = locate(
           entry.motion.times,

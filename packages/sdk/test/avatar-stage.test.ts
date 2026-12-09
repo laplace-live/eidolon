@@ -1136,7 +1136,7 @@ describe("motion pools on a VRM model", () => {
     expect(model.motions).toHaveBeenCalledWith(MOTIONS);
     const [first] = layerCalls(model, 0);
     expect(first?.[0]).toMatch(/^motion:(calm|sway)$/);
-    expect(first?.[2]).toEqual({ loop: true, fade: 0.25 });
+    expect(first?.[2]).toEqual({ loop: true, fade: 0.25, plant: true });
     model.play.mockClear();
     for (let now = 100; now <= 17_000; now += 100) clock.frame(now);
     const [next] = layerCalls(model, 0);
@@ -1153,7 +1153,9 @@ describe("motion pools on a VRM model", () => {
     clock.frame(0);
     stage.playMotion("perch", { seat: true });
     clock.frame(100);
-    expect(layerCalls(model, 2)).toEqual([["motion:perch", 2, { fade: 0.25, seat: true }]]);
+    expect(layerCalls(model, 2)).toEqual([
+      ["motion:perch", 2, { fade: 0.25, seat: true, plant: false }],
+    ]);
   });
 
   test("a stance holds her body: no talk motion, and while she sits her reactions show on her face", () => {
@@ -1180,8 +1182,10 @@ describe("motion pools on a VRM model", () => {
     ]);
     stage.stance(null);
     clock.frame(200);
-    expect(layerCalls(model, 0).at(-1)?.[2]).toEqual({ loop: true, fade: 0.45 });
-    expect(layerCalls(model, 1)).toEqual([["motion:chat", 1, { loop: true, fade: 0.25 }]]);
+    expect(layerCalls(model, 0).at(-1)?.[2]).toEqual({ loop: true, fade: 0.45, plant: true });
+    expect(layerCalls(model, 1)).toEqual([
+      ["motion:chat", 1, { loop: true, fade: 0.25, plant: true }],
+    ]);
   });
 
   test("a stance stops a reaction still moving her body, and holds it through the next", () => {
@@ -1202,7 +1206,7 @@ describe("motion pools on a VRM model", () => {
       clock.frame(0);
       stage.gesture("tap-head");
       clock.frame(100);
-      expect(layerCalls(model, 2)).toEqual([["motion:bow", 2, { fade: 0.25 }]]);
+      expect(layerCalls(model, 2)).toEqual([["motion:bow", 2, { fade: 0.25, plant: true }]]);
       // Picked up, dozing, or dropped on an edge while the tap's reaction plays.
       stage.stance(stance);
       clock.frame(200);
@@ -1235,6 +1239,29 @@ describe("motion pools on a VRM model", () => {
     expect(layerCalls(model, 0).at(-1)).toEqual([null, 0, { loop: true, fade: 0.45 }]);
   });
 
+  test("while her pools' motions pose her, a nod turns her head in place of the model's own clip", () => {
+    const stage = stageOf();
+    const model = vrmModel();
+    stage.motions(MOTIONS);
+    // Her idle pool plays, and her nod has none: the model's Nod clip would wait under it.
+    stage.show(model, resolveSetup(INVENTORY, { motions: { idle: ["calm"] } }));
+    clock.frame(0);
+    stage.gesture("nod");
+    clock.frame(100);
+    expect(layerCalls(model, 2)).toEqual([[null, 2]]);
+    clock.frame(200);
+    expect(model.hold.mock.lastCall?.[0]).toEqual([
+      expect.objectContaining({ id: "ParamAngleY", value: -10.5 }),
+    ]);
+    // With no idle motion, the model's own idle and nod clips play.
+    const own = vrmModel();
+    stage.show(own, resolveSetup(INVENTORY, { motions: { idle: [] } }));
+    clock.frame(300);
+    stage.gesture("nod");
+    clock.frame(400);
+    expect(layerCalls(own, 2)).toEqual([[SETUP.gestures.nod, 2, { priority: 2 }]]);
+  });
+
   test("a reaction with no motions falls back to its nod; one with no fallback does nothing", () => {
     const stage = stageOf();
     const model = vrmModel();
@@ -1243,7 +1270,7 @@ describe("motion pools on a VRM model", () => {
     clock.frame(0);
     stage.gesture("pat-head");
     clock.frame(100);
-    expect(layerCalls(model, 2)).toEqual([["motion:bow", 2, { fade: 0.25 }]]);
+    expect(layerCalls(model, 2)).toEqual([["motion:bow", 2, { fade: 0.25, plant: true }]]);
     model.play.mockClear();
     stage.gesture("tap-body");
     clock.frame(200);
@@ -1259,13 +1286,13 @@ describe("motion pools on a VRM model", () => {
     stage.direct(direction({ mood: ["happy"] }));
     clock.frame(100);
     clock.frame(200);
-    expect(layerCalls(model, 2)).toEqual([["motion:beam", 2, { fade: 0.25 }]]);
+    expect(layerCalls(model, 2)).toEqual([["motion:beam", 2, { fade: 0.25, plant: true }]]);
     model.play.mockClear();
     stage.direct(direction({ mood: [] }));
     clock.frame(300);
     stage.direct(direction({ mood: ["happy"], gesture: { name: "nod", seq: 1 } }));
     clock.frame(400);
-    expect(layerCalls(model, 2)).toEqual([["motion:bow", 2, { fade: 0.25 }]]);
+    expect(layerCalls(model, 2)).toEqual([["motion:bow", 2, { fade: 0.25, plant: true }]]);
   });
 
   test("under reduced motion, or on a model of another kind, the pools play nothing", () => {

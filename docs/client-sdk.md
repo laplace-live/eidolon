@@ -306,9 +306,9 @@ call's turns. The local app's Studio previews a persona's models with it.
   `MAX_POOL_MOTIONS` (16) well-formed ids, once each, an unknown category dropped).
 - **Motions** are VRM Animation (`.vrma`) files a VRM model plays: `model.motions(list)` takes
   `AvatarMotion`s (`{id, bytes}`), replacing those it had and leaving out one it can't read, and
-  `play("motion:<id>", layer, {loop?, fade?, mirror?, seat?})` plays one, blending in over `fade`
-  seconds; `mirror` plays it left for right, and `seat` lowers its hips until their lowest rests on
-  her seat. `readVrma(bytes)` reads a file into VRM normalized rotations and hips as linear keys
+  `play("motion:<id>", layer, {loop?, fade?, mirror?, seat?, plant?})` plays one, blending in over
+  `fade` seconds; `mirror` plays it left for right, `seat` lowers its hips until their lowest rests
+  on her seat, and `plant` keeps her lowest foot from going below its rest height while it shows. `readVrma(bytes)` reads a file into VRM normalized rotations and hips as linear keys
   (a STEP key held, a CUBICSPLINE curve sampled), refusing one that decodes past 2^24 values;
   `writeVrma` writes one; and `unityAnimToVrma(text)` converts a Unity humanoid `.anim`
   (`parseUnityAnim`, `isHumanoid`), close to what Unity plays, not exact, moving only the body

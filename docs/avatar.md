@@ -519,7 +519,8 @@ one of its pool's at random each time. A PSD2Live model plays its own clips alon
   blends over the one before it on its layer, and each layer over those below; a loop blends its
   last 0.3 s into its start, so it never pops; `mirror` plays it left for right, as she peeks in
   from a display's left side; a one-frame pose played once holds 1.5 s; and the file's own clips
-  wait while a motion plays.
+  wait while a motion plays, so while her pools' motions pose her a nod or a shake turns her head
+  instead of playing the file's clip.
 - **Her seat.** Her hips never play below 0.12 of their rest height (`SEAT`): a clip that sits her
   on the ground holds them about there, and one made to sit her on an edge from beside it puts them
   under the floor her feet stand on, which the desktop companion makes the edge she sits on. A
@@ -527,6 +528,12 @@ one of its pool's at random each time. A PSD2Live model plays its own clips alon
   their lowest rests there, since sitting clips made for Unity apps were measured holding them
   anywhere from 0.4 to 1.3 of their rest height, and rests the hips of a clip with none of its own
   there too.
+- **Her feet.** A play she stands in (`plant`: her idle, talking and thinking pools, and gestures,
+  reactions and moods while no stance holds her) keeps her lowest foot from going below its rest
+  height: her body is raised as far as the motion would sink it, never lowered, so a hop still
+  leaves the floor. Clips made on other figures set the hips lower than her legs reach: 12 of a
+  converted 16-idle set sank her feet 4 to 20 DIP into the edge at Medium. Each layer's plays
+  cover those below as they fade in (`planted`), so a stance or a seated preview isn't planted.
 
 ## Rendering
 
@@ -882,15 +889,16 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
     preview played once and seated for Sitting, a stance over talking with her reactions on her
     face alone while she sits, each stance stopping a reaction still moving her body and holding
     her through the next, a reaction's fallback, a mood's motion, and none under reduced motion
-    or on a PSD2Live model; and her lean against a drag's speed, swinging past upright before it
-    settles, her upper body's flinch away from a poke, and none under reduced motion.
+    or on a PSD2Live model; her nod turning her head while motions pose her; and her lean against
+    a drag's speed, swinging past upright before it settles, her upper body's flinch away from a
+    poke, and none under reduced motion.
   - `avatar-vrma.test.ts`: `.vrma` files written and read back in normalized space, a rotated rest
     counting as the T-pose, a rotated helper bone between two of hers, STEP and CUBICSPLINE keys,
     and refusals; Unity clips in both curve layouts and with CRLF line ends, Hermite curves,
     mirrored muscles giving mirrored poses within the fit's 10°, a converted clip standing at rest
     height, and one muscle moving only its part; motions on a model, folded, turned for VRM 0.x,
     its hips scaled and kept in place and never below her seat, blended in and out, mirrored,
-    seated and looped; and the pools' shuffle bag.
+    seated, planted as far as each layer covers those below, and looped; and the pools' shuffle bag.
   - `avatar-psd2live.test.ts` runs the vendored runtime on the test rig: its SHA-256, exports and
     ABI; the rig's inventory; clips found by group; a role's parameters; lip sync; two expressions
     at once; ids it lacks; the head's bounds and a hit test; refusals with the runtime's reasons;
@@ -901,14 +909,15 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
     `LAPLACE_outfit` dithered `maskNode` fades and morph binds, `MToonNodeMaterial` material color
     and UV transform expression binds, `overrideMouth` unblocking, glTF clip layers, head gestures,
     spring-bone exclusion on `HitAreaHead`, raycast `hitTest` over hidden and faded outfit parts,
-    the chest and hips circles a hit lands in,
-    2 MiB strip-chunked WebGPU texture uploads in a window shared across textures, WGSL mipmaps,
-    shaders compiling while textures copy in, and alpha reads copied from the canvas texture.
+    the chest and hips circles a hit lands in and their bounds, her feet planted out of a motion
+    that sinks them and a hop left be, 2 MiB strip-chunked WebGPU texture uploads in a window
+    shared across textures, WGSL mipmaps, shaders compiling while textures copy in, and alpha reads
+    copied from the canvas texture.
   - `avatar-worker.test.ts` drives `loadAvatarModel`, `AvatarStage`, and `worker-entry.ts` end to
     end on Node: magic-header precheck, non-detaching buffer copies, single-packet frame +
     `alphaAt` and backpressure coalescing, bounds measured only for the frame after a read, alpha
-    reads answered after `frameDone` and numbered per worker, worker `hitTest`, context loss and
-    trap reporting, and worker reuse and serialized loads across swaps.
+    reads answered after `frameDone` and numbered per worker, worker `hitTest`, her lean carried
+    in frames, context loss and trap reporting, and worker reuse and serialized loads across swaps.
   - `avatar-moods.test.ts` also resolves a model's mood parameters, VRM expression fallbacks, and
     look.
   - `parity.test.ts` holds `inspectPsd2liveRig`'s and `inspectVrm`'s inventories, `readVrma`'s
