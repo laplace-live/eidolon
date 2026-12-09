@@ -529,6 +529,9 @@ export class VrmModel implements AvatarModel {
   readonly #normSpine: Object3D | null;
   readonly #normJaw: Object3D | null;
   readonly #normHips: Object3D | null;
+  /** Her feet and toes on the normalized rig, each with its height as she stands at rest. */
+  readonly #feet: readonly { readonly node: Object3D; readonly restY: number }[];
+  readonly #scratchFoot = new Vector3();
   readonly #procBones: readonly ProceduralBone[];
   readonly #humanoidSnapshots: readonly HumanoidBoneSnapshot[];
   readonly #hipsSnapshot: { readonly raw: Object3D; readonly animPos: Vector3 } | null;
@@ -670,6 +673,16 @@ export class VrmModel implements AvatarModel {
     this.#normSpine = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
     this.#normJaw = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Jaw);
     this.#normHips = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+    this.#vrm.scene.updateMatrixWorld(true);
+    this.#feet = [
+      VRMHumanBoneName.LeftFoot,
+      VRMHumanBoneName.RightFoot,
+      VRMHumanBoneName.LeftToes,
+      VRMHumanBoneName.RightToes,
+    ].flatMap((name) => {
+      const node = humanoid.getNormalizedBoneNode(name);
+      return node === null ? [] : [{ node, restY: node.getWorldPosition(this.#scratchFoot).y }];
+    });
 
     this.#idle = new VrmIdle(this.#vrm, seed);
     this.#player = new VrmMotionPlayer(this.#vrm);
@@ -1170,6 +1183,7 @@ export class VrmModel implements AvatarModel {
       this.#axisSign * this.#leanZ,
       posed,
     );
+    if (posed) this.#plantFeet(this.#player.planted);
     if (this.#normJaw && this.#aaName === null && this.#jawMorphName === null) {
       this.#normJaw.rotation.set(this.#axisSign * this.#mouthLevel * JAW_OPEN_RAD, 0, 0);
     }
@@ -1262,6 +1276,21 @@ export class VrmModel implements AvatarModel {
   }
 
   /** Sets a normalized bone's rotation, or with `over` turns the pose it has further. */
+  /**
+   * Raises her, `weight` of the way, as far as her lowest foot has gone below its rest height:
+   * motions made on other figures bend her knees or set her hips lower than her legs reach.
+   */
+  #plantFeet(weight: number): void {
+    const hips = this.#normHips;
+    if (!(weight > 0) || hips === null) return;
+    this.#vrm.humanoid.normalizedHumanBonesRoot.updateMatrixWorld(true);
+    let low = 0;
+    for (const { node, restY } of this.#feet) {
+      low = Math.min(low, this.#scratchFoot.setFromMatrixPosition(node.matrixWorld).y - restY);
+    }
+    hips.position.y -= low * weight;
+  }
+
   #turn(node: Object3D | null, x: number, y: number, z: number, over: boolean): void {
     if (node === null) return;
     if (!over) {

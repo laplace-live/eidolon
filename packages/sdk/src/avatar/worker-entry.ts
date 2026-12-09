@@ -189,6 +189,7 @@ function applyFrame(
         fade: entry.fade,
         mirror: entry.mirror,
         seat: entry.seat,
+        plant: entry.plant,
       });
     } else if (entry.op === "step") {
       current.update(entry.dt);

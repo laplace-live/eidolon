@@ -116,6 +116,12 @@ export interface PlayOptions {
   readonly mirror?: boolean;
   /** Plays a motion seated: its hips lowered until their lowest rests on her seat, at her feet' floor. */
   readonly seat?: boolean;
+  /**
+   * Plays a motion she stands in: while it shows, her lowest foot is kept from going below where
+   * her feet rest, her body raised as far as the motion would sink it and never lowered, so a hop
+   * still leaves the floor. Each layer's plays cover those below as they fade in.
+   */
+  readonly plant?: boolean;
 }
 
 export interface ViewportSize {

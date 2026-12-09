@@ -173,6 +173,7 @@ class WorkerAvatarModel implements AvatarModel {
       fade: o?.fade,
       mirror: o?.mirror,
       seat: o?.seat,
+      plant: o?.plant,
     });
   }
 
