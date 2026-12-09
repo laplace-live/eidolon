@@ -266,11 +266,16 @@ the config plugins and `modules/`, and Xcode or Gradle builds from there.
   ink on blue. Name the color with `tone`, or pass `tone="none"` beside a color class.
 - **`withUniwind(GlassView)` draws no glass.** `Glass.ios.tsx` renders the raw `GlassView` with
   `style`, and puts `className` on a view inside it.
-- **iOS 26 blurs the edge of a scroll view under a bar, and an inverted list has its edges the
-  other way up**: the chat log's newest lines blurred above the keyboard. The screen option
-  `scrollEdgeEffects` never reaches a list that isn't the screen's first child, so
-  `modules/eidolon-ui`'s `hideScrollEdgeEffects` turns the effect off on the list's own
-  `UIScrollView`.
+- **React Native draws an inverted list upside down, and iOS 26's blur at a scroll view's edges
+  then lands on its far end**: on the chat log it covered every line and stayed. The log is a
+  FlashList that isn't inverted: it opens at its end (`startRenderingFromBottom`) and follows new
+  lines while it is near there (`autoscrollToBottomThreshold`), and iOS blurs it under the bar as
+  it does any list. The message box is a bar of the app's own, which iOS knows through
+  `UIScrollEdgeElementContainerInteraction`: `modules/eidolon-ui`'s `attachScrollEdgeElements`
+  adds it, and the log softens under the box too.
+- **FlashList draws nothing in a long-press preview**, where it can't measure its window. In a
+  preview `ChatLog` lays out its last lines plainly from the bottom of the preview's set height
+  (`CHAT_PREVIEW_SHARE`), so the preview shows how the chat ends.
 - **UIKit shrinks a large title only for a scroll view down the screen's first-child chain.**
   `Screen.tsx` renders the content before the bar (bar items mount views of their own) and leaves
   its wrapper unpainted on iOS, so React Native flattens it away; the page color comes from the
