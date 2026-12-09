@@ -746,7 +746,7 @@ export class AvatarStage {
         : left === null
           ? MOTION_FADE
           : STANCE_FADES[left];
-      this.#playPool(model, "idle", idlePool, IDLE, { loop: true, fade });
+      this.#playPool(model, "idle", idlePool, IDLE, { loop: true, fade, plant: true });
       applied.base = key;
       applied.idle = null;
       this.#stanceShown = null;
@@ -779,7 +779,7 @@ export class AvatarStage {
     if (category !== null && pool.length > 0) {
       const key = `${category}:${pool.join(",")}`;
       if (key === applied.speech) return;
-      this.#playPool(model, category, pool, TALK, { loop: true, fade: MOTION_FADE });
+      this.#playPool(model, category, pool, TALK, { loop: true, fade: MOTION_FADE, plant: true });
       applied.speech = key;
       applied.talk = null;
       return;
@@ -810,7 +810,7 @@ export class AvatarStage {
       if (shown.includes(tag)) continue;
       const pool = this.#pool(setup, tag);
       if (pool.length === 0) continue;
-      this.#playPool(model, tag, pool, GESTURE, { fade: MOTION_FADE });
+      this.#playPool(model, tag, pool, GESTURE, { fade: MOTION_FADE, plant: true });
       return;
     }
   }
@@ -850,7 +850,11 @@ export class AvatarStage {
     if (tried !== null && this.#moving(model) && this.#motionIds.has(tried.id)) {
       this.#delayed = null;
       this.#motion = null;
-      model.play(motionClip(tried.id), GESTURE, { fade: MOTION_FADE, seat: tried.seat });
+      model.play(motionClip(tried.id), GESTURE, {
+        fade: MOTION_FADE,
+        seat: tried.seat,
+        plant: !tried.seat,
+      });
       made = true;
     }
     return made;
@@ -858,8 +862,9 @@ export class AvatarStage {
 
   /**
    * A motion from the gesture's pool once on the gesture layer (while a stance holds her, none), else
-   * its clip, or for a nod or a head shake with no clip, a turn of her head; a reaction with neither
-   * makes its fallback's. Either replaces a gesture still playing.
+   * its clip (none while her pools' motions pose her), or for a nod or a head shake with no clip, a
+   * turn of her head; a reaction with neither makes its fallback's. Either replaces a gesture still
+   * playing.
    */
   #make(model: AvatarModel, setup: ResolvedSetup, name: GestureName): void {
     const fallback = isReaction(name) ? (REACTION_FALLBACKS[name] ?? null) : null;
@@ -869,13 +874,15 @@ export class AvatarStage {
         const pool = this.#pool(setup, category);
         if (pool.length === 0) continue;
         this.#motion = null;
-        this.#playPool(model, category, pool, GESTURE, { fade: MOTION_FADE });
+        this.#playPool(model, category, pool, GESTURE, { fade: MOTION_FADE, plant: true });
         return;
       }
     }
     const gesture = isReaction(name) ? fallback : name;
     if (gesture === null) return;
-    const clip = faceOnly ? null : setup.gestures[gesture];
+    // The model holds its own clips while her pools' motions pose her, her idle's or her talk's.
+    const posed = this.#applied.base !== null || this.#applied.speech !== null;
+    const clip = faceOnly || posed ? null : setup.gestures[gesture];
     if (clip !== null) {
       this.#motion = null;
       model.play(clip, GESTURE, { priority: 2 });
