@@ -8,3 +8,6 @@ export interface ChatRowLinkProps {
   children: ReactNode;
   testID?: string;
 }
+
+/** The share of the screen's height a chat's long-press preview takes, on iOS. */
+export const CHAT_PREVIEW_SHARE = 0.6;

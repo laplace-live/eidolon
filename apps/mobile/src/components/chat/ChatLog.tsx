@@ -1,8 +1,10 @@
 import type { ParticipantId } from "@eidolon/chat";
 import type { I18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
-import { type ReactNode, useEffect, useMemo, useRef } from "react";
-import { FlatList, findNodeHandle, Platform, View } from "react-native";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import { useIsPreview } from "expo-router";
+import { type ReactNode, type Ref, useEffect, useMemo } from "react";
+import { Platform, useWindowDimensions, View } from "react-native";
 import Animated, {
   Easing,
   FadeInDown,
@@ -23,9 +25,9 @@ import { Text } from "~/components/ui/Text";
 import { useColors } from "~/hooks/useColors";
 import type { Personas } from "~/lib/personas";
 import { clock } from "~/lib/time";
-import { hideScrollEdgeEffects } from "../../../modules/eidolon-ui";
 import { FileChip, Photos } from "./Attachment";
 import { Bubble, bubbleShape, type Place } from "./Bubble";
+import { CHAT_PREVIEW_SHARE } from "./ChatRowLink.types";
 import { herText } from "./HerText";
 import { TaskCard } from "./TaskCard";
 import { VoiceBubble } from "./VoiceBubble";
@@ -40,7 +42,11 @@ type Row =
     }
   | { readonly key: string; readonly live: LiveRow };
 
+/** The log's list, for the page to find its scroll view. */
+export type ChatLogRef = FlashListRef<Row>;
+
 export interface ChatLogProps {
+  ref?: Ref<ChatLogRef>;
   chat: string;
   items: readonly ChatItem[];
   live: readonly LiveRow[];
@@ -62,6 +68,8 @@ export interface ChatLogProps {
 
 /** Lines this far apart get the time between them. */
 const STAMP_GAP_MS = 15 * 60_000;
+/** As many lines as a preview could show: the rest would be cut off above them. */
+const PREVIEW_LINES = 8;
 /** In a group, her lines stand clear of the edge by her picture's width. */
 const AVATAR = 28;
 
@@ -367,6 +375,7 @@ function LiveItem({
 
 /** The chat's lines, newest at the bottom, with whatever is on its way below them. */
 export function ChatLog({
+  ref,
   chat,
   items,
   live,
@@ -381,7 +390,9 @@ export function ChatLog({
   onOpenPhoto,
 }: ChatLogProps) {
   const { i18n } = useLingui();
-  // The list is inverted, so it stays at the newest line as lines arrive and the keyboard opens.
+  const preview = useIsPreview();
+  const { height } = useWindowDimensions();
+  // Oldest first, as they read: the list opens at its end and follows the lines that arrive there.
   const rows = useMemo<Row[]>(() => {
     let last: number | null = null;
     const stored: Row[] = items.map((item, index) => {
@@ -403,49 +414,61 @@ export function ChatLog({
       key: `live-${row.kind}-${row.kind === "pending" ? row.line.key : index}`,
       live: row,
     }));
-    return [...stored, ...coming].reverse();
+    return [...stored, ...coming];
   }, [items, live, times, i18n]);
-  const list = useRef<FlatList<Row>>(null);
-  useEffect(() => {
-    const tag = findNodeHandle(list.current);
-    if (tag != null) hideScrollEdgeEffects(tag);
-  }, []);
+  // Keyed: FlashList hands a row's components on to another line as it scrolls, and a voice message
+  // keeps what it has played in refs.
+  const line = (row: Row) =>
+    "live" in row ? (
+      <LiveItem key={row.key} row={row.live} writer={writer} group={group} personas={personas} />
+    ) : (
+      <View key={row.key}>
+        {row.stamp ? (
+          <Text variant="caption" tone="muted" className="mt-4 mb-1 text-center font-medium">
+            {row.stamp}
+          </Text>
+        ) : null}
+        <ItemRow
+          chat={chat}
+          item={row.item}
+          place={row.place}
+          group={group}
+          personas={personas}
+          autoPlay={autoPlay !== null && row.item.seq === autoPlay}
+          onAutoPlayEnded={onAutoPlayEnded}
+          onOpenPhoto={onOpenPhoto}
+        />
+      </View>
+    );
+  if (preview) {
+    // A long press shows the page in a preview, where FlashList, which measures its window, draws
+    // nothing: the last lines instead, set from the bottom of the preview's height.
+    return (
+      <View
+        style={{ height: Math.round(height * CHAT_PREVIEW_SHARE) }}
+        className="justify-end overflow-hidden pb-3"
+      >
+        {rows.slice(-PREVIEW_LINES).map(line)}
+      </View>
+    );
+  }
   return (
-    <FlatList
-      ref={list}
+    <FlashList
+      ref={ref}
       testID="chat-log"
-      inverted
+      // Not inverted: React Native turns an inverted list upside down, and iOS 26's blur at a scroll
+      // view's edges then lands on the far end and can cover all of it.
+      maintainVisibleContentPosition={{
+        startRenderingFromBottom: true,
+        autoscrollToBottomThreshold: 0.2,
+      }}
       data={rows}
       keyExtractor={(row) => row.key}
-      renderItem={({ item: row }) =>
-        "live" in row ? (
-          <LiveItem row={row.live} writer={writer} group={group} personas={personas} />
-        ) : (
-          <View>
-            {row.stamp ? (
-              <Text variant="caption" tone="muted" className="mt-4 mb-1 text-center font-medium">
-                {row.stamp}
-              </Text>
-            ) : null}
-            <ItemRow
-              chat={chat}
-              item={row.item}
-              place={row.place}
-              group={group}
-              personas={personas}
-              autoPlay={autoPlay !== null && row.item.seq === autoPlay}
-              onAutoPlayEnded={onAutoPlayEnded}
-              onOpenPhoto={onOpenPhoto}
-            />
-          </View>
-        )
-      }
+      renderItem={({ item: row }) => line(row)}
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
-      // Inverted: the list's top padding is the room under its newest line.
-      contentContainerStyle={{ paddingTop: bottomInset + 8, paddingBottom: topInset + 8 }}
-      className="flex-1"
+      contentContainerStyle={{ paddingTop: topInset + 8, paddingBottom: bottomInset + 8 }}
     />
   );
 }

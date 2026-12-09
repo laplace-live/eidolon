@@ -5,23 +5,32 @@ public final class EidolonUiModule: Module {
   public func definition() -> ModuleDefinition {
     Name("EidolonUi")
 
-    // iOS 26 softens a scroll view's edges where a bar or the keyboard meets them. A list drawn
-    // upside down gets that blur on its other end, over the lines being read and as deep as the
-    // keyboard is tall. React Native has no prop for it, and react-native-screens reaches only
-    // the first scroll view of a screen's first-child chain.
-    AsyncFunction("hideScrollEdgeEffects") { (tag: Int) in
+    // iOS 26 softens a scroll view's edge where a bar lies over it, but knows only its own bars.
+    // A bar of the app's own (the chat's message box) joins in through this interaction, which
+    // makes the glass and text inside the container shape the blur at that edge.
+    AsyncFunction("attachScrollEdgeElements") { (containerTag: Int, scrollViewTag: Int, edge: String) in
       #if compiler(>=6.2) // Xcode 26
       if #available(iOS 26.0, *) {
         guard
-          let view = self.appContext?.findView(withTag: tag, ofType: UIView.self),
-          let scrollView = Self.scrollView(in: view)
+          let container = self.appContext?.findView(withTag: containerTag, ofType: UIView.self),
+          let host = self.appContext?.findView(withTag: scrollViewTag, ofType: UIView.self),
+          let scrollView = Self.scrollView(in: host)
         else {
           return
         }
-        scrollView.topEdgeEffect.isHidden = true
-        scrollView.bottomEdgeEffect.isHidden = true
-        scrollView.leftEdgeEffect.isHidden = true
-        scrollView.rightEdgeEffect.isHidden = true
+        let rectEdge: UIRectEdge = edge == "top" ? .top : .bottom
+        if let interaction = container.interactions.lazy
+          .compactMap({ $0 as? UIScrollEdgeElementContainerInteraction }).first
+        {
+          interaction.scrollView = scrollView
+          interaction.edge = rectEdge
+        } else {
+          // Set before it is added, as UIKit's own example does.
+          let interaction = UIScrollEdgeElementContainerInteraction()
+          interaction.scrollView = scrollView
+          interaction.edge = rectEdge
+          container.addInteraction(interaction)
+        }
       }
       #endif
     }

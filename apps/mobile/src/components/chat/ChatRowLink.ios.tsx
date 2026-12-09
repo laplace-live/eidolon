@@ -1,8 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, useRouter } from "expo-router";
-import { Pressable } from "react-native";
+import { Pressable, useWindowDimensions } from "react-native";
 import { ICONS } from "~/const/icons";
-import type { ChatRowLinkProps } from "./ChatRowLink.types";
+import { CHAT_PREVIEW_SHARE, type ChatRowLinkProps } from "./ChatRowLink.types";
 
 /**
  * The row as a link the system knows: a long press lifts it into a preview of the chat itself,
@@ -11,6 +11,7 @@ import type { ChatRowLinkProps } from "./ChatRowLink.types";
 export function ChatRowLink({ chat, onDelete, children, testID }: ChatRowLinkProps) {
   const { t } = useLingui();
   const router = useRouter();
+  const { height } = useWindowDimensions();
   return (
     <Link href={{ pathname: "/chat/[id]", params: { id: chat } }} asChild>
       <Link.Trigger>
@@ -18,7 +19,7 @@ export function ChatRowLink({ chat, onDelete, children, testID }: ChatRowLinkPro
           {children}
         </Pressable>
       </Link.Trigger>
-      <Link.Preview />
+      <Link.Preview style={{ height: Math.round(height * CHAT_PREVIEW_SHARE) }} />
       <Link.Menu>
         <Link.MenuAction
           icon={ICONS.settings.ios}

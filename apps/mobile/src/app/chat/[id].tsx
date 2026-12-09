@@ -2,8 +2,8 @@ import { type ChatEvent, displayOf, summarize } from "@eidolon/chat";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useIsPreview, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
-import { Platform, View } from "react-native";
+import { type ComponentRef, useCallback, useMemo, useRef, useState } from "react";
+import { findNodeHandle, Platform, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { nextUp } from "@/features/chats/group";
@@ -14,7 +14,7 @@ import { useChat } from "@/features/chats/use-chat";
 import { useChatTasks } from "@/features/tasks/use-chat-tasks";
 import { ApiError } from "@/lib/api";
 import { signalTyping } from "@/lib/chats";
-import { ChatLog } from "~/components/chat/ChatLog";
+import { ChatLog, type ChatLogRef } from "~/components/chat/ChatLog";
 import { Composer } from "~/components/chat/Composer";
 import { LinkBanner } from "~/components/LinkBanner";
 import { ChatAvatar } from "~/components/PersonaAvatar";
@@ -29,6 +29,7 @@ import { usePersonas } from "~/lib/personas";
 import { dismissFor, setSeeing } from "~/lib/push/respond";
 import { useStore } from "~/lib/store";
 import { activeHostId } from "~/lib/subspace/hosts";
+import { attachScrollEdgeElements } from "../../../modules/eidolon-ui";
 
 const NO_EVENTS: readonly ChatEvent[] = [];
 const NO_TASKS: ReadonlySet<string> = new Set();
@@ -40,6 +41,8 @@ export default function Chat() {
   const personas = usePersonas();
   // The message box floats over the log, which keeps this much room under its last line.
   const [boxHeight, setBoxHeight] = useState(0);
+  const log = useRef<ChatLogRef>(null);
+  const box = useRef<ComponentRef<typeof View>>(null);
   // What the owner is reading needs no notification, and clears the ones it already has.
   const [onScreen, setOnScreen] = useState(false);
   // A long press on the chat list shows this page as a preview: a look, not a visit.
@@ -219,6 +222,7 @@ export default function Chat() {
               group={group}
               personas={personas}
               times={times}
+              ref={log}
               topInset={Platform.OS === "ios" ? headerHeight : 0}
               bottomInset={boxHeight}
               autoPlay={turns.autoPlay}
@@ -228,8 +232,18 @@ export default function Chat() {
             {/* Over the log, which scrolls beneath it; a preview is only for reading. */}
             {preview ? null : (
               <View
+                ref={box}
+                // A real view, for iOS to know it as the bar over the log's bottom edge.
+                collapsable={false}
                 className="absolute inset-x-0 bottom-0"
-                onLayout={(event) => setBoxHeight(event.nativeEvent.layout.height)}
+                onLayout={(event) => {
+                  setBoxHeight(event.nativeEvent.layout.height);
+                  const boxTag = findNodeHandle(box.current);
+                  const logTag = findNodeHandle(log.current?.getNativeScrollRef() ?? null);
+                  if (boxTag != null && logTag != null) {
+                    attachScrollEdgeElements(boxTag, logTag, "bottom");
+                  }
+                }}
               >
                 <LinkBanner />
                 <Composer
