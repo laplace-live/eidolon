@@ -5,7 +5,7 @@ import { Object3D, Quaternion, Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import { MOTION_CATEGORIES, motionPools, ShuffleBag } from "../src/avatar/pools.ts";
 import { prepareMotion, VrmMotionPlayer } from "../src/avatar/vrm/motion-player.ts";
-import { readGlb, readVrma, writeVrma } from "../src/avatar/vrma/file.ts";
+import { MAX_MOTION_SECONDS, readGlb, readVrma, writeVrma } from "../src/avatar/vrma/file.ts";
 import {
   boneRotation,
   evalCurve,
@@ -371,6 +371,11 @@ describe("Unity humanoid clips", () => {
     expect(() => unityAnimToVrma(anim({ m_IsActive: still(1) }, 1))).toThrow(/no humanoid muscles/);
   });
 
+  test("a clip running past 10 minutes is refused before its frames are made", () => {
+    const long = anim({ "Head Nod Down-Up": still(0) }, MAX_MOTION_SECONDS + 1);
+    expect(() => unityAnimToVrma(long)).toThrow(/past 10 minutes/);
+  });
+
   test("a clip keying a few muscles moves only their body parts, as under an avatar mask", () => {
     const nod = anim(
       {
@@ -503,6 +508,20 @@ describe("motions on a model", () => {
     player.play("motion:perch", 0, { loop: true, fade: 0 });
     player.apply(0.5);
     expect(hips.y).toBeCloseTo(0.58, 3);
+  });
+
+  test("a seated play of a motion with no hips of its own rests them on her seat too", () => {
+    const { vrm, nodes } = fakeVrm(BODY);
+    const player = new VrmMotionPlayer(vrm);
+    const input = writeInput({ spine: turn([1, 0, 0], 0.3) }, 31);
+    player.register([{ id: "lean", bytes: writeVrma({ ...input, hips: undefined }) }]);
+    const hips = nodes.get("hips")!.position;
+    player.play("motion:lean", 0, { loop: true, fade: 0, seat: true });
+    player.apply(0.5);
+    expect(hips.y).toBeCloseTo(0.096, 3);
+    player.play("motion:lean", 0, { loop: true, fade: 0 });
+    player.apply(0.5);
+    expect(hips.y).toBeCloseTo(0.8, 3);
   });
 
   test("a loop plays on past its end, and a new motion on its layer takes over", () => {

@@ -9,7 +9,7 @@
 // fingers within ~3°, hands within ~7°, and upper arms within ~10°, so a converted clip is close to
 // what Unity plays, not exact. Twist muscles land on the distal bone: forearm twist turns the hand,
 // lower-leg twist turns the foot.
-import { writeVrma } from "./file.ts";
+import { MAX_MOTION_SECONDS, writeVrma } from "./file.ts";
 import { invert, multiply, normalize, type Quat, rotate, slerp, type Vec3 } from "./math.ts";
 
 export interface CurveKey {
@@ -615,6 +615,10 @@ export interface ConvertedAnim {
 export function unityAnimToVrma(text: string, fps = 30): ConvertedAnim {
   const anim = parseUnityAnim(text);
   if (!isHumanoid(anim)) throw new Error(`${anim.name || "The clip"} animates no humanoid muscles`);
+  // Before its frames are allocated: a stop time far out would ask for gigabytes.
+  if (!(anim.duration <= MAX_MOTION_SECONDS)) {
+    throw new Error(`${anim.name || "The clip"} runs past 10 minutes`);
+  }
   const parts = new Set<string>();
   for (const bone of MUSCLE_BONES) {
     if (BONES[bone]!.muscles.some((m) => m !== null && anim.curves.has(m))) parts.add(partOf(bone));

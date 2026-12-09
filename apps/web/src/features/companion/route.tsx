@@ -73,6 +73,8 @@ interface Live {
   readonly model: CharacterModel | null;
   readonly models: CharacterModels | undefined;
   readonly reducedMotion: boolean;
+  /** Whether a motion of her doze pool is in, which the stage would play. */
+  readonly dozes: boolean;
 }
 
 type VoiceFact = Extract<ToCompanion, { type: "voice" }>;
@@ -129,6 +131,7 @@ class Control {
     model: null,
     models: undefined,
     reducedMotion: false,
+    dozes: false,
   };
   readonly #bridge: EidolonCompanion;
   readonly #queryClient: QueryClient;
@@ -202,7 +205,7 @@ class Control {
       dragging,
       dozing: director.dozing(at),
       place: this.#place,
-      pools: live.model === null ? {} : poolsOf(live.model),
+      dozes: live.dozes,
     });
     live.stage?.stance(stance?.name ?? null, { mirror: stance?.mirror ?? false });
 
@@ -581,6 +584,11 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
   const statusFailed = status.data === undefined && status.isError;
   const pools = useMemo(() => (model === null ? {} : poolsOf(model)), [model]);
   const motions = useMotionFiles(persona?.id, poolMotionIds(pools));
+  // A doze file that didn't load leaves her as she was put, as one never chosen does.
+  const dozes = useMemo(
+    () => (pools.doze ?? []).some((id) => motions.motions.some((motion) => motion.id === id)),
+    [pools, motions.motions],
+  );
 
   const stage = useCompanionStage(host, {
     model,
@@ -605,6 +613,7 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
       model,
       models: list,
       reducedMotion,
+      dozes,
     });
   });
 
