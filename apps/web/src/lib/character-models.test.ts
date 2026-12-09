@@ -4,9 +4,11 @@ import type { CharacterModel, ModelInventory, ModelOutfit } from "./api";
 import {
   characterModelFileQuery,
   characterModelsQuery,
+  companionReach,
   defaultCallBox,
   defaultCompanionBox,
   headAreaOf,
+  MOTION_REACH,
   outfitOf,
   setupOf,
   standingBox,
@@ -156,6 +158,9 @@ describe("defaultCallBox", () => {
     // Her window stands by all of her as she stands, the room and the margin left out: her feet on
     // its bottom.
     expect(standingBox(fake)).toEqual({ x: 500, y: 300, width: 1000, height: 2600 });
+    // Her window reaches where her motions lie her down, on each side of her middle.
+    expect(companionReach(fake)).toBe(MOTION_REACH);
+    expect(companionReach(model(INVENTORY, { "": character }))).toBe(0);
   });
 
   test("the desktop companion, with nothing drawn, frames the whole canvas", () => {

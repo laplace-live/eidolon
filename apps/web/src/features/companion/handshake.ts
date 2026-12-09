@@ -13,26 +13,29 @@ export const SIZE_WAIT_MS = 1_000;
 
 /**
  * Her window's shape for her view: her box's width over its height, clamped into [MIN_ASPECT,
- * MAX_ASPECT], and how far the box reaches above and below `standing`, all of her as she stands,
- * as shares of its height within [0, MAX_ROOM]; or her picture.
+ * MAX_ASPECT], how far the box reaches above and below `standing`, all of her as she stands, and
+ * how far past each side of the box `reach` from its middle takes her window, as shares of her
+ * standing height within [0, MAX_ROOM]; or her picture.
  */
 export function companionShape(
   view: "model" | "picture",
   box: Box | null,
   standing: Box | null,
+  reach: number,
 ): CompanionShape {
   if (view === "picture" || box === null) return { kind: "picture" };
   const aspect = Math.min(Math.max(box.width / box.height, MIN_ASPECT), MAX_ASPECT);
   if (standing === null || !(standing.height > 0)) {
-    return { kind: "model", aspect, above: 0, below: 0 };
+    return { kind: "model", aspect, above: 0, below: 0, side: 0 };
   }
   const { height } = standing;
-  const room = (reach: number) => Math.min(Math.max(reach / height, 0), MAX_ROOM);
+  const room = (share: number) => Math.min(Math.max(share, 0), MAX_ROOM);
   return {
     kind: "model",
     aspect,
-    above: room(standing.y - box.y),
-    below: room(box.y + box.height - (standing.y + standing.height)),
+    above: room((standing.y - box.y) / height),
+    below: room((box.y + box.height - (standing.y + standing.height)) / height),
+    side: room(reach - box.width / 2 / height),
   };
 }
 

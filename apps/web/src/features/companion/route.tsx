@@ -31,7 +31,7 @@ import {
 import { characterMotionsQuery, poolMotionIds, poolsOf, useMotionFiles } from "@/lib/motions";
 import { statusQuery } from "@/lib/query";
 import { COMPANION_TICK_MS, CompanionDirector, Strokes, stanceOf, type TapArea } from "./director";
-import { CURSOR_REST_MS, eyePoint, gazeToward, nearHead } from "./gaze";
+import { acrossFraming, CURSOR_REST_MS, eyePoint, gazeToward, nearHead } from "./gaze";
 import { companionShape, handshake, SIZE_WAIT_MS } from "./handshake";
 import {
   type MenuTarget,
@@ -271,7 +271,7 @@ class Control {
 
   /** The shape her page tells main, for the room `data-room` shows. */
   shaped(shape: CompanionShape): void {
-    this.#room = shape.kind === "model" ? `${shape.above},${shape.below}` : "";
+    this.#room = shape.kind === "model" ? `${shape.above},${shape.below},${shape.side}` : "";
   }
 
   cursorAt(cursor: CompanionCursor): void {
@@ -362,7 +362,7 @@ class Control {
         }
         this.director.tap(area, at);
         // She rocks away from a poke below her head, whatever her mood makes of it.
-        if (area !== "head") stage?.poke((2 * point.x) / windowSize.width - 1);
+        if (area !== "head" && box !== null) stage?.poke(acrossFraming(point, box, windowSize));
       });
     } else {
       this.director.touch(performance.now());
@@ -643,7 +643,7 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
     motionsPending: motions.pending,
     loading: () => control.probe.leave(),
   });
-  const { view, box, standing, stage: shown } = stage;
+  const { view, box, standing, reach, stage: shown } = stage;
 
   useEffect(() => {
     control.rendered({
@@ -670,7 +670,7 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
     if (view === "loading") return;
     const controller = new AbortController();
     void handshake(
-      companionShape(view, box, standing),
+      companionShape(view, box, standing, reach),
       {
         shape: (shape) => {
           control.shaped(shape);
@@ -684,7 +684,7 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
       controller.signal,
     );
     return () => controller.abort();
-  }, [bridge, control, view, box, standing, shown]);
+  }, [bridge, control, view, box, standing, reach, shown]);
 
   useEffect(() => {
     const stop = onCompanionPort((port) => control.port.connect(port));

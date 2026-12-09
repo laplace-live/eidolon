@@ -29,7 +29,7 @@ export const PICTURE_SIDES: Readonly<Record<CompanionSize, number>> = {
 };
 /** Her framing's width over its height until her page says: a full-length figure's. */
 export const DEFAULT_ASPECT = 0.42;
-/** Her first place: this far in from the primary work area's right edge, on its bottom. */
+/** Her first place: her figure's right edge this far in from the primary work area's, on its bottom. */
 export const EDGE_DIP = 24;
 /** A drop with her feet this near a work area's bottom stands her on it; one farther below sits her on it. */
 export const SNAP_DIP = 24;
@@ -121,17 +121,23 @@ export function writeCompanion(file: string, settings: CompanionSettings): void 
   renameSync(temporary, file);
 }
 
-/** Her window's room above and below her standing figure, as shares of the figure's height. */
+/**
+ * Her window's room above and below her standing figure and past each side of it, as shares of the
+ * figure's height.
+ */
 export interface Room {
   readonly above: number;
   readonly below: number;
+  readonly side: number;
 }
 
-export const NO_ROOM: Room = { above: 0, below: 0 };
+export const NO_ROOM: Room = { above: 0, below: 0, side: 0 };
 
 /** What her shape leaves room for: her model's motions; none for her picture. */
 export function roomOf(shape: CompanionShape): Room {
-  return shape.kind === "model" ? { above: shape.above, below: shape.below } : NO_ROOM;
+  return shape.kind === "model"
+    ? { above: shape.above, below: shape.below, side: shape.side }
+    : NO_ROOM;
 }
 
 /**
@@ -144,12 +150,12 @@ export function companionSize(
   area: Rectangle,
 ): WindowSize {
   const figure = shape.kind === "model" ? MODEL_HEIGHTS[size] : PICTURE_SIDES[size];
-  const { above, below } = roomOf(shape);
+  const { above, below, side } = roomOf(shape);
   const height = figure * (1 + above + below);
-  const width = shape.kind === "model" ? height * shape.aspect : figure;
-  const scale = Math.min(1, (MAX_SHARE * area.height) / figure, (MAX_SHARE * area.width) / width);
+  const across = shape.kind === "model" ? height * shape.aspect : figure;
+  const scale = Math.min(1, (MAX_SHARE * area.height) / figure, (MAX_SHARE * area.width) / across);
   return {
-    width: Math.max(1, Math.round(width * scale)),
+    width: Math.max(1, Math.round((across + 2 * side * figure) * scale)),
     height: Math.max(1, Math.round(height * scale)),
   };
 }
@@ -157,7 +163,13 @@ export function companionSize(
 /** The part of her window `rect` her standing figure takes: all of it but the room. */
 export function figureIn(rect: Rectangle, room: Room): Rectangle {
   const height = rect.height / (1 + room.above + room.below);
-  return { x: rect.x, y: rect.y + height * room.above, width: rect.width, height };
+  const side = height * room.side;
+  return {
+    x: rect.x + side,
+    y: rect.y + height * room.above,
+    width: rect.width - 2 * side,
+    height,
+  };
 }
 
 /** Whether `rect` holds `point`, its right and bottom edges included: her feet stand on its bottom. */
@@ -223,8 +235,9 @@ export function standing(
 ): Point {
   if (feet !== null && reachable(figureIn(windowAt(feet, size, room), room), displays)) return feet;
   const [primary] = areas;
+  const { width } = figureIn({ x: 0, y: 0, ...size }, room);
   return {
-    x: primary.x + primary.width - EDGE_DIP - size.width / 2,
+    x: primary.x + primary.width - EDGE_DIP - width / 2,
     y: primary.y + primary.height,
   };
 }

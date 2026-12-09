@@ -191,7 +191,7 @@ describe("her showing", () => {
         null,
         companionSize(
           "medium",
-          { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0 },
+          { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0, side: 0 },
           LAPTOP,
         ),
         NO_ROOM,
@@ -474,7 +474,7 @@ describe("her window", () => {
     const { flow, values } = companion({ on: true, feet: { x: 300, y: 900 } });
     flow.appPage();
     flow.resetPlace();
-    flow.shape({ kind: "model", aspect: 1, above: 0, below: 0 });
+    flow.shape({ kind: "model", aspect: 1, above: 0, below: 0, side: 0 });
     expect(values("setBounds").at(-1)).toEqual({
       x: 1512 - 24 - 480,
       y: 420,
@@ -590,7 +590,7 @@ describe("her window", () => {
   test("reshaped between odd and even widths, she stands on her own feet, never drifting", () => {
     // Where a drag of her 205-DIP-wide model left her feet: half a DIP into a pixel.
     const feet = { x: 700.5, y: 900 };
-    const model = { kind: "model", aspect: 0.427, above: 0, below: 0 } as const;
+    const model = { kind: "model", aspect: 0.427, above: 0, below: 0, side: 0 } as const;
     const { flow, values } = shownCompanion({ feet });
     expect(flow.shape(model)).toEqual({ width: 205, height: 480 });
     const standing = values("setBounds").at(-1);
@@ -722,7 +722,7 @@ describe("her menu", () => {
     expect(await choose(fake, idle, "Large")).toBe("size:large");
     const large = companionSize(
       "large",
-      { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0 },
+      { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0, side: 0 },
       LAPTOP,
     );
     expect(large.height).toBe(640);

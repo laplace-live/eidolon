@@ -442,19 +442,22 @@ describe("the desktop companion's values", () => {
     }
   });
 
-  test("her shape is her picture, or her model framed between 0.1 and 4 wide for its height, with up to her height of room above and below", () => {
-    const room = { above: 0, below: 0 };
+  test("her shape is her picture, or her model framed between 0.1 and 4 wide for its height, with up to her height of room above, below and past each side", () => {
+    const room = { above: 0, below: 0, side: 0 };
     expect(companionShapeOf({ kind: "picture", aspect: 9 })).toEqual({ kind: "picture" });
     expect(companionShapeOf({ kind: "model", aspect: 0.42, ...room, extra: 1 })).toEqual({
       kind: "model",
       aspect: 0.42,
       ...room,
     });
-    expect(companionShapeOf({ kind: "model", aspect: 0.1, above: 1, below: 0.45 })).toEqual({
+    expect(
+      companionShapeOf({ kind: "model", aspect: 0.1, above: 1, below: 0.45, side: 0.5 }),
+    ).toEqual({
       kind: "model",
       aspect: 0.1,
       above: 1,
       below: 0.45,
+      side: 0.5,
     });
     expect(companionShapeOf({ kind: "model", aspect: 4, ...room })).toEqual({
       kind: "model",
@@ -475,6 +478,8 @@ describe("the desktop companion's values", () => {
       { kind: "model", aspect: "0.5", ...room },
       { kind: "model", aspect: 0.5, above: -0.1, below: 0 },
       { kind: "model", aspect: 0.5, above: 0, below: 1.01 },
+      { kind: "model", aspect: 0.5, ...room, side: -0.1 },
+      { kind: "model", aspect: 0.5, ...room, side: 1.01 },
       { kind: "model" },
       { kind: "video", aspect: 1 },
       "picture",
@@ -1055,7 +1060,9 @@ describe("the preload's bridges", () => {
       null,
     ]);
     const bridge = companionBridge(ipc, "win32");
-    expect(await bridge.shape({ kind: "model", aspect: 0.42, above: 0.25, below: 0.45 })).toEqual({
+    expect(
+      await bridge.shape({ kind: "model", aspect: 0.42, above: 0.25, below: 0.45, side: 0.5 }),
+    ).toEqual({
       width: 202,
       height: 480,
     });
@@ -1067,7 +1074,7 @@ describe("the preload's bridges", () => {
     await expect(bridge.shape({ kind: "model", aspect: 9 } as never)).rejects.toThrow();
     await expect(bridge.menu({ ...MENU_STATE, call: "ringing" } as never)).rejects.toThrow();
     expect(invoked).toEqual([
-      [BRIDGE.companionShape, { kind: "model", aspect: 0.42, above: 0.25, below: 0.45 }],
+      [BRIDGE.companionShape, { kind: "model", aspect: 0.42, above: 0.25, below: 0.45, side: 0.5 }],
       [BRIDGE.companionShape, { kind: "picture" }],
       [BRIDGE.companionMenu, MENU_STATE],
       [BRIDGE.companionMenu, { ...MENU_STATE, call: "up", live: true }],
