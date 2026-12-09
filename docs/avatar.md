@@ -257,10 +257,11 @@ each frame the stage applies what it was given to the model, then updates and dr
   advancing clips and behaviors to a starting pose, a role's parameters, parameters held over
   the rest, an outfit, bounds, a hit test (`hitTest`: `string | null | Promise<string | null>`;
   a VRM model's answers `HitAreaHead` above her neck, `HitAreaChest` and `HitAreaHips` in circles
-  around her chest and hips seen from the front (`vrm/regions.ts`), and `HitAreaBody` elsewhere), an
-  alpha read (`alphaAt`: `number | Promise<number>`), optional `setViewport` and `onTrap`, and
-  update, draw and dispose. `loadAvatarModel` checks the `.p2lrt` or `.vrm` magic header and runs
-  both PSD2Live and VRM off the main thread in a dedicated `OffscreenCanvas` module `Worker`
+  around her chest and hips seen from the front, which its `bounds` for them box
+  (`vrm/regions.ts`), and `HitAreaBody` elsewhere), an alpha read (`alphaAt`: `number |
+  Promise<number>`), optional `setViewport` and `onTrap`, and update, draw and dispose.
+  `loadAvatarModel` checks the `.p2lrt` or `.vrm` magic header and runs both PSD2Live and VRM off
+  the main thread in a dedicated `OffscreenCanvas` module `Worker`
   (`worker-entry.ts` / `dist/avatar/worker-entry.js`) with single-packet frame coalescing, while
   `loadPsd2liveModel` and `loadVrmModel` accept `CanvasSurface` (`HTMLCanvasElement |
   OffscreenCanvas`), and `inspectPsd2liveRig` and `inspectVrm` read a file's inventory without a
@@ -499,15 +500,15 @@ one of its pool's at random each time. A PSD2Live model plays its own clips alon
   (`stance(name, {mirror})`), else her idle pool, the next motion every 10 to 16 s blended over 2
   to 3 s, else the model's own idle clip; on the talk layer, while no stance holds her, her `talk`
   pool while she speaks, a new motion each time she starts, and her `thinking` pool while she
-  thinks; on the gesture layer, a gesture's or a reaction's pool, a reaction with an empty one
-  falling back to a nod (`tap-head`, `pat-head`) or a shake (`annoyed`, `REACTION_FALLBACKS`), then
-  the model's clip or the stage's own turn of her head. A mood that comes plays one of its pool's
-  once, unless a gesture came with it. A stance stops a reaction still moving her body as it comes
-  (a tap's as she is picked up), and while it holds her, her reactions show on her face alone. A
-  pool draws in shuffled rounds (`ShuffleBag`), every motion once a round and none twice
-  in a row. A stance blends in and out over `STANCE_FADES` (a drag 0.25 s, a doze 1 s, a sit
-  0.45 s, a peek 0.25 s), any other motion over 0.25 s. `playMotion(id, {seat})` plays one once on
-  the gesture layer, as Studio's Play does.
+  thinks; on the gesture layer, a gesture's or a reaction's pool. With an empty one, `tap-head` and
+  `pat-head` make a nod and `annoyed` a shake (`REACTION_FALLBACKS`), any other reaction nothing,
+  and a nod or a shake with no motion plays the model's clip or the stage's own turn of her head. A
+  mood that comes plays one of its pool's once, unless a gesture came with it. A stance stops a
+  reaction still moving her body as it comes, as a pick-up stops a tap's, and while it holds her,
+  her reactions show on her face alone. A pool draws in shuffled rounds (`ShuffleBag`), every
+  motion once a round and none twice in a row. A stance blends in and out over `STANCE_FADES` (a
+  drag 0.25 s, a doze 1 s, a sit 0.45 s, a peek 0.25 s), any other motion over 0.25 s.
+  `playMotion(id, {seat})` plays one once on the gesture layer, as Studio's Play does.
 - **The player** (`vrm/motion-player.ts`) reads a file with `readVrma` into VRM normalized space,
   as `@pixiv/three-vrm-animation` does, a STEP key held until the next and a CUBICSPLINE curve
   sampled into the linear keys it blends between; then folds a bone the model lacks into its parent

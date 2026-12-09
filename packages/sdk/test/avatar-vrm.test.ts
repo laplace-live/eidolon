@@ -591,6 +591,28 @@ describe("VrmModel", () => {
     }
   });
 
+  test("bounds her chest and her hips by their circles, her chest above her hips", async () => {
+    for (const [file, seed] of [
+      [TEST_VRM, 5],
+      [syntheticVrm0(), 6],
+    ] as const) {
+      const model = await loadVrmModel(fakeCanvas(300, 400), file, {
+        seed,
+        surface: fakeSurface(),
+      });
+      model.update(0);
+      const chest = model.bounds("HitAreaChest")!;
+      const hips = model.bounds("HitAreaHips")!;
+      for (const box of [chest, hips]) {
+        expect(box.x1 - box.x0).toBeGreaterThan(1);
+        expect(box.y1 - box.y0).toBeGreaterThan(1);
+        expect(box).not.toEqual(model.bounds());
+      }
+      expect(chest.y0 + chest.y1).toBeLessThan(hips.y0 + hips.y1);
+      model.dispose();
+    }
+  });
+
   test("loads VRM 0.x with LAPLACE_outfit, plays Idle clip, wears outfits, and nods on AvatarStage", async () => {
     const surface = fakeSurface();
     const canvas = fakeCanvas(300, 400);
@@ -2808,5 +2830,13 @@ describe("where a hit lands on her torso", () => {
     // A figure twice as tall has circles twice as large.
     const tall = { hips: { x: 0, y: 1.8 }, chest: { x: 0, y: 2.3 }, neck: { x: 0, y: 2.8 } };
     expect(torsoAreaAt({ x: 0.2, y: 1.64 }, tall, 3.2)).toBe("HitAreaHips");
+  });
+
+  test("her chest between her bones as a motion turns her, and on her chest bone without a neck", () => {
+    // Turned sideways, her neck to one side of her chest: their midpoint is her chest.
+    const turned = { ...bones, chest: { x: 0, y: 1.15 }, neck: { x: 0.25, y: 1.2 } };
+    expect(torsoAreaAt({ x: 0.125, y: 1.175 }, turned, 1.6)).toBe("HitAreaChest");
+    // VRM 1.0 leaves the neck optional.
+    expect(torsoAreaAt({ x: 0, y: 1.2 }, { ...bones, neck: null }, 1.6)).toBe("HitAreaChest");
   });
 });
