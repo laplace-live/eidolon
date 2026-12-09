@@ -609,6 +609,16 @@ describe("VrmModel", () => {
         expect(box).not.toEqual(model.bounds());
       }
       expect(chest.y0 + chest.y1).toBeLessThan(hips.y0 + hips.y1);
+      // An outfit hiding every mesh leaves nothing drawn, and no chest or hips to box.
+      model.wear({
+        poses: [],
+        parameters: [],
+        hiddenParts: model.inventory.parts.map(({ id }) => id),
+      });
+      model.update(0);
+      expect(model.bounds()).toBeNull();
+      expect(model.bounds("HitAreaChest")).toBeNull();
+      expect(model.bounds("HitAreaHips")).toBeNull();
       model.dispose();
     }
   });
