@@ -1275,7 +1275,6 @@ export class VrmModel implements AvatarModel {
     }
   }
 
-  /** Sets a normalized bone's rotation, or with `over` turns the pose it has further. */
   /**
    * Raises her, `weight` of the way, as far as her lowest foot has gone below its rest height:
    * motions made on other figures bend her knees or set her hips lower than her legs reach.
@@ -1291,6 +1290,7 @@ export class VrmModel implements AvatarModel {
     hips.position.y -= low * weight;
   }
 
+  /** Sets a normalized bone's rotation, or with `over` turns the pose it has further. */
   #turn(node: Object3D | null, x: number, y: number, z: number, over: boolean): void {
     if (node === null) return;
     if (!over) {
