@@ -16,6 +16,13 @@ export interface TorsoBones {
   readonly neck: Point | null;
 }
 
+/** A circle in world metres, as seen from the front. */
+export interface Circle {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+}
+
 /** Each circle's radius in metres on a 1.6 m figure. */
 const CHEST_RADIUS = 0.11;
 const HIPS_RADIUS = 0.12;
@@ -23,17 +30,30 @@ const HIPS_RADIUS = 0.12;
 const HIPS_DROP = 0.04;
 const FIGURE_M = 1.6;
 
+/**
+ * Her chest's or her hips' circle on a figure `height` tall; null when the model lacks the bones.
+ * A model without a neck, which VRM 1.0 leaves optional, centres her chest on its bone.
+ */
+export function torsoCircle(area: TorsoArea, bones: TorsoBones, height: number): Circle | null {
+  const scale = height / FIGURE_M;
+  const { hips, chest, neck } = bones;
+  if (area === "HitAreaHips") {
+    return hips === null
+      ? null
+      : { x: hips.x, y: hips.y - HIPS_DROP * scale, radius: HIPS_RADIUS * scale };
+  }
+  if (chest === null) return null;
+  const top = neck ?? chest;
+  return { x: (chest.x + top.x) / 2, y: (chest.y + top.y) / 2, radius: CHEST_RADIUS * scale };
+}
+
 /** Her chest or her hips under a hit at `at`, in world metres, on a figure `height` tall; else null. */
 export function torsoAreaAt(at: Point, bones: TorsoBones, height: number): TorsoArea | null {
-  const scale = height / FIGURE_M;
-  const within = (x: number, y: number, radius: number) =>
-    Math.hypot(at.x - x, at.y - y) <= radius * scale;
-  const { hips, chest, neck } = bones;
-  if (hips !== null && within(hips.x, hips.y - HIPS_DROP * scale, HIPS_RADIUS)) {
-    return "HitAreaHips";
-  }
-  if (chest !== null && neck !== null && within(chest.x, (chest.y + neck.y) / 2, CHEST_RADIUS)) {
-    return "HitAreaChest";
+  for (const area of ["HitAreaHips", "HitAreaChest"] as const) {
+    const circle = torsoCircle(area, bones, height);
+    if (circle !== null && Math.hypot(at.x - circle.x, at.y - circle.y) <= circle.radius) {
+      return area;
+    }
   }
   return null;
 }

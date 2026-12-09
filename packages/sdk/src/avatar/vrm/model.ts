@@ -67,7 +67,7 @@ import {
   worldSpaceSpringBones,
 } from "./loader.ts";
 import { VrmMotionPlayer } from "./motion-player.ts";
-import { type TorsoBones, torsoAreaAt } from "./regions.ts";
+import { type TorsoArea, torsoAreaAt, torsoCircle } from "./regions.ts";
 
 const VRM_FOV_DEG = 30;
 const MODEL_FIT_FRACTION = 0.85;
@@ -934,6 +934,7 @@ export class VrmModel implements AvatarModel {
     if (this.#disposed) return null;
     return this.#run(() => {
       if (area != null && !this.inventory.hitAreas.some(({ id }) => id === area)) return null;
+      if (area === "HitAreaChest" || area === "HitAreaHips") return this.#torsoBounds(area);
       this.#ensureBounds();
       return area === "HitAreaHead" ? this.#cachedHeadBounds : this.#cachedCharBounds;
     });
@@ -2108,8 +2109,15 @@ export class VrmModel implements AvatarModel {
     return out;
   }
 
-  /** Her hips, chest (or upper chest) and neck in the world, for where a hit lands on her torso. */
-  #torsoBones(): TorsoBones {
+  /**
+   * Her hips, chest (or upper chest) and neck in the world, for where a hit lands on her torso; her
+   * spine stands in for a chest, which VRM 1.0 leaves optional.
+   */
+  #torsoBones(): {
+    readonly hips: Vector3 | null;
+    readonly chest: Vector3 | null;
+    readonly neck: Vector3 | null;
+  } {
     const humanoid = this.#vrm.humanoid;
     const at = (name: VRMHumanBoneName, out: Vector3) =>
       humanoid.getRawBoneNode(name)?.getWorldPosition(out) ?? null;
@@ -2117,9 +2125,23 @@ export class VrmModel implements AvatarModel {
       hips: at(VRMHumanBoneName.Hips, this.#scratchHipsAt),
       chest:
         at(VRMHumanBoneName.UpperChest, this.#scratchChestAt) ??
-        at(VRMHumanBoneName.Chest, this.#scratchChestAt),
+        at(VRMHumanBoneName.Chest, this.#scratchChestAt) ??
+        at(VRMHumanBoneName.Spine, this.#scratchChestAt),
       neck: at(VRMHumanBoneName.Neck, this.#scratchNeckAt),
     };
+  }
+
+  /** Her chest's or hips' circle as drawn on the canvas, a ball at her hips' depth, at the last update's pose. */
+  #torsoBounds(area: TorsoArea): Bounds | null {
+    const bones = this.#torsoBones();
+    const circle = torsoCircle(area, bones, this.#restHeight);
+    if (circle === null) return null;
+    const { x, y, radius: r } = circle;
+    const z = bones.hips?.z ?? 0;
+    return this.#projectWorldBox({
+      min: new Vector3(x - r, y - r, z - r),
+      max: new Vector3(x + r, y + r, z + r),
+    });
   }
 
   /** The nearest point of her the hit test's ray meets, in the world; null when it meets none. */
