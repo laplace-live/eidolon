@@ -2,15 +2,14 @@ import { MAX_PARTICIPANTS } from "@eidolon/chat";
 import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Platform, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCreateChat } from "@/features/chats/queries";
 import { PersonaAvatar } from "~/components/PersonaAvatar";
 import { Button } from "~/components/ui/Button";
-import { Icon } from "~/components/ui/Icon";
-import { ListGroup, ListItem } from "~/components/ui/List";
+import { Form, type FormRow } from "~/components/ui/Form";
 import { Screen } from "~/components/ui/Screen";
 import { LoadingState } from "~/components/ui/States";
-import { useColors } from "~/hooks/useColors";
 import { haptics } from "~/lib/haptics";
 import { nameOf, usePersonas } from "~/lib/personas";
 
@@ -18,8 +17,8 @@ import { nameOf, usePersonas } from "~/lib/personas";
 export default function NewChat() {
   const { t } = useLingui();
   const router = useRouter();
-  const colors = useColors();
   const personas = usePersonas();
+  const insets = useSafeAreaInsets();
   const [picked, setPicked] = useState<readonly string[] | null>(null);
   const chosen = picked ?? (personas.active ? [personas.active] : []);
   const create = useCreateChat((id) => {
@@ -35,35 +34,57 @@ export default function NewChat() {
           : chosen,
     );
   };
+  const start = () => create.mutate([...chosen]);
+  const rows: FormRow[] = personas.list.map((persona) => ({
+    kind: "check",
+    testID: `persona-${persona.id}`,
+    label: nameOf(persona),
+    note: persona.name === nameOf(persona) ? undefined : persona.name,
+    leading: <PersonaAvatar id={persona.id} size={40} />,
+    checked: chosen.includes(persona.id),
+    onPress: () => toggle(persona.id),
+  }));
   return (
-    <Screen title={t`New Chat`} grouped back>
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerClassName="pb-10">
-        {personas.list.length === 0 ? (
-          <LoadingState />
-        ) : (
-          <ListGroup
-            title={t`Who's in It`}
-            footer={t`Pick more than one for a group chat, where they answer you and each other.`}
-          >
-            {personas.list.map((persona) => (
-              <ListItem
-                key={persona.id}
-                testID={`persona-${persona.id}`}
-                headline={nameOf(persona)}
-                supporting={persona.name === nameOf(persona) ? undefined : persona.name}
-                leading={<PersonaAvatar id={persona.id} size={40} />}
-                trailing={
-                  chosen.includes(persona.id) ? (
-                    <Icon name="checkCircle" size={22} color={colors.primary} />
-                  ) : undefined
-                }
-                accessibilityState={{ checked: chosen.includes(persona.id) }}
-                onPress={() => toggle(persona.id)}
-              />
-            ))}
-          </ListGroup>
-        )}
-        <View className="px-edge pt-6">
+    <Screen
+      title={t`New Chat`}
+      grouped
+      sheet
+      // iOS shows it as a sheet, whose bar has the way out and the way on.
+      back={Platform.OS !== "ios"}
+      dismiss={() => router.back()}
+      items={
+        Platform.OS === "ios"
+          ? [
+              {
+                icon: "check",
+                label: t`Start Chat`,
+                prominent: true,
+                disabled: chosen.length === 0 || create.isPending,
+                onPress: start,
+              },
+            ]
+          : undefined
+      }
+    >
+      {personas.list.length === 0 ? (
+        <LoadingState />
+      ) : (
+        <View className="flex-1">
+          <Form
+            sheet
+            sections={[
+              {
+                key: "who",
+                title: t`Who's in It`,
+                footer: t`Pick more than one for a group chat, where they answer you and each other.`,
+                rows,
+              },
+            ]}
+          />
+        </View>
+      )}
+      {Platform.OS === "ios" ? null : (
+        <View className="px-edge pt-3" style={{ paddingBottom: insets.bottom + 16 }}>
           <Button
             testID="start-chat"
             label={t`Start Chat`}
@@ -71,10 +92,10 @@ export default function NewChat() {
             block
             loading={create.isPending}
             disabled={chosen.length === 0}
-            onPress={() => create.mutate([...chosen])}
+            onPress={start}
           />
         </View>
-      </ScrollView>
+      )}
     </Screen>
   );
 }

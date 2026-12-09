@@ -490,6 +490,9 @@ export class MuxEndpoint {
     if (this.#closed) throw new Error("Subspace tunnel is closed");
     const id = this.#nextId++;
     const { promise, resolve, reject } = Promise.withResolvers<number>();
+    // A send that outlasts the timeout rejects before the caller holds the promise, which the
+    // runtime would report as unhandled; the caller still gets the rejection.
+    promise.catch(() => {});
     const timer = setTimeout(() => {
       this.#pings.delete(id);
       reject(new Error("Subspace ping timeout"));

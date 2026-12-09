@@ -25,7 +25,7 @@ export function LinkBanner() {
         className="mx-edge my-2 flex-row items-center gap-3 rounded-2xl bg-error-container px-4 py-3"
       >
         <Icon name="warning" size={20} color={colors.onErrorContainer} />
-        <Text variant="subhead" className="flex-1 text-on-error-container">
+        <Text variant="subhead" tone="onErrorContainer" className="flex-1">
           {t`Your computer no longer accepts this phone. Tap to pair again.`}
         </Text>
       </Touchable>

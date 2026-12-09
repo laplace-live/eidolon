@@ -8,7 +8,6 @@ import {
   FilledTonalIconButton,
   Host,
   OutlinedButton,
-  RNHostView,
   Row,
   TextButton,
 } from "@expo/ui/jetpack-compose";
@@ -28,7 +27,7 @@ import type {
   IconButtonProps,
   IconButtonVariant,
 } from "./Button.types";
-import { Icon } from "./Icon";
+import { Glyph } from "./Glyph";
 
 export type { ButtonProps, IconButtonProps };
 
@@ -125,9 +124,7 @@ export function Button({
               modifiers={[sizeModifier(s.icon, s.icon)]}
             />
           ) : icon ? (
-            <RNHostView matchContents>
-              <Icon name={icon} size={s.icon} color={content} />
-            </RNHostView>
+            <Glyph name={icon} size={s.icon} color={content} />
           ) : null}
           <ComposeText
             color={content}
@@ -200,9 +197,7 @@ export function IconButton({
           ...(testID ? [testIdModifier(testID)] : []),
         ]}
       >
-        <RNHostView matchContents>
-          <Icon name={icon} size={iconSize} color={content} />
-        </RNHostView>
+        <Glyph name={icon} size={iconSize} color={content} />
       </Component>
     </Host>
   );

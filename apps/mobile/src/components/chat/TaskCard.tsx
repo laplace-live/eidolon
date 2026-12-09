@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 import { STATUS_LABELS } from "@/features/tasks/labels";
 import {
   useAnswering,
@@ -14,8 +14,14 @@ import { Button } from "~/components/ui/Button";
 import { Icon, type IconName } from "~/components/ui/Icon";
 import { Spinner } from "~/components/ui/Spinner";
 import { Text } from "~/components/ui/Text";
+import { Touchable } from "~/components/ui/Touchable";
+import { alpha } from "~/const/colors";
 import { useColors } from "~/hooks/useColors";
+import { confirm } from "~/lib/confirm";
 import { haptics } from "~/lib/haptics";
+
+/** A card lifted a hair off the page, as the system's own cards are. */
+const CARD_SHADOW = "0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05)";
 
 function statusIcon(task: TaskSnapshot): IconName {
   switch (task.status) {
@@ -114,7 +120,10 @@ export function TaskCard({ chat, id }: { chat: string; id: string }) {
   const task = useChatTask(chat, id);
   if (task === undefined) {
     return (
-      <View className="mx-edge my-1.5 flex-row items-center gap-3 rounded-2xl bg-surface-container px-4 py-3">
+      <View
+        className="mx-edge my-2 flex-row items-center gap-3 rounded-[20px] border border-outline-variant bg-surface px-4 py-3.5 dark:bg-surface-container"
+        style={{ borderCurve: "continuous", boxShadow: CARD_SHADOW }}
+      >
         <Spinner size="small" />
         <Text variant="subhead" tone="muted">{t`Task`}</Text>
       </View>
@@ -123,7 +132,8 @@ export function TaskCard({ chat, id }: { chat: string; id: string }) {
   return <Card task={task} />;
 }
 
-export function Card({ task }: { task: TaskSnapshot }) {
+/** `onOpenChat` adds a row that leads to the chat she started it in, where the card is shown elsewhere. */
+export function Card({ task, onOpenChat }: { task: TaskSnapshot; onOpenChat?: () => void }) {
   const { t, i18n } = useLingui();
   const colors = useColors();
   const id = task.id;
@@ -158,53 +168,88 @@ export function Card({ task }: { task: TaskSnapshot }) {
               : t`Always Allow This Folder`;
   const runs = pending?.kind === "command" || pending?.kind === "script" || pending?.kind === "mcp";
   const live = task.status === "running";
+  // What the card's badge says at a glance: done, failed, waiting on the owner, or under way.
   const tone =
     task.status === "failed"
       ? colors.error
       : task.status === "succeeded"
         ? colors.success
-        : colors.onSurfaceVariant;
+        : question
+          ? colors.warning
+          : live
+            ? colors.primary
+            : colors.onSurfaceVariant;
   return (
     <View
       testID={`task-${task.id}`}
-      className="mx-edge my-1.5 gap-2 rounded-2xl bg-surface-container px-4 py-3"
+      className="mx-edge my-2 overflow-hidden rounded-[20px] border border-outline-variant bg-surface dark:bg-surface-container"
+      style={{ borderCurve: "continuous", boxShadow: CARD_SHADOW }}
     >
-      <View className="flex-row items-center gap-2">
-        {live ? <Spinner size="small" /> : <Icon name={statusIcon(task)} size={18} color={tone} />}
-        <Text variant="footnote" tone="muted" className="flex-1 font-medium" testID="task-status">
-          {i18n._(STATUS_LABELS[task.status])}
-          {live && task.step ? ` · ${task.step.tool}` : ""}
+      <View className="gap-2 px-4 pt-3.5 pb-3.5">
+        <View className="flex-row items-center gap-2.5">
+          <View
+            className="size-7 items-center justify-center rounded-full"
+            style={{ backgroundColor: alpha(tone, 0.14) }}
+          >
+            {live ? (
+              <Spinner size="small" />
+            ) : (
+              <Icon name={statusIcon(task)} size={16} color={tone} />
+            )}
+          </View>
+          <Text
+            variant="footnote"
+            tone="none"
+            className="flex-1 font-semibold"
+            style={{ color: tone }}
+            numberOfLines={1}
+            testID="task-status"
+          >
+            {i18n._(STATUS_LABELS[task.status])}
+            {live && task.step ? ` · ${task.step.tool}` : ""}
+          </Text>
+          {can.stop ? (
+            <Button
+              label={t`Stop`}
+              variant="text"
+              size="sm"
+              disabled={answering}
+              onPress={() =>
+                void confirm({
+                  title: t`Stop this task?`,
+                  message: task.brief.goal,
+                  confirmLabel: t`Stop`,
+                  destructive: true,
+                }).then((yes) => {
+                  if (yes) stop.mutate();
+                })
+              }
+            />
+          ) : null}
+        </View>
+        <Text variant="callout" className="font-medium" numberOfLines={ended(task.status) ? 2 : 6}>
+          {task.brief.goal}
         </Text>
-        {can.stop ? (
-          <Button
-            label={t`Stop`}
-            variant="text"
-            size="sm"
-            disabled={answering}
-            onPress={() =>
-              Alert.alert(t`Stop this task?`, task.brief.goal, [
-                { text: t`Cancel`, style: "cancel" },
-                { text: t`Stop`, style: "destructive", onPress: () => stop.mutate() },
-              ])
-            }
-          />
+        {task.outcome?.status === "failed" ? (
+          <Text variant="subhead" tone="error" numberOfLines={4}>
+            {task.outcome.error}
+          </Text>
         ) : null}
       </View>
-      <Text numberOfLines={ended(task.status) ? 2 : 6}>{task.brief.goal}</Text>
-      {task.outcome?.status === "failed" ? (
-        <Text variant="subhead" tone="error" numberOfLines={4}>
-          {task.outcome.error}
-        </Text>
-      ) : null}
       {question ? (
-        <View className="mt-1 gap-2 rounded-xl bg-surface-container-highest p-3">
+        <View className="gap-2.5 border-outline-variant border-t bg-surface-container-low px-4 pt-3.5 pb-4 dark:bg-surface-container-high">
           <Text variant="headline" testID="task-question">
             {question.ask}
           </Text>
           {question.about ? (
-            <Text variant="footnote" className="font-mono" numberOfLines={8}>
-              {question.about}
-            </Text>
+            <View
+              className="self-start rounded-lg bg-surface-container-high px-2.5 py-1.5 dark:bg-surface-container-highest"
+              style={{ borderCurve: "continuous" }}
+            >
+              <Text variant="footnote" className="font-mono" numberOfLines={8}>
+                {question.about}
+              </Text>
+            </View>
           ) : null}
           {question.caution ? (
             <Text variant="footnote" tone="muted">
@@ -216,28 +261,21 @@ export function Card({ task }: { task: TaskSnapshot }) {
               {pending?.kind === "trust" ? (
                 <>
                   <Button
+                    testID="task-always"
+                    label={t`Trust`}
+                    disabled={answering}
+                    onPress={() => answer("always")}
+                  />
+                  <Button
                     testID="task-deny"
                     label={t`Don't Trust`}
                     variant="outlined"
                     disabled={answering}
                     onPress={() => answer("deny")}
                   />
-                  <Button
-                    testID="task-always"
-                    label={t`Trust`}
-                    disabled={answering}
-                    onPress={() => answer("always")}
-                  />
                 </>
               ) : (
                 <>
-                  <Button
-                    testID="task-deny"
-                    label={t`Deny`}
-                    variant="outlined"
-                    disabled={answering}
-                    onPress={() => answer("deny")}
-                  />
                   <Button
                     testID="task-once"
                     label={runs ? t`Run Once` : t`Allow Once`}
@@ -254,6 +292,13 @@ export function Card({ task }: { task: TaskSnapshot }) {
                       onPress={() => answer("always")}
                     />
                   ) : null}
+                  <Button
+                    testID="task-deny"
+                    label={t`Deny`}
+                    variant="outlined"
+                    disabled={answering}
+                    onPress={() => answer("deny")}
+                  />
                 </>
               )}
             </View>
@@ -273,6 +318,17 @@ export function Card({ task }: { task: TaskSnapshot }) {
             </View>
           ) : null}
         </View>
+      ) : null}
+      {onOpenChat ? (
+        <Touchable
+          testID="task-open-chat"
+          accessibilityRole="button"
+          onPress={onOpenChat}
+          className="flex-row items-center justify-between border-outline-variant border-t px-4 py-3"
+        >
+          <Text variant="subhead" tone="primary" className="font-medium">{t`Open Chat`}</Text>
+          <Icon name="chevronRight" size={13} color={colors.outline} />
+        </Touchable>
       ) : null}
     </View>
   );

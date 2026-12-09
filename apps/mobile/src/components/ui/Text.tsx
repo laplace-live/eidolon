@@ -28,20 +28,29 @@ export type TextVariant = keyof typeof IOS;
 
 const SCALE = Platform.OS === "ios" ? IOS : ANDROID;
 
-export interface TextProps extends NativeTextProps {
-  /** Defaults to `body`. */
-  variant?: TextVariant;
-  /** `muted` is the secondary text color. */
-  tone?: "default" | "muted" | "primary" | "error";
-  className?: string;
-}
-
 const TONE = {
   default: "text-on-surface",
   muted: "text-on-surface-variant",
   primary: "text-primary",
   error: "text-error",
+  onPrimary: "text-on-primary",
+  onBubble: "text-on-bubble",
+  onPrimaryContainer: "text-on-primary-container",
+  onErrorContainer: "text-on-error-container",
+  none: "",
 } as const;
+
+export interface TextProps extends NativeTextProps {
+  /** Defaults to `body`. */
+  variant?: TextVariant;
+  /**
+   * The text's color. `muted` is the secondary text color; `none` sets no color, for a caller
+   * whose `className` or `style` brings one: two color classes on one element don't override
+   * each other by their order, so a tone left on would win or lose by accident.
+   */
+  tone?: keyof typeof TONE;
+  className?: string;
+}
 
 export function Text({ variant = "body", tone = "default", className = "", ...rest }: TextProps) {
   return <NativeText {...rest} className={`${SCALE[variant]} ${TONE[tone]} ${className}`} />;

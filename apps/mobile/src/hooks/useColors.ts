@@ -1,5 +1,7 @@
 import { useUniwind } from "uniwind";
-import { type ColorScheme, type Palette, palette } from "~/const/colors";
+import type { ColorScheme, Palette } from "~/const/colors";
+import { useStore } from "~/lib/store";
+import { themeStore } from "~/lib/theme";
 
 /** The scheme Uniwind renders with, after the owner's theme preference. */
 export function useColorScheme(): ColorScheme {
@@ -8,5 +10,6 @@ export function useColorScheme(): ColorScheme {
 
 /** The active palette, for native props that take no className (tints, icons, Compose colors). */
 export function useColors(): Palette {
-  return palette[useColorScheme()];
+  const scheme = useColorScheme();
+  return useStore(themeStore, (theme) => theme.palettes[scheme]);
 }

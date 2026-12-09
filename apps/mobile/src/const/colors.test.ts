@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { palette } from "./colors";
+import { palette, withWallpaper } from "./colors";
 
 const css = readFileSync(new URL("../global.css", import.meta.url), "utf8");
 
@@ -19,4 +19,21 @@ function block(scheme: "light" | "dark"): Record<string, string> {
 test("global.css and the palette name the same colors", () => {
   expect(block("light")).toEqual(palette.light);
   expect(block("dark")).toEqual(palette.dark);
+});
+
+test("the wallpaper replaces Material's roles and leaves the app's own", () => {
+  const painted = withWallpaper(palette.dark, {
+    primary: "#B0C6FFFF",
+    onPrimary: "#002D6EFF",
+    surface: "#111318FF",
+    tertiary: "#DDBCE0FF",
+  });
+  expect(painted).toEqual({
+    ...palette.dark,
+    primary: "#b0c6ff",
+    onPrimary: "#002d6e",
+    surface: "#111318",
+    bubble: "#b0c6ff",
+    onBubble: "#002d6e",
+  });
 });

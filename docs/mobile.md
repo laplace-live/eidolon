@@ -22,7 +22,7 @@ apps/mobile/
   src/lib/webcrypto/    the part of SubtleCrypto Subspace calls, for Hermes
   src/web/              phone ports of the web modules Metro swaps out
   stage/                her avatar's page for the call screen's WebView
-  modules/              local Expo modules: eidolon-udp, eidolon-call-audio
+  modules/              local Expo modules: eidolon-udp, eidolon-call-audio, eidolon-ui
   targets/              the iOS notification service extension
 ```
 
@@ -78,10 +78,51 @@ natively, on every frame. `src/polyfills.ts` installs it as `globalThis.crypto.s
 
 ## Screens
 
-The UI kit (`src/components/ui/`) has an `.ios.tsx` and an `.android.tsx` of each piece: UIKit's
-navigation and tab bars on iOS, Jetpack Compose Material 3 through `@expo/ui` on Android. Strings are
-Lingui macros with `en` and `zh-Hans` catalogs, extracted together with the two web label files the
-app renders.
+The UI kit (`src/components/ui/`) has an `.ios.tsx` and an `.android.tsx` of each piece, and each
+is the platform's own control, not a drawing of one. A screen says what it needs as data and the
+kit hands that to the system:
+
+- **Bars (`Header.types.ts`).** A title or a title view, `items` (each a button, or a menu of
+  actions), `search`, and `dismiss` for a sheet. iOS makes them the native stack's bar items,
+  pull-down menus and search field (`Stack.Toolbar`, `Stack.SearchBar`), which iOS 26 draws on
+  Liquid Glass and groups itself; Android makes them Compose's top app bar, icon buttons and a
+  dropdown menu under its item, and `search` turns the bar into a field.
+- **Forms (`Form.types.ts`).** Settings pages are sections of rows: `link`, `switch`, `value`,
+  `text`, `check`, `picker`. iOS draws SwiftUI's `Form` with its toggles, menus and text fields;
+  Android draws Material 3 list items in one Compose tree that scrolls itself, and a picker row
+  opens a dialog of its choices. A form that is the whole page takes
+  `title` and brings its own large title on iOS: UIKit's bar can't follow a list that scrolls
+  inside SwiftUI.
+- **Buttons, switches, spinners** are SwiftUI's and Compose's through `@expo/ui`. A large filled
+  button is `glassProminent` where Liquid Glass exists.
+- **Glass (`Glass.ios.tsx`)** is `expo-glass-effect`'s `GlassView`. The chat's composer and the
+  call's buttons float on it over the content; Android gives the same pieces a tonal surface.
+- **Tabs** are the system's (`NativeTabs`), with a badge for chats with something unread and for
+  tasks that wait on the owner. iOS 26 folds the bar away while a list scrolls down.
+- **Sheets and previews.** New Chat is a form sheet on iOS with a close button and a filled
+  confirm item in its bar. Its `Screen` and `Form` take `sheet`: the page paints nothing and the
+  form drops its own ground, so the sheet is the system's glass over the chat list. A long press
+  on a chat row shows the chat as a preview with a menu.
+  Android starts a chat from an extended floating button (`Fab`) that shortens to its icon once
+  the list moves, and a long press opens a menu at the finger.
+- **Questions (`src/lib/confirm`).** `confirm()` and `inform()` resolve once answered: the
+  system's alert on iOS, a Compose `AlertDialog` on Android, drawn by the `<DialogHost />` the
+  root layout mounts.
+
+Colors are roles in `src/const/colors.ts`, mirrored as Tailwind tokens in `src/global.css`.
+`bubble` and `onBubble` are the saturated fill that white text stands on: the owner's message,
+the send button, and on iOS every filled control (a switch, a filled button, a confirm item). The
+dark theme's `primary` is a pale tint for text and icons and carries no white text. `Text` names
+its color with `tone`; a text with a color class of its own takes `tone="none"`.
+
+On Android 12 and later, Settings → Wallpaper Colors swaps the brand palette for Material You's
+(`src/lib/theme.ts`): `withWallpaper` maps the system's roles onto ours, `themeStore` holds both
+schemes' palettes for `useColors()`, which Compose and native props read, and
+`Uniwind.updateCSSVariables` repaints the classes. It is applied again each time the app comes
+forward, since a new wallpaper restarts the Activity and not the JavaScript.
+
+Strings are Lingui macros with `en` and `zh-Hans` catalogs, extracted together with the two web
+label files the app renders.
 
 A chat is read only while the owner looks at it: `useMarkRead` gets `ready` when the app is in front
 and the chat is the screen in focus. A backgrounded app keeps running for a while, and a reply
@@ -197,3 +238,30 @@ the config plugins and `modules/`, and Xcode or Gradle builds from there.
   inside them.
 - **Metro needs a restart after `package.json`'s `main` or `metro.config.js` changes**, and when it
   reports `EMFILE`.
+- **Two color classes on one element resolve by the stylesheet's order, not the class list's.**
+  A `Text` with `className="text-white"` and the default tone drew the owner's message in dark
+  ink on blue. Name the color with `tone`, or pass `tone="none"` beside a color class.
+- **`withUniwind(GlassView)` draws no glass.** `Glass.ios.tsx` renders the raw `GlassView` with
+  `style`, and puts `className` on a view inside it.
+- **iOS 26 blurs the edge of a scroll view under a bar, and an inverted list has its edges the
+  other way up**: the chat log's newest lines blurred above the keyboard. The screen option
+  `scrollEdgeEffects` never reaches a list that isn't the screen's first child, so
+  `modules/eidolon-ui`'s `hideScrollEdgeEffects` turns the effect off on the list's own
+  `UIScrollView`.
+- **UIKit shrinks a large title only for a scroll view down the screen's first-child chain.**
+  `Screen.tsx` renders the content before the bar (bar items mount views of their own) and leaves
+  its wrapper unpainted on iOS, so React Native flattens it away; the page color comes from the
+  screen's `contentStyle`.
+- **Compose draws no slot that is added after its bar mounts.** `Header.android.tsx` always
+  renders the navigation icon's slot, empty when there is no way back.
+- **An Android icon inside a Compose button is text in the icon font** (`Glyph.android.tsx`), so
+  its symbol's name is in the view hierarchy: with a menu open, a Maestro `tapOn: "Settings"` can
+  match the menu's gear.
+- **An image view keeps what it drew under a file's address.** Her picture
+  (`GET /api/local/personas/:id/avatar`, asked for only when the persona has one; without one she
+  gets a letter on a color of her own) used to be saved under her id, and a picture changed on the
+  computer never showed: SDWebImage and Glide both served the old one, and Glide ignores
+  expo-image's `cacheKey` for a file. `versionedFile` (`src/lib/files.ts`) names the copy by its
+  content's hash.
+- **A page shown in a link's preview has no navigator.** `Header.ios.tsx` renders nothing there,
+  and the chat screen leaves out its composer and marks nothing read.

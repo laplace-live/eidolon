@@ -15,6 +15,10 @@
       --color-on-primary: #ffffff;
       --color-primary-container: #dbe5ff;
       --color-on-primary-container: #0b2a8f;
+      /* The owner's own lines: the brand's blue under white in both themes, where Material's dark
+         primary would turn pale under dark ink. */
+      --color-bubble: #1447e6;
+      --color-on-bubble: #ffffff;
       --color-secondary-container: #e4e7f5;
       --color-on-secondary-container: #1f2740;
       --color-error: #ba1a1a;
@@ -41,6 +45,8 @@
       --color-on-primary: #061a5c;
       --color-primary-container: #1b3bb3;
       --color-on-primary-container: #dbe5ff;
+      --color-bubble: #2f5cf2;
+      --color-on-bubble: #ffffff;
       --color-secondary-container: #2a3050;
       --color-on-secondary-container: #dfe3f7;
       --color-error: #ffb4ab;
