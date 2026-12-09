@@ -31,14 +31,37 @@ apps/mobile/
 ```bash
 pnpm install                      # the root workspace: the stage page builds from the SDK there
 cd apps/mobile && pnpm install    # the app's own
-pnpm ios                          # or `pnpm android`: builds the stage, prebuilds, builds, runs
+pnpm ios                          # or `pnpm android`: builds the stage, then builds and runs
 pnpm start                        # Metro alone, for a build already installed
 pnpm typecheck && pnpm test       # the app and the stage page; the pure modules' tests
 pnpm i18n                         # extract strings into src/locales/*.po
 ```
 
-Pair by scanning the code in Settings → Subspace on the computer, or by opening its
-`eidolon://pair?code=…` link on the phone.
+Pair with the code in the computer's Settings → Subspace → Share This Computer: a QR code, and the
+`eidolon://pair?code=…` link it holds.
+
+- **Testing against a checkout:** quit the desktop app first. On the same data home `pnpm app`
+  prints the running app's link and exits, and the phone keeps talking to the desktop app's server.
+- **A simulator has no camera:** copy the link, then Enter Pairing Link → Paste, or open it with
+  `xcrun simctl openurl booted '<link>'` or
+  `adb shell "am start -a android.intent.action.VIEW -d '<link>'"`.
+- **`ios/` and `android/` take `app.config.ts` only at prebuild**, and `pnpm ios` and
+  `pnpm android` prebuild only a folder that is missing: after a change there, or a new
+  `google-services.json`, run `pnpm prebuild --platform <ios|android>`, which recreates it.
+- **An iPhone build signs itself on its first run:** in a project with no team, `pnpm ios --device`
+  picks one of the Mac's Apple Development certificates, writes its team into both targets (the app
+  and `EidolonPush`) and lets Xcode make their profiles and register the phone. A team set at
+  prebuild (`APPLE_TEAM_ID`) skips that step, and a profile Xcode hasn't made yet then fails the
+  build.
+- **A debug build loads its JavaScript from Metro:** an iPhone over the Wi-Fi it shares with the
+  Mac, once the app may use the local network; an Android phone through the `adb reverse` that
+  `pnpm android` sets on its cable. A build used away from the Mac carries its own:
+  `pnpm ios --device --configuration Release`, or `pnpm android --device --variant release`, which
+  signs with the debug key.
+- **A notice waits 8 s and is dropped once its chat is read** ([subspace.md](subspace.md#push-notifications)):
+  test with the app in the background and the chat closed on the computer. On Android test a
+  release build: the app's JavaScript opens the notice, and a debug build that a push starts has
+  none without Metro.
 
 ## A project of its own
 
