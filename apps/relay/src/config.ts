@@ -1,4 +1,17 @@
-import { envInt, envOptional, envStr, withoutTrailingSlashes } from "@eidolon/config";
+import { createPrivateKey } from "node:crypto";
+import {
+  envInt,
+  envOptional,
+  envStr,
+  isPlainObject,
+  withoutTrailingSlashes,
+} from "@eidolon/config";
+import {
+  type ApnsConfig,
+  DEFAULT_APNS_TOPIC,
+  type FcmServiceAccount,
+  GOOGLE_TOKEN_URI,
+} from "./push.ts";
 
 export interface RelayConfig {
   readonly host: string;
@@ -8,6 +21,8 @@ export interface RelayConfig {
   readonly authIssuer: string;
   readonly authAudience: string;
   readonly jwksUrl: string;
+  /** Null for a platform the relay holds no credentials for: its pushes answer `unconfigured`. */
+  readonly push: { readonly apns: ApnsConfig | null; readonly fcm: FcmServiceAccount | null };
 }
 
 export const DEFAULT_RELAY_AUTH_ISSUER = "https://id.laplace.live";
@@ -74,6 +89,77 @@ function readNormalizedToken(name: string, raw: string): string {
   return readCleanEnvValue(name, raw, "must not be empty or contain whitespace or backslashes");
 }
 
+function isPrivateKey(pem: string, type: "ec" | "rsa"): boolean {
+  try {
+    return createPrivateKey(pem).asymmetricKeyType === type;
+  } catch {
+    return false;
+  }
+}
+
+function readApnsConfig(): ApnsConfig | null {
+  const names = [
+    "EIDOLON_RELAY_APNS_KEY",
+    "EIDOLON_RELAY_APNS_KEY_ID",
+    "EIDOLON_RELAY_APNS_TEAM_ID",
+  ] as const;
+  const [key, keyId, teamId] = names.map((name) => envOptional(name));
+  if (key === undefined && keyId === undefined && teamId === undefined) return null;
+  if (key === undefined || keyId === undefined || teamId === undefined) {
+    throw new Error(`${names.join(", ")} are set together or not at all`);
+  }
+  // An env file holds one line a value, so the PEM's line breaks may come as \n.
+  const keyPem = key.replaceAll("\\n", "\n");
+  if (!isPrivateKey(keyPem, "ec")) {
+    throw new Error("EIDOLON_RELAY_APNS_KEY must be the PEM of an APNs .p8 key");
+  }
+  return {
+    keyPem,
+    keyId: readNormalizedToken("EIDOLON_RELAY_APNS_KEY_ID", keyId),
+    teamId: readNormalizedToken("EIDOLON_RELAY_APNS_TEAM_ID", teamId),
+    topic: readNormalizedToken(
+      "EIDOLON_RELAY_APNS_TOPIC",
+      envStr("EIDOLON_RELAY_APNS_TOPIC", DEFAULT_APNS_TOPIC),
+    ),
+  };
+}
+
+function readFcmServiceAccount(): FcmServiceAccount | null {
+  const name = "EIDOLON_RELAY_FCM_SERVICE_ACCOUNT";
+  const raw = envOptional(name);
+  if (raw === undefined) return null;
+  let account: unknown;
+  try {
+    account = JSON.parse(raw);
+  } catch {
+    account = null;
+  }
+  const { project_id, client_email, private_key, token_uri } = isPlainObject(account)
+    ? account
+    : {};
+  if (
+    typeof project_id !== "string" ||
+    typeof client_email !== "string" ||
+    typeof private_key !== "string" ||
+    !isPrivateKey(private_key, "rsa")
+  ) {
+    throw new Error(`${name} must be a Firebase service account's JSON key`);
+  }
+  return {
+    projectId: project_id,
+    clientEmail: client_email,
+    privateKey: private_key,
+    tokenUri:
+      typeof token_uri === "string"
+        ? readNormalizedUrl(`${name} token_uri`, token_uri, {
+            stripTrailingSlashes: false,
+            // The assertion's `aud` is this URI as the key file spells it.
+            preserveRawValue: true,
+          })
+        : GOOGLE_TOKEN_URI,
+  };
+}
+
 export function loadRelayConfig(): RelayConfig {
   const host = envStr("EIDOLON_RELAY_HOST", "0.0.0.0").trim() || "0.0.0.0";
   const port = envInt("EIDOLON_RELAY_PORT", 8788);
@@ -109,5 +195,6 @@ export function loadRelayConfig(): RelayConfig {
     authIssuer,
     authAudience,
     jwksUrl,
+    push: { apns: readApnsConfig(), fcm: readFcmServiceAccount() },
   };
 }

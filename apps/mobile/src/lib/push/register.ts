@@ -1,0 +1,175 @@
+// Tells each paired computer where and how to notify this phone: the push service's token for this
+// app, and a key only the two of them hold, which the computer seals every notice with. A computer
+// learns it the next time it is the one in use and reachable.
+import * as Application from "expo-application";
+import * as Notifications from "expo-notifications";
+import { AppState, Platform } from "react-native";
+import { ApiError, call } from "@/lib/api";
+import { base64Of } from "~/lib/base64";
+import { i18n } from "~/lib/i18n";
+import { prefsStore, setPrefs } from "~/lib/prefs";
+import { readKeys, writeKeys } from "~/lib/push/keys";
+import { ensureChannel } from "~/lib/push/task";
+import { createStore, memoryStorage } from "~/lib/store";
+import { activeHostId, linkStore } from "~/lib/subspace/hosts";
+
+/**
+ * Why notifications asked for aren't coming: the system's permission is off, the push service
+ * gave no token, the computer's Eidolon predates them, or it has no Relay account to send through.
+ */
+export type PushProblem = "permission" | "token" | "host" | "relay";
+
+export const pushStore = createStore<{ problem: PushProblem | null }>(
+  "push",
+  { problem: null },
+  memoryStorage,
+);
+
+/** The computers that hold a registration of this phone's, so turning notifications off can take it back. */
+const registeredStore = createStore<{ hosts: Record<string, true> }>("push-registered", {
+  hosts: {},
+});
+
+/** What each computer was last told, this run of the app. */
+const told = new Map<string, string>();
+/** The push service's token as last read. */
+let lastToken: string | null = null;
+/** A token that never comes is a build without push, or a phone with no route to its push service. */
+const TOKEN_WAIT_MS = 10_000;
+
+const problem = (next: PushProblem | null) => pushStore.set({ problem: next });
+
+async function deviceToken(): Promise<string | null> {
+  try {
+    const token = await Promise.race([
+      Notifications.getDevicePushTokenAsync(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), TOKEN_WAIT_MS)),
+    ]);
+    lastToken = typeof token?.data === "string" && token.data !== "" ? token.data : null;
+    return lastToken;
+  } catch {
+    return null;
+  }
+}
+
+/** APNs has two services, and a token from one is unknown to the other. */
+async function apnsEnvironment(): Promise<"sandbox" | "production"> {
+  const environment = await Application.getIosPushNotificationServiceEnvironmentAsync().catch(
+    () => null,
+  );
+  return environment === "production" ? "production" : "sandbox";
+}
+
+function setRegistered(host: string, registered: boolean): void {
+  registeredStore.set(({ hosts }) => {
+    const { [host]: _, ...rest } = hosts;
+    return { hosts: registered ? { ...rest, [host]: true } : rest };
+  });
+}
+
+async function unregister(host: string): Promise<void> {
+  if (registeredStore.get().hosts[host]) {
+    await call("DELETE /api/local/push");
+    setRegistered(host, false);
+  }
+  told.delete(host);
+  const { [host]: _, ...keys } = await readKeys();
+  await writeKeys(keys);
+}
+
+async function run(): Promise<void> {
+  await registeredStore.hydrate();
+  const host = activeHostId();
+  if (host === null || linkStore.get().status !== "connected") return;
+  const prefs = prefsStore.get();
+  if (!prefs.notifications) {
+    problem(null);
+    await unregister(host);
+    return;
+  }
+  if (!(await Notifications.getPermissionsAsync()).granted) return problem("permission");
+  const token = await deviceToken();
+  if (token === null) return problem("token");
+  const keys = await readKeys();
+  const keyB64 = keys[host] ?? base64Of(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  if (keys[host] === undefined) await writeKeys({ ...keys, [host]: keyB64 });
+  const body = {
+    platform: Platform.OS === "ios" ? ("ios" as const) : ("android" as const),
+    token,
+    ...(Platform.OS === "ios" ? { environment: await apnsEnvironment() } : {}),
+    keyB64,
+    locale: i18n.locale,
+    previews: prefs.notificationPreviews,
+  };
+  const print = JSON.stringify(body);
+  if (told.get(host) === print) return;
+  try {
+    const answer = await call("PUT /api/local/push", { body });
+    told.set(host, print);
+    setRegistered(host, true);
+    problem(answer.relay ? null : "relay");
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) problem("host");
+    else throw error;
+  }
+}
+
+let queue: Promise<void> = Promise.resolve();
+
+/** Brings the computer in use in line with what the owner chose; one run at a time. */
+export function syncPush(): Promise<void> {
+  queue = queue.then(run).catch((error: unknown) => {
+    if (__DEV__) console.log(`[push] ${String(error)}`);
+  });
+  return queue;
+}
+
+/** Turns notifications on: asks the system for its permission, which it asks once. */
+export async function enablePush(): Promise<void> {
+  await ensureChannel();
+  const permission = await Notifications.requestPermissionsAsync({
+    ios: { allowAlert: true, allowSound: true, allowBadge: false },
+  });
+  setPrefs({ notifications: true });
+  if (!permission.granted) problem("permission");
+}
+
+/** Takes this phone's registration back from a computer about to be forgotten, where it can be reached. */
+export async function forgetPush(host: string): Promise<void> {
+  await queue;
+  try {
+    if (activeHostId() === host && linkStore.get().status === "connected") await unregister(host);
+  } catch {
+    // Unreachable: the computer drops it once the push service says the key is gone.
+  }
+  setRegistered(host, false);
+  told.delete(host);
+  const { [host]: _, ...keys } = await readKeys();
+  await writeKeys(keys);
+}
+
+/** Runs `syncPush` whenever what it reads may have changed. */
+export function watchPush(): () => void {
+  let status = linkStore.get().status;
+  const link = linkStore.subscribe(() => {
+    const next = linkStore.get().status;
+    if (next === "connected" && status !== "connected") void syncPush();
+    status = next;
+  });
+  const prefs = prefsStore.subscribe(() => void syncPush());
+  // Asking for the token announces it to this listener too: only a new one is news.
+  const token = Notifications.addPushTokenListener((next) => {
+    if (next.data !== lastToken) void syncPush();
+  });
+  // Back from Settings, where the permission may have changed.
+  const app = AppState.addEventListener("change", (state) => {
+    if (state === "active") void syncPush();
+  });
+  void syncPush();
+  return () => {
+    link();
+    prefs();
+    token.remove();
+    app.remove();
+  };
+}

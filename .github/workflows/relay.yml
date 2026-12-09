@@ -12,6 +12,7 @@ on:
     # Rebuild :edge only when the relay or the manifests/packages it loads
     # change, so bot/persona/web/desktop commits never restart the live relay,
     # while relay commits stay ignored by docker.yml and never restart the bot.
+    # apps/mobile is no workspace member, so its manifest is in no install here.
     paths:
       - "apps/relay/**"
       - "!apps/relay/test/**"
@@ -23,6 +24,7 @@ on:
       - "pnpm-workspace.yaml"
       - "pnpm-lock.yaml"
       - "apps/*/package.json"
+      - "!apps/mobile/**"
       - "packages/*/package.json"
       - "docker-bake.hcl"
       - ".github/workflows/relay.yml"
@@ -40,6 +42,7 @@ on:
       - "pnpm-workspace.yaml"
       - "pnpm-lock.yaml"
       - "apps/*/package.json"
+      - "!apps/mobile/**"
       - "packages/*/package.json"
       - "docker-bake.hcl"
       - ".github/workflows/relay.yml"

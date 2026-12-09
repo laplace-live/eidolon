@@ -226,6 +226,7 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set([
   "participants",
   "personas",
   "prompt",
+  "push",
   "read",
   "references",
   "restart",

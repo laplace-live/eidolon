@@ -44,6 +44,23 @@ const GrantsFileSchema = z.object({
   revokedRelayGrantIds: z.array(z.string().min(1)).optional(),
 });
 
+const PushRegistrationSchema = z.object({
+  grantId: z.string().min(1),
+  platform: z.enum(["ios", "android"]),
+  /** APNs's device token in hex, or FCM's registration token. */
+  token: z.string().min(1).max(4096),
+  /** APNs's, on iOS alone. */
+  environment: z.enum(["sandbox", "production"]).optional(),
+  /** The device's own 32-byte AES-256-GCM key, which its pushes are sealed with. */
+  keyB64: z.string().min(1),
+  locale: z.enum(["en", "zh-Hans"]),
+  /** False keeps her words and a task's goal out of a notice. */
+  previews: z.boolean(),
+  updatedAt: z.number().int().positive(),
+});
+
+const PushFileSchema = z.object({ registrations: z.array(PushRegistrationSchema) });
+
 const SavedServerSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1).max(120),
@@ -89,6 +106,7 @@ const RelayAuthRecordSchema = z.object({
 
 export type SubspaceHostIdentity = z.infer<typeof HostIdentitySchema>;
 export type SubspaceGrantRecord = z.infer<typeof GrantRecordSchema>;
+export type SubspacePushRegistration = z.infer<typeof PushRegistrationSchema>;
 export type SubspaceSavedServer = z.infer<typeof SavedServerSchema>;
 export type SubspaceServersFile = z.infer<typeof ServersFileSchema>;
 export type SubspaceRelayAuthRecord = z.infer<typeof RelayAuthRecordSchema>;
@@ -138,6 +156,7 @@ export class SubspaceStore {
   readonly #grantsPath: string;
   readonly #serversPath: string;
   readonly #relayAuthPath: string;
+  readonly #pushPath: string;
   #serversCache: SubspaceServersFile | null = null;
   #identityTask: Promise<SubspaceHostIdentity> | null = null;
 
@@ -147,6 +166,7 @@ export class SubspaceStore {
     this.#grantsPath = join(this.dir, "grants.json");
     this.#serversPath = join(this.dir, "servers.json");
     this.#relayAuthPath = join(this.dir, "relay-auth.json");
+    this.#pushPath = join(this.dir, "push.json");
   }
 
   loadOrCreateIdentity(): Promise<SubspaceHostIdentity> {
@@ -235,6 +255,39 @@ export class SubspaceStore {
         ? [...revokedRelayGrantIds, id]
         : revokedRelayGrantIds;
     this.#writeGrantsFile(nextGrants, nextRevoked);
+    this.removePushRegistration(id);
+    return true;
+  }
+
+  /** Each paired phone's push registration, one a grant. */
+  readPushRegistrations(): SubspacePushRegistration[] {
+    try {
+      return readJsonFile(this.#pushPath, PushFileSchema)?.registrations ?? [];
+    } catch {
+      // Read as none: removeGrant cleans up here, and a revoke must not fail over this file. A
+      // phone registers again at its next launch.
+      return [];
+    }
+  }
+
+  /** Replaces the grant's registration; false, storing nothing, for a grant that isn't paired. */
+  savePushRegistration(registration: SubspacePushRegistration): boolean {
+    if (!this.readGrants().some((g) => g.id === registration.grantId)) return false;
+    const others = this.readPushRegistrations().filter((r) => r.grantId !== registration.grantId);
+    writeSecretJson(this.#pushPath, {
+      registrations: [...others, PushRegistrationSchema.parse(registration)],
+    });
+    return true;
+  }
+
+  /** Drops the grant's registration: any, or only the one still holding `token`. */
+  removePushRegistration(grantId: string, token?: string): boolean {
+    const current = this.readPushRegistrations();
+    const kept = current.filter(
+      (r) => r.grantId !== grantId || (token !== undefined && r.token !== token),
+    );
+    if (kept.length === current.length) return false;
+    writeSecretJson(this.#pushPath, { registrations: kept });
     return true;
   }
 

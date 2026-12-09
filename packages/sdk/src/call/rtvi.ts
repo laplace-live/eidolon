@@ -9,6 +9,7 @@ import type {
   EidolonBotReadyData,
   EidolonErrorMessage,
   EidolonServerMessage,
+  MouthServerMessage,
 } from "./types.ts";
 
 // Only root-relative `/api/selfie/<id>` paths are accepted, so an arbitrary URL in a server
@@ -37,6 +38,27 @@ export function speakerOf(data: unknown): CallSpeaker | null {
   return { persona: source.persona, name };
 }
 
+/** A second of audio: the server sends 3 levels a message. */
+const MAX_MOUTH_LEVELS = 50;
+
+function isMouthLevel(level: unknown): level is number {
+  return typeof level === "number" && Number.isInteger(level) && level >= -100 && level <= 0;
+}
+
+/** A `{ type: "mouth" }` server message whose levels are all whole dBFS; null for anything else. */
+function mouthOf(data: unknown): MouthServerMessage | null {
+  if (!isJsonObject(data) || data.type !== "mouth") return null;
+  const { levels, persona } = data;
+  if (!Array.isArray(levels) || levels.length === 0 || levels.length > MAX_MOUTH_LEVELS)
+    return null;
+  if (!levels.every(isMouthLevel)) return null;
+  return {
+    type: "mouth",
+    levels,
+    ...(typeof persona === "string" && persona !== "" ? { persona } : {}),
+  };
+}
+
 export function parseServerMessage(raw: unknown): EidolonServerMessage {
   if (isJsonObject(raw)) {
     if (raw.type === "selfie") {
@@ -46,6 +68,8 @@ export function parseServerMessage(raw: unknown): EidolonServerMessage {
     if (line !== null) return { type: "chat-line", event: line };
     const speaker = speakerOf(raw);
     if (speaker !== null) return { type: "speaker", speaker };
+    const mouth = mouthOf(raw);
+    if (mouth !== null) return mouth;
   }
   return { type: "unknown", raw };
 }

@@ -112,8 +112,15 @@ Chromium's WebRTC APM does not clip quiet syllables) and closes three upstream g
 
 - `"serverMessage"` delivers a discriminated `EidolonServerMessage` (`"selfie"` with validated
   root-relative `/api/selfie/...` paths, which a page on another origin resolves against the bot's
-  base URL, `"chat-line"` with a validated `WireEvent`, `"speaker"` on local group calls, or
-  `"unknown"`).
+  base URL, `"chat-line"` with a validated `WireEvent`, `"speaker"` on local group calls,
+  `"mouth"` on a call that asked for her audio's levels, or `"unknown"`).
+- `requestData.mouthLevels: true` asks the server for her audio's loudness, for an avatar that
+  can't read the bot's audio track (a WebView beside native WebRTC). Each `"mouth"` message then
+  carries `levels`, whole dBFS per 20 ms of her audio in the order sent, three a message and -100
+  for silence, and on a group call the `persona` speaking. They come only while she is audible,
+  and each stretch ends on 200 ms of -100; they are `mouthCurve`'s frames at `dt: 0.02`
+  ([Mouth and framing](#mouth-and-framing)). `EidolonClient` delivers them and does nothing else
+  with them.
 - `"botReady"` delivers `EidolonBotReadyData` (`about.library === "laplace-eidolon"`, parsed
   `capabilities`).
 - `"micEnabledUpdated"` fires whenever `enableMic` turns the mic on or off (pipecat has no such

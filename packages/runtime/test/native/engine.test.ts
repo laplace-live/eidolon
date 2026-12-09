@@ -153,6 +153,36 @@ describe("runNativeSafely", () => {
     expect(logs.records.some((r) => r.message.includes("我的秘密"))).toBe(false);
   }, 15_000);
 
+  test("an offer that asks for her audio's levels gets them as mouth server messages, and no other does", async () => {
+    const asked = setup();
+    const running = runNativeSafely(
+      asked.transport,
+      { ...admission(null), requestData: { audioQuality: "medium", mouthLevels: true } },
+      asked.deps,
+    );
+    await until(() => asked.transport.connected, 10_000);
+    expect(asked.transport.mouth?.([-20, -17, -100])).toEqual({
+      label: "rtvi-ai",
+      type: "server-message",
+      data: { type: "mouth", levels: [-20, -17, -100] },
+    });
+    asked.transport.leave();
+    await running;
+
+    for (const mouthLevels of [undefined, false, "true", 1]) {
+      const s = setup();
+      const plain = runNativeSafely(
+        s.transport,
+        { ...admission(null), requestData: { audioQuality: "medium", mouthLevels } },
+        s.deps,
+      );
+      await until(() => s.transport.connected, 10_000);
+      expect(s.transport.mouth).toBeNull();
+      s.transport.leave();
+      await plain;
+    }
+  }, 15_000);
+
   test("a call that can't start logs `Bot session failed:` and disconnects, never rejecting", async () => {
     const s = setup({
       openSpeech: () => {

@@ -172,6 +172,13 @@ export class ChatReadStore {
     return seqs.filter((seq) => seq > current).length;
   }
 
+  /** Whether event `seq` of chat `id` lies past its read watermark; false for a chat it doesn't track. */
+  async isUnread(id: string, seq: number): Promise<boolean> {
+    await this.#queue;
+    const seen = (await this.#ensureLoaded())?.get(id);
+    return seen !== undefined && seq > seen;
+  }
+
   /** Waits for any queued write to finish. */
   async flush(): Promise<void> {
     await this.#queue;

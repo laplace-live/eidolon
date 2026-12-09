@@ -29,6 +29,8 @@ export {
   SubspaceHost,
   type SubspaceHostDeps,
   type SubspaceHostEvent,
+  type SubspacePeer,
+  type SubspacePushOutcome,
 } from "./host.ts";
 export {
   type SubspaceDeviceFlowSnapshot,
@@ -60,6 +62,7 @@ export {
 export {
   type SubspaceGrantRecord,
   type SubspaceHostIdentity,
+  type SubspacePushRegistration,
   type SubspaceRelayAuthRecord,
   type SubspaceSavedServer,
   type SubspaceServersFile,

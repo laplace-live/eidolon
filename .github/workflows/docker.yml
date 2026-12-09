@@ -33,12 +33,15 @@ on:
       # .env.example, and leaves apps/bot/src/local out. packages/ingest, packages/assistant and
       # packages/sdk hold only while nothing the bot image loads imports @eidolon/ingest,
       # @eidolon/assistant or @laplace.live/eidolon-sdk, which Biome rules enforce, and apps/desktop
-      # while production's import graph reaches none of it (boundaries.test.ts).
+      # while production's import graph reaches none of it (boundaries.test.ts). apps/mobile is no
+      # workspace member: not even its manifest is copied, and its dependencies are in its own
+      # lockfile.
       - "apps/cli/**"
       - "apps/web/**"
       - "apps/eidolon/**"
       - "apps/desktop/**"
       - "apps/relay/**"
+      - "apps/mobile/**"
       - "apps/bot/src/local/**"
       - "packages/ingest/**"
       - "packages/assistant/**"
@@ -49,6 +52,7 @@ on:
       - ".github/workflows/desktop-build.yml"
       - ".github/workflows/desktop-update-test.yml"
       - ".github/workflows/relay.yml"
+      - ".github/workflows/mobile.yml"
       - ".env.example"
   pull_request:
     branches:
@@ -74,6 +78,7 @@ on:
       - "apps/eidolon/**"
       - "apps/desktop/**"
       - "apps/relay/**"
+      - "apps/mobile/**"
       - "apps/bot/src/local/**"
       - "packages/ingest/**"
       - "packages/assistant/**"
@@ -84,6 +89,7 @@ on:
       - ".github/workflows/desktop-build.yml"
       - ".github/workflows/desktop-update-test.yml"
       - ".github/workflows/relay.yml"
+      - ".github/workflows/mobile.yml"
       - ".env.example"
   repository_dispatch:
     types:

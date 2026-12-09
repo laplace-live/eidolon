@@ -110,6 +110,35 @@ export const ConnectionOpenSchema = z.object({
   grantId: z.string().min(1).max(64).nullable(),
 });
 
+/** Why the Relay didn't hand a push to Apple or Google, or why they refused it. */
+export const PUSH_FAILURES = [
+  "unconfigured",
+  "unregistered",
+  "rejected",
+  "rate-limited",
+  "failed",
+] as const;
+
+/** APNs caps a notification's whole body at 4 KiB, FCM a data message at the same. */
+export const PUSH_SEALED_MAX_CHARS = 3072;
+
+export const PushSendSchema = z.object({
+  type: z.literal("push_send"),
+  id: z.string().min(1).max(64),
+  grantId: z.string().min(1).max(64),
+  platform: z.enum(["ios", "android"]),
+  token: z.string().min(1).max(4096),
+  environment: z.enum(["sandbox", "production"]).optional(),
+  e: z.string().min(1).max(PUSH_SEALED_MAX_CHARS),
+});
+
+export const PushResultSchema = z.object({
+  type: z.literal("push_result"),
+  id: z.string().min(1).max(64),
+  ok: z.boolean(),
+  reason: z.enum(PUSH_FAILURES).optional(),
+});
+
 export const RelayHostControlInboundSchema = z.discriminatedUnion("type", [
   HostHelloSchema,
   HostChallengeAckSchema,
@@ -118,6 +147,7 @@ export const RelayHostControlInboundSchema = z.discriminatedUnion("type", [
   DeviceInstallSchema,
   DeviceRevokeSchema,
   HostSyncReadySchema,
+  PushSendSchema,
 ]);
 
 export const RelayHostControlOutboundSchema = z.discriminatedUnion("type", [
@@ -128,6 +158,7 @@ export const RelayHostControlOutboundSchema = z.discriminatedUnion("type", [
   DeviceInstalledSchema,
   DeviceRevokedSchema,
   ConnectionOpenSchema,
+  PushResultSchema,
 ]);
 
 export const ClientAuthSchema = z.object({
@@ -158,6 +189,9 @@ export const HostDataAuthSchema = z.object({
 
 export type RelayHostControlInbound = z.infer<typeof RelayHostControlInboundSchema>;
 export type RelayHostControlOutbound = z.infer<typeof RelayHostControlOutboundSchema>;
+export type PushSendMessage = z.infer<typeof PushSendSchema>;
+export type PushResultMessage = z.infer<typeof PushResultSchema>;
+export type PushFailure = (typeof PUSH_FAILURES)[number];
 export type ClientAuthMessage = z.infer<typeof ClientAuthSchema>;
 export type RelayReadyMessage = z.infer<typeof RelayReadySchema>;
 export type HostDataAuthMessage = z.infer<typeof HostDataAuthSchema>;

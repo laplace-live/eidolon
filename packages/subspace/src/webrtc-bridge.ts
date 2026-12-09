@@ -1,156 +1,33 @@
 import { createSocket, type Socket } from "node:dgram";
 import { isIP } from "node:net";
 import type { MuxCallChannelHandle, MuxEndpoint } from "./protocol/index.ts";
+import {
+  extractHostUdpCandidate,
+  type HostUdpCandidate,
+  isDtlsAlert,
+  normalizeCandidateIp,
+  rewriteSdpAnswer,
+} from "./tunnel/sdp.ts";
+
+export {
+  extractHostUdpCandidate,
+  extractHostUdpCandidates,
+  extractHostUdpPort,
+  type HostUdpCandidate,
+  rewriteSdpAnswer,
+} from "./tunnel/sdp.ts";
 
 const UDP_BRIDGE_IDLE_MS = 20_000;
 const DTLS_ALERT_CLOSE_DELAY_MS = 200;
-const IPV4_LITERAL = /^\d{1,3}(?:\.\d{1,3}){3}$/;
-
-export interface HostUdpCandidate {
-  readonly address: string;
-  readonly port: number;
-}
-
 function stripIpZone(ip: string): string {
   const pct = ip.indexOf("%");
   return pct >= 0 ? ip.slice(0, pct) : ip;
-}
-
-function normalizeCandidateIp(raw: string): string {
-  const bare = raw.startsWith("[") && raw.endsWith("]") ? raw.slice(1, -1) : raw;
-  if (isIP(bare) !== 6) return bare;
-  const pct = bare.indexOf("%");
-  return pct >= 0 ? `${bare.slice(0, pct).toLowerCase()}${bare.slice(pct)}` : bare.toLowerCase();
-}
-
-function isDtlsAlert(packet: Uint8Array): boolean {
-  if (packet.length < 15 || packet[0] !== 21) return false;
-  if (packet[3] === 0 && packet[4] === 0) {
-    // Epoch-0 alerts are plaintext: [level, description]. Ignore warnings unless close_notify.
-    return packet[13] === 2 || packet[14] === 0;
-  }
-  return true;
 }
 
 interface BridgeEntry {
   readonly socket: Socket;
   readonly localPort: number;
   readonly close: (notify?: boolean) => void;
-}
-
-/** Extracts all UDP host candidates' addresses and ports from a bundled SmallWebRTC SDP answer. */
-export function extractHostUdpCandidates(sdp: string): HostUdpCandidate[] {
-  const out: HostUdpCandidate[] = [];
-  for (const line of sdp.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("a=candidate:")) continue;
-    const parts = trimmed.slice("a=candidate:".length).split(/\s+/);
-    if (parts.length < 8) continue;
-    const protocol = parts[2]?.toLowerCase();
-    const rawAddress = parts[4];
-    const port = Number(parts[5]);
-    const type = parts[7]?.toLowerCase();
-    if (protocol !== "udp" || type !== "host" || rawAddress === undefined) continue;
-    const address = normalizeCandidateIp(rawAddress);
-    if (isIP(address) !== 0 && Number.isInteger(port) && port >= 1 && port <= 65535) {
-      out.push({ address, port });
-    }
-  }
-  return out;
-}
-
-/** Picks the primary UDP host candidate from a SmallWebRTC SDP answer, preferring non-loopback IPv4. */
-export function extractHostUdpCandidate(sdp: string): HostUdpCandidate | null {
-  const candidates = extractHostUdpCandidates(sdp);
-  return (
-    candidates.find((c) => isIP(c.address) === 4 && !c.address.startsWith("127.")) ??
-    candidates.find((c) => isIP(c.address) === 4) ??
-    candidates[0] ??
-    null
-  );
-}
-
-/** Extracts the primary UDP host candidate's port from a bundled SmallWebRTC SDP answer. */
-export function extractHostUdpPort(sdp: string): number | null {
-  return extractHostUdpCandidate(sdp)?.port ?? null;
-}
-
-/**
- * Rewrites an SDP answer from a remote Eidolon host so SmallWebRTC flows through Subspace:
- * - In `"relay"` mode, replaces unreachable remote host/srflx candidates with the local UDP bridge.
- * - In `"direct"` mode, keeps LAN/Tailscale host candidates primary and adds the bridge as fallback.
- */
-export function rewriteSdpAnswer(
-  sdp: string,
-  options: {
-    readonly localPort: number;
-    readonly mode: "direct" | "relay";
-    readonly directHost?: string;
-  },
-): string {
-  const eol = sdp.includes("\r\n") ? "\r\n" : "\n";
-  const lines = sdp.split(/\r?\n/);
-  const out: string[] = [];
-  let inMedia = false;
-  let injectedInSection = false;
-  const candidateLine = `a=candidate:subspace 1 udp ${
-    options.mode === "relay" ? 2130706431 : 2113929215
-  } 127.0.0.1 ${options.localPort} typ host generation 0`;
-
-  const injectIfNeeded = () => {
-    if (inMedia && !injectedInSection) {
-      out.push(candidateLine);
-      injectedInSection = true;
-    }
-  };
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith("m=")) {
-      injectIfNeeded();
-      inMedia = true;
-      injectedInSection = false;
-      out.push(line);
-      continue;
-    }
-    if (trimmed.startsWith("c=IN IP4 ") && options.mode === "relay") {
-      out.push("c=IN IP4 127.0.0.1");
-      continue;
-    }
-    if (trimmed.startsWith("a=candidate:")) {
-      const parts = trimmed.slice("a=candidate:".length).split(/\s+/);
-      const protocol = parts[2]?.toLowerCase();
-      const addr = parts[4];
-      const candType = parts[7]?.toLowerCase();
-      if (options.mode === "relay") {
-        // Relay mode routes all WebRTC UDP packets over the encrypted tunnel, avoiding NAT failures.
-        injectIfNeeded();
-        if (candType === "relay") out.push(line);
-        continue;
-      }
-      if (
-        protocol === "udp" &&
-        candType === "host" &&
-        addr === "127.0.0.1" &&
-        options.directHost !== undefined &&
-        IPV4_LITERAL.test(options.directHost)
-      ) {
-        parts[4] = options.directHost;
-        out.push(`a=candidate:${parts.join(" ")}`);
-        continue;
-      }
-      out.push(line);
-      continue;
-    }
-    if (trimmed === "a=end-of-candidates") {
-      injectIfNeeded();
-      out.push(line);
-      continue;
-    }
-    out.push(line);
-  }
-  injectIfNeeded();
-  return out.join(eol);
 }
 
 function attachIdleUdpSocket(

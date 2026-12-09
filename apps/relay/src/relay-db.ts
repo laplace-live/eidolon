@@ -181,6 +181,10 @@ export class RelayStore {
     return safeHashEqual(row.token_sha256, tokenSha256);
   }
 
+  hasDevice(relayHostId: string, grantId: string): boolean {
+    return this.#selectDevice.get(relayHostId, grantId) !== undefined;
+  }
+
   revokeDevice(relayHostId: string, grantId: string): void {
     this.#deleteDevice.run(relayHostId, grantId);
   }

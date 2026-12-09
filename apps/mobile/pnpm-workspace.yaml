@@ -1,0 +1,12 @@
+# The phone app installs by itself, with its own lockfile: Expo and React Native change often, and a
+# change to the root lockfile rebuilds the bot's image and restarts production (docker.yml).
+
+# `pnpm add` and `expo install` write exact pins.
+saveExact: true
+
+# Only versions at least 3 hours old resolve, as in the root workspace.
+minimumReleaseAge: 180
+
+permissions:
+  expo-sqlite:
+    skills: false

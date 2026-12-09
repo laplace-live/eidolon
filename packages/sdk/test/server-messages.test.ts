@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { selfiePaths, selfiePersona, speakerOf } from "../src/index.ts";
+import { parseServerMessage, selfiePaths, selfiePersona, speakerOf } from "../src/index.ts";
 
 const ID = "Qm9vdHN0cmFwLWlkLTE2Yg";
 
@@ -65,4 +65,43 @@ test("speakerOf reads the group call's label and nothing else", () => {
   expect(speakerOf({ type: "selfie", urls: ["/api/selfie/a.png"], persona: "mint" })).toBeNull();
   expect(speakerOf(null)).toBeNull();
   expect(speakerOf("speaker")).toBeNull();
+});
+
+test("a mouth message keeps its levels, and whose they are on a group call", () => {
+  expect(parseServerMessage({ type: "mouth", levels: [-23, -100, 0] })).toEqual({
+    type: "mouth",
+    levels: [-23, -100, 0],
+  });
+  expect(parseServerMessage({ type: "mouth", levels: [-23], persona: "mint" })).toEqual({
+    type: "mouth",
+    levels: [-23],
+    persona: "mint",
+  });
+  expect(parseServerMessage({ type: "mouth", levels: [-23], persona: "" })).toEqual({
+    type: "mouth",
+    levels: [-23],
+  });
+  expect(parseServerMessage({ type: "mouth", levels: Array(50).fill(-23) })).toMatchObject({
+    type: "mouth",
+  });
+});
+
+test("a mouth message is unknown unless it has 1 to 50 whole levels from -100 to 0", () => {
+  const bad = [
+    [],
+    [-101],
+    [1],
+    [-20.5],
+    ["-20"],
+    [null],
+    [Number.NaN],
+    [-20, -20, -200],
+    Array(51).fill(-20),
+    "-20",
+    undefined,
+  ];
+  for (const levels of bad) {
+    const raw = { type: "mouth", levels };
+    expect(parseServerMessage(raw)).toEqual({ type: "unknown", raw });
+  }
 });

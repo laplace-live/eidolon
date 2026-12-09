@@ -17,6 +17,8 @@ import {
   HostChallengeAckSchema,
   HostDataAuthSchema,
   HostHelloSchema,
+  type PushResultMessage,
+  type PushSendMessage,
   RELAY_CLOSE_CODE,
   RELAY_PATHS,
   RelayHostControlInboundSchema,
@@ -27,6 +29,7 @@ import {
   type RelayTokenVerifier,
   type VerifiedRelayCaller,
 } from "./jwks-verifier.ts";
+import type { PushSenders } from "./push.ts";
 import type { RelayStore } from "./relay-db.ts";
 
 const HANDSHAKE_TIMEOUT_MS = 10_000;
@@ -34,10 +37,17 @@ const MAX_PENDING_SESSIONS_PER_HOST = 32;
 const MAX_PREAUTH_QUEUE_BYTES = 64 * 1024;
 const BACKPRESSURE_HIGH_WATER = 4 * 1024 * 1024;
 const HEARTBEAT_MS = 25_000;
+/** A host's pushes in any PUSH_WINDOW_MS: her replies in a busy group chat stay well under it. */
+export const PUSH_LIMIT = 120;
+export const PUSH_WINDOW_MS = 10 * 60_000;
 
 export interface RelayHubOptions {
   readonly heartbeatMs?: number;
   readonly syncTimeoutMs?: number;
+  /** Who pushes to each platform; one left out answers `unconfigured`. */
+  readonly push?: PushSenders;
+  /** ms since the epoch, which the push limit's window runs on. Default: Date.now. */
+  readonly now?: () => number;
 }
 
 interface OnlineHost {
@@ -249,11 +259,17 @@ export class RelayHub {
   readonly #pending = new Map<string, PendingSession>();
   readonly #syncTimeoutMs: number;
   readonly #heartbeatTimer: ReturnType<typeof setInterval>;
+  readonly #push: PushSenders;
+  readonly #now: () => number;
+  /** Each host's pushes within the last PUSH_WINDOW_MS, by when it sent them. */
+  readonly #pushed = new Map<string, number[]>();
 
   constructor(verifyToken: RelayTokenVerifier, store: RelayStore, options: RelayHubOptions = {}) {
     this.#verifyToken = verifyToken;
     this.#store = store;
     this.#syncTimeoutMs = options.syncTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
+    this.#push = options.push ?? {};
+    this.#now = options.now ?? Date.now;
     const sweepHosts = (hosts: Map<string, OnlineHost>, nowMs: number) => {
       for (const [relayHostId, host] of hosts) {
         if (!host.alive || (host.syncDeadlineAt !== undefined && nowMs >= host.syncDeadlineAt)) {
@@ -269,12 +285,35 @@ export class RelayHub {
       const nowMs = Date.now();
       sweepHosts(this.#hosts, nowMs);
       sweepHosts(this.#pendingHosts, nowMs);
+      const pushedSince = this.#now() - PUSH_WINDOW_MS;
+      for (const [relayHostId, sent] of this.#pushed) {
+        if ((sent.at(-1) ?? 0) <= pushedSince) this.#pushed.delete(relayHostId);
+      }
     }, options.heartbeatMs ?? HEARTBEAT_MS);
     this.#heartbeatTimer.unref?.();
   }
 
   get onlineHostCount(): number {
     return this.#hosts.size;
+  }
+
+  /** Hands one host's sealed notice to Apple or Google, for a device that host installed. */
+  async #sendPush(
+    relayHostId: string,
+    push: PushSendMessage,
+  ): Promise<Pick<PushResultMessage, "ok" | "reason">> {
+    if (!this.#store.hasDevice(relayHostId, push.grantId)) return { ok: false, reason: "rejected" };
+    const sender = this.#push[push.platform];
+    if (sender === undefined) return { ok: false, reason: "unconfigured" };
+    const now = this.#now();
+    const recent = (this.#pushed.get(relayHostId) ?? []).filter((at) => at > now - PUSH_WINDOW_MS);
+    if (recent.length >= PUSH_LIMIT) {
+      this.#pushed.set(relayHostId, recent);
+      return { ok: false, reason: "rate-limited" };
+    }
+    this.#pushed.set(relayHostId, [...recent, now]);
+    const outcome = await sender.send(push);
+    return outcome === "ok" ? { ok: true } : { ok: false, reason: outcome };
   }
 
   handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean {
@@ -518,6 +557,17 @@ export class RelayHub {
               return;
             case "host_sync_ready":
               registerHost();
+              return;
+            case "push_send":
+              void this.#sendPush(relayHostId, msg)
+                .catch((error: unknown): Pick<PushResultMessage, "ok" | "reason"> => {
+                  logger.warning(`[relay] A push failed: ${errorText(error)}`);
+                  return { ok: false, reason: "failed" };
+                })
+                .then((result) => {
+                  if (ws.readyState !== WebSocket.OPEN) return;
+                  ws.send(JSON.stringify({ type: "push_result", id: msg.id, ...result }));
+                });
               return;
             default:
               return;

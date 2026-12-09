@@ -18,6 +18,7 @@ import {
   hostTransportNeeds,
   readRelayAuthSafe,
   SubspaceHost,
+  type SubspaceHostDeps,
   type SubspaceHostEvent,
 } from "./host.ts";
 import { listShareableAddresses, type ShareableAddress } from "./network.ts";
@@ -48,7 +49,7 @@ export interface SubspaceManagerDeps {
   readonly dataHome: string;
   readonly serverVersion: () => string;
   readonly activeCalls: () => number;
-  readonly dispatchLocal: (request: Request) => Promise<Response>;
+  readonly dispatchLocal: SubspaceHostDeps["dispatch"];
   readonly relayUrl?: () => string;
   readonly authUrl?: () => string;
   readonly callBridgeIdleMs?: number;
@@ -191,6 +192,11 @@ export class SubspaceManager {
 
   get activeHostId(): string | null {
     return this.store.readServers().activeHostId;
+  }
+
+  /** Signed in to a Relay account, which pushes to paired phones go through. */
+  get relaySignedIn(): boolean {
+    return readRelayAuthSafe(this.store).auth !== null;
   }
 
   get activeCallCount(): number {
