@@ -934,8 +934,11 @@ export class VrmModel implements AvatarModel {
     if (this.#disposed) return null;
     return this.#run(() => {
       if (area != null && !this.inventory.hitAreas.some(({ id }) => id === area)) return null;
-      if (area === "HitAreaChest" || area === "HitAreaHips") return this.#torsoBounds(area);
       this.#ensureBounds();
+      if (area === "HitAreaChest" || area === "HitAreaHips") {
+        // Her bones stay when every mesh is hidden; nothing drawn has no chest or hips either.
+        return this.#cachedCharBounds === null ? null : this.#torsoBounds(area);
+      }
       return area === "HitAreaHead" ? this.#cachedHeadBounds : this.#cachedCharBounds;
     });
   }
