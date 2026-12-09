@@ -561,7 +561,7 @@ describe("VrmModel", () => {
     expect(model.bounds()).toBeNull();
   });
 
-  test("leans her whole body from her hips, a positive z turning her counterclockwise on screen", async () => {
+  test("leans her whole body from her hips, a positive z turning her counterclockwise on screen, and flinches her upper body alone", async () => {
     for (const [file, seed] of [
       [TEST_VRM, 3],
       [syntheticVrm0(), 4],
@@ -573,11 +573,18 @@ describe("VrmModel", () => {
       model.lookStrength(0);
       model.update(0);
       const upright = model.bounds("HitAreaHead")!;
-      model.lean(0.3, 0);
+      model.lean(0.3, 0, 0);
       model.update(1 / 60);
       // Her head, above her hips, goes left.
-      expect(model.bounds("HitAreaHead")!.x0).toBeLessThan(upright.x0 - 2);
-      model.lean(0, 0);
+      const leaned = upright.x0 - model.bounds("HitAreaHead")!.x0;
+      expect(leaned).toBeGreaterThan(2);
+      // A flinch turns her from her waist, above her hips: her head goes left, less far.
+      model.lean(0, 0, 0.3);
+      model.update(1 / 60);
+      const flinched = upright.x0 - model.bounds("HitAreaHead")!.x0;
+      expect(flinched).toBeGreaterThan(2);
+      expect(flinched).toBeLessThan(leaned - 2);
+      model.lean(0, 0, 0);
       model.update(1 / 60);
       expect(Math.abs(model.bounds("HitAreaHead")!.x0 - upright.x0)).toBeLessThan(2);
       model.dispose();

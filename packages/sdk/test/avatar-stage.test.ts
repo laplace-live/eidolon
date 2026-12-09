@@ -1296,12 +1296,20 @@ describe("her lean", () => {
     };
   }
 
-  /** Her side lean the model was last given, each frame from `from` until `to`, 30 a second. */
-  function framesUntil(model: ReturnType<typeof leaning>, from: number, to: number): number[] {
+  /**
+   * Her side lean (or with `at` 2, her flinch) the model was last given, each frame from `from`
+   * until `to`, 30 a second.
+   */
+  function framesUntil(
+    model: ReturnType<typeof leaning>,
+    from: number,
+    to: number,
+    at: 0 | 2 = 0,
+  ): number[] {
     const seen: number[] = [];
     for (let now = from; now <= to; now += 1000 / 30) {
       clock.frame(now);
-      seen.push(model.lean.mock.calls.at(-1)?.[0] ?? 0);
+      seen.push(model.lean.mock.calls.at(-1)?.[at] ?? 0);
     }
     return seen;
   }
@@ -1318,18 +1326,19 @@ describe("her lean", () => {
     const after = framesUntil(model, 2000 + 1000 / 30, 6000);
     // She swings past upright before she settles there.
     expect(Math.max(...after)).toBeGreaterThan(0.02);
-    expect(model.lean.mock.calls.at(-1)).toEqual([0, 0]);
+    expect(model.lean.mock.calls.at(-1)).toEqual([0, 0, 0]);
   });
 
-  test("a poke at her right rocks her away from it, counterclockwise, until she settles", () => {
+  test("a poke at her right flinches her upper body away from it, counterclockwise, her lean left be", () => {
     const stage = stageOf();
     const model = leaning();
     stage.show(model, SETUP);
     clock.frame(0);
     stage.poke(1);
-    const seen = framesUntil(model, 1000 / 30, 4000);
+    const seen = framesUntil(model, 1000 / 30, 4000, 2);
     expect(Math.max(...seen)).toBeGreaterThan(0.05);
-    expect(model.lean.mock.calls.at(-1)).toEqual([0, 0]);
+    expect(model.lean.mock.calls.every(([z, x]) => z === 0 && x === 0)).toBe(true);
+    expect(model.lean.mock.calls.at(-1)).toEqual([0, 0, 0]);
   });
 
   test("under reduced motion she never leans", () => {

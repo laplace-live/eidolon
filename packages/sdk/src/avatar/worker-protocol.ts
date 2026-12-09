@@ -55,8 +55,8 @@ export type MainToStageWorker =
       readonly outfit?: { readonly value: ModelOutfitLike | null };
       readonly holds?: readonly ParameterHold[];
       readonly lookStrength?: { readonly strength: number; readonly sway?: number };
-      /** Her lean, z and x, when it changed. */
-      readonly lean?: readonly [number, number];
+      /** Her lean, z and x, and her flinch, when they changed. */
+      readonly lean?: readonly [number, number, number];
       readonly mouth: number;
       readonly lookAt: readonly [number, number];
       readonly ops?: readonly StageTimelineOp[];

@@ -52,7 +52,7 @@ interface StagedMutations {
   outfit?: { readonly value: ModelOutfitLike | null };
   holds?: readonly ParameterHold[];
   lookStrength?: { readonly strength: number; readonly sway?: number };
-  lean?: readonly [number, number];
+  lean?: readonly [number, number, number];
   ops: StageTimelineOp[];
   stepTotal: number;
 }
@@ -210,9 +210,13 @@ class WorkerAvatarModel implements AvatarModel {
     this.#mutations.lookStrength = { strength, sway: o?.sway };
   }
 
-  lean(z: number, x: number): void {
+  lean(z: number, x: number, flinch: number): void {
     if (this.#disposed) return;
-    this.#mutations.lean = [Number.isFinite(z) ? z : 0, Number.isFinite(x) ? x : 0];
+    this.#mutations.lean = [
+      Number.isFinite(z) ? z : 0,
+      Number.isFinite(x) ? x : 0,
+      Number.isFinite(flinch) ? flinch : 0,
+    ];
   }
 
   advance(seconds: number): void {
