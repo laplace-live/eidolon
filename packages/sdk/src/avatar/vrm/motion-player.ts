@@ -426,19 +426,25 @@ export class VrmMotionPlayer {
       for (const [i, entry] of entries.entries()) {
         const weight = i === 0 ? 1 : entry.weight;
         const hips = entry.motion.hips;
-        if (!hips) {
+        if (!hips && !entry.seat) {
           if (touched) this.#hipsAcc.lerp(this.#hipsPose, weight);
           continue;
         }
-        const at = entry.key * 3;
-        const next = Math.min(entry.key + 1, entry.motion.times.length - 1) * 3;
-        const s = this.#hipsSample.set(
-          hips[at]! + (hips[next]! - hips[at]!) * entry.alpha,
-          hips[at + 1]! + (hips[next + 1]! - hips[at + 1]!) * entry.alpha,
-          hips[at + 2]! + (hips[next + 2]! - hips[at + 2]!) * entry.alpha,
-        );
-        if (entry.mirror) s.x = -s.x;
-        if (entry.seat) s.y += entry.motion.seat;
+        const s = this.#hipsSample;
+        if (hips) {
+          const at = entry.key * 3;
+          const next = Math.min(entry.key + 1, entry.motion.times.length - 1) * 3;
+          s.set(
+            hips[at]! + (hips[next]! - hips[at]!) * entry.alpha,
+            hips[at + 1]! + (hips[next + 1]! - hips[at + 1]!) * entry.alpha,
+            hips[at + 2]! + (hips[next + 2]! - hips[at + 2]!) * entry.alpha,
+          );
+          if (entry.mirror) s.x = -s.x;
+          if (entry.seat) s.y += entry.motion.seat;
+        } else {
+          // Seated with no hips of its own (a clip keying her legs alone): on the seat all the same.
+          s.set(0, SEAT * this.#restHipsY, 0);
+        }
         s.x += this.#restHips.x;
         s.z += this.#restHips.z;
         if (!touched) this.#hipsAcc.copy(this.#hipsPose);

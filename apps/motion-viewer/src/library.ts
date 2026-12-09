@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { join, relative, sep } from "node:path";
 import { readVrma } from "@laplace.live/eidolon-sdk/avatar";
 import type { ViewerPaths } from "./home.ts";
-import { type ClipMetrics, measure } from "./metrics.ts";
+import { type ClipMetrics, MEASURE_VERSION, measure } from "./metrics.ts";
 import type { Slot } from "./slots.ts";
 import { STAYSTILL_LICENSE, type StayStillMeta } from "./staystill.ts";
 
@@ -155,6 +155,8 @@ const DROP_INS: Readonly<
 interface MetricsCacheEntry {
   readonly size: number;
   readonly mtimeMs: number;
+  /** MEASURE_VERSION when measured; none before it existed. */
+  readonly version?: number;
   readonly metrics: ClipMetrics;
 }
 
@@ -191,9 +193,16 @@ export function buildLibrary(paths: ViewerPaths, log: (line: string) => void = (
     const st = statSync(file);
     const key = relative(paths.home, file);
     const hit = cache[key];
-    if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs) return hit.metrics;
+    if (
+      hit &&
+      hit.size === st.size &&
+      hit.mtimeMs === st.mtimeMs &&
+      hit.version === MEASURE_VERSION
+    ) {
+      return hit.metrics;
+    }
     const metrics = measure(readVrma(readFileSync(file)));
-    cache[key] = { size: st.size, mtimeMs: st.mtimeMs, metrics };
+    cache[key] = { size: st.size, mtimeMs: st.mtimeMs, version: MEASURE_VERSION, metrics };
     return metrics;
   };
   const clips: Clip[] = [];

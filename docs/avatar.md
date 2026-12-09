@@ -520,7 +520,8 @@ one of its pool's at random each time. A PSD2Live model plays its own clips alon
   under the floor her feet stand on, which the desktop companion makes the edge she sits on. A
   seated play (`seat`: her sit stance, and Play on a Sitting chip) also lowers a clip's hips until
   their lowest rests there, since sitting clips made for Unity apps were measured holding them
-  anywhere from 0.4 to 1.3 of their rest height.
+  anywhere from 0.4 to 1.3 of their rest height, and rests the hips of a clip with none of its own
+  there too.
 
 ## Rendering
 
@@ -700,7 +701,7 @@ window, her menu and how main places and shows her, and
   toward, and wander on their own again 4 s after it stops (`gaze.ts`).
 - **Her body,** a VRM model's, moves through her pools ([VRM motions](#vrm-motions)): `appear` as
   her model first shows, which waits until her pools' files are in so she appears with them; the
-  `drag` stance while she is held and `doze` while she dozes, if her `doze` pool has motions; else
+  `drag` stance while she is held and `doze` while she dozes, if a `doze` motion of hers is in; else
   where main says a drop left her (`onPlace`, [desktop.md](desktop.md#the-desktop-companion)):
   `sit` on the edge below her, or `peek` from past a display's side, the right's motions mirrored
   for the left. A pick-up stands her until main says again. Her framing keeps `MOTION_ROOM` above

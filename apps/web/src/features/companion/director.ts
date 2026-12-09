@@ -9,7 +9,6 @@ import {
   directionState,
   type GestureName,
   type MoodTag,
-  type MotionCategory,
   type Stance,
 } from "@laplace.live/eidolon-sdk/avatar";
 import type { CompanionPlace } from "@/lib/desktop";
@@ -286,17 +285,17 @@ export class CompanionDirector {
 
 /**
  * What holds her body: the drag while she is held, a doze, else where she was put down; null for
- * none. A doze her `pools` have no motion for leaves her where she was put: the stage would stand
- * her up.
+ * none. A doze with no motion of hers in (`dozes`) leaves her where she was put: the stage would
+ * stand her up.
  */
 export function stanceOf(o: {
   readonly dragging: boolean;
   readonly dozing: boolean;
   readonly place: CompanionPlace;
-  readonly pools: Readonly<Partial<Record<MotionCategory, readonly string[]>>>;
+  readonly dozes: boolean;
 }): { readonly name: Stance; readonly mirror: boolean } | null {
   if (o.dragging) return { name: "drag", mirror: false };
-  if (o.dozing && (o.pools.doze?.length ?? 0) > 0) return { name: "doze", mirror: false };
+  if (o.dozing && o.dozes) return { name: "doze", mirror: false };
   switch (o.place) {
     case "sit":
       return { name: "sit", mirror: false };

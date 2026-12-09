@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeVrma } from "@laplace.live/eidolon-sdk/avatar";
@@ -37,6 +37,38 @@ describe("slot guesses", () => {
 });
 
 describe("building the library", () => {
+  test("numbers cached by an older measure are measured again", () => {
+    const root = mkdtempSync(join(tmpdir(), "motion-viewer-library-"));
+    try {
+      const paths = viewerPaths(join(root, "home"));
+      const dir = join(paths.sources, "chatvrm");
+      mkdirSync(dir, { recursive: true });
+      mkdirSync(paths.library, { recursive: true });
+      writeFileSync(
+        join(dir, "idle_loop.vrma"),
+        writeVrma({
+          fps: 30,
+          frames: 31,
+          rest: { hips: [0, 0.9, 0] },
+          rotations: {},
+          hips: new Float32Array(31 * 3).fill(0.9),
+          generator: "test",
+        }),
+      );
+      const measured = buildLibrary(paths).clips[0]!.metrics;
+      const cachePath = join(paths.library, "metrics-cache.json");
+      const cache = JSON.parse(readFileSync(cachePath, "utf8"));
+      for (const entry of Object.values(cache) as { version?: number; metrics: object }[]) {
+        delete entry.version;
+        entry.metrics = { ...entry.metrics, duration: 99 };
+      }
+      writeFileSync(cachePath, JSON.stringify(cache));
+      expect(buildLibrary(paths).clips[0]!.metrics).toEqual(measured);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("an open-vrma catalog row can't name a file outside the clone", () => {
     const root = mkdtempSync(join(tmpdir(), "motion-viewer-library-"));
     try {

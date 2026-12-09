@@ -129,6 +129,9 @@ export function smoothVec3(values: Float32Array, n: number, sigma: number): void
 
 const round = (x: number, digits: number) => Number(x.toFixed(digits));
 
+/** Which `measure` made a clip's cached numbers: bumped whenever it measures differently. */
+export const MEASURE_VERSION = 2;
+
 export function measure(anim: VrmaAnimation): ClipMetrics {
   // Ceil: a 30 fps clip's float32 end time can sit just under its last frame (sampleTrack clamps a
   // sample past the end to the last key).
