@@ -1260,6 +1260,15 @@ describe("motion pools on a VRM model", () => {
     stage.gesture("nod");
     clock.frame(400);
     expect(layerCalls(own, 2)).toEqual([[SETUP.gestures.nod, 2, { priority: 2 }]]);
+    // With no idle motion either, her talk pool's motion poses her while she speaks.
+    const talking = vrmModel();
+    stage.show(talking, resolveSetup(INVENTORY, { motions: { idle: [], talk: ["chat"] } }));
+    stage.direct(direction({ speaking: true }));
+    clock.frame(500);
+    stage.gesture("nod");
+    clock.frame(600);
+    expect(layerCalls(talking, 1)).toEqual([["motion:chat", 1, expect.any(Object)]]);
+    expect(layerCalls(talking, 2)).toEqual([[null, 2]]);
   });
 
   test("a reaction with no motions falls back to its nod; one with no fallback does nothing", () => {

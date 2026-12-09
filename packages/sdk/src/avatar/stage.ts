@@ -880,8 +880,9 @@ export class AvatarStage {
     }
     const gesture = isReaction(name) ? fallback : name;
     if (gesture === null) return;
-    // Her pools' motions pose her past the model's own clips, which wait until they stop.
-    const clip = faceOnly || this.#applied.base !== null ? null : setup.gestures[gesture];
+    // The model holds its own clips while her pools' motions pose her, her idle's or her talk's.
+    const posed = this.#applied.base !== null || this.#applied.speech !== null;
+    const clip = faceOnly || posed ? null : setup.gestures[gesture];
     if (clip !== null) {
       this.#motion = null;
       model.play(clip, GESTURE, { priority: 2 });
