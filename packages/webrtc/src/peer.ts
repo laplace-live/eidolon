@@ -12,6 +12,7 @@ import { RTCPeerConnection, RTCRtpCodecParameters, useH264, useVP8 } from "werif
 import { AudioIn } from "./audio_in.ts";
 import { AudioOut, type PcmSource } from "./audio_out.ts";
 import { Channel, SIGNALLING_TYPE } from "./channel.ts";
+import { MouthLevels } from "./levels.ts";
 import { OPUS_RTP_CLOCK_RATE, type OpusCodec } from "./opus.ts";
 import { icePolicy } from "./patches.ts";
 
@@ -247,15 +248,19 @@ export class Peer {
     return () => audioIn.pause();
   }
 
-  /** Sends `source` until the returned stop, or the peer's end; `live` as AudioOut.play's. */
-  playAudio(source: PcmSource, live: () => boolean): () => void {
+  /** Sends `source` until the returned stop, or the peer's end; the rest as AudioOut.play's. */
+  playAudio(
+    source: PcmSource,
+    live: () => boolean,
+    onFrame?: (pcm: Int16Array) => void,
+  ): () => void {
     const transceiver = this.#pc.getTransceivers()[0];
     if (transceiver === undefined) {
       logger.warning("Audio transceiver not found. Cannot replace audio track.");
       return () => {};
     }
     this.#audioOut ??= new AudioOut(transceiver.sender, this.options.opusCodec);
-    return this.#audioOut.play(source, live);
+    return this.#audioOut.play(source, live, onFrame);
   }
 
   /** Tells the client the bot left (peerLeft), then closes. */
@@ -388,6 +393,9 @@ export class Peer {
   }
 }
 
+/** The app message a batch of her audio's levels goes out as. */
+type MouthMessage = (levels: readonly number[]) => Readonly<Record<string, unknown>>;
+
 /**
  * A call's transport: `@eidolon/voice`'s CallTransport, matched by shape, since only
  * packages/runtime may import the voice engine. Built before `connect()`.
@@ -395,7 +403,8 @@ export class Peer {
 export interface PeerCall {
   /** 16 kHz mono, from whichever werift peer is current. */
   readonly audioIn: AsyncIterable<Int16Array>;
-  attachSpeaker(source: PcmSource): void;
+  /** With `mouth`, her audio's levels go out too, each batch as the message it makes (levels.ts). */
+  attachSpeaker(source: PcmSource, mouth?: MouthMessage): void;
   readonly messages: AsyncIterable<unknown>;
   send(message: Readonly<Record<string, unknown>>): void;
   connect(): Promise<void>;
@@ -417,6 +426,7 @@ class PeerCallTransport implements PeerCall {
   readonly #left = Promise.withResolvers<"client">();
   readonly closed = this.#left.promise;
   #speaker: PcmSource | null = null;
+  #levels: MouthLevels | null = null;
   #stopIn: (() => void) | null = null;
   #stopOut: (() => void) | null = null;
   /** We disconnected: the peer's close that follows isn't the client leaving. */
@@ -439,8 +449,10 @@ class PeerCallTransport implements PeerCall {
     return this.#messages;
   }
 
-  attachSpeaker(source: PcmSource): void {
+  attachSpeaker(source: PcmSource, mouth?: MouthMessage): void {
     this.#speaker = source;
+    this.#levels =
+      mouth === undefined ? null : new MouthLevels((levels) => this.send(mouth(levels)));
   }
 
   send(message: Readonly<Record<string, unknown>>): void {
@@ -468,7 +480,12 @@ class PeerCallTransport implements PeerCall {
     const speaker = this.#speaker;
     // While the client sends no ping, her audio waits instead of playing to no one (D10).
     if (speaker !== null) {
-      this.#stopOut = this.#peer.playAudio(speaker, () => this.#peer.isConnected());
+      const levels = this.#levels;
+      this.#stopOut = this.#peer.playAudio(
+        speaker,
+        () => this.#peer.isConnected(),
+        levels === null ? undefined : (pcm) => levels.frame(pcm),
+      );
     }
   }
 

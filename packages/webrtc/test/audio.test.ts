@@ -2,11 +2,11 @@
 // on a 10 ms clock that never drifts, against libopus itself and a sender that keeps what it gets.
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import type { MediaStreamTrack, RTCRtpSender, RtpPacket } from "werift";
+import type { RTCRtpSender } from "werift";
 import { AUDIO_IN_RATE, AudioIn, type AudioPacket } from "../src/audio_in.ts";
 import { AudioOut } from "../src/audio_out.ts";
 import { libopusWasmCodec, type OpusCodec, type OpusEncoder } from "../src/opus.ts";
-import { captureLogs, type LogCapture, loud, ToneSource, until } from "./support.ts";
+import { captureLogs, FakeSender, type LogCapture, loud, ToneSource, until } from "./support.ts";
 
 let logs: LogCapture;
 beforeEach(() => {
@@ -152,18 +152,6 @@ describe("AudioIn", () => {
     audioIn.stop();
   });
 });
-
-/** A werift sender's stand-in: the RTP its track is written. */
-class FakeSender {
-  readonly codec = { payloadType: 111 };
-  readonly sent: { readonly at: number; readonly rtp: RtpPacket }[] = [];
-  replaced = 0;
-
-  async replaceTrack(track: MediaStreamTrack): Promise<void> {
-    this.replaced++;
-    track.onReceiveRtp.subscribe((rtp) => this.sent.push({ at: performance.now(), rtp }));
-  }
-}
 
 describe("AudioOut", () => {
   test("pulls 10 ms on the clock and sends 20 ms Opus packets: seq +1, timestamp +960, marked", async () => {

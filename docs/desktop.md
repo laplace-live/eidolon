@@ -1831,7 +1831,7 @@ time than they were escaped for) and `npx-windows.test.ts` (its npx through `npx
 with the words cmd.exe treats specially, and a folder's bin through pnpm's cmd-shim and the shim's
 `node.cmd`).
 `.github/workflows/desktop.yml`, which `docker.yml` skips, builds and checks the app on every pull
-request that changes more than docs, on a dispatch, and from a release's tag
+request that changes more than docs or the phone app, on a dispatch, and from a release's tag
 ([Releasing](#releasing)): the payload comes from `pnpm-lock.yaml` and the backend's packages, so a
 filter on `apps/desktop` would miss the changes it checks. Its build runs on `macos-latest` (macOS
 arm64) and `windows-latest` (Windows x64), neither cancelling the other, in bash on both, with pnpm

@@ -46,8 +46,9 @@ export class AudioOut {
   /**
    * Pulls `source` every 10 ms, from now until the returned stop or the next play(). While `live`
    * says the client is gone, the clock runs on with silence and leaves the source unread.
+   * `onFrame` gets each packet's PCM as it is sent, to read at once: the next packet overwrites it.
    */
-  play(source: PcmSource, live: () => boolean): () => void {
+  play(source: PcmSource, live: () => boolean, onFrame?: (pcm: Int16Array) => void): () => void {
     const run = ++this.#run;
     if (!this.#attached) {
       this.#attached = true;
@@ -55,7 +56,7 @@ export class AudioOut {
         logger.error(`[WebRTC] Can't attach her audio track: ${errorText(error)}`);
       });
     }
-    this.#clock(source, live, run).catch((error: unknown) => {
+    this.#clock(source, live, run, onFrame).catch((error: unknown) => {
       logger.error(`[WebRTC] Sending her audio failed: ${errorText(error)}`, error);
     });
     return () => {
@@ -67,7 +68,12 @@ export class AudioOut {
     this.#run++;
   }
 
-  async #clock(source: PcmSource, live: () => boolean, run: number): Promise<void> {
+  async #clock(
+    source: PcmSource,
+    live: () => boolean,
+    run: number,
+    onFrame: ((pcm: Int16Array) => void) | undefined,
+  ): Promise<void> {
     const rate = source.rate;
     const per10ms = Math.trunc(rate / 100);
     const encoder = await this.#codec.createEncoder({ sampleRate: rate, channels: 1 });
@@ -95,6 +101,7 @@ export class AudioOut {
         pulled += per10ms;
         if (filled === packet.length) {
           this.#send(encoder.encode(packet));
+          onFrame?.(packet);
           this.#timestamp += Math.round((packet.length * OPUS_RTP_CLOCK_RATE) / rate);
           filled = 0;
         }

@@ -971,6 +971,48 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
     expect(() => store.readRelayAuth()).toThrow();
   });
 
+  test("SubspaceStore keeps one push registration a paired grant, and drops it with the grant or its dead token", () => {
+    const store = new SubspaceStore(tempDir("subspace-store-push-"));
+    const phone = {
+      grantId: "grant-phone",
+      platform: "ios",
+      token: "ab".repeat(32),
+      environment: "sandbox",
+      keyB64: Buffer.alloc(32, 7).toString("base64"),
+      locale: "zh-Hans",
+      previews: true,
+      updatedAt: 1_800_000_000_000,
+    } as const;
+    expect(store.savePushRegistration(phone)).toBe(false);
+    expect(store.readPushRegistrations()).toEqual([]);
+
+    for (const id of ["grant-phone", "grant-tablet"]) {
+      store.addGrant({
+        id,
+        clientName: id,
+        tokenSha256: "a".repeat(64),
+        relayTokenSha256: "b".repeat(64),
+        mode: "direct",
+        createdAt: Date.now(),
+        lastSeenAt: null,
+      });
+    }
+    const tablet = { ...phone, grantId: "grant-tablet", token: "cd".repeat(32) };
+    expect(store.savePushRegistration(phone)).toBe(true);
+    expect(store.savePushRegistration(tablet)).toBe(true);
+    const renewed = { ...phone, token: "ef".repeat(32) };
+    expect(store.savePushRegistration(renewed)).toBe(true);
+    expect(store.readPushRegistrations()).toEqual([tablet, renewed]);
+
+    // A push sent to the token the phone held before says nothing of the one it holds now.
+    expect(store.removePushRegistration("grant-phone", phone.token)).toBe(false);
+    expect(store.removePushRegistration("grant-tablet", tablet.token)).toBe(true);
+    expect(store.readPushRegistrations()).toEqual([renewed]);
+
+    expect(store.removeGrant("grant-phone")).toBe(true);
+    expect(store.readPushRegistrations()).toEqual([]);
+  });
+
   test("SubspaceHost serializes concurrent startDirect calls without leaking listeners", async () => {
     const dir = tempDir("subspace-direct-serial-");
     const host = new SubspaceHost({

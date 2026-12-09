@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@import "uniwind";
+
+@theme {
+  /* Every page's side gutter (px-edge, mx-edge). */
+  --spacing-edge: 16px;
+}
+
+/* Neutral surfaces and the brand's blue, as the web app has them; roles follow Material 3's names so
+   Compose widgets and classes share one palette (src/const/colors.ts mirrors this block). */
+@layer theme {
+  :root {
+    @variant light {
+      --color-primary: #1447e6;
+      --color-on-primary: #ffffff;
+      --color-primary-container: #dbe5ff;
+      --color-on-primary-container: #0b2a8f;
+      --color-secondary-container: #e4e7f5;
+      --color-on-secondary-container: #1f2740;
+      --color-error: #ba1a1a;
+      --color-on-error: #ffffff;
+      --color-error-container: #ffdad6;
+      --color-on-error-container: #93000a;
+      --color-success: #1f7a4d;
+      --color-warning: #9a5b00;
+      --color-surface: #ffffff;
+      --color-on-surface: #0f1114;
+      --color-on-surface-variant: #5b5f66;
+      --color-surface-container-low: #f7f7f8;
+      --color-surface-container: #f1f1f3;
+      --color-surface-container-high: #eaeaee;
+      --color-surface-container-highest: #e3e3e8;
+      --color-inverse-surface: #26282d;
+      --color-inverse-on-surface: #f1f1f3;
+      --color-outline: #8b9098;
+      --color-outline-variant: #dcdde2;
+    }
+
+    @variant dark {
+      --color-primary: #8ea6ff;
+      --color-on-primary: #061a5c;
+      --color-primary-container: #1b3bb3;
+      --color-on-primary-container: #dbe5ff;
+      --color-secondary-container: #2a3050;
+      --color-on-secondary-container: #dfe3f7;
+      --color-error: #ffb4ab;
+      --color-on-error: #690005;
+      --color-error-container: #93000a;
+      --color-on-error-container: #ffdad6;
+      --color-success: #7fd6a4;
+      --color-warning: #f2bd6b;
+      --color-surface: #0b0c10;
+      --color-on-surface: #ecedf1;
+      --color-on-surface-variant: #a4a8b1;
+      --color-surface-container-low: #121419;
+      --color-surface-container: #181a20;
+      --color-surface-container-high: #20232a;
+      --color-surface-container-highest: #2a2d35;
+      --color-inverse-surface: #ecedf1;
+      --color-inverse-on-surface: #26282d;
+      --color-outline: #6f747d;
+      --color-outline-variant: #30333b;
+    }
+  }
+}

@@ -214,6 +214,8 @@ export interface ChatRunnerOptions {
   readonly holdMs?: number;
   /** What wakes her follow-ups' scheduler. Default: setTimeout's. */
   readonly followUpTimer?: FollowUpTimer;
+  /** Told of each batch of events once chat `id`'s log holds it; it must not throw. */
+  readonly stored?: (id: string, events: readonly ChatEvent[]) => void;
 }
 
 type Tasks = NonNullable<ChatRunnerOptions["tasks"]>;
@@ -397,6 +399,7 @@ export class ChatRunner {
   readonly #mods: ChatRunnerOptions["mods"];
   readonly #now: () => number;
   readonly #holdMs: number;
+  readonly #stored: ChatRunnerOptions["stored"];
   /** Her follow-ups being taken as fired, which shutdown waits for. */
   readonly #claiming = new Set<Promise<void>>();
   readonly #chats = new Map<string, Chat>();
@@ -422,6 +425,7 @@ export class ChatRunner {
     this.#mods = options.mods;
     this.#now = options.now ?? Date.now;
     this.#holdMs = options.holdMs ?? HOLD_MS;
+    this.#stored = options.stored;
     this.followUps = new FollowUps({
       root: this.store.root,
       now: this.#now,
@@ -458,6 +462,11 @@ export class ChatRunner {
         active: this.#isActive(summary.id),
       })),
     );
+  }
+
+  /** Whether event `seq` of chat `id` is still past the viewer's read mark. */
+  isUnread(id: string, seq: number): Promise<boolean> {
+    return this.#reads.isUnread(id, seq);
   }
 
   /** Marks chat `id` read through `seq`, clamped to its latest stored event. */
@@ -1117,6 +1126,7 @@ export class ChatRunner {
         await this.store.append(id, events);
         chat.lastSeq = lastSeq + events.length;
         await this.#reads.appended(id, events);
+        this.#stored?.(id, events);
         feed?.push({ type: "events", events });
         return events;
       } catch (error) {

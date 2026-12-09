@@ -1,0 +1,199 @@
+# The mobile app
+
+LAPLACE Eidolon for iOS and Android (`apps/mobile`, the private package `laplace-eidolon-mobile`,
+bundle and package id `live.laplace.eidolon.mobile`) is a remote for the owner's own Eidolon: it
+pairs with the local app on their computer over [Subspace](subspace.md) and shows her chats, her
+tasks and her calls from there. It runs no server and holds no provider key; everything it shows
+comes through one end-to-end encrypted tunnel, direct on the same network and through the Relay
+anywhere else. It is an Expo SDK 58 app (React Native 0.88, New Architecture, Hermes) with native
+UI on each platform.
+
+```text
+apps/mobile/
+  index.ts              the entry: polyfills, the push task, then the router
+  app.config.ts         native settings; android/ and ios/ come from `expo prebuild` (gitignored)
+  metro.config.js       bundles shared source in place, swaps four web modules for phone ports
+  src/app/              screens (Expo Router): welcome, scan, pair, (tabs)/chats|tasks|settings,
+                        chat/[id], chat/new, chat/settings, viewer, call
+  src/components/       ui/ (the kit, .ios.tsx and .android.tsx), chat/, AvatarStage, LockGate
+  src/lib/subspace/     the paired computers and the tunnel to the one in use
+  src/lib/call/         the call client and its state
+  src/lib/push/         registration, keys, Android's task, taps
+  src/lib/webcrypto/    the part of SubtleCrypto Subspace calls, for Hermes
+  src/web/              phone ports of the web modules Metro swaps out
+  stage/                her avatar's page for the call screen's WebView
+  modules/              local Expo modules: eidolon-udp, eidolon-call-audio
+  targets/              the iOS notification service extension
+```
+
+## Running it
+
+```bash
+pnpm install                      # the root workspace: the stage page builds from the SDK there
+cd apps/mobile && pnpm install    # the app's own
+pnpm ios                          # or `pnpm android`: builds the stage, prebuilds, builds, runs
+pnpm start                        # Metro alone, for a build already installed
+pnpm typecheck && pnpm test       # the app and the stage page; the pure modules' tests
+pnpm i18n                         # extract strings into src/locales/*.po
+```
+
+Pair by scanning the code in Settings → Subspace on the computer, or by opening its
+`eidolon://pair?code=…` link on the phone.
+
+## A project of its own
+
+`apps/mobile` is not in the root workspace (`pnpm-workspace.yaml` lists `!apps/mobile`): it has its
+own `pnpm-lock.yaml`, so a mobile dependency never touches the root lockfile, which the bot image is
+built from. The root `tsconfig.json` and the workflows that build images leave it out; Biome checks
+it with the root config; `.github/workflows/mobile.yml` runs its typecheck and tests.
+
+The app still shares source with the rest of the repo, bundled by Metro from where it stands:
+
+- **`metro.config.js`'s `SHARED` map** resolves `@eidolon/subspace/{protocol,tunnel,relay-contract}`,
+  `@eidolon/chat` and the markup half of `@laplace.live/eidolon-sdk` to their source files. A shared
+  file's npm imports resolve from the app's `node_modules`, so the versions of what both sides import
+  (`zod`, `@tanstack/react-query`) are held equal by `apps/cli/test/phone_versions.test.ts`.
+- **The web app's data layer runs here unchanged.** `@/…` is `apps/web/src`, as in the web app (the
+  app's own alias is `~/`). The chat and task queries, the reply stream, the call's phase and
+  transcript reducers and the labels are the web app's files; Metro swaps four of them by resolved
+  path for the ports in `src/web/`: `lib/api.ts` (the same calls over the tunnel, with `Bytes`
+  standing for an upload's Blob), `lib/feedback.ts`, `features/chats/presence.ts` and
+  `features/companion/chat-facts.ts`. `apps/web/src/phone.test.ts` fails when a web change pulls a
+  browser-only import into what the phone bundles.
+- **`packages/subspace/src/tunnel/`** is the Subspace client on the standard WebSocket with no
+  `node:*` import, which the phone pairs and connects with.
+
+## Connecting
+
+`src/lib/subspace/hosts.ts` keeps the paired computers (`hostsStore`, in SQLite) and one
+`TunnelClient` to the active one (`linkStore` is its state as the UI reads it). A computer's device
+token never leaves the Keychain or Keystore (`expo-secure-store`, this device only). The client
+dials the direct address first and the Relay after 2.5 s, redials with backoff, and is checked
+whenever the app comes forward or the network changes. A paired phone acts as the owner on that
+computer, which the pairing screen says before anything pairs.
+
+Hermes has no WebCrypto. `src/lib/webcrypto/subtle.ts` is the subset Subspace's handshake and frames
+use: X25519, HKDF and SHA-256 from `@noble`, once a connection, and AES-256-GCM from `expo-crypto`
+natively, on every frame. `src/polyfills.ts` installs it as `globalThis.crypto.subtle`.
+
+## Screens
+
+The UI kit (`src/components/ui/`) has an `.ios.tsx` and an `.android.tsx` of each piece: UIKit's
+navigation and tab bars on iOS, Jetpack Compose Material 3 through `@expo/ui` on Android. Strings are
+Lingui macros with `en` and `zh-Hans` catalogs, extracted together with the two web label files the
+app renders.
+
+A chat is read only while the owner looks at it: `useMarkRead` gets `ready` when the app is in front
+and the chat is the screen in focus. A backgrounded app keeps running for a while, and a reply
+marked read there would never be pushed.
+
+## Calls
+
+`src/lib/call/client.ts` is a SmallWebRTC and RTVI client over `react-native-webrtc`. Signalling
+goes through the tunnel (`GET /api/ice-servers`, `POST` and `PATCH /api/offer`); media goes straight
+to the computer when the tunnel is direct. Through the Relay it goes inside the tunnel: the native
+module `modules/eidolon-udp` opens a loopback UDP socket, the answer's candidates are rewritten to
+it (`rewriteSdpAnswer`), and each datagram crosses as a `CALL_UDP` frame.
+
+`modules/eidolon-call-audio` routes the call to the speaker or the earpiece. On Android it also
+runs a foreground service of the microphone type for as long as the call lasts, with a "Call in
+progress" notice: without one Android mutes a background app's microphone and may freeze it. iOS
+keeps the call's audio going through its `audio` background mode. The call screen's Type button
+sends a typed line, which she answers aloud.
+
+### Her avatar
+
+On a call with one persona who has a model, the call screen shows her through the SDK's stage in a
+WebView (`src/components/AvatarStage.tsx`); a group call pictures whoever speaks.
+
+- **The page** is `stage/main.ts`, built with its worker, the PSD2Live runtime and the VRM code into
+  one file, `assets/stage.html`, by `pnpm build:stage` (`scripts/build-stage.mts`, gitignored
+  output; `pnpm ios`, `android` and `start` run it first). The WebView loads it as HTML under
+  `https://stage.eidolon.invalid/`: opened as a file its origin is opaque, and WebKit lets an
+  opaque origin's worker read no Blob, so every texture fails to decode.
+- **The model** is streamed to a file on the phone once, named by its hash, and read into the page
+  in 384 KiB base64 pieces, eight in flight at most, which the page acknowledges.
+- **A 3D model's textures are decoded at 1024 px on the longer side** (`stage/textures.ts`, wired
+  into the SDK's loader by the build). One 110 MB VRM carries 52 textures of 3024 px, 1.9 GB
+  decoded, and Android's low-memory killer took the WebView at 2.2 GB; at 1024 px the same model
+  shows in about 11 s on the simulators with the WebView near 1.1 GB.
+- **Her mouth** follows the loudness the server sends beside her audio (`requestData.mouthLevels`,
+  [voice-engine.md](voice-engine.md)), and the call's RTVI events steer her gaze and mood as they do
+  on the web.
+
+## Notifications
+
+The server side, the sealing and the Relay's gateway are in
+[subspace.md](subspace.md#push-notifications). On the phone:
+
+- **Registration (`src/lib/push/register.ts`)** runs when the computer in use connects, and when the
+  switch, the previews switch, the language or the push token changes: the system's permission, the
+  native token (`getDevicePushTokenAsync`, APNs or FCM directly), a 32-byte key of this phone's for
+  that computer, then `PUT /api/local/push`. Settings says why notifications aren't coming when
+  they aren't: the permission is off, no token came, the computer's Eidolon is older than
+  notifications, or it has no Relay account to send through. Turning the switch off, or forgetting
+  the computer, sends `DELETE /api/local/push`.
+- **Keys** are one a paired computer, so the key that opens a notice also says which computer it
+  came from. iOS keeps them in the app group's defaults (`group.live.laplace.eidolon.mobile`), where
+  the extension reads them; Android in the Keystore.
+- **iOS** opens a notice in the notification service extension
+  (`targets/notification-service/NotificationService.swift`, added to the Xcode project by
+  `@bacons/apple-targets`): CryptoKit's AES-GCM over `e`, then her name, her words, a thread per
+  chat, and the target under `eidolon` in the notification's fields. What APNs carried, "New
+  activity", stays when no key opens it.
+- **Android** gets a data-only FCM message, which `expo-notifications` hands to the task in
+  `src/lib/push/task.ts` with the app in front, behind or not started; the task opens it and shows
+  a local notification, one a chat. `index.ts` imports the task before the router, because a push
+  can start the app with no screen and nothing under `src/app` loads until one is drawn.
+- **A tap (`src/lib/push/respond.ts`)** switches to the notice's computer and opens its chat, or the
+  Tasks tab for a task with no chat, once the first screen has settled. With the app in front, a
+  notice for the chat on screen shows nothing.
+
+### What a build needs
+
+- **iOS:** the Push Notifications capability and the app group, for the app and its extension, under
+  `APPLE_TEAM_ID`. `EIDOLON_MOBILE_RELEASE=1` signs for APNs's production service (the default is
+  the sandbox, which no TestFlight build receives from); the phone tells the computer which.
+- **Android:** the Firebase config for `live.laplace.eidolon.mobile` at `apps/mobile/google-services.json`
+  (gitignored), or wherever `GOOGLE_SERVICES_JSON` points.
+- **The Relay:** the APNs key and the FCM service account (`EIDOLON_RELAY_APNS_*`,
+  `EIDOLON_RELAY_FCM_SERVICE_ACCOUNT` in [`.env.example`](../.env.example)).
+
+## App lock
+
+Settings → App Lock covers the app at launch and each time it returns from behind
+(`src/components/LockGate.tsx`) until Face ID, Touch ID, the fingerprint or the device's own lock
+passes. The switch only turns on where the phone has such a lock, and a phone whose lock was since
+removed opens: there is nothing left to ask for.
+
+## Building a release
+
+`eas.json` has `development`, `preview` (an internal build that signs for production pushes) and
+`production` profiles. Locally, `pnpm prebuild` writes `ios/` and `android/` from `app.config.ts`,
+the config plugins and `modules/`, and Xcode or Gradle builds from there.
+
+## Testing
+
+- `pnpm typecheck` checks the app and, under its own `stage/tsconfig.json`, the stage page with the
+  SDK source it bundles; `pnpm test` runs the pure modules (the crypto subset against Node's, a
+  notice sealed by the host's own code, the texture sizes); `pnpm exec biome check apps/mobile`
+  from the root lints.
+- Everything else is checked on the iOS simulator and the Android emulator, both headless, with
+  Maestro flows against a local app on a scratch data home.
+- The notification service extension's class compiles on macOS (`swiftc` with a small `main`
+  feeding it requests), which is how it is run against notices the host's `sealPush` made.
+
+## Things that will bite you
+
+- **`xcrun simctl push` skips the notification service extension**: the simulator adds the request
+  directly. It shows the fallback alert, and a tap still routes when the payload carries `eidolon`.
+- **Asking for the push token announces it to token listeners too.** A listener that asks again
+  loops; `register.ts` syncs only on a token it hasn't seen.
+- **`expo-image-picker`'s `cameraPermission: false` strips the permission from the whole app**, the
+  QR scanner and calls included.
+- **A screen pushed while the first route is still the gate is replaced with it.** The gate
+  (`src/app/index.tsx`) redirects; a tapped notification waits for the path to leave `/`.
+- **`expo prebuild` in a non-interactive shell clears `ios/` and `android/`**, and the build caches
+  inside them.
+- **Metro needs a restart after `package.json`'s `main` or `metro.config.js` changes**, and when it
+  reports `EMFILE`.

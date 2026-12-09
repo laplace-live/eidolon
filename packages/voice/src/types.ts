@@ -19,8 +19,15 @@ export type CloseReason = "client" | "bot" | "idle" | "error" | "shutdown";
 export interface CallTransport {
   /** 16 kHz in 20 ms frames; it takes up the new track after every reconnect (`restart_pc`). */
   readonly audioIn: AsyncIterable<Pcm>;
-  /** The transport's drift-free 10 ms clock pulls it, sending silence while it's empty. */
-  attachSpeaker(source: PcmSource): void;
+  /**
+   * The transport's drift-free 10 ms clock pulls it, sending silence while it's empty. With
+   * `mouth`, it also sends her audio's loudness while she is audible, whole dBFS per 20 ms as
+   * sent, each batch as the message `mouth` makes of it.
+   */
+  attachSpeaker(
+    source: PcmSource,
+    mouth?: (levels: readonly number[]) => Readonly<Record<string, unknown>>,
+  ): void;
   /** App messages; pings and the signalling envelope never reach it. */
   readonly messages: AsyncIterable<unknown>;
   /** Queued until the data channel opens, at most 50. */
@@ -160,4 +167,6 @@ export interface CallPlan {
   readonly extras?: ReplyExtras;
   /** Results from outside the call, read until it ends: a single cascade call's alone. */
   readonly outside?: AsyncIterable<OutsideResult>;
+  /** The offer asked for her audio's loudness, which goes out as `mouth` server messages. */
+  readonly mouthLevels?: boolean;
 }

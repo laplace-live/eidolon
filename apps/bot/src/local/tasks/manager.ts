@@ -193,6 +193,8 @@ export interface TaskManagerOptions {
    * never for one a resume reads back. A throw is logged.
    */
   readonly progress?: (snapshot: TaskSnapshot) => void;
+  /** Told of a new task's snapshot, then of each change to it; it must not throw. */
+  readonly changed?: (snapshot: TaskSnapshot) => void;
   /**
    * How a run's web_search searches, billing each search through `charge`; undefined when the
    * search role can't search. Default: the search role's account, as it stands at the run's start.
@@ -716,6 +718,7 @@ export class TaskManager {
   readonly #report: (snapshot: TaskSnapshot) => Promise<void>;
   readonly #waiting: ((snapshot: TaskSnapshot) => void) | undefined;
   readonly #progress: ((snapshot: TaskSnapshot) => void) | undefined;
+  readonly #changed: ((snapshot: TaskSnapshot) => void) | undefined;
   readonly #searcher: (charge: UsageSink) => WebSearcher | undefined;
   readonly #bash: Omit<BashJobsOptions, "onChange">;
   readonly #shells: readonly CommandShell[];
@@ -748,6 +751,7 @@ export class TaskManager {
     this.#report = options.report;
     this.#waiting = options.waiting;
     this.#progress = options.progress;
+    this.#changed = options.changed;
     this.#searcher = options.searcher ?? roleSearcher;
     this.#bash = options.bash ?? {};
     this.#shells = options.shells ?? commandShells();
@@ -1229,6 +1233,7 @@ export class TaskManager {
   /** Changes the snapshot and writes it: `now`, or within a second while a run streams. */
   #change(task: Task, changes: Changes, now = false): Promise<void> {
     task.snapshot = withChanges(task.snapshot, changes);
+    this.#changed?.(task.snapshot);
     return task.file.save(task.snapshot, !now);
   }
 
@@ -1394,6 +1399,7 @@ export class TaskManager {
       throw error;
     }
     const task = this.#track(dir, snapshot);
+    this.#changed?.(snapshot);
     // A waiting start keeps it too: its review's uncounted spend still pauses the first request.
     task.meter = meter;
     if (equipped !== null) this.#launch(task, equipped);

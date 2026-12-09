@@ -18,6 +18,7 @@ import {
 import { RELAY_CLOSE_CODE, RELAY_PATHS, type RelayReadyMessage } from "./relay-contract.ts";
 import { httpToWsUrl } from "./settings.ts";
 import type { SubspaceSavedServer } from "./store.ts";
+import { SubspaceConnectError } from "./tunnel/errors.ts";
 import { ClientCallBridgePool } from "./webrtc-bridge.ts";
 import {
   createWsFramePump,
@@ -51,20 +52,7 @@ const STRIPPED_PROXY_HEADERS = new Set([
   "content-length",
 ]);
 
-export class SubspaceConnectError extends Error {
-  readonly code:
-    | "invalid-pairing-code"
-    | "pairing-expired"
-    | "pairing-failed"
-    | "subspace-unreachable"
-    | "local-network-blocked";
-
-  constructor(code: SubspaceConnectError["code"], message: string) {
-    super(message);
-    this.name = "SubspaceConnectError";
-    this.code = code;
-  }
-}
+export { SubspaceConnectError };
 
 function hasErrnoCode(error: unknown, code: string): boolean {
   // Node 24's net.createConnection copies errors[0].code onto AggregateError; check nested first.

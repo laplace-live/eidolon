@@ -45,6 +45,43 @@ share it verbatim:
   host switches; and `RouteError` offers direct local recovery actions when an active remote server
   is unreachable.
 
+## Push notifications
+
+A paired phone hears of her replies and tasks while its app is closed. The computer decides what to
+tell and seals it for that phone; the Relay, Apple and Google carry ciphertext.
+
+- **Registration (`apps/bot/src/local/routes/push.ts`):** Through its tunnel the phone sends
+  `PUT /api/local/push` with `{platform, token, environment?, keyB64, locale, previews}`: `ios` or
+  `android`, its APNs device token in hex or its FCM registration token, APNs's `sandbox` or
+  `production` on iOS, 32 random bytes of its own in base64, `en` or `zh-Hans`, and whether a
+  notice may carry her words. The answer is `{ok, relay}`, `relay` saying whether this computer is
+  signed in to a Relay account. The registration belongs to the Subspace grant the tunnel
+  authenticated as, which the host hands the route beside the request and no header can claim, so
+  any other caller gets `403 forbidden`. It is kept in `<data home>/subspace/push.json` (0600), one
+  a grant, until `DELETE /api/local/push` or the grant's revoke.
+- **Notifier (`apps/bot/src/local/push/notifier.ts`):** The local server follows the chats' log
+  and the tasks' snapshots by the desktop app's notification rules: a new reply of hers outside a
+  call, in a group chat too, and a task that newly waits on the owner or ended. Each notice waits
+  8 s (`PUSH_DELAY_MS`) and is dropped when the reply was read meanwhile
+  (`POST /api/local/chats/:id/read`, which every open chat sends) or the task's wait was answered,
+  so the phone stays quiet for what the owner is looking at. A notice is `PushNotice`
+  (`apps/bot/src/local/api.ts`): JSON with a `title` and `body` ready to show in the phone's
+  language, and the chat and seq, or the task, to open. With `previews: false` it names her or the
+  group chat and says only "New message", "A task needs you" or "A task finished".
+- **Sealing (`apps/bot/src/local/push/seal.ts`):** AES-256-GCM under the phone's key, a random
+  12-byte nonce, and `eidolon-push-v1` as additional data; the wire value `e` is base64 of
+  `nonce || ciphertext || tag`.
+- **Relay gateway (`apps/relay/src/push.ts`):** The host sends
+  `push_send {id, grantId, platform, token, environment?, e}` on its authenticated control socket
+  and gets `push_result {id, ok, reason?}`. The Relay takes a push only for a device that host
+  installed, allows a host 120 in any 10 minutes, and posts it to APNs (HTTP/2 with a provider
+  token: a fixed "LAPLACE Eidolon / New activity" alert with `mutable-content`, which the app's
+  notification service extension replaces once it opens `e`) or to FCM v1 (a data-only message
+  holding `e`). It learns the push token, the platform and when a notice went, never its text.
+  `reason` is `unconfigured`, `unregistered` (the host then forgets that registration),
+  `rejected`, `rate-limited` or `failed`, and `/healthz` lists the platforms the Relay has
+  credentials for as `push: {ios, android}`.
+
 ## CLI & self-hosting Relay
 
 - **`pnpm laplace-pair` (`eidolon pair`):** Prints a terminal QR code and pairing link for the
@@ -54,6 +91,11 @@ share it verbatim:
   `login`, `logout`, `grants`, `revoke <id>`, with optional `--relay-url` and `--auth-url`).
 - **Relay configuration:** Configure `EIDOLON_RELAY_PUBLIC_URL`, `EIDOLON_RELAY_DB_PATH`,
   `EIDOLON_RELAY_AUTH_ISSUER`, `EIDOLON_RELAY_AUTH_AUDIENCE`, and optional `EIDOLON_RELAY_JWKS_URL`
-  (defaults to `<issuer>/.well-known/jwks.json`). Run with `pnpm relay`, `apps/relay/Dockerfile`,
+  (defaults to `<issuer>/.well-known/jwks.json`). Push notifications take
+  `EIDOLON_RELAY_APNS_KEY` (the .p8 key's PEM, its line breaks as `\n` if the file holds one line a
+  value), `EIDOLON_RELAY_APNS_KEY_ID`, `EIDOLON_RELAY_APNS_TEAM_ID` and `EIDOLON_RELAY_APNS_TOPIC`
+  (the app's bundle id, default `live.laplace.eidolon.mobile`) for iOS, and
+  `EIDOLON_RELAY_FCM_SERVICE_ACCOUNT` (the Firebase service account's JSON key) for Android; a
+  platform without them answers `unconfigured`. Run with `pnpm relay`, `apps/relay/Dockerfile`,
   or `ghcr.io/laplace-live/eidolon-relay` (built by [`.github/workflows/relay.yml`](../.github/workflows/relay.yml),
   tagged `edge`, `sha-…`, and `X.Y.Z` / `X.Y` / `X` on release).

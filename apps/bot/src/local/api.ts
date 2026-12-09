@@ -128,6 +128,8 @@ export const LOCAL_ROUTES = [
   "DELETE /api/local/subspace/share/grants/:id",
   "POST /api/local/subspace/auth/start",
   "POST /api/local/subspace/auth/logout",
+  "PUT /api/local/push",
+  "DELETE /api/local/push",
 ] as const satisfies readonly (keyof LocalApi)[];
 
 export type LocalRoute = (typeof LOCAL_ROUTES)[number];
@@ -1468,6 +1470,14 @@ export interface LocalApi {
   "DELETE /api/local/subspace/share/grants/:id": Endpoint<undefined, SubspaceStateResponse>;
   "POST /api/local/subspace/auth/start": Endpoint<undefined, SubspaceStateResponse>;
   "POST /api/local/subspace/auth/logout": Endpoint<undefined, SubspaceStateResponse>;
+  /**
+   * Registers the paired phone the request's Subspace tunnel belongs to for push notifications,
+   * in place of what it registered before: 403 forbidden for a request that came through no
+   * tunnel, 400 bad-request for a body that isn't PushRegistration.
+   */
+  "PUT /api/local/push": Endpoint<PushRegistration, PushRegistered>;
+  /** Forgets the calling phone's registration; 403 forbidden through no tunnel. */
+  "DELETE /api/local/push": Endpoint<undefined, Ok>;
 }
 
 /** A chat in GET chats' list: its summary, how many of her items are unread, and whether it runs. */
@@ -2503,6 +2513,48 @@ export type StartTaskFinal = {
 
 /** How each line she passes on with steer_task starts, in the task's inbox and its transcript. */
 export const STEER_PREFIX = "The assistant updates the brief: ";
+
+export interface PushRegistration {
+  readonly platform: "ios" | "android";
+  /** APNs's device token in hex on iOS, FCM's registration token on Android. */
+  readonly token: string;
+  /** APNs's, on iOS alone; production when absent. */
+  readonly environment?: "sandbox" | "production";
+  /** 32 random bytes of the phone's own, in base64: the AES-256-GCM key its notices are sealed with. */
+  readonly keyB64: string;
+  /** `zh-Hans` for Simplified Chinese; anything else reads as `en`. */
+  readonly locale: string;
+  /** False keeps her words and a task's goal out of a notice: it says only that something happened. */
+  readonly previews: boolean;
+}
+
+export interface PushRegistered {
+  readonly ok: true;
+  /** This computer is signed in to a Subspace Relay account, which its pushes go through. */
+  readonly relay: boolean;
+}
+
+/** What a push carries once the phone opens it (push/seal.ts): its title and body are ready to show. */
+export type PushNotice =
+  | {
+      readonly kind: "message";
+      readonly chat: string;
+      readonly seq: number;
+      readonly title: string;
+      readonly body: string;
+      /** Who spoke. */
+      readonly persona: ParticipantId;
+      /** A group chat's participants. */
+      readonly group?: readonly ParticipantId[];
+    }
+  | {
+      readonly kind: "task";
+      readonly task: string;
+      readonly chat?: string;
+      readonly title: string;
+      readonly body: string;
+      readonly state: "waiting" | "ended";
+    };
 
 export type SubspaceConnectionState = "disconnected" | "connecting" | "connected" | "error";
 export type SubspaceShareMode = "off" | "direct" | "relay";

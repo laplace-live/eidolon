@@ -28,6 +28,8 @@ import {
   utf8Encode,
 } from "./protocol/index.ts";
 import {
+  type PushFailure,
+  type PushSendMessage,
   RELAY_CLOSE_CODE,
   RELAY_PATHS,
   type RelayHostControlOutbound,
@@ -57,6 +59,7 @@ export const DIRECT_WS_PATH = "/v1/subspace";
 const OFFER_TTL_MS = 10 * 60 * 1000;
 const HANDSHAKE_TIMEOUT_MS = 15_000;
 const ALLOWED_CALL_PORT_TTL_MS = 5 * 60 * 1000;
+const PUSH_RESULT_TIMEOUT_MS = 15_000;
 const HOST_HOP_BY_HOP = new Set(["transfer-encoding", "connection", "keep-alive"]);
 
 type RelayHostErrorCode =
@@ -126,10 +129,18 @@ interface HostSessionHandle {
   close(code?: number, reason?: string): void;
 }
 
+/** The paired device a tunneled request came from. */
+export interface SubspacePeer {
+  readonly grantId: string;
+}
+
+/** A push the Relay took for Apple or Google, why it didn't, or `offline` with no Relay connection. */
+export type SubspacePushOutcome = "sent" | "offline" | PushFailure;
+
 export interface SubspaceHostDeps {
   readonly store: SubspaceStore;
   readonly serverVersion: () => string;
-  readonly dispatch: (request: Request) => Promise<Response>;
+  readonly dispatch: (request: Request, peer: SubspacePeer) => Promise<Response>;
   readonly relayUrl?: () => string;
   readonly onEvent?: (event: SubspaceHostEvent) => void;
 }
@@ -218,6 +229,7 @@ export class SubspaceHost {
   }>();
   readonly #inviteAckWaiters: { readonly inviteId: string; readonly resolve: () => void }[] = [];
   readonly #pendingRelayInviteRevokes = new Map<string, number>();
+  readonly #pushWaiters = new Map<string, (outcome: SubspacePushOutcome) => void>();
   #shareEpoch = 0;
   #stopped = false;
 
@@ -792,6 +804,27 @@ export class SubspaceHost {
     return removed;
   }
 
+  /** Hands a sealed notice for one paired device to the Relay, which pushes it through Apple or Google. */
+  sendPush(push: Omit<PushSendMessage, "type" | "id">): Promise<SubspacePushOutcome> {
+    const ws = this.#relayWs;
+    if (ws === null || ws.readyState !== WebSocket.OPEN || !this.#relayConnected) {
+      return Promise.resolve("offline");
+    }
+    const id = newId();
+    return new Promise((resolve) => {
+      const settle = (outcome: SubspacePushOutcome) => {
+        clearTimeout(timer);
+        if (this.#pushWaiters.delete(id)) resolve(outcome);
+      };
+      const timer = setTimeout(() => settle("failed"), PUSH_RESULT_TIMEOUT_MS);
+      timer.unref?.();
+      this.#pushWaiters.set(id, settle);
+      void sendWs(ws, JSON.stringify({ type: "push_send", id, ...push })).catch(() =>
+        settle("offline"),
+      );
+    });
+  }
+
   async reloadIdentity(): Promise<void> {
     this.#shareEpoch += 1;
     this.#cachedRelayJwt = null;
@@ -1296,6 +1329,9 @@ export class SubspaceHost {
       case "device_revoked":
         this.#deps.store.ackRevokedRelayGrants([parsed.grantId]);
         return;
+      case "push_result":
+        this.#pushWaiters.get(parsed.id)?.(parsed.ok ? "sent" : (parsed.reason ?? "failed"));
+        return;
     }
   }
 
@@ -1574,6 +1610,7 @@ export class SubspaceHost {
             }
             const response = await this.#deps.dispatch(
               socketHeadToWebRequest(head, url, body, signal),
+              { grantId },
             );
             const headers: [string, string][] = [];
             response.headers.forEach((value, name) => {

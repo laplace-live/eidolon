@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["EidolonUdpModule"]
+  },
+  "android": {
+    "modules": ["live.laplace.eidolon.udp.EidolonUdpModule"]
+  }
+}

@@ -1,0 +1,1155 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-12-08 14:21-0800\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: en\n"
+
+#. placeholder {0}: personas.name(item.persona)
+#: src/components/chat/ChatLog.tsx
+msgid "{0} couldn't answer."
+msgstr "{0} couldn't answer."
+
+#: src/lib/errors.ts
+msgid "A call is going on. Try again once it ends."
+msgstr "A call is going on. Try again once it ends."
+
+#: src/app/chat/[id].tsx
+msgid "A call needs a key for each provider she uses. Add them in Settings on your computer."
+msgstr "A call needs a key for each provider she uses. Add them in Settings on your computer."
+
+#: src/lib/errors.ts
+msgid "A paired phone can't do that."
+msgstr "A paired phone can't do that."
+
+#: src/lib/errors.ts
+msgid "A provider failed. Try again."
+msgstr "A provider failed. Try again."
+
+#: src/lib/errors.ts
+msgid "A provider key is missing. Add it in Settings on your computer."
+msgstr "A provider key is missing. Add it in Settings on your computer."
+
+#: ../web/src/features/chats/labels.ts
+msgid "A review on the task's model lets routine actions through and asks you about the rest. Each review bills the task."
+msgstr "A review on the task's model lets routine actions through and asks you about the rest. Each review bills the task."
+
+#: src/components/chat/TaskCard.tsx
+msgid "A skill is instructions a task follows: trust a folder only if you trust its files."
+msgstr "A skill is instructions a task follows: trust a folder only if you trust its files."
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "About"
+msgstr "About"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+#: src/app/(tabs)/settings/index.tsx
+msgid "Access revoked"
+msgstr "Access revoked"
+
+#: src/components/chat/Composer.tsx
+msgid "Add Photos"
+msgstr "Add Photos"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Allow Any Site"
+msgstr "Allow Any Site"
+
+#: src/app/scan.tsx
+msgid "Allow Camera"
+msgstr "Allow Camera"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Allow microphone access for this page in your browser's site settings, then try again."
+msgstr "Allow microphone access for this page in your browser's site settings, then try again."
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Allow notifications for LAPLACE Eidolon in Settings. Tap to open it."
+msgstr "Allow notifications for LAPLACE Eidolon in Settings. Tap to open it."
+
+#: src/components/chat/TaskCard.tsx
+msgid "Allow Once"
+msgstr "Allow Once"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Allow Once lets this task read {path} alone until it ends; Deny tells it it can't."
+msgstr "Allow Once lets this task read {path} alone until it ends; Deny tells it it can't."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Allow Once lets this task read and write {path} alone until it ends; Deny tells it it can't."
+msgstr "Allow Once lets this task read and write {path} alone until it ends; Deny tells it it can't."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Allow Once lets this task read and write everything in {folder} until it ends; Deny tells it it can't."
+msgstr "Allow Once lets this task read and write everything in {folder} until it ends; Deny tells it it can't."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Allow Once lets this task read everything in {folder} until it ends; Deny tells it it can't."
+msgstr "Allow Once lets this task read everything in {folder} until it ends; Deny tells it it can't."
+
+#: src/app/call.tsx
+msgid "Allow the microphone in Settings to call her."
+msgstr "Allow the microphone in Settings to call her."
+
+#: src/components/chat/Composer.tsx
+msgid "Allow the microphone in Settings to send voice messages."
+msgstr "Allow the microphone in Settings to send voice messages."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Also show a running task's steps"
+msgstr "Also show a running task's steps"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Always Allow This Folder"
+msgstr "Always Allow This Folder"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Always Allow This Folder adds {folder} to Assistant Mode's folders: from then on every task may read and write in it, and tasks start there without asking."
+msgstr "Always Allow This Folder adds {folder} to Assistant Mode's folders: from then on every task may read and write in it, and tasks start there without asking."
+
+#: src/components/chat/TaskCard.tsx
+msgid "Always Allow This Tool"
+msgstr "Always Allow This Tool"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Always in This Folder"
+msgstr "Always in This Folder"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Another app is using your microphone. Close it, then try again."
+msgstr "Another app is using your microphone. Close it, then try again."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Any Site"
+msgstr "Any Site"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "App Lock"
+msgstr "App Lock"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Approve for Me"
+msgstr "Approve for Me"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: its review couldn't tell what this does."
+msgstr "Approve for Me asks you: its review couldn't tell what this does."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: its review didn't answer, so it lets nothing through."
+msgstr "Approve for Me asks you: its review didn't answer, so it lets nothing through."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this changes files outside the task's folder."
+msgstr "Approve for Me asks you: this changes files outside the task's folder."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this changes system settings or other programs."
+msgstr "Approve for Me asks you: this changes system settings or other programs."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this could delete or overwrite files outside the task's folder."
+msgstr "Approve for Me asks you: this could delete or overwrite files outside the task's folder."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this could read keys, passwords or other private files."
+msgstr "Approve for Me asks you: this could read keys, passwords or other private files."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this could send data off this computer."
+msgstr "Approve for Me asks you: this could send data off this computer."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this could spend money."
+msgstr "Approve for Me asks you: this could spend money."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this reaches beyond this computer, such as a push or a deploy."
+msgstr "Approve for Me asks you: this reaches beyond this computer, such as a push or a deploy."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this runs code from the internet."
+msgstr "Approve for Me asks you: this runs code from the internet."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Ask for Approval"
+msgstr "Ask for Approval"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Ask for Each Site"
+msgstr "Ask for Each Site"
+
+#: src/app/(tabs)/tasks/index.tsx
+msgid "Ask her in a chat to do something on your computer, and it shows here."
+msgstr "Ask her in a chat to do something on your computer, and it shows here."
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Asks for Face ID, Touch ID or your passcode to open."
+msgstr "Asks for Face ID, Touch ID or your passcode to open."
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Asks for your fingerprint or screen lock to open."
+msgstr "Asks for your fingerprint or screen lock to open."
+
+#: src/lib/errors.ts
+msgid "Assistant Mode is off on your computer."
+msgstr "Assistant Mode is off on your computer."
+
+#: src/lib/errors.ts
+msgid "Assistant Mode isn't set up yet on your computer."
+msgstr "Assistant Mode isn't set up yet on your computer."
+
+#: ../web/src/features/chats/labels.ts
+msgctxt "reply mode"
+msgid "Auto"
+msgstr "Auto"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Awaiting Approval"
+msgstr "Awaiting Approval"
+
+#: src/components/ui/Header.android.tsx
+msgid "Back"
+msgstr "Back"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Browsers allow the microphone only on secure pages. Open Eidolon at http://localhost or http://127.0.0.1."
+msgstr "Browsers allow the microphone only on secure pages. Open Eidolon at http://localhost or http://127.0.0.1."
+
+#: src/app/chat/[id].tsx
+msgid "Call"
+msgstr "Call"
+
+#: src/app/call.tsx
+#: src/components/chat/ChatLog.tsx
+msgid "Call ended"
+msgstr "Call ended"
+
+#. placeholder {0}: clock(item.durationMs)
+#: src/components/chat/ChatLog.tsx
+msgid "Call ended · {0}"
+msgstr "Call ended · {0}"
+
+#: src/lib/call/call.ts
+msgid "Call in progress"
+msgstr "Call in progress"
+
+#: src/components/chat/ChatLog.tsx
+msgid "Call started"
+msgstr "Call started"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Calling off a follow-up…"
+msgstr "Calling off a follow-up…"
+
+#: src/app/call.tsx
+msgid "Calling…"
+msgstr "Calling…"
+
+#: src/lib/call/call.ts
+msgid "Calls"
+msgstr "Calls"
+
+#: src/app/chat/[id].tsx
+msgid "Can't Call Yet"
+msgstr "Can't Call Yet"
+
+#: src/app/(tabs)/chats/index.tsx
+#: src/app/(tabs)/settings/host/[id].tsx
+#: src/app/chat/settings.tsx
+#: src/components/chat/TaskCard.tsx
+msgid "Cancel"
+msgstr "Cancel"
+
+#: src/app/chat/[id].tsx
+#: src/app/chat/settings.tsx
+msgid "Chat Settings"
+msgstr "Chat Settings"
+
+#: src/app/(tabs)/_layout.tsx
+#: src/app/(tabs)/chats/index.tsx
+msgid "Chats"
+msgstr "Chats"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Check your microphone, then try again."
+msgstr "Check your microphone, then try again."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Checking on the task…"
+msgstr "Checking on the task…"
+
+#: src/app/scan.tsx
+#: src/app/viewer.tsx
+msgid "Close"
+msgstr "Close"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "task kind"
+msgid "Coding"
+msgstr "Coding"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Commands run as you on your computer, with no sandbox."
+msgstr "Commands run as you on your computer, with no sandbox."
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Computers"
+msgstr "Computers"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Connect a microphone, then try again."
+msgstr "Connect a microphone, then try again."
+
+#: src/app/(tabs)/settings/host/[id].tsx
+#: src/app/(tabs)/settings/index.tsx
+msgid "Connected directly"
+msgstr "Connected directly"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+#: src/app/(tabs)/settings/index.tsx
+msgid "Connected through the Relay"
+msgstr "Connected through the Relay"
+
+#: src/components/LinkBanner.tsx
+msgid "Connecting to your computer…"
+msgstr "Connecting to your computer…"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+#: src/app/(tabs)/settings/index.tsx
+msgid "Connecting…"
+msgstr "Connecting…"
+
+#: src/app/pair.tsx
+msgid "Connection"
+msgstr "Connection"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Continue"
+msgstr "Continue"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Dark"
+msgstr "Dark"
+
+#: src/app/chat/settings.tsx
+msgid "Delete"
+msgstr "Delete"
+
+#: src/app/(tabs)/chats/index.tsx
+#: src/app/chat/settings.tsx
+msgid "Delete Chat"
+msgstr "Delete Chat"
+
+#: src/components/chat/Composer.tsx
+msgid "Delete Recording"
+msgstr "Delete Recording"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Deny"
+msgstr "Deny"
+
+#: src/app/pair.tsx
+msgid "Direct"
+msgstr "Direct"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Direct Address"
+msgstr "Direct Address"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Don't Trust"
+msgstr "Don't Trust"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Done"
+msgstr "Done"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "task status"
+msgid "Done"
+msgstr "Done"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "tool call"
+msgid "Done"
+msgstr "Done"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Each task shows as one card that updates as it works. On a call, she tells you when a task starts, waits for you and ends."
+msgstr "Each task shows as one card that updates as it works. On a call, she tells you when a task starts, waits for you and ends."
+
+#: src/components/chat/TaskCard.tsx
+msgid "Eidolon stopped while this task ran."
+msgstr "Eidolon stopped while this task ran."
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Eidolon Version"
+msgstr "Eidolon Version"
+
+#: src/app/welcome.tsx
+msgid "Enter Pairing Link"
+msgstr "Enter Pairing Link"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Failed"
+msgstr "Failed"
+
+#: ../web/src/features/chats/labels.ts
+msgctxt "chat display"
+msgid "Focus"
+msgstr "Focus"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Focus is on for this chat"
+msgstr "Focus is on for this chat"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Forget"
+msgstr "Forget"
+
+#. placeholder {0}: host.name
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Forget {0}?"
+msgstr "Forget {0}?"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Forget This Computer"
+msgstr "Forget This Computer"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Full Access"
+msgstr "Full Access"
+
+#: src/app/call.tsx
+msgid "Hang Up"
+msgstr "Hang Up"
+
+#: src/app/call.tsx
+msgid "Hanging up…"
+msgstr "Hanging up…"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Her messages and tasks that need you, sent sealed through the Relay: only this phone can read them. With previews off, a notification says only that she wrote, never what."
+msgstr "Her messages and tasks that need you, sent sealed through the Relay: only this phone can read them. With previews off, a notification says only that she wrote, never what."
+
+#: src/components/chat/ChatLog.tsx
+msgid "Her model refused to go on."
+msgstr "Her model refused to go on."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Her newest running task's card also shows its steps as they happen. On a call, she also tells you how far a task's plan has got as it goes, which costs a reply each time."
+msgstr "Her newest running task's card also shows its steps as they happen. On a call, she also tells you how far a task's plan has got as it goes, which costs a reply each time."
+
+#: src/components/chat/ChatLog.tsx
+msgid "Her reply was cut off at its length limit."
+msgstr "Her reply was cut off at its length limit."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Her tasks ask you before working outside your folders, visiting a site, running a command or using a tool."
+msgstr "Her tasks ask you before working outside your folders, visiting a site, running a command or using a tool."
+
+#: src/app/chat/settings.tsx
+msgid "Her Tasks in This Chat"
+msgstr "Her Tasks in This Chat"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold."
+msgstr "Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold."
+
+#: src/components/chat/ChatLog.tsx
+msgid "Her voice couldn't be made, so this stayed text."
+msgstr "Her voice couldn't be made, so this stayed text."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Hide this chat's task cards"
+msgstr "Hide this chat's task cards"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Hold the microphone button while you talk, or click it to start and again to send."
+msgstr "Hold the microphone button while you talk, or click it to start and again to send."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "In Progress"
+msgstr "In Progress"
+
+#: ../web/src/features/tasks/labels.ts
+#: src/components/chat/ChatLog.tsx
+msgid "Interrupted"
+msgstr "Interrupted"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It asks you before it fetches from a site for the first time."
+msgstr "It asks you before it fetches from a site for the first time."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It can't fetch anything from the web, and each call to an MCP server asks you first."
+msgstr "It can't fetch anything from the web, and each call to an MCP server asks you first."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It can't search or fetch from the web, and each call to an MCP server asks you first."
+msgstr "It can't search or fetch from the web, and each call to an MCP server asks you first."
+
+#. placeholder {0}: waiting.spentUsd.toFixed(2)
+#: src/components/chat/TaskCard.tsx
+msgid "It has spent ${0} and paused."
+msgstr "It has spent ${0} and paused."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It may fetch from any public site without asking."
+msgstr "It may fetch from any public site without asking."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It may search the web and fetch from any public site without asking."
+msgstr "It may search the web and fetch from any public site without asking."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It may search the web without asking, and asks you before it fetches from a site for the first time."
+msgstr "It may search the web without asking, and asks you before it fetches from a site for the first time."
+
+#: src/components/chat/TaskCard.tsx
+msgid "It paused, and waits for you to let it go on."
+msgstr "It paused, and waits for you to let it go on."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It reached its spend pause."
+msgstr "It reached its spend pause."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It repeated the same steps three turns running."
+msgstr "It repeated the same steps three turns running."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It waited for your answer."
+msgstr "It waited for your answer."
+
+#: src/app/chat/[id].tsx
+msgid "It was deleted on another device."
+msgstr "It was deleted on another device."
+
+#: src/components/chat/TaskCard.tsx
+msgid "It works in this folder on its own once you allow it."
+msgstr "It works in this folder on its own once you allow it."
+
+#: src/components/chat/TaskCard.tsx
+msgid "Its spend can't be priced, so its spend pause can't work."
+msgstr "Its spend can't be priced, so its spend pause can't work."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Its spend couldn't be counted."
+msgstr "Its spend couldn't be counted."
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Language"
+msgstr "Language"
+
+#: src/components/LockGate.tsx
+msgid "LAPLACE Eidolon Is Locked"
+msgstr "LAPLACE Eidolon Is Locked"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Latency"
+msgstr "Latency"
+
+#. placeholder {0}: waiting.host
+#: src/components/chat/TaskCard.tsx
+msgid "Let it fetch from {0}?"
+msgstr "Let it fetch from {0}?"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Let it read outside its folders?"
+msgstr "Let it read outside its folders?"
+
+#. placeholder {0}: waiting.tool
+#. placeholder {1}: waiting.server
+#: src/components/chat/TaskCard.tsx
+msgid "Let it run {0} on {1}?"
+msgstr "Let it run {0} on {1}?"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Let it run this command?"
+msgstr "Let it run this command?"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Let it run this script?"
+msgstr "Let it run this script?"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Let it write outside its folders?"
+msgstr "Let it write outside its folders?"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Light"
+msgstr "Light"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Looking through the stream archive…"
+msgstr "Looking through the stream archive…"
+
+#. placeholder {0}: personas.name(only)
+#: src/app/chat/[id].tsx
+msgid "Message {0}"
+msgstr "Message {0}"
+
+#: src/app/chat/[id].tsx
+msgid "Message everyone"
+msgstr "Message everyone"
+
+#: src/lib/push/task.ts
+msgid "Messages and Tasks"
+msgstr "Messages and Tasks"
+
+#: src/app/call.tsx
+msgid "Mute"
+msgstr "Mute"
+
+#: src/app/chat/settings.tsx
+msgid "Name"
+msgstr "Name"
+
+#: src/app/(tabs)/chats/index.tsx
+#: src/app/chat/new.tsx
+msgid "New Chat"
+msgstr "New Chat"
+
+#: src/app/(tabs)/chats/index.tsx
+msgid "No Chats Yet"
+msgstr "No Chats Yet"
+
+#: ../web/src/features/chats/labels.ts
+msgid "No microphone found"
+msgstr "No microphone found"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "No result"
+msgstr "No result"
+
+#: src/app/(tabs)/tasks/index.tsx
+msgid "No Tasks Yet"
+msgstr "No Tasks Yet"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "No Web"
+msgstr "No Web"
+
+#: ../web/src/features/chats/labels.ts
+msgctxt "chat display"
+msgid "Normal"
+msgstr "Normal"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Normal is on for this chat"
+msgstr "Normal is on for this chat"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+#: src/app/(tabs)/settings/index.tsx
+msgid "Not in use"
+msgstr "Not in use"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+#: src/app/(tabs)/settings/index.tsx
+msgid "Not reachable"
+msgstr "Not reachable"
+
+#: src/components/chat/ChatLog.tsx
+msgid "Not sent"
+msgstr "Not sent"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Notifications"
+msgstr "Notifications"
+
+#: src/app/pair.tsx
+msgid "Once paired, this phone can do everything you can do in Eidolon on that computer: read your chats, answer her tasks' questions and change settings. Pair only with a computer of your own."
+msgstr "Once paired, this phone can do everything you can do in Eidolon on that computer: read your chats, answer her tasks' questions and change settings. Pair only with a computer of your own."
+
+#: src/app/(tabs)/tasks/index.tsx
+msgid "Open Chat"
+msgstr "Open Chat"
+
+#: src/app/scan.tsx
+msgid "Open Settings"
+msgstr "Open Settings"
+
+#: src/app/pair.tsx
+msgid "Pair"
+msgstr "Pair"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Pair a Computer"
+msgstr "Pair a Computer"
+
+#: src/app/pair.tsx
+msgid "Pair This Phone"
+msgstr "Pair This Phone"
+
+#: src/app/welcome.tsx
+msgid "Pair With Your Computer"
+msgstr "Pair With Your Computer"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Paired"
+msgstr "Paired"
+
+#: src/app/pair.tsx
+msgid "Pairing…"
+msgstr "Pairing…"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Passing it on to the task…"
+msgstr "Passing it on to the task…"
+
+#: src/app/pair.tsx
+msgid "Paste"
+msgstr "Paste"
+
+#: src/app/pair.tsx
+msgid "Paste the pairing link from Settings, then Subspace on your computer. It starts with eidolon://pair."
+msgstr "Paste the pairing link from Settings, then Subspace on your computer. It starts with eidolon://pair."
+
+#: src/components/chat/VoiceBubble.tsx
+msgid "Pause"
+msgstr "Pause"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Paused"
+msgstr "Paused"
+
+#: src/app/chat/new.tsx
+msgid "Pick more than one for a group chat, where they answer you and each other."
+msgstr "Pick more than one for a group chat, where they answer you and each other."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Planning a follow-up…"
+msgstr "Planning a follow-up…"
+
+#: src/components/chat/VoiceBubble.tsx
+msgid "Play Voice Message"
+msgstr "Play Voice Message"
+
+#: src/app/scan.tsx
+msgid "Point the camera at the QR code in Settings, Subspace on your computer."
+msgstr "Point the camera at the QR code in Settings, Subspace on your computer."
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Privacy"
+msgstr "Privacy"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "task kind"
+msgid "Quick"
+msgstr "Quick"
+
+#: src/components/chat/Composer.tsx
+msgid "Record Voice Message"
+msgstr "Record Voice Message"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Recording a voice message…"
+msgstr "Recording a voice message…"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+#: src/app/pair.tsx
+msgid "Relay"
+msgstr "Relay"
+
+#: src/components/chat/Composer.tsx
+msgid "Remove Photo"
+msgstr "Remove Photo"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Replies always come as text."
+msgstr "Replies always come as text."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Replies always come as voice messages."
+msgstr "Replies always come as voice messages."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Replies come as voice messages when a line suits one, more often after one of yours, and as text otherwise."
+msgstr "Replies come as voice messages when a line suits one, more often after one of yours, and as text otherwise."
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "task kind"
+msgid "Research"
+msgstr "Research"
+
+#: src/app/chat/[id].tsx
+msgid "Return to Call"
+msgstr "Return to Call"
+
+#: src/app/call.tsx
+msgid "Ringing…"
+msgstr "Ringing…"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Run Once"
+msgstr "Run Once"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Running"
+msgstr "Running"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "tool call"
+msgid "Running"
+msgstr "Running"
+
+#: src/app/welcome.tsx
+msgid "Scan QR Code"
+msgstr "Scan QR Code"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Scripts run as you on your computer, with no sandbox."
+msgstr "Scripts run as you on your computer, with no sandbox."
+
+#: src/components/chat/Composer.tsx
+msgid "Send"
+msgstr "Send"
+
+#: src/components/chat/Composer.tsx
+msgid "Send Voice Message"
+msgstr "Send Voice Message"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Set a passcode or screen lock on this phone first."
+msgstr "Set a passcode or screen lock on this phone first."
+
+#: src/app/(tabs)/_layout.tsx
+#: src/app/(tabs)/settings/index.tsx
+msgid "Settings"
+msgstr "Settings"
+
+#: src/app/welcome.tsx
+msgid "She lives on your computer. Open Eidolon there, go to Settings, then Subspace, and show the pairing code."
+msgstr "She lives on your computer. Open Eidolon there, go to Settings, then Subspace, and show the pairing code."
+
+#: ../web/src/features/chats/labels.ts
+msgid "She's the only persona in this chat, so she answers every line."
+msgstr "She's the only persona in this chat, so she answers every line."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Show each task as one card"
+msgstr "Show each task as one card"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Show Previews"
+msgstr "Show Previews"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Sign this computer in to the Relay to get notifications from it."
+msgstr "Sign this computer in to the Relay to get notifications from it."
+
+#: src/lib/errors.ts
+msgid "Something went wrong. Try again."
+msgstr "Something went wrong. Try again."
+
+#: src/app/call.tsx
+msgid "Speaker"
+msgstr "Speaker"
+
+#: src/app/chat/new.tsx
+msgid "Start Chat"
+msgstr "Start Chat"
+
+#: src/app/(tabs)/chats/index.tsx
+msgid "Start one, and she'll say hello."
+msgstr "Start one, and she'll say hello."
+
+#: src/components/chat/TaskCard.tsx
+msgid "Start this task?"
+msgstr "Start this task?"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Starting a task…"
+msgstr "Starting a task…"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Status"
+msgstr "Status"
+
+#: src/components/chat/Composer.tsx
+#: src/components/chat/TaskCard.tsx
+msgid "Stop"
+msgstr "Stop"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Stop a task in this chat"
+msgstr "Stop a task in this chat"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Stop this task?"
+msgstr "Stop this task?"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "task status"
+msgid "Stopped"
+msgstr "Stopped"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Stopping the task…"
+msgstr "Stopping the task…"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "System"
+msgstr "System"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Taking a selfie…"
+msgstr "Taking a selfie…"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Task"
+msgstr "Task"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Task cards are hidden, but a task that waits for you still shows above the message box. On a call, she still tells you when a task starts, waits for you and ends."
+msgstr "Task cards are hidden, but a task that waits for you still shows above the message box. On a call, she still tells you when a task starts, waits for you and ends."
+
+#: src/app/(tabs)/_layout.tsx
+#: src/app/(tabs)/tasks/index.tsx
+msgid "Tasks"
+msgstr "Tasks"
+
+#: ../web/src/features/chats/labels.ts
+msgctxt "reply mode"
+msgid "Text"
+msgstr "Text"
+
+#: src/lib/errors.ts
+msgid "That file is too large."
+msgstr "That file is too large."
+
+#: src/app/pair.tsx
+#: src/lib/errors.ts
+msgid "That isn't a pairing link from Eidolon."
+msgstr "That isn't a pairing link from Eidolon."
+
+#: src/lib/errors.ts
+msgid "That kind of file can't be sent."
+msgstr "That kind of file can't be sent."
+
+#: src/lib/errors.ts
+msgid "That was already answered."
+msgstr "That was already answered."
+
+#: src/app/call.tsx
+msgid "The call couldn't connect."
+msgstr "The call couldn't connect."
+
+#: src/app/call.tsx
+msgid "The call dropped."
+msgstr "The call dropped."
+
+#: src/app/call.tsx
+msgid "The call ended after a long silence."
+msgstr "The call ended after a long silence."
+
+#: src/app/scan.tsx
+msgid "The camera reads the pairing QR code your computer shows."
+msgstr "The camera reads the pairing QR code your computer shows."
+
+#: ../web/src/features/chats/labels.ts
+msgid "The director chose from how it scored the line."
+msgstr "The director chose from how it scored the line."
+
+#: ../web/src/features/chats/labels.ts
+msgid "The director didn't answer in time, so simple rules chose: a mention, a name in the line, then the most talkative."
+msgstr "The director didn't answer in time, so simple rules chose: a mention, a name in the line, then the most talkative."
+
+#: ../web/src/features/chats/labels.ts
+msgid "The line @-mentioned someone, and whoever a line mentions answers first."
+msgstr "The line @-mentioned someone, and whoever a line mentions answers first."
+
+#: ../web/src/features/chats/labels.ts
+msgid "The microphone isn't available here"
+msgstr "The microphone isn't available here"
+
+#: src/components/chat/TaskCard.tsx
+msgid "The same steps came three turns running, so it paused."
+msgstr "The same steps came three turns running, so it paused."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "The server says this tool can change or delete things."
+msgstr "The server says this tool can change or delete things."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "The server says this tool only reads."
+msgstr "The server says this tool only reads."
+
+#: src/lib/errors.ts
+msgid "The task is busy. Try again in a moment."
+msgstr "The task is busy. Try again in a moment."
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Theme"
+msgstr "Theme"
+
+#: src/app/chat/[id].tsx
+msgid "This Chat Is Gone"
+msgstr "This Chat Is Gone"
+
+#: src/lib/errors.ts
+msgid "This chat is in a call."
+msgstr "This chat is in a call."
+
+#: src/lib/errors.ts
+msgid "This chat no longer exists."
+msgstr "This chat no longer exists."
+
+#: src/components/chat/TaskCard.tsx
+msgid "This folder has skills of its own. Trust them?"
+msgstr "This folder has skills of its own. Trust them?"
+
+#: src/lib/errors.ts
+msgid "This pairing code has expired. Show a new one on your computer."
+msgstr "This pairing code has expired. Show a new one on your computer."
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "This phone couldn't sign up for notifications."
+msgstr "This phone couldn't sign up for notifications."
+
+#: src/lib/errors.ts
+msgid "This phone isn't allowed on your local network. Allow Local Network for Eidolon in Settings."
+msgstr "This phone isn't allowed on your local network. Allow Local Network for Eidolon in Settings."
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "This phone will stop reaching it. To take this phone's access away, also remove it in Settings, Subspace on the computer."
+msgstr "This phone will stop reaching it. To take this phone's access away, also remove it in Settings, Subspace on the computer."
+
+#: src/lib/errors.ts
+msgid "This task no longer exists."
+msgstr "This task no longer exists."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "To Do"
+msgstr "To Do"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Too short to send"
+msgstr "Too short to send"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Trust"
+msgstr "Trust"
+
+#: src/app/call.tsx
+msgid "Type"
+msgstr "Type"
+
+#: src/app/call.tsx
+msgid "Type a Message"
+msgstr "Type a Message"
+
+#: src/components/LockGate.tsx
+msgid "Unlock"
+msgstr "Unlock"
+
+#: src/components/LockGate.tsx
+msgid "Unlock LAPLACE Eidolon"
+msgstr "Unlock LAPLACE Eidolon"
+
+#: src/app/call.tsx
+msgid "Unmute"
+msgstr "Unmute"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Update Eidolon on this computer to get notifications from it."
+msgstr "Update Eidolon on this computer to get notifications from it."
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Use This Computer"
+msgstr "Use This Computer"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Using a tool…"
+msgstr "Using a tool…"
+
+#: ../web/src/features/chats/labels.ts
+msgctxt "chat display"
+msgid "Verbose"
+msgstr "Verbose"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Verbose is on for this chat"
+msgstr "Verbose is on for this chat"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Version"
+msgstr "Version"
+
+#: ../web/src/features/chats/labels.ts
+msgctxt "reply mode"
+msgid "Voice"
+msgstr "Voice"
+
+#: src/app/chat/[id].tsx
+msgid "Voice calls are turned off for everyone in this chat."
+msgstr "Voice calls are turned off for everyone in this chat."
+
+#: src/app/chat/[id].tsx
+msgid "Voice calls are turned off in her settings."
+msgstr "Voice calls are turned off in her settings."
+
+#: src/components/chat/ChatLog.tsx
+msgid "Voice message"
+msgstr "Voice message"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Waiting"
+msgstr "Waiting"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Waiting for your OK to read {path}"
+msgstr "Waiting for your OK to read {path}"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Waiting for your OK to read and write {path}"
+msgstr "Waiting for your OK to read and write {path}"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Waiting for your OK to read and write everything in {folder}"
+msgstr "Waiting for your OK to read and write everything in {folder}"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Waiting for your OK to read everything in {folder}"
+msgstr "Waiting for your OK to read everything in {folder}"
+
+#: src/app/chat/new.tsx
+#: src/app/chat/settings.tsx
+msgid "Who's in It"
+msgstr "Who's in It"
+
+#: src/app/(tabs)/chats/index.tsx
+msgid "Writing…"
+msgstr "Writing…"
+
+#: src/lib/errors.ts
+msgid "Your computer can't be reached. Check that Eidolon is running there."
+msgstr "Your computer can't be reached. Check that Eidolon is running there."
+
+#: src/components/LinkBanner.tsx
+msgid "Your computer can't be reached. Trying again…"
+msgstr "Your computer can't be reached. Trying again…"
+
+#: src/components/LinkBanner.tsx
+msgid "Your computer no longer accepts this phone. Tap to pair again."
+msgstr "Your computer no longer accepts this phone. Tap to pair again."
+
+#: src/lib/errors.ts
+msgid "Your computer refused this phone. Show a new pairing code and try again."
+msgstr "Your computer refused this phone. Show a new pairing code and try again."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Your microphone didn't start"
+msgstr "Your microphone didn't start"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Your microphone is blocked"
+msgstr "Your microphone is blocked"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Your microphone is in use"
+msgstr "Your microphone is in use"

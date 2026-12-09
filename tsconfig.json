@@ -34,5 +34,5 @@
     "scripts",
     "vitest.config.ts"
   ],
-  "exclude": ["apps/web", "packages/sdk/src", "packages/sdk/test"]
+  "exclude": ["apps/web", "apps/mobile", "packages/sdk/src", "packages/sdk/test"]
 }

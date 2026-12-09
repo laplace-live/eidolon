@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["EidolonCallAudioModule"]
+  },
+  "android": {
+    "modules": ["live.laplace.eidolon.callaudio.EidolonCallAudioModule"]
+  }
+}

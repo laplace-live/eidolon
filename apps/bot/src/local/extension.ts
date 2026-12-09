@@ -3,7 +3,13 @@
 // Subspace remote pairing/host-switching, and the built app for every other GET. A listed origin
 // gets this machine's own bot routes, as a deployment serves them.
 import { OFFER_PATH, PREFLIGHT_PATH, withCors } from "@eidolon/access";
-import { assistantSettings, dataHome, errorText, logger } from "@eidolon/config";
+import {
+  assistantSettings,
+  dataHome,
+  errorText,
+  logger,
+  readPersonaIdentity,
+} from "@eidolon/config";
 import { uiDir } from "@eidolon/config/ui";
 import type { MemoryAdmin } from "@eidolon/memory";
 import { SubspaceConnectError, SubspaceManager } from "@eidolon/subspace";
@@ -25,6 +31,7 @@ import type { ChatRunner } from "./chats/runner.ts";
 import { allowedHosts, guardRequest, isApiPath, listedOrigin } from "./guard.ts";
 import { identityHandlers } from "./identity.ts";
 import { ModServers } from "./mods/servers.ts";
+import { PushNotifier } from "./push/notifier.ts";
 import { localError, localFailure } from "./responses.ts";
 import {
   type Authenticate,
@@ -46,6 +53,7 @@ import { mcpRoutes } from "./routes/mcp.ts";
 import { memoriesRoutes } from "./routes/memories.ts";
 import { modsRoutes } from "./routes/mods.ts";
 import { personasRoutes } from "./routes/personas.ts";
+import { type PushRoutesDeps, pushRoutes } from "./routes/push.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { skillsRoutes } from "./routes/skills.ts";
 import { statusRoutes } from "./routes/status.ts";
@@ -69,6 +77,7 @@ export function localRouteModules(
   subspace?: SubspaceManager | null,
   ui?: UiFolder,
   servers?: ModServers,
+  push?: PushRoutesDeps,
 ): LocalRouteSpec[] {
   return [
     ...statusRoutes(app, defaultStatusDeps, tasks),
@@ -88,6 +97,7 @@ export function localRouteModules(
     ...mcpRoutes(tasks),
     ...skillsRoutes(tasks),
     ...subspaceRoutes(subspace),
+    ...pushRoutes(push),
     ...uiRoutes(ui),
     ...modsRoutes(
       servers ?? new ModServers({ dir: ui?.dir ?? uiDir(), version: manifest.version }),
@@ -241,6 +251,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
   let manager: TaskManager | null = null;
   let chatsOf: (() => ChatRunner) | null = null;
   let subspaceManager: SubspaceManager | null = null;
+  let pushNotifier: PushNotifier | null = null;
   let uiFolder: UiFolder | null = null;
   let authenticateRequest: Authenticate | null = null;
   let botFallbackHandler: Fallback | null = null;
@@ -270,6 +281,19 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
       const onStop = (hook: () => Promise<void>): void => {
         stopHooks.push(hook);
       };
+      // Made first: its hooks use `chats` and `subspace`, declared below, only once a notice is due.
+      const notifier = new PushNotifier({
+        registrations: () => subspace.store.readPushRegistrations(),
+        remove: (grantId, token) => {
+          subspace.store.removePushRegistration(grantId, token);
+        },
+        send: (push) => subspace.host.sendPush(push),
+        unread: (chat, seq) => chats().isUnread(chat, seq),
+        chat: (id) => chats().store.summary(id),
+        names: readPersonaIdentity,
+      });
+      pushNotifier = notifier;
+      onStop(async () => notifier.stop());
       // Made once, at boot. Its hooks use `chats` and `app`, declared below: nothing calls them
       // before startTasks(), once the server listens.
       const tasks = new TaskManager({
@@ -280,6 +304,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
         report: (snapshot) => chats().report(snapshot),
         waiting: (snapshot) => chats().taskWaiting(snapshot),
         progress: (snapshot) => chats().taskProgress(snapshot),
+        changed: (snapshot) => notifier.taskChanged(snapshot),
         permissions: (chat) => chats().permissionsOf(chat.id),
       });
       manager = tasks;
@@ -291,11 +316,15 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
         calls: modFollowUps(() => chats()),
       });
       onStop(() => servers.stop());
-      const chats = chatRunner({ onStop }, { tasks, mods: servers });
+      const chats = chatRunner(
+        { onStop },
+        { tasks, mods: servers, stored: (id, events) => notifier.chatStored(id, events) },
+      );
       chatsOf = chats;
       // Stop hooks run newest first: every run is left before the chats shut down.
       onStop(() => tasks.stop());
-      const tunneledRequests = new WeakSet<Request>();
+      /** Each request a Subspace tunnel brought, by the grant of the paired device that sent it. */
+      const tunneledRequests = new WeakMap<Request, string>();
       const identity = identityHandlers({
         signalling: context.signalling,
         memoryAdmin: options.memoryAdmin,
@@ -321,7 +350,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
         dataHome: dataHome(),
         serverVersion: () => manifest.version,
         activeCalls: localActiveCalls,
-        dispatchLocal: async (request) => {
+        dispatchLocal: async (request, peer) => {
           if (dispatchInProcess === null) {
             return localError(503, "unavailable", "Local routes are not initialized");
           }
@@ -346,7 +375,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
               : { duplex: "half" as const }),
             signal: request.signal,
           });
-          tunneledRequests.add(authorized);
+          tunneledRequests.set(authorized, peer.grantId);
           return await dispatchInProcess(authorized);
         },
       });
@@ -484,7 +513,10 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
 
       const specs = [
         ...sessionRoutes(app, options.token, options.nowSeconds),
-        ...localRouteModules(app, chats, tasks, subspace, ui, servers),
+        ...localRouteModules(app, chats, tasks, subspace, ui, servers, {
+          subspace,
+          grantOf: (request) => tunneledRequests.get(request) ?? null,
+        }),
       ];
       const localRouter = createLocalRouter(specs, authenticate);
       rawRoutes[`${LOCAL_PREFIX}/*`] = localRouter;
@@ -567,6 +599,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
     async startTasks() {
       uiFolder?.start();
       await manager?.boot();
+      if (manager !== null) pushNotifier?.start(await manager.list());
       await chatsOf?.().startFollowUps();
       await subspaceManager?.boot();
     },

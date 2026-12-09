@@ -17,6 +17,13 @@
       "!apps/desktop/.stage",
       "!apps/desktop/.out",
       "!apps/eidolon/pack",
+      "!apps/mobile/android",
+      "!apps/mobile/ios",
+      "!apps/mobile/.expo",
+      "!apps/mobile/expo-env.d.ts",
+      "!apps/mobile/assets/stage.html",
+      "!apps/mobile/modules/*/android/build",
+      "!apps/mobile/src/uniwind-types.d.ts",
       "!packages/sdk/pack"
     ]
   },

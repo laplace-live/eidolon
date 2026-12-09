@@ -66,6 +66,8 @@ export function isAudioQuality(value: unknown): value is AudioQuality {
 export interface StandaloneOfferRequestData {
   readonly audioQuality?: AudioQuality;
   readonly loginSyncToken?: string;
+  /** Asks for her audio's loudness as `"mouth"` server messages (`MouthServerMessage`). */
+  readonly mouthLevels?: boolean;
   /** @deprecated Ignored by standalone `/api/offer`, which always uses the server's active persona. */
   readonly persona?: ParticipantId;
   readonly chat?: undefined;
@@ -76,6 +78,8 @@ export interface StandaloneOfferRequestData {
 export interface ChatOfferRequestData {
   readonly audioQuality?: AudioQuality;
   readonly loginSyncToken?: string;
+  /** Asks for her audio's loudness as `"mouth"` server messages (`MouthServerMessage`). */
+  readonly mouthLevels?: boolean;
   readonly chat: ChatWindow;
   readonly persona: ParticipantId;
   /** @deprecated Ignored by stateless `/api/offer`, which serves 1:1 in-chat calls only. */
@@ -85,6 +89,8 @@ export interface ChatOfferRequestData {
 /** `requestData` for a voice call inside the local app's server-stored chat. */
 export interface LocalChatOfferRequestData {
   readonly audioQuality?: AudioQuality;
+  /** Asks for her audio's loudness as `"mouth"` server messages (`MouthServerMessage`). */
+  readonly mouthLevels?: boolean;
   readonly chatId: string;
   /** Required by local `/api/offer`, including when `group: true` (where it names the opening speaker). */
   readonly persona: ParticipantId;
@@ -155,6 +161,18 @@ export interface SpeakerServerMessage {
   readonly speaker: CallSpeaker;
 }
 
+/**
+ * Her audio's loudness, for an avatar that can't read the bot's audio track, sent while she is
+ * audible on a call whose offer set `mouthLevels`: one whole dBFS level per 20 ms of audio in the
+ * order sent, -100 for silence. Each stretch of speech ends on 200 ms of -100.
+ */
+export interface MouthServerMessage {
+  readonly type: "mouth";
+  readonly levels: readonly number[];
+  /** Whose audio it is, on a group call. */
+  readonly persona?: ParticipantId;
+}
+
 export interface UnknownServerMessage {
   readonly type: "unknown";
   readonly raw: unknown;
@@ -165,6 +183,7 @@ export type EidolonServerMessage =
   | SelfieServerMessage
   | ChatLineServerMessage
   | SpeakerServerMessage
+  | MouthServerMessage
   | UnknownServerMessage;
 
 export interface EidolonEvents {
