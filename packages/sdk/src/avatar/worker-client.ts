@@ -52,6 +52,7 @@ interface StagedMutations {
   outfit?: { readonly value: ModelOutfitLike | null };
   holds?: readonly ParameterHold[];
   lookStrength?: { readonly strength: number; readonly sway?: number };
+  lean?: readonly [number, number];
   ops: StageTimelineOp[];
   stepTotal: number;
 }
@@ -207,6 +208,11 @@ class WorkerAvatarModel implements AvatarModel {
   lookStrength(strength: number, o?: { readonly sway?: number }): void {
     if (this.#disposed) return;
     this.#mutations.lookStrength = { strength, sway: o?.sway };
+  }
+
+  lean(z: number, x: number): void {
+    if (this.#disposed) return;
+    this.#mutations.lean = [Number.isFinite(z) ? z : 0, Number.isFinite(x) ? x : 0];
   }
 
   advance(seconds: number): void {
@@ -399,6 +405,7 @@ class WorkerAvatarModel implements AvatarModel {
     }
     if (batch.outfit !== undefined) existing.outfit = batch.outfit;
     if (batch.lookStrength !== undefined) existing.lookStrength = batch.lookStrength;
+    if (batch.lean !== undefined) existing.lean = batch.lean;
     if (batch.expressions !== undefined) existing.expressions = batch.expressions;
     if (batch.holds !== undefined) existing.holds = batch.holds;
     existing.mouth = this.#mouth;
@@ -446,6 +453,7 @@ class WorkerAvatarModel implements AvatarModel {
       outfit: frame.outfit,
       holds: frame.holds,
       lookStrength: frame.lookStrength,
+      lean: frame.lean,
       mouth: frame.mouth,
       lookAt: frame.lookAt,
       ops: frame.ops,

@@ -255,8 +255,10 @@ each frame the stage applies what it was given to the model, then updates and dr
   three layers, a VRM model's motions (`motions`, each then played as the clip `motion:<id>`), the
   mouth, gaze and how far it turns her and how strongly breathing sways her,
   advancing clips and behaviors to a starting pose, a role's parameters, parameters held over
-  the rest, an outfit, bounds, a hit test (`hitTest`: `string | null | Promise<string | null>`), an
-  alpha read (`alphaAt`: `number | Promise<number>`), optional `setViewport` and `onTrap`, and
+  the rest, an outfit, bounds, a hit test (`hitTest`: `string | null | Promise<string | null>`;
+  a VRM model's answers `HitAreaHead` above her neck, `HitAreaChest` and `HitAreaHips` for circles
+  seen from the front between her chest bone and neck and just below her hips bone, 0.11 and 0.12 m
+  across on a 1.6 m figure, and `HitAreaBody` elsewhere: `vrm/regions.ts`), an alpha read (`alphaAt`: `number | Promise<number>`), optional `setViewport` and `onTrap`, and
   update, draw and dispose. `loadAvatarModel` checks the `.p2lrt` or `.vrm` magic header and runs
   both PSD2Live and VRM off the main thread in a dedicated `OffscreenCanvas` module `Worker`
   (`worker-entry.ts` / `dist/avatar/worker-entry.js`) with single-packet frame coalescing, while
@@ -480,7 +482,8 @@ one of its pool's at random each time. A PSD2Live model plays its own clips alon
 - **The categories** (`MOTION_CATEGORIES`, `pools.ts`): `idle` and `talk`; the stances, which hold
   her body while they last (`STANCES`: `drag`, `doze`, `sit`, `peek`); the reactions, which she
   makes once at something that happens to her (`REACTIONS`: `appear`, `land`, `wake`, `tap-head`,
-  `pat-head`, `tap-body`, `annoyed`); the gestures `nod` and `shake`; and the moods
+  `pat-head`, `tap-chest`, `tap-hips`, `tap-body`, `annoyed`); the gestures `nod` and `shake`; and
+  the moods
   ([Moods](#moods)). Only her desktop companion holds her in stances and makes reactions
   ([The desktop companion](#the-desktop-companion)).
 - **The pools** hold the owner's choices alone, up to 16 ids each, of her motions or the bundled
@@ -499,8 +502,9 @@ one of its pool's at random each time. A PSD2Live model plays its own clips alon
   thinks; on the gesture layer, a gesture's or a reaction's pool, a reaction with an empty one
   falling back to a nod (`tap-head`, `pat-head`) or a shake (`annoyed`, `REACTION_FALLBACKS`), then
   the model's clip or the stage's own turn of her head. A mood that comes plays one of its pool's
-  once, unless a gesture came with it, and while she sits or peeks her reactions show on her face
-  alone. A pool draws in shuffled rounds (`ShuffleBag`), every motion once a round and none twice
+  once, unless a gesture came with it. A stance stops a reaction still moving her body as it comes
+  (a tap's as she is picked up), and while it holds her, her reactions show on her face alone. A
+  pool draws in shuffled rounds (`ShuffleBag`), every motion once a round and none twice
   in a row. A stance blends in and out over `STANCE_FADES` (a drag 0.25 s, a doze 1 s, a sit
   0.45 s, a peek 0.25 s), any other motion over 0.25 s. `playMotion(id, {seat})` plays one once on
   the gesture layer, as Studio's Play does.
@@ -683,8 +687,9 @@ window, her menu and how main places and shows her, and
   it. Her page numbers the gestures of both anew, so their numbers never meet on her stage, and
   going back to her own direction after a call replays none.
 - **What she adds.** A tap on her head lends her `shy` for 2 s and makes `tap-head` (with no
-  motion for it, a nod), one on her body `surprised` for 2 s and `tap-body`, and a tap within 0.5 s
-  of her last reaction none; five taps within 3 s lend her `pout` for 3 s with `annoyed` (else a
+  motion for it, a nod); one on a VRM model's chest or hips `pout` for 2 s and `tap-chest` or
+  `tap-hips`, and one anywhere else on her `surprised` for 2 s and `tap-body`, each below her head
+  rocking her away from it; and a tap within 0.5 s of her last reaction none; five taps within 3 s lend her `pout` for 3 s with `annoyed` (else a
   shake), and she rests from taps for those 3 s. Her head is her rig's head
   hit area (`headAreaOf`), tested asynchronously via `stage.hitTest` at the pointer-up point; a rig
   without one, as one converted from a Live2D model can be, takes a
@@ -705,9 +710,13 @@ window, her menu and how main places and shows her, and
   where main says a drop left her (`onPlace`, [desktop.md](desktop.md#the-desktop-companion)):
   `sit` on the edge below her, or `peek` from past a display's side, the right's motions mirrored
   for the left. A pick-up stands her until main says again. Her framing keeps `MOTION_ROOM` above
-  and below all of her as she stands (`standingBox`), and her shape tells main that room, so her
-  window stands her by her standing figure and a motion that lifts her or hangs her legs stays
-  inside it.
+  and below all of her as she stands, and her shape tells main the room around her standing figure
+  (`standingBox`: all of her and nothing more, her feet on its bottom), so her window stands her
+  feet on the edge below her and a motion that lifts her or hangs her legs stays inside it. While
+  she is held, her body leans from her hips against her window's speed (`stage.swing`, from the
+  pointer's, smoothed over 60 ms, and none once it holds still 120 ms), up to 12° side to side and
+  6° fore and aft, on a spring that swings her past upright as she is let go and settles in about
+  a second; a tap on her body rocks her away from it on the same spring (`stage.poke`).
 - **Her mouth.** On a call of hers the main window reads a second `MouthMeter` on the call's track
   (`CallSignals.feedMouth`: a meter's follower steps with each read, so the stages' meter and the
   feed's are two) and sends her its widest opening about 30 times a second, a message up to 8 ms
@@ -739,6 +748,7 @@ Her root carries these attributes, written each 100 ms tick and never through Re
 | `data-dragging` | `true` during a drag |
 | `data-place` | where main last said a drop left her: `stand`, `sit`, `peek-left`, `peek-right` |
 | `data-stance` | the stance her page asks her stage for: `drag`, `doze`, `sit`, `peek`; empty for none |
+| `data-room` | `above,below`: the room her shape last gave main, as shares of her standing figure; empty for her picture |
 | `data-dozing` | `true`, `false` |
 | `data-follow` | `true` while her eyes follow the cursor |
 | `data-gaze` | `cursor` or `direction` |
@@ -867,8 +877,10 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
     played on the gesture layer included, held in place by a pause, over a mood's hold, and left out
     under reduced motion but for `gesture()`; and a VRM model's pools: her idle pool's rotation, a
     preview played once and seated for Sitting, a stance over talking with her reactions on her
-    face alone while she sits, a reaction's fallback, a mood's motion, and none under reduced motion
-    or on a PSD2Live model.
+    face alone while she sits, each stance stopping a reaction still moving her body and holding
+    her through the next, a reaction's fallback, a mood's motion, and none under reduced motion
+    or on a PSD2Live model; and her lean, against a drag's speed and away from a poke, swinging past
+    upright before it settles, and none under reduced motion.
   - `avatar-vrma.test.ts`: `.vrma` files written and read back in normalized space, a rotated rest
     counting as the T-pose, a rotated helper bone between two of hers, STEP and CUBICSPLINE keys,
     and refusals; Unity clips in both curve layouts and with CRLF line ends, Hermite curves,
@@ -886,6 +898,7 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
     `LAPLACE_outfit` dithered `maskNode` fades and morph binds, `MToonNodeMaterial` material color
     and UV transform expression binds, `overrideMouth` unblocking, glTF clip layers, head gestures,
     spring-bone exclusion on `HitAreaHead`, raycast `hitTest` over hidden and faded outfit parts,
+    the chest and hips circles a hit lands in,
     2 MiB strip-chunked WebGPU texture uploads in a window shared across textures, WGSL mipmaps,
     shaders compiling while textures copy in, and alpha reads copied from the canvas texture.
   - `avatar-worker.test.ts` drives `loadAvatarModel`, `AvatarStage`, and `worker-entry.ts` end to
