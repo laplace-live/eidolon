@@ -54,15 +54,31 @@ export function bustBox(head: Bounds | null, character: Bounds): Box {
   };
 }
 
-/** A companion's framing: all of her, with a little room around. */
-export function companionBox(character: Bounds): Box {
+/** Room above and below her standing figure, as shares of her height. */
+export interface Room {
+  readonly above: number;
+  readonly below: number;
+}
+
+/**
+ * The room a VRM model's motions take beyond her standing figure: lifted as she is dragged, and her
+ * legs over the edge she sits on.
+ */
+export const MOTION_ROOM: Room = { above: 0.25, below: 0.45 };
+
+const NO_ROOM: Room = { above: 0, below: 0 };
+
+/** A companion's framing: all of her, with a little room around, and `room` above and below. */
+export function companionBox(character: Bounds, room: Room = NO_ROOM): Box {
   const width = character.x1 - character.x0;
   const height = character.y1 - character.y0;
+  const above = height * (COMPANION_MARGIN + room.above);
+  const below = height * (COMPANION_MARGIN + room.below);
   return {
     x: character.x0 - width * COMPANION_MARGIN,
-    y: character.y0 - height * COMPANION_MARGIN,
+    y: character.y0 - above,
     width: width * (1 + 2 * COMPANION_MARGIN),
-    height: height * (1 + 2 * COMPANION_MARGIN),
+    height: height + above + below,
   };
 }
 

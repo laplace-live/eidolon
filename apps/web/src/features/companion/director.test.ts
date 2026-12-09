@@ -3,10 +3,15 @@ import { describe, expect, test } from "vitest";
 import {
   CompanionDirector,
   DOZE_MS,
+  PAT_MS,
+  PAT_TURNS,
   PICK_UP_MS,
   POKE_REST_MS,
   PULSE_MS,
   REACT_GAP_MS,
+  STROKE_PX,
+  Strokes,
+  stanceOf,
 } from "./director";
 import { type CompanionCall, NO_COMPANION_CALL } from "./protocol";
 
@@ -81,23 +86,23 @@ describe("her replies", () => {
 });
 
 describe("taps", () => {
-  test("her head: shy and a nod, for PULSE_MS", () => {
+  test("her head: shy and its tap, which nods with no motion, for PULSE_MS", () => {
     const director = new CompanionDirector(0);
     director.tap("head", 1_000);
     const tapped = director.direction(1_000);
     expect(tapped.pulse).toBe("shy");
-    expect(tapped.gesture).toEqual({ name: "nod", seq: 1 });
+    expect(tapped.gesture).toEqual({ name: "tap-head", seq: 1 });
     director.tick(1_000 + PULSE_MS - 1);
     expect(director.direction(1_000 + PULSE_MS - 1).pulse).toBe("shy");
     director.tick(1_000 + PULSE_MS);
     expect(director.direction(1_000 + PULSE_MS).pulse).toBeNull();
   });
 
-  test("her body: surprised, for PULSE_MS, and no gesture", () => {
+  test("her body: surprised, for PULSE_MS, and its tap", () => {
     const director = new CompanionDirector(0);
     director.tap("body", 1_000);
     expect(director.direction(1_000).pulse).toBe("surprised");
-    expect(director.direction(1_000).gesture).toBeNull();
+    expect(director.direction(1_000).gesture).toEqual({ name: "tap-body", seq: 1 });
     expect(director.direction(1_000 + PULSE_MS).pulse).toBeNull();
   });
 
@@ -107,23 +112,23 @@ describe("taps", () => {
     director.tap("body", 1_300);
     const after = director.direction(1_300);
     expect(after.pulse).toBe("shy");
-    expect(after.gesture).toEqual({ name: "nod", seq: 1 });
+    expect(after.gesture).toEqual({ name: "tap-head", seq: 1 });
     director.tap("body", 1_000 + REACT_GAP_MS);
     expect(director.direction(1_000 + REACT_GAP_MS).pulse).toBe("surprised");
   });
 
-  test("five pokes within 2 s: a pout and a shake, held, then a rest", () => {
+  test("five pokes within 2 s: a pout and annoyed, which shakes her head with no motion, held, then a rest", () => {
     const director = new CompanionDirector(0);
     for (const at of [1_000, 1_500, 2_000, 2_500]) director.tap("head", at);
     const nods = seqOf(director.direction(2_500));
     director.tap("head", 3_000);
     const poked = director.direction(3_000);
     expect(poked.pulse).toBe("pout");
-    expect(poked.gesture).toEqual({ name: "shake", seq: nods + 1 });
+    expect(poked.gesture).toEqual({ name: "annoyed", seq: nods + 1 });
     expect(director.direction(3_000 + POKE_REST_MS - 1).pulse).toBe("pout");
     // A sixth in the rest brings nothing, and the pout ends on time.
     director.tap("head", 4_000);
-    expect(director.direction(4_000).gesture).toEqual({ name: "shake", seq: nods + 1 });
+    expect(director.direction(4_000).gesture).toEqual({ name: "annoyed", seq: nods + 1 });
     expect(director.direction(3_000 + POKE_REST_MS).pulse).toBeNull();
     // After it the count starts over: a tap is one tap.
     director.tap("head", 3_000 + POKE_REST_MS);
@@ -135,12 +140,12 @@ describe("taps", () => {
     for (const at of [1_000, 2_000, 3_000, 4_000, 5_000]) director.tap("body", at);
     const fifth = director.direction(5_000);
     expect(fifth.pulse).toBe("surprised");
-    expect(fifth.gesture).toBeNull();
+    expect(fifth.gesture).toEqual({ name: "tap-body", seq: 5 });
   });
 });
 
 describe("dozing", () => {
-  test("untouched for DOZE_MS she dozes, lazy and still; a tap wakes her surprised", () => {
+  test("untouched for DOZE_MS she dozes, lazy and still; a tap wakes her, surprised", () => {
     const director = new CompanionDirector(0);
     expect(director.dozing(DOZE_MS - 1)).toBe(false);
     expect(director.follows(DOZE_MS - 1)).toBe(true);
@@ -154,8 +159,8 @@ describe("dozing", () => {
     const woken = director.direction(DOZE_MS + 10);
     expect(woken.pulse).toBe("surprised");
     expect(woken.mood).toEqual([]);
-    // Waking is all a tap does then: no nod.
-    expect(woken.gesture).toBeNull();
+    // Waking is all a tap does then.
+    expect(woken.gesture).toEqual({ name: "wake", seq: 1 });
   });
 
   test("the tap that wakes her is no poke: four more within POKE_WINDOW_MS bring no pout", () => {
@@ -164,7 +169,7 @@ describe("dozing", () => {
     for (const at of [600, 1_200, 1_800, 2_400]) director.tap("body", DOZE_MS + at);
     const fourth = director.direction(DOZE_MS + 2_400);
     expect(fourth.pulse).toBe("surprised");
-    expect(fourth.gesture).toBeNull();
+    expect(fourth.gesture).toEqual({ name: "tap-body", seq: 5 });
   });
 
   test("every tap puts her dozing off, not only one that wakes her", () => {
@@ -230,7 +235,7 @@ describe("calls", () => {
   test("another persona starts her over with none of the last one's gestures", () => {
     const director = new CompanionDirector(0);
     director.tap("head", 10);
-    expect(director.direction(10).gesture?.name).toBe("nod");
+    expect(director.direction(10).gesture?.name).toBe("tap-head");
     director.newPersona(20);
     expect(director.direction(20).gesture).toBeNull();
   });
@@ -319,7 +324,8 @@ describe("another persona", () => {
     expect(director.direction(40)).toMatchObject({ mood: [], pulse: null, speaking: false });
     expect(director.voicing).toBeNull();
     director.said(message(15, "[chuckling] 哈哈"), 50);
-    expect(director.direction(50).gesture).toEqual({ name: "nod", seq: 2 });
+    // After the body tap's.
+    expect(director.direction(50).gesture).toEqual({ name: "nod", seq: 3 });
   });
 
   test("starts her taps over: one at once, after pokes or their pout, is her first", () => {
@@ -352,11 +358,11 @@ describe("another persona", () => {
 test("a stage made anew gets no gesture made before it, a tap's or a call's, until her next", () => {
   const director = new CompanionDirector(0);
   director.tap("head", 1_000);
-  expect(director.direction(1_000).gesture).toEqual({ name: "nod", seq: 1 });
+  expect(director.direction(1_000).gesture).toEqual({ name: "tap-head", seq: 1 });
   director.newStage();
   expect(director.direction(1_100).gesture).toBeNull();
   director.tap("head", 1_000 + REACT_GAP_MS);
-  expect(director.direction(1_000 + REACT_GAP_MS).gesture).toEqual({ name: "nod", seq: 2 });
+  expect(director.direction(1_000 + REACT_GAP_MS).gesture).toEqual({ name: "tap-head", seq: 2 });
 
   director.call(HERS, 2_000);
   director.callDirection(callDirection({ gesture: { name: "shake", seq: 1 } }));
@@ -371,4 +377,71 @@ test("a pick-up lends surprised for PICK_UP_MS", () => {
   expect(director.direction(1_000).pulse).toBe("surprised");
   expect(director.direction(1_000 + PICK_UP_MS - 1).pulse).toBe("surprised");
   expect(director.direction(1_000 + PICK_UP_MS).pulse).toBeNull();
+});
+
+describe("her body on the desktop", () => {
+  test("a drop lands her; strokes across her head pat her, or wake her dozing", () => {
+    const director = new CompanionDirector(0);
+    director.putDown(1_000);
+    expect(director.direction(1_000).gesture).toEqual({ name: "land", seq: 1 });
+    director.pat(2_000);
+    expect(director.direction(2_000)).toMatchObject({
+      pulse: "happy",
+      gesture: { name: "pat-head", seq: 2 },
+    });
+    // Within the gap, nothing new.
+    director.pat(2_000 + REACT_GAP_MS - 1);
+    expect(seqOf(director.direction(2_400))).toBe(2);
+    // Each stroke touched her: she dozes DOZE_MS after the last.
+    const late = 2_000 + REACT_GAP_MS - 1 + DOZE_MS;
+    expect(director.dozing(late)).toBe(true);
+    director.pat(late);
+    expect(director.direction(late).gesture).toEqual({ name: "wake", seq: 3 });
+    expect(director.dozing(late + 1)).toBe(false);
+  });
+
+  test("held she is dragged, left alone she dozes, else she sits or peeks where she was put", () => {
+    const at = { dozing: false, place: "stand", dozes: true } as const;
+    expect(stanceOf({ ...at, dragging: true, place: "sit" })).toEqual({
+      name: "drag",
+      mirror: false,
+    });
+    expect(stanceOf({ ...at, dragging: false, dozing: true, place: "sit" })).toEqual({
+      name: "doze",
+      mirror: false,
+    });
+    // No bundled motion dozes: with none of the owner's in, she dozes where she sits.
+    expect(stanceOf({ ...at, dragging: false, dozing: true, place: "sit", dozes: false })).toEqual({
+      name: "sit",
+      mirror: false,
+    });
+    expect(stanceOf({ ...at, dragging: false, place: "sit" })).toEqual({
+      name: "sit",
+      mirror: false,
+    });
+    expect(stanceOf({ ...at, dragging: false, place: "peek-right" })).toEqual({
+      name: "peek",
+      mirror: false,
+    });
+    expect(stanceOf({ ...at, dragging: false, place: "peek-left" })).toEqual({
+      name: "peek",
+      mirror: true,
+    });
+    expect(stanceOf({ ...at, dragging: false })).toBeNull();
+  });
+
+  test("PAT_TURNS turns of the pointer's way across her head within PAT_MS pat her", () => {
+    const strokes = new Strokes();
+    const across = (xs: readonly number[], from: number, step: number) =>
+      xs.map((x, i) => strokes.move(x, from + i * step));
+    // Wobbles under STROKE_PX are no strokes.
+    expect(across([100, 103, 100, 104, 101], 0, 50)).not.toContain(true);
+    strokes.leave();
+    expect(across([100, 130, 100, 130, 100], 0, 100)).toEqual([false, false, false, false, true]);
+    // Too slow: the first turn is past PAT_MS by the third.
+    strokes.leave();
+    expect(across([100, 130, 100, 130, 100], 0, PAT_MS / 2)).not.toContain(true);
+    expect(PAT_TURNS).toBe(3);
+    expect(STROKE_PX).toBeGreaterThan(4);
+  });
 });

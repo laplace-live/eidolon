@@ -53,6 +53,9 @@ class FakeStage implements StageLike {
   show() {
     this.calls.push("show");
   }
+  motions() {
+    this.calls.push("motions");
+  }
   frame() {
     this.calls.push("frame");
   }
@@ -125,6 +128,7 @@ function loadedModel(): LoadedModel & { disposed: () => number } {
     setup: {} as ResolvedSetup,
     box: { x: 0, y: 0, width: 100, height: 120 },
     outfit: null,
+    motions: [],
     disposed: () => disposed,
   };
 }
@@ -209,7 +213,7 @@ describe("CallStages", () => {
     pending.get("milky-green")?.resolve(loadedModel());
     await settle();
     const stage = stages[0]!;
-    expect(stage.calls).toEqual(["show", "frame", "wear", "mouth"]);
+    expect(stage.calls).toEqual(["show", "motions", "frame", "wear", "mouth"]);
     expect(stage.source).toBe(cast.get("milky-green")?.tap);
     expect(cast.get("milky-green")?.state).toBe("ready");
     expect(cast.version()).toBeGreaterThan(loading);

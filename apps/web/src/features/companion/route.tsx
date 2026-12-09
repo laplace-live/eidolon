@@ -3,7 +3,7 @@
 // main window over the port; her pointer, drag and menu go to main. In a browser it renders nothing.
 import type { AvatarStage, Bounds, Box } from "@laplace.live/eidolon-sdk/avatar";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { PersonaAvatar } from "@/components/avatar";
 import { avatarChanged, avatarsResetForHost } from "@/components/avatar/version";
 import { MouthTap } from "@/features/call/signals";
@@ -21,15 +21,17 @@ import { characterModelFileQuery, characterModelsQuery, headAreaOf } from "@/lib
 import {
   type CompanionCursor,
   type CompanionMenuState,
+  type CompanionPlace,
   companion,
   type EidolonCompanion,
   onCompanionPort,
   type WindowSize,
 } from "@/lib/desktop";
+import { characterMotionsQuery, poolMotionIds, poolsOf, useMotionFiles } from "@/lib/motions";
 import { statusQuery } from "@/lib/query";
-import { COMPANION_TICK_MS, CompanionDirector, type TapArea } from "./director";
+import { COMPANION_TICK_MS, CompanionDirector, Strokes, stanceOf, type TapArea } from "./director";
 import { CURSOR_REST_MS, eyePoint, gazeToward, nearHead } from "./gaze";
-import { handshake, SIZE_WAIT_MS } from "./handshake";
+import { companionShape, handshake, SIZE_WAIT_MS } from "./handshake";
 import {
   type MenuTarget,
   menuState,
@@ -71,6 +73,8 @@ interface Live {
   readonly model: CharacterModel | null;
   readonly models: CharacterModels | undefined;
   readonly reducedMotion: boolean;
+  /** Whether a motion of her doze pool is in, which the stage would play. */
+  readonly dozes: boolean;
 }
 
 type VoiceFact = Extract<ToCompanion, { type: "voice" }>;
@@ -127,6 +131,7 @@ class Control {
     model: null,
     models: undefined,
     reducedMotion: false,
+    dozes: false,
   };
   readonly #bridge: EidolonCompanion;
   readonly #queryClient: QueryClient;
@@ -143,6 +148,9 @@ class Control {
   #following = false;
   #moves = 0;
   #cursor: (CompanionCursor & { readonly at: number }) | null = null;
+  /** Where main last said she was put down; a pick-up stands her until it says again. */
+  #place: CompanionPlace = "stand";
+  readonly #strokes = new Strokes();
   /** The voice message the timeline holds, and its latest ask. */
   #voiceFile: string | null = null;
   #asks = 0;
@@ -174,7 +182,11 @@ class Control {
   rendered(live: Live): void {
     const before = this.#live;
     this.#live = live;
-    if (live.stage !== before.stage) this.director.newStage();
+    if (live.stage !== before.stage) {
+      this.director.newStage();
+      // Her model shows once her motions are in, so she appears with them.
+      live.stage?.gesture("appear");
+    }
     const persona = live.persona?.id;
     if (before.persona !== undefined && persona !== undefined && persona !== before.persona.id) {
       this.director.newPersona(performance.now());
@@ -188,6 +200,14 @@ class Control {
     director.tick(at);
     const direction = director.direction(at);
     live.stage?.direct(direction);
+    const dragging = this.#press?.dragging ?? false;
+    const stance = stanceOf({
+      dragging,
+      dozing: director.dozing(at),
+      place: this.#place,
+      dozes: live.dozes,
+    });
+    live.stage?.stance(stance?.name ?? null, { mirror: stance?.mirror ?? false });
 
     const following =
       director.follows(at) && !live.reducedMotion && !this.#held() && live.view === "model";
@@ -219,7 +239,9 @@ class Control {
     data.frames = String(live.frames());
     data.hit = String(this.#hit);
     data.moves = String(this.#moves);
-    data.dragging = String(this.#press?.dragging ?? false);
+    data.dragging = String(dragging);
+    data.place = this.#place;
+    data.stance = stance?.name ?? "";
     data.dozing = String(director.dozing(at));
     data.follow = String(following);
     data.gaze = toCursor ? "cursor" : "direction";
@@ -232,9 +254,31 @@ class Control {
     this.#cursor = { x: cursor.x, y: cursor.y, at: performance.now() };
   }
 
+  placed(place: CompanionPlace): void {
+    this.#place = place;
+  }
+
   mouseMove(event: MouseEvent): void {
     this.#moves += 1;
     this.probe.move(event.clientX, event.clientY);
+    const { view, box, head, stage } = this.#live;
+    const point = { x: event.clientX, y: event.clientY };
+    // Her head is where it stands: one a sit or peek motion holds is elsewhere.
+    const shown = stage?.shownStance ?? null;
+    const stroking =
+      view === "model" &&
+      box !== null &&
+      shown !== "sit" &&
+      shown !== "peek" &&
+      this.probe.over &&
+      !this.#held() &&
+      nearHead(point, head, box, { width: innerWidth, height: innerHeight });
+    if (!stroking) {
+      this.#strokes.leave();
+      return;
+    }
+    const at = performance.now();
+    if (this.#strokes.move(point.x, at)) this.director.pat(at);
   }
 
   pointerDown(event: PointerEvent): void {
@@ -252,6 +296,7 @@ class Control {
       // From where she was grabbed, so her window follows the pointer, the slop's travel included.
       this.#bridge.drag({ phase: "start", ...press.start });
       this.director.pickUp(performance.now());
+      this.#place = "stand";
       this.#mark("dragging", true);
     }
     this.#dragAt = { x: event.screenX, y: event.screenY };
@@ -265,6 +310,7 @@ class Control {
     if (press.end() === "drag-end") {
       this.#bridge.drag({ phase: "end", x: event.screenX, y: event.screenY });
       this.#mark("dragging", false);
+      this.director.putDown(performance.now());
     } else if (this.#live.view === "model") {
       const at = performance.now();
       const { stage, persona, head, box } = this.#live;
@@ -292,6 +338,7 @@ class Control {
     if (press.dragging && this.#dragAt !== null) {
       this.#bridge.drag({ phase: "end", ...this.#dragAt });
       this.#mark("dragging", false);
+      this.director.putDown(performance.now());
     }
     this.#release();
   }
@@ -432,6 +479,11 @@ class Control {
           queryKey: characterModelsQuery(message.id).queryKey,
           exact: true,
         });
+        // A pool may now name a motion imported after her list was read; nothing else refetches it.
+        void this.#queryClient.invalidateQueries({
+          queryKey: characterMotionsQuery(message.id).queryKey,
+          exact: true,
+        });
         return;
       }
       case "call":
@@ -530,6 +582,13 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
     (list === undefined ? models.isError : model === null) ||
     (file.data === undefined && file.isError);
   const statusFailed = status.data === undefined && status.isError;
+  const pools = useMemo(() => (model === null ? {} : poolsOf(model)), [model]);
+  const motions = useMotionFiles(persona?.id, poolMotionIds(pools));
+  // A doze file that didn't load leaves her as she was put, as one never chosen does.
+  const dozes = useMemo(
+    () => (pools.doze ?? []).some((id) => motions.motions.some((motion) => motion.id === id)),
+    [pools, motions.motions],
+  );
 
   const stage = useCompanionStage(host, {
     model,
@@ -537,9 +596,11 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
     none,
     reducedMotion,
     mouth: control.tap,
+    motions: motions.motions,
+    motionsPending: motions.pending,
     loading: () => control.probe.leave(),
   });
-  const { view, box, stage: shown } = stage;
+  const { view, box, standing, stage: shown } = stage;
 
   useEffect(() => {
     control.rendered({
@@ -552,6 +613,7 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
       model,
       models: list,
       reducedMotion,
+      dozes,
     });
   });
 
@@ -565,8 +627,7 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
     if (view === "loading") return;
     const controller = new AbortController();
     void handshake(
-      view,
-      box,
+      companionShape(view, box, standing),
       {
         shape: (shape) => bridge.shape(shape),
         sized: windowSized,
@@ -577,7 +638,7 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
       controller.signal,
     );
     return () => controller.abort();
-  }, [bridge, view, box, shown]);
+  }, [bridge, view, box, standing, shown]);
 
   useEffect(() => {
     const stop = onCompanionPort((port) => control.port.connect(port));
@@ -593,6 +654,9 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
     let live = true;
     bridge.onCursor((cursor) => {
       if (live) control.cursorAt(cursor);
+    });
+    bridge.onPlace?.((place) => {
+      if (live) control.placed(place);
     });
     return () => {
       live = false;

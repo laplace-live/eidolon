@@ -22,6 +22,7 @@
     "package:desktop": "node apps/desktop/scripts/package.ts",
     "smoke:desktop": "node apps/desktop/scripts/smoke.ts",
     "smoke:desktop:dev": "node apps/desktop/scripts/dev-smoke.ts",
+    "motion-viewer": "node apps/motion-viewer/src/main.ts",
     "laplace-search": "node apps/cli/src/main.ts search",
     "laplace-eval-retrieval": "node apps/cli/src/main.ts eval-retrieval",
     "laplace-generate-image": "node apps/cli/src/main.ts generate-image",

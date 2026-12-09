@@ -1,10 +1,12 @@
 // What Studio edits of a model before Save: its call framing, how far she turns, its moods and
-// gestures, and its outfits. Save sends only the fields that changed, each in a shape the server's
-// PATCH takes.
+// gestures, its outfits, and a VRM model's motion pools. Save sends only the fields that changed,
+// each in a shape the server's PATCH takes.
 import {
   type Box,
   type Gesture,
+  MAX_POOL_MOTIONS,
   type MoodTag,
+  type MotionCategory,
   panBox,
   resolveSetup,
   zoomBox,
@@ -19,10 +21,11 @@ import type {
   ModelParameterSetting,
   SettingRow,
 } from "@/lib/api";
+import { DEFAULT_POOLS } from "@/lib/motions";
 
 export type ModelDraft = Pick<
   CharacterModel,
-  "framing" | "look" | "moods" | "moodParameters" | "gestures" | "outfits" | "outfit"
+  "framing" | "look" | "moods" | "moodParameters" | "gestures" | "outfits" | "outfit" | "motions"
 >;
 
 const FIELDS = [
@@ -33,6 +36,7 @@ const FIELDS = [
   "gestures",
   "outfits",
   "outfit",
+  "motions",
 ] as const satisfies readonly (keyof ModelDraft)[];
 
 /** The server's limits, as CharacterModelPatch's doc comment gives them. */
@@ -42,8 +46,8 @@ export const MAX_MOOD_PARAMETERS = 8;
 export const MAX_NAME = 64;
 
 export function draftOf(model: ModelDraft): ModelDraft {
-  const { framing, look, moods, moodParameters, gestures, outfits, outfit } = model;
-  return { framing, look, moods, moodParameters, gestures, outfits, outfit };
+  const { framing, look, moods, moodParameters, gestures, outfits, outfit, motions } = model;
+  return { framing, look, moods, moodParameters, gestures, outfits, outfit, motions };
 }
 
 /** Plain JSON compared by value, whatever order an object's keys are in. */
@@ -218,7 +222,7 @@ export function withMood(
     : { ...rest, [tag]: chosen };
 }
 
-/** `moods`, or a mood's parameters, with no choice for `tag`. */
+/** `moods`, a mood's parameters or motion pools, with no choice for `tag`. */
 export function withoutMood<T>(
   moods: Readonly<Record<string, T>>,
   tag: string,
@@ -291,6 +295,39 @@ export function withoutGesture(
   if (!Object.hasOwn(gestures, gesture)) return gestures;
   const { [gesture]: _, ...rest } = gestures;
   return rest;
+}
+
+/** The motions `category`'s pool plays: the owner's choice, else the bundled default. */
+export function poolOf(
+  motions: ModelDraft["motions"],
+  category: MotionCategory,
+): readonly string[] {
+  return motions[category] ?? DEFAULT_POOLS[category] ?? [];
+}
+
+/**
+ * `motions` with `category` playing `ids`, each once and at most MAX_POOL_MOTIONS, or with no
+ * choice for it when they are its default: the draft, like the server, holds only what the owner
+ * chose.
+ */
+export function withPool(
+  motions: ModelDraft["motions"],
+  category: MotionCategory,
+  ids: readonly string[],
+): ModelDraft["motions"] {
+  const chosen = [...new Set(ids)].slice(0, MAX_POOL_MOTIONS);
+  const rest = withoutMood(motions, category);
+  return sameValue(chosen, DEFAULT_POOLS[category] ?? []) ? rest : { ...rest, [category]: chosen };
+}
+
+/** `motions` without motion `id`, as the server keeps them once it is deleted. */
+export function withoutMotion(motions: ModelDraft["motions"], id: string): ModelDraft["motions"] {
+  return Object.fromEntries(
+    Object.entries(motions).flatMap(([category, ids]) => {
+      const left = ids.filter((each) => each !== id);
+      return left.length > 0 || ids.length === 0 ? [[category, left]] : [];
+    }),
+  );
 }
 
 /** An id for a new outfit: `outfit-` and the lowest number none of `outfits` has. */

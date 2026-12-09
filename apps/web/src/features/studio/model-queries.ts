@@ -1,5 +1,5 @@
-// Changes to her character models. Each answer goes into her list at once; then the list, her
-// summary (which names her active model) and the status reload.
+// Changes to her character models and her motions. Each answer goes into her list at once; then the
+// list, her summary (which names her active model) and the status reload.
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { personasQuery, refreshSettings } from "@/components/settings-form/queries";
 import {
@@ -10,6 +10,7 @@ import {
 } from "@/lib/api";
 import { characterModelsQuery } from "@/lib/character-models";
 import { toastError } from "@/lib/feedback";
+import { characterMotionsQuery } from "@/lib/motions";
 import { statusQuery } from "@/lib/query";
 import type { ModelUpload } from "./model-files";
 
@@ -23,11 +24,14 @@ function edit(
   );
 }
 
+const byId = (a: { readonly id: string }, b: { readonly id: string }) =>
+  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
 /** `model` in its place in her list, which the server sorts by id. */
 function withModel(list: CharacterModels, model: CharacterModel): CharacterModels {
   const models = list.models.filter((each) => each.id !== model.id);
   models.push(model);
-  models.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  models.sort(byId);
   return { ...list, models };
 }
 
@@ -128,6 +132,60 @@ export function useActivateModel(persona: string) {
       if (model !== null) edit(queryClient, persona, (list) => ({ ...list, active: model }));
       await Promise.all([
         refreshSettings(queryClient, persona, response),
+        refresh(queryClient, persona),
+      ]);
+    },
+    onError: toastError,
+  });
+}
+
+/** A motion's file to keep, as the server's POST takes it. */
+export interface MotionUpload {
+  readonly filename: string;
+  readonly file: Blob;
+}
+
+/** Keeps a .vrma as a motion of hers; it plays in no pool by itself. */
+export function useImportMotion(persona: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ filename, file }: MotionUpload) =>
+      call("POST /api/local/personas/:id/motions", {
+        params: { id: persona },
+        query: { filename },
+        body: file,
+      }),
+    onSuccess: (motion) => {
+      queryClient.setQueryData(characterMotionsQuery(persona).queryKey, (list) =>
+        list === undefined
+          ? list
+          : [...list.filter(({ id }) => id !== motion.id), motion].sort(byId),
+      );
+      // Not awaited: a multi-file import would wait out a refresh of her list after each file.
+      void queryClient.invalidateQueries({
+        queryKey: characterMotionsQuery(persona).queryKey,
+        exact: true,
+      });
+    },
+  });
+}
+
+/** Deletes a motion; the server takes it out of her models' pools. */
+export function useRemoveMotion(persona: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (motion: string) =>
+      call("DELETE /api/local/personas/:id/motions/:motion", { params: { id: persona, motion } }),
+    onSuccess: async (_answer, motion) => {
+      queryClient.setQueryData(characterMotionsQuery(persona).queryKey, (list) =>
+        list?.filter(({ id }) => id !== motion),
+      );
+      queryClient.removeQueries({ queryKey: ["personas", persona, "motion-file", motion] });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: characterMotionsQuery(persona).queryKey,
+          exact: true,
+        }),
         refresh(queryClient, persona),
       ]);
     },

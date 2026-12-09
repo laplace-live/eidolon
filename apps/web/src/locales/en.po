@@ -47,6 +47,10 @@ msgstr "{amount} min of audio"
 msgid "{amount} of it is estimated from list prices."
 msgstr "{amount} of it is estimated from list prices."
 
+#: src/features/studio/model-motions.tsx
+msgid "{category} is full: a category plays up to 16 motions."
+msgstr "{category} is full: a category plays up to 16 motions."
+
 #: src/features/studio/text-editor.tsx
 msgid "{chars} characters · {lines} lines"
 msgstr "{chars} characters · {lines} lines"
@@ -399,6 +403,10 @@ msgstr "{name} uploaded."
 msgid "{name} was created, but her avatar didn't upload. Add it in her studio."
 msgstr "{name} was created, but her avatar didn't upload. Add it in her studio."
 
+#: src/features/studio/model-motions.tsx
+msgid "{name} wasn't imported."
+msgstr "{name} wasn't imported."
+
 #: src/features/call/call-page.tsx
 msgid "{name}'s models need fixing"
 msgstr "{name}'s models need fixing"
@@ -642,6 +650,14 @@ msgstr "A mod adds a page, a section on Home or styles to the app."
 msgid "A model can be up to {max}."
 msgstr "A model can be up to {max}."
 
+#: src/features/studio/model-motions.tsx
+msgid "A motion can be up to 32 MiB."
+msgstr "A motion can be up to 32 MiB."
+
+#: src/features/studio/model-motions.tsx
+msgid "A motion is a VRM Animation (.vrma) or a Unity clip (.anim)."
+msgstr "A motion is a VRM Animation (.vrma) or a Unity clip (.anim)."
+
 #: src/features/studio/appearance-labels.ts
 msgid "A name can be up to {max} characters."
 msgstr "A name can be up to {max} characters."
@@ -823,6 +839,10 @@ msgstr "Add Keys"
 msgid "Add links above, and each video is listed here with where it stands."
 msgstr "Add links above, and each video is listed here with where it stands."
 
+#: src/features/studio/model-motions.tsx
+msgid "Add Motion to {name}"
+msgstr "Add Motion to {name}"
+
 #: src/features/studio/voice-styles-card.tsx
 msgid "Add one, then ask her for it in a call."
 msgstr "Add one, then ask her for it in a call."
@@ -896,6 +916,14 @@ msgstr "Addressed"
 msgid "Advanced"
 msgstr "Advanced"
 
+#: src/features/studio/appearance-labels.ts
+msgid "After a while alone."
+msgstr "After a while alone."
+
+#: src/features/studio/appearance-labels.ts
+msgid "After too many taps; else she shakes her head."
+msgstr "After too many taps; else she shakes her head."
+
 #: src/features/chats/chat-settings.tsx
 msgid "After you send a line, everyone waits until you stop typing for a moment, so lines sent in a row get one answer."
 msgstr "After you send a line, everyone waits until you stop typing for a moment, so lines sent in a row get one answer."
@@ -919,6 +947,10 @@ msgstr "All Personas"
 #: src/features/settings/skills-card.tsx
 msgid "All Skills"
 msgstr "All Skills"
+
+#: src/features/studio/model-motions.tsx
+msgid "All the Time"
+msgstr "All the Time"
 
 #: src/features/usage/route.tsx
 msgid "All Time"
@@ -1052,6 +1084,11 @@ msgstr "Angry"
 msgid "Animated 2D PSD2Live and 3D VRM models of her. The one you make active is how she looks."
 msgstr "Animated 2D PSD2Live and 3D VRM models of her. The one you make active is how she looks."
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Annoyed"
+msgstr "Annoyed"
+
 #: src/components/settings-form/labels.ts
 msgid "Anonymous Calls per Window"
 msgstr "Anonymous Calls per Window"
@@ -1121,6 +1158,11 @@ msgstr "API Keys"
 #: src/features/studio/route.tsx
 msgid "Appearance"
 msgstr "Appearance"
+
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Appearing"
+msgstr "Appearing"
 
 #: src/features/subspace/share-card.tsx
 msgid "Apply"
@@ -1255,6 +1297,10 @@ msgstr "Assistant Tasks"
 msgid "Assistant Tools"
 msgstr "Assistant Tools"
 
+#: src/features/studio/appearance-labels.ts
+msgid "At Ease"
+msgstr "At Ease"
+
 #: src/features/chats/composer.tsx
 msgid "Attach Files"
 msgstr "Attach Files"
@@ -1326,6 +1372,11 @@ msgstr "Background mode never shows her."
 msgid "Billed"
 msgstr "Billed"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Body Tapped"
+msgstr "Body Tapped"
+
 #: src/components/settings-form/model-picker.tsx
 msgid "Browse {provider}'s models"
 msgstr "Browse {provider}'s models"
@@ -1379,6 +1430,10 @@ msgstr "Built-in trigger words: {words}"
 #: src/features/home/readiness-labels.ts
 msgid "Built, but the broadcast overview isn't."
 msgstr "Built, but the broadcast overview isn't."
+
+#: src/features/studio/model-motions.tsx
+msgid "Bundled"
+msgstr "Bundled"
 
 #: src/features/usage/route.tsx
 msgid "By Model"
@@ -2030,6 +2085,7 @@ msgstr "Decision Models"
 #: src/features/studio/call-sound-card.tsx
 #: src/features/studio/identity-section.tsx
 #: src/features/studio/model-moods.tsx
+#: src/features/studio/model-motions.tsx
 msgid "Default"
 msgstr "Default"
 
@@ -2062,6 +2118,10 @@ msgstr "Default: {model}. Leave blank to use it, or enter your server's model ID
 #: src/features/studio/facts-editor.tsx
 msgid "Delete"
 msgstr "Delete"
+
+#: src/features/studio/model-motions.tsx
+msgid "Delete {name}"
+msgstr "Delete {name}"
 
 #: src/features/chats/chat-menu.tsx
 #: src/features/studio/facts-editor.tsx
@@ -2203,6 +2263,11 @@ msgstr "Downloads use no cookies."
 msgid "Downloads, transcribes, refines and indexes her videos. Each step skips what's already done."
 msgstr "Downloads, transcribes, refines and indexes her videos. Each step skips what's already done."
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Dozing"
+msgstr "Dozing"
+
 #: src/features/settings/desktop-card.tsx
 msgid "Drag her anywhere, even partly off the screen. Reset Position brings her back to the bottom right of your main display."
 msgstr "Drag her anywhere, even partly off the screen. Reset Position brings her back to the bottom right of your main display."
@@ -2210,6 +2275,11 @@ msgstr "Drag her anywhere, even partly off the screen. Reset Position brings her
 #: src/features/studio/model-controls.tsx
 msgid "Drag her on the preview to move her, and scroll or pinch to zoom."
 msgstr "Drag her on the preview to move her, and scroll or pinch to zoom."
+
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Dragged"
+msgstr "Dragged"
 
 #: src/features/chats/attachments.tsx
 msgid "Drop to Attach"
@@ -2251,6 +2321,10 @@ msgstr "Each score runs from 0 to 1. Addressed: the line was for her. Interested
 #: src/features/chats/labels.ts
 msgid "Each task shows as one card that updates as it works. On a call, she tells you when a task starts, waits for you and ends."
 msgstr "Each task shows as one card that updates as it works. On a call, she tells you when a task starts, waits for you and ends."
+
+#: src/features/studio/model-motions.tsx
+msgid "Each time, she plays one of a category's motions at random; where you choose none, she plays the bundled ones. Import VRM Animation (.vrma) files or Unity humanoid clips (.anim): one named like drag__swing.vrma goes straight into its category. While this tab is open, the preview shows all of her."
+msgstr "Each time, she plays one of a category's motions at random; where you choose none, she plays the bundled ones. Import VRM Animation (.vrma) files or Unity humanoid clips (.anim): one named like drag__swing.vrma goes straight into its category. While this tab is open, the preview shows all of her."
 
 #: src/features/tasks/transcript-view.tsx
 msgid "Earlier steps summarized, from {tokens} tokens"
@@ -2304,9 +2378,17 @@ msgstr "Eidolon calls paid services with your own keys. Keep the recommended pro
 msgid "Eidolon can't price what this task's model spends, so its spend pause can't work. Continuing turns its spend pause off."
 msgstr "Eidolon can't price what this task's model spends, so its spend pause can't work. Continuing turns its spend pause off."
 
+#: src/features/studio/model-motions.tsx
+msgid "Eidolon can't read that Unity clip: it must be a humanoid clip."
+msgstr "Eidolon can't read that Unity clip: it must be a humanoid clip."
+
 #: src/lib/labels.ts
 msgid "Eidolon can't use that model file."
 msgstr "Eidolon can't use that model file."
+
+#: src/lib/labels.ts
+msgid "Eidolon can't use that motion file."
+msgstr "Eidolon can't use that motion file."
 
 #: src/features/usage/route.tsx
 msgid "Eidolon can't write its usage ledger at <0>{path}</0>. Set <1>EIDOLON_USAGE_DB</1> to a file it can write, then restart."
@@ -2812,6 +2894,7 @@ msgid "Gentle"
 msgstr "Gentle"
 
 #: src/features/studio/model-moods.tsx
+#: src/features/studio/model-motions.tsx
 msgid "Gestures"
 msgstr "Gestures"
 
@@ -2899,9 +2982,19 @@ msgid "Happy"
 msgstr "Happy"
 
 #: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Head Patted"
+msgstr "Head Patted"
+
+#: src/features/studio/appearance-labels.ts
 msgctxt "gesture"
 msgid "Head Shake"
 msgstr "Head Shake"
+
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Head Tapped"
+msgstr "Head Tapped"
 
 #: src/features/studio/model-motion.tsx
 msgid "Head Turn"
@@ -2958,6 +3051,10 @@ msgstr "Her model's runtime stopped while drawing her."
 #: src/features/studio/model-list.tsx
 msgid "Her Models"
 msgstr "Her Models"
+
+#: src/features/studio/model-motions.tsx
+msgid "Her Motions"
+msgstr "Her Motions"
 
 #: src/features/studio/model-controls.tsx
 msgid "Her mouth follows your voice, and her eyes follow your pointer. Nothing is recorded."
@@ -3212,6 +3309,18 @@ msgstr "Import a .p2lrt from PSD2Live, a .vrm 3D model, or a folder or zip holdi
 #: src/features/studio/model-list.tsx
 msgid "Import a Model"
 msgstr "Import a Model"
+
+#: src/features/studio/model-motions.tsx
+msgid "Import Files"
+msgstr "Import Files"
+
+#: src/features/studio/model-motions.tsx
+msgid "Import Files…"
+msgstr "Import Files…"
+
+#: src/features/studio/model-motions.tsx
+msgid "Import Motions"
+msgstr "Import Motions"
 
 #: src/components/update-dialog.tsx
 msgid "Improved"
@@ -3695,6 +3804,11 @@ msgstr "Knowledge Index"
 msgid "LAN"
 msgstr "LAN"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Landing"
+msgstr "Landing"
+
 #: src/components/preferences.tsx
 msgid "Language"
 msgstr "Language"
@@ -4159,6 +4273,7 @@ msgid "Mood: {moods}"
 msgstr "Mood: {moods}"
 
 #: src/features/studio/model-moods.tsx
+#: src/features/studio/model-motions.tsx
 #: src/features/studio/model-preview.tsx
 msgid "Moods"
 msgstr "Moods"
@@ -4166,6 +4281,10 @@ msgstr "Moods"
 #: src/features/studio/model-preview.tsx
 msgid "Motion"
 msgstr "Motion"
+
+#: src/features/studio/model-motions.tsx
+msgid "Motions"
+msgstr "Motions"
 
 #: src/features/studio/model-controls.tsx
 msgid "Move Down"
@@ -4370,6 +4489,10 @@ msgstr "No mood found, so her face stays neutral."
 msgid "No mood found, so only her cues change her face."
 msgstr "No mood found, so only her cues change her face."
 
+#: src/features/studio/model-motions.tsx
+msgid "No motion by that name."
+msgstr "No motion by that name."
+
 #: src/features/home/readiness-labels.ts
 msgid "No outfit references, so she can't take selfies."
 msgstr "No outfit references, so she can't take selfies."
@@ -4515,6 +4638,7 @@ msgstr "None is active, so she shows her picture. Make one active to use it as h
 
 #: src/features/settings/commands-card.tsx
 #: src/features/settings/trusted-folders-card.tsx
+#: src/features/studio/model-motions.tsx
 msgid "None yet."
 msgstr "None yet."
 
@@ -4671,6 +4795,10 @@ msgstr "OK"
 #: src/components/settings-form/labels.ts
 msgid "On"
 msgstr "On"
+
+#: src/features/studio/model-motions.tsx
+msgid "On the Desktop"
+msgstr "On the Desktop"
 
 #: src/components/settings-form/labels.ts
 msgid "On, a task may ask to run commands and scripts on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good; nothing allows a script for good. Off, no task starts either. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
@@ -5019,6 +5147,11 @@ msgstr "Paused at {time}: {reason}"
 msgid "pauses at {amount}"
 msgstr "pauses at {amount}"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Peeking"
+msgstr "Peeking"
+
 #: src/features/studio/references-section.tsx
 msgid "People she can take a selfie with: one picture each, named after them."
 msgstr "People she can take a selfie with: one picture each, named after them."
@@ -5151,6 +5284,7 @@ msgstr "Play"
 
 #: src/features/studio/call-sound-card.tsx
 #: src/features/studio/model-moods.tsx
+#: src/features/studio/model-motions.tsx
 msgid "Play {name}"
 msgstr "Play {name}"
 
@@ -5242,6 +5376,14 @@ msgstr "Public Deployment"
 #: src/components/voice-picker/index.tsx
 msgid "Public Library"
 msgstr "Public Library"
+
+#: src/features/studio/appearance-labels.ts
+msgid "Put down below the screen's bottom edge, to sit on it."
+msgstr "Put down below the screen's bottom edge, to sit on it."
+
+#: src/features/studio/appearance-labels.ts
+msgid "Put down partly past the screen's side."
+msgstr "Put down partly past the screen's side."
 
 #: src/features/tasks/labels.ts
 msgctxt "task kind"
@@ -5399,6 +5541,10 @@ msgstr "Relaunch Now"
 msgid "Relaunching…"
 msgstr "Relaunching…"
 
+#: src/features/studio/appearance-labels.ts
+msgid "Relaxed"
+msgstr "Relaxed"
+
 #: src/features/subspace/servers-card.tsx
 #: src/features/subspace/share-card.tsx
 msgid "Relay"
@@ -5447,6 +5593,10 @@ msgstr "Remove {name}"
 msgctxt "picture"
 msgid "Remove {name}"
 msgstr "Remove {name}"
+
+#: src/features/studio/model-motions.tsx
+msgid "Remove {name} from {category}"
+msgstr "Remove {name} from {category}"
 
 #: src/features/settings/accounts-card.tsx
 #: src/features/studio/model-list.tsx
@@ -5885,6 +6035,10 @@ msgstr "Search by name"
 #: src/components/settings-form/model-picker.tsx
 msgid "Search models"
 msgstr "Search models"
+
+#: src/features/studio/model-motions.tsx
+msgid "Search motions"
+msgstr "Search motions"
 
 #: src/features/studio/model-moods.tsx
 msgid "Search parameters"
@@ -6332,6 +6486,11 @@ msgstr "since recording began"
 msgid "Single-use link expires at {time}. Generating a new code invalidates this one."
 msgstr "Single-use link expires at {time}. Generating a new code invalidates this one."
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Sitting"
+msgstr "Sitting"
+
 #: src/features/settings/route.tsx
 #: src/features/settings/skills-card.tsx
 msgid "Skills"
@@ -6482,6 +6641,10 @@ msgstr "Spoken Language"
 #: src/features/usage/route.tsx
 msgid "Stacked by provider."
 msgstr "Stacked by provider."
+
+#: src/features/studio/appearance-labels.ts
+msgid "Standing Still"
+msgstr "Standing Still"
 
 #: src/features/chats/chat-list.tsx
 msgid "Start Chat"
@@ -6963,6 +7126,10 @@ msgid "That model was removed. Reload to see her models."
 msgstr "That model was removed. Reload to see her models."
 
 #: src/lib/labels.ts
+msgid "That motion was removed. Reload to see her motions."
+msgstr "That motion was removed. Reload to see her motions."
+
+#: src/lib/labels.ts
 msgid "That paired device is no longer listed."
 msgstr "That paired device is no longer listed."
 
@@ -7270,6 +7437,10 @@ msgstr "The model's file wasn't found."
 #: src/components/settings-form/labels.ts
 msgid "The most context a task's requests carry, in tokens. 0 uses the model's full window, compacting when it fills. Default 0."
 msgstr "The most context a task's requests carry, in tokens. 0 uses the model's full window, compacting when it fills. Default 0."
+
+#: src/features/studio/model-motions.tsx
+msgid "The motions you imported for her, which any of her VRM models can play. Deleting one takes it out of every model's categories."
+msgstr "The motions you imported for her, which any of her VRM models can play. Deleting one takes it out of every model's categories."
 
 #: src/features/jobs/list.tsx
 msgid "The offline work that builds each persona's knowledge. A job keeps running when you close this page."
@@ -8264,6 +8435,11 @@ msgstr "Waiting for your OK to spend more than {spent}"
 msgid "Waiting for your OK to work in {folder}"
 msgstr "Waiting for your OK to work in {folder}"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Waking Up"
+msgstr "Waking Up"
+
 #: src/features/tasks/parts.tsx
 msgid "Web Access"
 msgstr "Web Access"
@@ -8392,9 +8568,33 @@ msgstr "What you'd say to ask for it. Left empty, the model goes by the name alo
 msgid "When LAPLACE Eidolon opens at login, she shows too, before you open its window."
 msgstr "When LAPLACE Eidolon opens at login, she shows too, before you open its window."
 
+#: src/features/studio/appearance-labels.ts
+msgid "When she shows up on the desktop."
+msgstr "When she shows up on the desktop."
+
 #: src/features/studio/video-table.tsx
 msgid "When was it streamed?"
 msgstr "When was it streamed?"
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you put her down."
+msgstr "When you put her down."
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you stroke her head; else she nods."
+msgstr "When you stroke her head; else she nods."
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you tap her anywhere else."
+msgstr "When you tap her anywhere else."
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you tap her head; else she nods."
+msgstr "When you tap her head; else she nods."
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you wake her."
+msgstr "When you wake her."
 
 #: src/components/settings-form/labels.ts
 msgid "Where calls and jobs record what they spend. Default usage.db in the data home."
@@ -8415,6 +8615,10 @@ msgstr "Which index the account searches. Each search costs under a cent."
 #: src/features/studio/voice-section.tsx
 msgid "Which provider and model read her lines."
 msgstr "Which provider and model read her lines."
+
+#: src/features/studio/appearance-labels.ts
+msgid "While you drag her."
+msgstr "While you drag her."
 
 #: src/features/studio/models-section.tsx
 msgid "Who hears you and who thinks for her: a provider and a model each. She speaks with the voice set under <0>Voice</0>."
