@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { eyePoint, GAZE_REACH, gazeToward, HEAD_REACH, nearHead } from "./gaze";
+import { acrossFraming, eyePoint, GAZE_REACH, gazeToward, HEAD_REACH, nearHead } from "./gaze";
 
 describe("gazeToward", () => {
   const eye = { x: 120, y: 80 };
@@ -47,6 +47,18 @@ describe("eyePoint", () => {
   test("with no head, a sixth of the way down, centred", () => {
     const box = { x: 50, y: 0, width: 300, height: 600 };
     expect(eyePoint(null, box, { width: 150, height: 300 })).toEqual({ x: 75, y: 50 });
+  });
+});
+
+describe("acrossFraming", () => {
+  test("in a window wider than her framing, her framing's edges are -1 and 1, not the window's", () => {
+    // Drawn at half scale, 200 px wide, in the middle of a window with 150 px past each side.
+    const box = { x: 0, y: 0, width: 400, height: 800 };
+    const size = { width: 500, height: 400 };
+    expect(acrossFraming({ x: 150, y: 200 }, box, size)).toBe(-1);
+    expect(acrossFraming({ x: 250, y: 200 }, box, size)).toBe(0);
+    expect(acrossFraming({ x: 300, y: 200 }, box, size)).toBe(0.5);
+    expect(acrossFraming({ x: 350, y: 200 }, box, size)).toBe(1);
   });
 });
 

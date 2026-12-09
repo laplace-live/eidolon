@@ -50,8 +50,8 @@ export interface CompanionChange {
 
 /**
  * What her window holds: her model, its framing `aspect` wide for its height, with the room its
- * motions take `above` and `below` her standing figure as shares of the figure's height; or her
- * picture.
+ * motions take `above` and `below` her standing figure and past each `side` of her framing, as
+ * shares of the figure's height; or her picture.
  */
 export type CompanionShape =
   | {
@@ -59,6 +59,7 @@ export type CompanionShape =
       readonly aspect: number;
       readonly above: number;
       readonly below: number;
+      readonly side: number;
     }
   | { readonly kind: "picture" };
 export type CompanionDrawn = CompanionShape["kind"];

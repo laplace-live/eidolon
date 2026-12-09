@@ -3,8 +3,8 @@ import type { CompanionShape, WindowSize } from "@/lib/desktop";
 import { companionShape, type HandshakeSteps, handshake, MAX_ROOM } from "./handshake";
 
 const BOX = { x: 0, y: 0, width: 42, height: 100 };
-const MODEL = companionShape("model", BOX, null);
-const PICTURE = companionShape("picture", null, null);
+const MODEL = companionShape("model", BOX, null, 0);
+const PICTURE = companionShape("picture", null, null, 0);
 
 /**
  * Steps that record their calls; `shape` answers as given, and `sized` and `frame` run inside their
@@ -45,7 +45,7 @@ describe("handshake", () => {
     const { calls, steps } = recorded();
     await handshake(MODEL, steps, new AbortController().signal);
     expect(calls).toEqual([
-      ["shape", { kind: "model", aspect: 0.42, above: 0, below: 0 }],
+      ["shape", { kind: "model", aspect: 0.42, above: 0, below: 0, side: 0 }],
       ["sized", { width: 202, height: 480 }],
       ["frame", "model"],
       ["drawn", "model"],
@@ -114,32 +114,41 @@ describe("handshake", () => {
 
 describe("companionShape", () => {
   test("her box's aspect, clamped into what her window takes", () => {
-    const none = { above: 0, below: 0 };
-    expect(companionShape("model", { x: 0, y: 0, width: 10, height: 1000 }, null)).toEqual({
+    const none = { above: 0, below: 0, side: 0 };
+    expect(companionShape("model", { x: 0, y: 0, width: 10, height: 1000 }, null, 0)).toEqual({
       kind: "model",
       aspect: 0.1,
       ...none,
     });
-    expect(companionShape("model", { x: 0, y: 0, width: 1000, height: 100 }, null)).toEqual({
+    expect(companionShape("model", { x: 0, y: 0, width: 1000, height: 100 }, null, 0)).toEqual({
       kind: "model",
       aspect: 4,
       ...none,
     });
-    expect(companionShape("model", BOX, BOX)).toEqual({ kind: "model", aspect: 0.42, ...none });
-    expect(companionShape("picture", BOX, BOX)).toEqual({ kind: "picture" });
+    expect(companionShape("model", BOX, BOX, 0)).toEqual({ kind: "model", aspect: 0.42, ...none });
+    expect(companionShape("picture", BOX, BOX, 0.5)).toEqual({ kind: "picture" });
   });
 
-  test("the room her box keeps above and below her standing, as shares of its height", () => {
+  test("the room her box keeps above and below her standing, and her window's reach past its sides, as shares of its height", () => {
     const standing = { x: 0, y: 25, width: 42, height: 50 };
-    expect(companionShape("model", BOX, standing)).toMatchObject({ above: 0.5, below: 0.5 });
+    // A reach of her height from her middle goes 29 past each side of the box 42 wide.
+    const shape = companionShape("model", BOX, standing, 1);
+    expect(shape).toMatchObject({ above: 0.5, below: 0.5 });
+    expect(shape.kind === "model" && shape.side).toBeCloseTo((50 - 21) / 50);
+    // Framed wider than she reaches: no room past the box.
+    expect(companionShape("model", BOX, standing, 0.4)).toMatchObject({ side: 0 });
     // Framed tighter than she stands: no room, and never past MAX_ROOM.
-    expect(companionShape("model", BOX, { x: 0, y: -10, width: 42, height: 120 })).toMatchObject({
-      above: 0,
-      below: 0,
-    });
-    expect(companionShape("model", BOX, { x: 0, y: 90, width: 42, height: 5 })).toMatchObject({
+    expect(companionShape("model", BOX, { x: 0, y: -10, width: 42, height: 120 }, 0)).toMatchObject(
+      {
+        above: 0,
+        below: 0,
+        side: 0,
+      },
+    );
+    expect(companionShape("model", BOX, { x: 0, y: 90, width: 42, height: 5 }, 9)).toMatchObject({
       above: MAX_ROOM,
       below: 1,
+      side: MAX_ROOM,
     });
   });
 });

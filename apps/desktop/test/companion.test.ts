@@ -17,6 +17,7 @@ import {
   dragged,
   EDGE_DIP,
   feetOf,
+  figureIn,
   keepShown,
   LABEL_CHARS,
   menuLabel,
@@ -124,13 +125,17 @@ describe("her window's size", () => {
   test("her model: the size's height, as wide as her framing, within the work area", () => {
     const area = { x: 0, y: 0, width: 1920, height: 1080 };
     expect(
-      companionSize("medium", { kind: "model", aspect: 0.5, above: 0, below: 0 }, area),
+      companionSize("medium", { kind: "model", aspect: 0.5, above: 0, below: 0, side: 0 }, area),
     ).toEqual({
       width: 240,
       height: 480,
     });
     expect(
-      companionSize("small", { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0 }, area),
+      companionSize(
+        "small",
+        { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0, side: 0 },
+        area,
+      ),
     ).toEqual({
       width: Math.round(360 * DEFAULT_ASPECT),
       height: 360,
@@ -147,14 +152,14 @@ describe("her window's size", () => {
     const short = { x: 0, y: 0, width: 1366, height: 700 };
     const large = companionSize(
       "large",
-      { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0 },
+      { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0, side: 0 },
       short,
     );
     expect(large.height).toBe(630);
     expect(large.width).toBe(Math.round(630 * DEFAULT_ASPECT));
     const narrow = { x: 0, y: 0, width: 400, height: 2000 };
     expect(
-      companionSize("large", { kind: "model", aspect: 4, above: 0, below: 0 }, narrow),
+      companionSize("large", { kind: "model", aspect: 4, above: 0, below: 0, side: 0 }, narrow),
     ).toEqual({
       width: 360,
       height: 90,
@@ -332,8 +337,8 @@ describe("where she stands", () => {
   });
 
   test("the room her motions take is window around her figure, which she stands and shows by", () => {
-    const room = { above: 0.25, below: 0.5 };
-    const shape = { kind: "model", aspect: 0.25, above: 0.25, below: 0.5 } as const;
+    const room = { above: 0.25, below: 0.5, side: 0 };
+    const shape = { kind: "model", aspect: 0.25, above: 0.25, below: 0.5, side: 0 } as const;
     const area = { x: 0, y: 0, width: 1920, height: 1080 };
     expect(companionSize("medium", shape, area)).toEqual({ width: 210, height: 840 });
     // Only her figure counts against the work area.
@@ -373,6 +378,27 @@ describe("where she stands", () => {
       rect: { x: 595, y: 300, width: 210, height: 840 },
       place: "sit",
     });
+  });
+
+  test("the room past her sides widens her window around her figure, which she stands and peeks by", () => {
+    const room = { above: 0.25, below: 0.5, side: 0.5 };
+    const shape = { kind: "model", aspect: 0.25, above: 0.25, below: 0.5, side: 0.5 } as const;
+    // Her framing 210 DIP wide, and half her 480 DIP figure past each side.
+    const size = { width: 690, height: 840 };
+    expect(companionSize("medium", shape, { x: 0, y: 0, width: 1920, height: 1080 })).toEqual(size);
+    // Only her framing counts against the work area, as her room above and below doesn't.
+    expect(companionSize("medium", shape, { x: 0, y: 0, width: 600, height: 1080 })).toEqual(size);
+    const window = placement({ x: 700, y: 900 }, size, room, [laptop], [laptopDisplay]);
+    expect(window).toEqual({ x: 355, y: 300, ...size });
+    expect(figureIn(window, room)).toEqual({ x: 595, y: 420, width: 210, height: 480 });
+    expect(feetOf(window, room)).toEqual({ x: 700, y: 900 });
+    // Her first place puts her figure's right edge EDGE_DIP in, her room past the area's.
+    const first = figureIn(placement(null, size, room, [laptop], [laptopDisplay]), room);
+    expect(first.x + first.width).toBe(laptop.x + laptop.width - EDGE_DIP);
+    // A sixth of her figure past the display's right side stands, however much of her window is.
+    const edge = { x: laptopDisplay.width + 36 - 210 - 240, y: 300, ...size };
+    expect(peekOf(figureIn(edge, room), [laptopDisplay])).toBe("stand");
+    expect(settled(edge, room, [laptop], [laptopDisplay]).place).toBe("stand");
   });
 });
 

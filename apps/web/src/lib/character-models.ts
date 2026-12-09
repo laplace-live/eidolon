@@ -72,6 +72,18 @@ export function defaultCompanionBox(
 }
 
 /**
+ * How far a VRM model's motions reach from her middle on each side, as a share of her height: lying
+ * down for a doze or along an edge, her crown and her toes about half her height from her hips. A
+ * sleeping clip that lays her flat measured 0.57 out on one side.
+ */
+export const MOTION_REACH = 0.65;
+
+/** How far her desktop companion's window reaches from her middle on each side: none for a PSD2Live model. */
+export function companionReach(model: Pick<AvatarModel, "kind">): number {
+  return model.kind === "vrm" ? MOTION_REACH : 0;
+}
+
+/**
  * All of her as she stands, at its last update's pose, and nothing more: her feet on its bottom,
  * so her companion's window stands them on the edge below her.
  */

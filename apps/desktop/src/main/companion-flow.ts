@@ -101,7 +101,7 @@ export class Companion {
   /** The main window shows the app's page. */
   #app = false;
   #page: "none" | "loading" | "drawn" = "none";
-  #shape: CompanionShape = { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0 };
+  #shape: CompanionShape = { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0, side: 0 };
   /**
    * Where she stands while her window is there, unrounded: read back from a window's whole-DIP
    * bounds, her feet would move half a DIP at each reshape between an odd and an even width.

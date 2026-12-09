@@ -710,13 +710,16 @@ window, her menu and how main places and shows her, and
   where main says a drop left her (`onPlace`, [desktop.md](desktop.md#the-desktop-companion)):
   `sit` on the edge below her, or `peek` from past a display's side, the right's motions mirrored
   for the left. A pick-up stands her until main says again. Her framing keeps `MOTION_ROOM` above
-  and below all of her as she stands, and her shape tells main the room around her standing figure
-  (`standingBox`: all of her and nothing more, her feet on its bottom), so her window stands her
-  feet on the edge below her and a motion that lifts her or hangs her legs stays inside it. While
-  she is held, her body leans from her hips against her window's speed (`stage.swing`, from the
-  pointer's, smoothed over 60 ms, and none once it holds still 120 ms), up to 12° side to side and
-  6° fore and aft, on a spring that swings her past upright as she is let go and settles in about
-  a second; a tap on her body rocks her away from it on the same spring (`stage.poke`).
+  and below all of her as she stands, her window reaches 0.65 of her height from her middle on
+  each side (`MOTION_REACH`, `companionReach`), and her shape tells main the room around her
+  standing figure (`standingBox`: all of her and nothing more, her feet on its bottom), so her
+  window stands her feet on the edge below her and a motion that lifts her, hangs her legs, lies
+  her down for a doze or along an edge, or stretches her out stays inside it. A poke's side is
+  across her framing, not her wider window (`acrossFraming`). While she is held, her body leans
+  from her hips against her window's speed (`stage.swing`, from the pointer's, smoothed over 60
+  ms, and none once it holds still 120 ms), up to 12° side to side and 6° fore and aft, on a
+  spring that swings her past upright as she is let go and settles in about a second; a tap on her
+  body rocks her away from it on the same spring (`stage.poke`).
 - **Her mouth.** On a call of hers the main window reads a second `MouthMeter` on the call's track
   (`CallSignals.feedMouth`: a meter's follower steps with each read, so the stages' meter and the
   feed's are two) and sends her its widest opening about 30 times a second, a message up to 8 ms
@@ -748,7 +751,7 @@ Her root carries these attributes, written each 100 ms tick and never through Re
 | `data-dragging` | `true` during a drag |
 | `data-place` | where main last said a drop left her: `stand`, `sit`, `peek-left`, `peek-right` |
 | `data-stance` | the stance her page asks her stage for: `drag`, `doze`, `sit`, `peek`; empty for none |
-| `data-room` | `above,below`: the room her shape last gave main, as shares of her standing figure; empty for her picture |
+| `data-room` | `above,below,side`: the room her shape last gave main, as shares of her standing figure; empty for her picture |
 | `data-dozing` | `true`, `false` |
 | `data-follow` | `true` while her eyes follow the cursor |
 | `data-gaze` | `cursor` or `direction` |
@@ -941,7 +944,8 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
   `appearance-labels.test.ts` a name for every motion category.
 - **The desktop companion** (`pnpm test apps/web apps/desktop`), on Node with no browser:
   `director.test.ts` holds her moods, taps, pokes, pats, dozing, her stances, a call's direction
-  and the gesture numbering, `gaze.test.ts` her eyes and how near them a tap is on her head,
+  and the gesture numbering, `gaze.test.ts` her eyes, how near them a tap is on her head and a
+  poke's side across her framing,
   `mouths.test.ts` her mouth from the port and from a voice message's file, `pointer.test.ts` (a
   tap's area with and without a head hit area included), `menu.test.ts`, `handshake.test.ts` (her
   room included), `page-port.test.ts` and
