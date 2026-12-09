@@ -124,18 +124,12 @@ describe("the settings file", () => {
 describe("her window's size", () => {
   test("her model: the size's height, as wide as her framing, within the work area", () => {
     const area = { x: 0, y: 0, width: 1920, height: 1080 };
-    expect(
-      companionSize("medium", { kind: "model", aspect: 0.5, above: 0, below: 0, side: 0 }, area),
-    ).toEqual({
+    expect(companionSize("medium", { kind: "model", aspect: 0.5, ...NO_ROOM }, area)).toEqual({
       width: 240,
       height: 480,
     });
     expect(
-      companionSize(
-        "small",
-        { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0, side: 0 },
-        area,
-      ),
+      companionSize("small", { kind: "model", aspect: DEFAULT_ASPECT, ...NO_ROOM }, area),
     ).toEqual({
       width: Math.round(360 * DEFAULT_ASPECT),
       height: 360,
@@ -152,15 +146,13 @@ describe("her window's size", () => {
     const short = { x: 0, y: 0, width: 1366, height: 700 };
     const large = companionSize(
       "large",
-      { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0, side: 0 },
+      { kind: "model", aspect: DEFAULT_ASPECT, ...NO_ROOM },
       short,
     );
     expect(large.height).toBe(630);
     expect(large.width).toBe(Math.round(630 * DEFAULT_ASPECT));
     const narrow = { x: 0, y: 0, width: 400, height: 2000 };
-    expect(
-      companionSize("large", { kind: "model", aspect: 4, above: 0, below: 0, side: 0 }, narrow),
-    ).toEqual({
+    expect(companionSize("large", { kind: "model", aspect: 4, ...NO_ROOM }, narrow)).toEqual({
       width: 360,
       height: 90,
     });
@@ -338,7 +330,7 @@ describe("where she stands", () => {
 
   test("the room her motions take is window around her figure, which she stands and shows by", () => {
     const room = { above: 0.25, below: 0.5, side: 0 };
-    const shape = { kind: "model", aspect: 0.25, above: 0.25, below: 0.5, side: 0 } as const;
+    const shape = { kind: "model", aspect: 0.25, ...room } as const;
     const area = { x: 0, y: 0, width: 1920, height: 1080 };
     expect(companionSize("medium", shape, area)).toEqual({ width: 210, height: 840 });
     // Only her figure counts against the work area.
@@ -382,7 +374,7 @@ describe("where she stands", () => {
 
   test("the room past her sides widens her window around her figure, which she stands and peeks by", () => {
     const room = { above: 0.25, below: 0.5, side: 0.5 };
-    const shape = { kind: "model", aspect: 0.25, above: 0.25, below: 0.5, side: 0.5 } as const;
+    const shape = { kind: "model", aspect: 0.25, ...room } as const;
     // Her framing 210 DIP wide, and half her 480 DIP figure past each side.
     const size = { width: 690, height: 840 };
     expect(companionSize("medium", shape, { x: 0, y: 0, width: 1920, height: 1080 })).toEqual(size);

@@ -256,9 +256,9 @@ each frame the stage applies what it was given to the model, then updates and dr
   mouth, gaze and how far it turns her and how strongly breathing sways her,
   advancing clips and behaviors to a starting pose, a role's parameters, parameters held over
   the rest, an outfit, bounds, a hit test (`hitTest`: `string | null | Promise<string | null>`;
-  a VRM model's answers `HitAreaHead` above her neck, `HitAreaChest` and `HitAreaHips` for circles
-  seen from the front between her chest bone and neck and just below her hips bone, 0.11 and 0.12 m
-  across on a 1.6 m figure, and `HitAreaBody` elsewhere: `vrm/regions.ts`), an alpha read (`alphaAt`: `number | Promise<number>`), optional `setViewport` and `onTrap`, and
+  a VRM model's answers `HitAreaHead` above her neck, `HitAreaChest` and `HitAreaHips` in circles
+  around her chest and hips seen from the front (`vrm/regions.ts`), and `HitAreaBody` elsewhere), an
+  alpha read (`alphaAt`: `number | Promise<number>`), optional `setViewport` and `onTrap`, and
   update, draw and dispose. `loadAvatarModel` checks the `.p2lrt` or `.vrm` magic header and runs
   both PSD2Live and VRM off the main thread in a dedicated `OffscreenCanvas` module `Worker`
   (`worker-entry.ts` / `dist/avatar/worker-entry.js`) with single-packet frame coalescing, while
@@ -688,8 +688,8 @@ window, her menu and how main places and shows her, and
   going back to her own direction after a call replays none.
 - **What she adds.** A tap on her head lends her `shy` for 2 s and makes `tap-head` (with no
   motion for it, a nod); one on a VRM model's chest or hips `pout` for 2 s and `tap-chest` or
-  `tap-hips`, and one anywhere else on her `surprised` for 2 s and `tap-body`, each below her head
-  rocking her away from it; and a tap within 0.5 s of her last reaction none; five taps within 3 s lend her `pout` for 3 s with `annoyed` (else a
+  `tap-hips`; one anywhere else on her `surprised` for 2 s and `tap-body`; and a tap within 0.5 s
+  of her last reaction none; five taps within 3 s lend her `pout` for 3 s with `annoyed` (else a
   shake), and she rests from taps for those 3 s. Her head is her rig's head
   hit area (`headAreaOf`), tested asynchronously via `stage.hitTest` at the pointer-up point; a rig
   without one, as one converted from a Live2D model can be, takes a
@@ -714,12 +714,11 @@ window, her menu and how main places and shows her, and
   each side (`MOTION_REACH`, `companionReach`), and her shape tells main the room around her
   standing figure (`standingBox`: all of her and nothing more, her feet on its bottom), so her
   window stands her feet on the edge below her and a motion that lifts her, hangs her legs, lies
-  her down for a doze or along an edge, or stretches her out stays inside it. A poke's side is
-  across her framing, not her wider window (`acrossFraming`). While she is held, her body leans
-  from her hips against her window's speed (`stage.swing`, from the pointer's, smoothed over 60
-  ms, and none once it holds still 120 ms), up to 12° side to side and 6° fore and aft, on a
-  spring that swings her past upright as she is let go and settles in about a second; a tap on her
-  body rocks her away from it on the same spring (`stage.poke`).
+  her down for a doze or along an edge, or stretches her out stays inside it. While she is held,
+  her body leans from her hips against her window's speed (`stage.swing`, from the pointer's,
+  smoothed over 60 ms, and none once it holds still 120 ms), and a tap below her head rocks her
+  away from it (`stage.poke`, its side across her framing, not her wider window: `acrossFraming`),
+  on the stage's spring ([client-sdk.md](client-sdk.md#the-stage)).
 - **Her mouth.** On a call of hers the main window reads a second `MouthMeter` on the call's track
   (`CallSignals.feedMouth`: a meter's follower steps with each read, so the stages' meter and the
   feed's are two) and sends her its widest opening about 30 times a second, a message up to 8 ms

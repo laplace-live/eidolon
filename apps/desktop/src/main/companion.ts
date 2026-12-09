@@ -135,9 +135,7 @@ export const NO_ROOM: Room = { above: 0, below: 0, side: 0 };
 
 /** What her shape leaves room for: her model's motions; none for her picture. */
 export function roomOf(shape: CompanionShape): Room {
-  return shape.kind === "model"
-    ? { above: shape.above, below: shape.below, side: shape.side }
-    : NO_ROOM;
+  return shape.kind === "model" ? shape : NO_ROOM;
 }
 
 /**

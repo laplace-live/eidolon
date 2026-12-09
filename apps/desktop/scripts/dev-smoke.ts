@@ -220,12 +220,7 @@ type HerData = Readonly<Record<string, string | undefined>>;
 /** The room her page last told main she takes, from her root's `data-room`; none for a picture. */
 function roomIn(data: HerData): Room {
   const [above, below, side] = (data.room ?? "").split(",").map(Number);
-  return above !== undefined &&
-    below !== undefined &&
-    side !== undefined &&
-    Number.isFinite(above) &&
-    Number.isFinite(below) &&
-    Number.isFinite(side)
+  return Number.isFinite(above) && Number.isFinite(below) && Number.isFinite(side)
     ? { above, below, side }
     : NO_ROOM;
 }

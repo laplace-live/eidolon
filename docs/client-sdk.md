@@ -367,8 +367,9 @@ real audio time.
   gesture's or reaction's pool once; and a mood's pool once as the mood comes. `stance(name,
   {mirror})` holds her in one of `STANCES` (`drag`, `doze`, `sit`, `peek`) from its pool until
   `stance(null)`, her talking left out, a reaction still moving her body stopped as it comes and
-  her reactions on her face alone while it holds her; a `sit` plays seated. `shownStance` reads the stance a pool holds her in now, null for
-  none. `playMotion(id, {seat})` plays one motion once on the gesture layer, for a preview.
+  her reactions on her face alone while it holds her; a `sit` plays seated. `shownStance` reads
+  the stance a pool holds her in now, null for none. `playMotion(id, {seat})` plays one motion
+  once on the gesture layer, for a preview.
 - **Her lean**, a VRM model's, never under `reducedMotion`: `swing(vx, vy)` gives the stage the
   velocity her window is dragged at, in DIP a second, and her whole body leans from her hips
   against it (up to about 12° side to side and 6° fore and aft) on a damped spring, which swings

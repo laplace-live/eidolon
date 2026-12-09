@@ -32,6 +32,13 @@ export const STROKE_PX = 6;
 
 export type TapArea = "head" | "chest" | "hips" | "body";
 
+const TAP_MOODS: Readonly<Record<TapArea, MoodTag>> = {
+  head: "shy",
+  chest: "pout",
+  hips: "pout",
+  body: "surprised",
+};
+
 export interface VoiceKey {
   readonly chat: string;
   readonly seq: number;
@@ -146,16 +153,8 @@ export class CompanionDirector {
       return;
     }
     if (at - this.#reacted < REACT_GAP_MS) return;
-    if (area === "head") {
-      this.#react("shy", at + PULSE_MS, at);
-      this.#play("tap-head");
-    } else if (area === "body") {
-      this.#react("surprised", at + PULSE_MS, at);
-      this.#play("tap-body");
-    } else {
-      this.#react("pout", at + PULSE_MS, at);
-      this.#play(area === "chest" ? "tap-chest" : "tap-hips");
-    }
+    this.#react(TAP_MOODS[area], at + PULSE_MS, at);
+    this.#play(`tap-${area}`);
   }
 
   /** Strokes across her head patted her: she wakes, or takes it gladly. */

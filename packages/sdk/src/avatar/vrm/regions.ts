@@ -17,15 +17,15 @@ export interface TorsoBones {
 }
 
 /** Each circle's radius in metres on a 1.6 m figure. */
-export const CHEST_RADIUS = 0.11;
-export const HIPS_RADIUS = 0.12;
+const CHEST_RADIUS = 0.11;
+const HIPS_RADIUS = 0.12;
 /** How far below her hips bone their circle sits: her pelvis, not her waist. */
-export const HIPS_DROP = 0.04;
+const HIPS_DROP = 0.04;
 const FIGURE_M = 1.6;
 
 /** Her chest or her hips under a hit at `at`, in world metres, on a figure `height` tall; else null. */
 export function torsoAreaAt(at: Point, bones: TorsoBones, height: number): TorsoArea | null {
-  const scale = height > 0 ? height / FIGURE_M : 1;
+  const scale = height / FIGURE_M;
   const within = (x: number, y: number, radius: number) =>
     Math.hypot(at.x - x, at.y - y) <= radius * scale;
   const { hips, chest, neck } = bones;
