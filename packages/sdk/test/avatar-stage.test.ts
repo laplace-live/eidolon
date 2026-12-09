@@ -1184,11 +1184,13 @@ describe("motion pools on a VRM model", () => {
     expect(layerCalls(model, 1)).toEqual([["motion:chat", 1, { loop: true, fade: 0.25 }]]);
   });
 
-  test("sitting or peeking lets go of a reaction still moving her body", () => {
-    const perched = resolveSetup(INVENTORY, {
-      motions: { sit: ["perch"], peek: ["perch"], nod: ["bow"] },
+  test("a stance stops a reaction still moving her body, and holds it through the next", () => {
+    const held = resolveSetup(INVENTORY, {
+      motions: { drag: ["perch"], doze: ["perch"], sit: ["perch"], peek: ["perch"], nod: ["bow"] },
     });
     for (const [stance, fade] of [
+      ["drag", 0.25],
+      ["doze", 1],
       ["sit", 0.45],
       ["peek", 0.25],
     ] as const) {
@@ -1196,15 +1198,18 @@ describe("motion pools on a VRM model", () => {
       const stage = stageOf();
       const model = vrmModel();
       stage.motions(MOTIONS);
-      stage.show(model, perched);
+      stage.show(model, held);
       clock.frame(0);
       stage.gesture("tap-head");
       clock.frame(100);
       expect(layerCalls(model, 2)).toEqual([["motion:bow", 2, { fade: 0.25 }]]);
-      // Dropped on an edge while the tap's reaction plays.
+      // Picked up, dozing, or dropped on an edge while the tap's reaction plays.
       stage.stance(stance);
       clock.frame(200);
       expect(layerCalls(model, 2).at(-1)).toEqual([null, 2, { fade }]);
+      stage.gesture("tap-head");
+      clock.frame(300);
+      expect(layerCalls(model, 2).at(-1)).toEqual([null, 2]);
     }
   });
 
@@ -1279,5 +1284,70 @@ describe("motion pools on a VRM model", () => {
     stage.show(psd2live, POOLED);
     clock.frame(100);
     expect(psd2live.play.mock.calls).toEqual([["idle-id", 0, { loop: true }]]);
+  });
+});
+
+describe("her lean", () => {
+  function leaning() {
+    return {
+      ...fakeModel(),
+      kind: "vrm" as const,
+      lean: vi.fn<NonNullable<AvatarModel["lean"]>>(),
+    };
+  }
+
+  /**
+   * Her side lean (or with `at` 2, her flinch) the model was last given, each frame from `from`
+   * until `to`, 30 a second.
+   */
+  function framesUntil(
+    model: ReturnType<typeof leaning>,
+    from: number,
+    to: number,
+    at: 0 | 2 = 0,
+  ): number[] {
+    const seen: number[] = [];
+    for (let now = from; now <= to; now += 1000 / 30) {
+      clock.frame(now);
+      seen.push(model.lean.mock.calls.at(-1)?.[at] ?? 0);
+    }
+    return seen;
+  }
+
+  test("dragged, she leans against her window's speed on a spring, and settles once let go", () => {
+    const stage = stageOf();
+    const model = leaning();
+    stage.show(model, SETUP);
+    // Dragged right at 1000 DIP a second: she turns clockwise, her feet trailing.
+    stage.swing(1000, 0);
+    framesUntil(model, 0, 2000);
+    expect(model.lean.mock.calls.at(-1)?.[0]).toBeCloseTo(-0.2, 2);
+    stage.swing(0, 0);
+    const after = framesUntil(model, 2000 + 1000 / 30, 6000);
+    // She swings past upright before she settles there.
+    expect(Math.max(...after)).toBeGreaterThan(0.02);
+    expect(model.lean.mock.calls.at(-1)).toEqual([0, 0, 0]);
+  });
+
+  test("a poke at her right flinches her upper body away from it, counterclockwise, her lean left be", () => {
+    const stage = stageOf();
+    const model = leaning();
+    stage.show(model, SETUP);
+    clock.frame(0);
+    stage.poke(1);
+    const seen = framesUntil(model, 1000 / 30, 4000, 2);
+    expect(Math.max(...seen)).toBeGreaterThan(0.05);
+    expect(model.lean.mock.calls.every(([z, x]) => z === 0 && x === 0)).toBe(true);
+    expect(model.lean.mock.calls.at(-1)).toEqual([0, 0, 0]);
+  });
+
+  test("under reduced motion she never leans", () => {
+    const stage = stageOf({ reducedMotion: true });
+    const model = leaning();
+    stage.show(model, SETUP);
+    stage.swing(1000, 0);
+    stage.poke(1);
+    framesUntil(model, 0, 1000);
+    expect(model.lean).not.toHaveBeenCalled();
   });
 });

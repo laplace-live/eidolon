@@ -30,6 +30,8 @@ export const SLOT_LABEL: Readonly<Record<Slot, string>> = {
   wake: "Waking up",
   "tap-head": "Head tapped",
   "pat-head": "Head patted",
+  "tap-chest": "Chest tapped",
+  "tap-hips": "Hips tapped",
   "tap-body": "Body tapped",
   annoyed: "Annoyed",
   nod: "Nod",

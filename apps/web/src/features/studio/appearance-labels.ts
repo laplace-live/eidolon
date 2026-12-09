@@ -62,6 +62,14 @@ export const MOTION_LABELS: Readonly<
     name: msg({ message: "Head Patted", context: "motion" }),
     when: msg`When you stroke her head; else she nods.`,
   },
+  "tap-chest": {
+    name: msg({ message: "Chest Tapped", context: "motion" }),
+    when: msg`When you tap her chest.`,
+  },
+  "tap-hips": {
+    name: msg({ message: "Hips Tapped", context: "motion" }),
+    when: msg`When you tap her hips.`,
+  },
   "tap-body": {
     name: msg({ message: "Body Tapped", context: "motion" }),
     when: msg`When you tap her anywhere else.`,

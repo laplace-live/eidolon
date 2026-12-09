@@ -106,6 +106,21 @@ describe("taps", () => {
     expect(director.direction(1_000 + PULSE_MS).pulse).toBeNull();
   });
 
+  test("her chest or her hips: a pout, for PULSE_MS, and its own tap", () => {
+    const director = new CompanionDirector(0);
+    director.tap("chest", 1_000);
+    expect(director.direction(1_000).pulse).toBe("pout");
+    expect(director.direction(1_000).gesture).toEqual({ name: "tap-chest", seq: 1 });
+    director.tap("hips", 1_000 + REACT_GAP_MS);
+    expect(director.direction(1_000 + REACT_GAP_MS).pulse).toBe("pout");
+    expect(director.direction(1_000 + REACT_GAP_MS).gesture).toEqual({ name: "tap-hips", seq: 2 });
+    const last = 1_000 + REACT_GAP_MS + PULSE_MS;
+    director.tick(last - 1);
+    expect(director.direction(last - 1).pulse).toBe("pout");
+    director.tick(last);
+    expect(director.direction(last).pulse).toBeNull();
+  });
+
   test("a second tap within the gap brings nothing new", () => {
     const director = new CompanionDirector(0);
     director.tap("head", 1_000);

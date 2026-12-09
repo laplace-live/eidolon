@@ -522,8 +522,10 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
   main window shows the app page, her page has said she is drawn, no quit is approved and, at a
   [launch at login](#open-at-login), Show at Login is on or the main window has shown: main keeps
   that record and logs each change of it. Her page says she is drawn only after its handshake: it
-  gives main her shape (`shape`: her model's aspect, 0.1 to 4, and the room a VRM model's motions
-  take above and below her standing figure, each up to the figure's height, or her picture), which
+  gives main her shape (`shape`: her model's aspect, 0.1 to 4, the room her framing keeps above
+  and below her standing figure for its margin and a VRM model's motions, and the room her window
+  takes past each side of it for a VRM model's motions, each up to the figure's height; or her
+  picture), which
   main answers with the size it gave her window, standing her where she stood and telling her page
   her place there; it waits up to 1 s for the window
   to take that size, then, unless the page is hidden, for one drawn frame of her model, or two
@@ -537,14 +539,15 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
   the app page's next load.
 - **Her size:** Small, Medium or Large, her standing figure 360, 480 or 640 DIP tall, her window
   that height with her room above and below it added, and as wide as her framing's aspect (0.42, a
-  full-length figure's, until her page says), or for her picture 96, 128 or 160 DIP square; her
-  figure at most 90% of the work area each way, scaled as one, while her room may reach past it.
+  full-length figure's, until her page says) with her room past each side added, or for her
+  picture 96, 128 or 160 DIP square; her figure at most 90% of the work area each way, scaled as
+  one, while her room may reach past it.
 - **Where she stands** is her feet, her standing figure's bottom centre in screen DIPs, which main
   keeps unrounded: a new size or shape, her model swapped for her picture included, keeps her
   standing there, growing from her feet, never moving her by the half DIP an odd width would. She
   may stand partly off a display, peeking in from an edge, as long as a quarter of her figure each
   way (`MIN_SHOWN`) is on one, so that something of her is left to take hold of. Her first place
-  is the primary display's work area, on its bottom, her window's right edge 24 DIP in from the
+  is the primary display's work area, on its bottom, her figure's right edge 24 DIP in from the
   area's, for the shape her page first says. She goes there whenever less than `MIN_SHOWN` of her
   would show (a display unplugged from under her), and at Settings › Desktop's Reset Position,
   which saves no feet (`resetCompanionPlace`).

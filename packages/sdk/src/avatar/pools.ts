@@ -18,6 +18,8 @@ export const REACTIONS = [
   "wake",
   "tap-head",
   "pat-head",
+  "tap-chest",
+  "tap-hips",
   "tap-body",
   "annoyed",
 ] as const;

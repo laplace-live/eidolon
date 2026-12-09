@@ -22,6 +22,7 @@ import {
   type CompanionCursor,
   type CompanionMenuState,
   type CompanionPlace,
+  type CompanionShape,
   companion,
   type EidolonCompanion,
   onCompanionPort,
@@ -30,7 +31,7 @@ import {
 import { characterMotionsQuery, poolMotionIds, poolsOf, useMotionFiles } from "@/lib/motions";
 import { statusQuery } from "@/lib/query";
 import { COMPANION_TICK_MS, CompanionDirector, Strokes, stanceOf, type TapArea } from "./director";
-import { CURSOR_REST_MS, eyePoint, gazeToward, nearHead } from "./gaze";
+import { acrossFraming, CURSOR_REST_MS, eyePoint, gazeToward, nearHead } from "./gaze";
 import { companionShape, handshake, SIZE_WAIT_MS } from "./handshake";
 import {
   type MenuTarget,
@@ -55,6 +56,12 @@ import { voiceOpeningsOf } from "./voice-file";
 
 /** How long her menu waits on reading her models again before it opens with the list she has. */
 const MENU_READ_MS = 250;
+/**
+ * How quickly her lean follows the pointer's speed while she is dragged, and how long the pointer
+ * holds still before she settles.
+ */
+const SWING_SMOOTH_S = 0.06;
+const SWING_STILL_MS = 120;
 
 export function Component() {
   const bridge = companion();
@@ -141,6 +148,10 @@ class Control {
   #press: Press | null = null;
   /** The last point a drag was sent at, where a cancelled one ends. */
   #dragAt: { readonly x: number; readonly y: number } | null = null;
+  /** The pointer's velocity while she is dragged, DIP a second, smoothed; when it last moved. */
+  #dragSpeed: { x: number; y: number; at: number } | null = null;
+  /** The room her shape last told main, `above,below,side`; empty for her picture. */
+  #room = "";
   #menuOpen = false;
   /** Whether her window takes clicks, as main was last told. */
   #hit = false;
@@ -201,6 +212,13 @@ class Control {
     const direction = director.direction(at);
     live.stage?.direct(direction);
     const dragging = this.#press?.dragging ?? false;
+    const speed = this.#dragSpeed;
+    if (speed !== null && at - speed.at > SWING_STILL_MS && (speed.x !== 0 || speed.y !== 0)) {
+      // Held still, she settles under the pointer.
+      speed.x = 0;
+      speed.y = 0;
+      live.stage?.swing(0, 0);
+    }
     const stance = stanceOf({
       dragging,
       dozing: director.dozing(at),
@@ -241,6 +259,7 @@ class Control {
     data.moves = String(this.#moves);
     data.dragging = String(dragging);
     data.place = this.#place;
+    data.room = this.#room;
     data.stance = stance?.name ?? "";
     data.dozing = String(director.dozing(at));
     data.follow = String(following);
@@ -248,6 +267,11 @@ class Control {
     data.call = this.#menu().call;
     data.linked = String(this.port.linked);
     data.probe = live.view === "loading" ? "" : `${Math.round(eye.x)},${Math.round(eye.y)}`;
+  }
+
+  /** The shape her page tells main, for the room `data-room` shows. */
+  shaped(shape: CompanionShape): void {
+    this.#room = shape.kind === "model" ? `${shape.above},${shape.below},${shape.side}` : "";
   }
 
   cursorAt(cursor: CompanionCursor): void {
@@ -299,6 +323,19 @@ class Control {
       this.#place = "stand";
       this.#mark("dragging", true);
     }
+    const at = performance.now();
+    const last = this.#dragAt;
+    const speed = this.#dragSpeed;
+    if (step === "drag-start" || last === null || speed === null) {
+      this.#dragSpeed = { x: 0, y: 0, at };
+    } else if (at > speed.at) {
+      const dt = (at - speed.at) / 1000;
+      const k = 1 - Math.exp(-dt / SWING_SMOOTH_S);
+      speed.x += ((event.screenX - last.x) / dt - speed.x) * k;
+      speed.y += ((event.screenY - last.y) / dt - speed.y) * k;
+      speed.at = at;
+      this.#live.stage?.swing(speed.x, speed.y);
+    }
     this.#dragAt = { x: event.screenX, y: event.screenY };
     this.#bridge.drag({ phase: "move", ...this.#dragAt });
   }
@@ -324,6 +361,8 @@ class Control {
           return;
         }
         this.director.tap(area, at);
+        // She rocks away from a poke below her head, whatever her mood makes of it.
+        if (area !== "head" && box !== null) stage?.poke(acrossFraming(point, box, windowSize));
       });
     } else {
       this.director.touch(performance.now());
@@ -398,6 +437,10 @@ class Control {
 
   /** A press or her menu held her window solid: the pointer's state goes to main again. */
   #release(): void {
+    if (this.#dragSpeed !== null) {
+      this.#dragSpeed = null;
+      this.#live.stage?.swing(0, 0);
+    }
     if (!this.#held()) this.#tell(this.probe.over);
   }
 
@@ -600,7 +643,7 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
     motionsPending: motions.pending,
     loading: () => control.probe.leave(),
   });
-  const { view, box, standing, stage: shown } = stage;
+  const { view, box, standing, reach, stage: shown } = stage;
 
   useEffect(() => {
     control.rendered({
@@ -627,9 +670,12 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
     if (view === "loading") return;
     const controller = new AbortController();
     void handshake(
-      companionShape(view, box, standing),
+      companionShape(view, box, standing, reach),
       {
-        shape: (shape) => bridge.shape(shape),
+        shape: (shape) => {
+          control.shaped(shape);
+          return bridge.shape(shape);
+        },
         sized: windowSized,
         hidden: () => document.hidden,
         frame: (drawn) => (drawn === "model" ? drawnFrame(shown) : painted()),
@@ -638,7 +684,7 @@ function CompanionPage({ bridge }: { readonly bridge: EidolonCompanion }) {
       controller.signal,
     );
     return () => controller.abort();
-  }, [bridge, view, box, standing, shown]);
+  }, [bridge, control, view, box, standing, reach, shown]);
 
   useEffect(() => {
     const stop = onCompanionPort((port) => control.port.connect(port));

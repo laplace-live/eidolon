@@ -98,8 +98,9 @@ export class Press {
 }
 
 /**
- * A tap's area: her head's hit area (`headAreaOf`) is "head", any other place on her "body"; on a
- * rig with no head hit area, a tap `nearHead` is "head".
+ * A tap's area: her head's hit area (`headAreaOf`) is "head", a VRM model's chest and hips areas
+ * "chest" and "hips", any other place on her "body"; on a rig with no head hit area, a tap
+ * `nearHead` is "head".
  */
 export function tapArea(
   hit: string | null,
@@ -108,5 +109,6 @@ export function tapArea(
 ): TapArea {
   const head = headAreaOf(inventory);
   if (head === null) return nearHead ? "head" : "body";
-  return hit === head ? "head" : "body";
+  if (hit === head) return "head";
+  return hit === "HitAreaChest" ? "chest" : hit === "HitAreaHips" ? "hips" : "body";
 }

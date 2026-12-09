@@ -177,6 +177,7 @@ function applyFrame(
   }
   if (msg.expressions !== undefined) current.setExpressions(msg.expressions);
   if (msg.holds !== undefined) current.hold(msg.holds);
+  if (msg.lean !== undefined) current.lean?.(msg.lean[0], msg.lean[1], msg.lean[2]);
   current.lookAt(msg.lookAt[0], msg.lookAt[1]);
   current.mouth(msg.mouth);
   let stepped = false;

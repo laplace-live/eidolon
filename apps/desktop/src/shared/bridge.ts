@@ -437,8 +437,8 @@ export function isModelRef(value: unknown): value is ModelRef {
 
 /**
  * What her window holds: her model, its framing `aspect` wide for its height, with the room its
- * motions take `above` and `below` her standing figure as shares of the figure's height; or her
- * picture.
+ * motions take `above` and `below` her standing figure and past each `side` of her framing, as
+ * shares of the figure's height; or her picture.
  */
 export type CompanionShape =
   | {
@@ -446,6 +446,7 @@ export type CompanionShape =
       readonly aspect: number;
       readonly above: number;
       readonly below: number;
+      readonly side: number;
     }
   | { readonly kind: "picture" };
 
@@ -577,12 +578,15 @@ const roomFrom = (value: unknown): number | null =>
 
 /** Her shape: her picture, or her model with an aspect and room her window takes; null for anything else. */
 export function companionShapeOf(value: unknown): CompanionShape | null {
-  const { kind, aspect, above, below } = fields(value);
+  const { kind, aspect, above, below, side } = fields(value);
   if (kind === "picture") return { kind };
   const up = roomFrom(above);
   const down = roomFrom(below);
+  const across = roomFrom(side);
   if (kind !== "model" || !within(aspect, ASPECTS.min, ASPECTS.max)) return null;
-  return up === null || down === null ? null : { kind, aspect, above: up, below: down };
+  return up === null || down === null || across === null
+    ? null
+    : { kind, aspect, above: up, below: down, side: across };
 }
 
 export function isCompanionDrawn(value: unknown): value is CompanionDrawn | null {

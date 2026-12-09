@@ -71,9 +71,25 @@ export function defaultCompanionBox(
   return companionBox(characterOf(model), model.kind === "vrm" ? MOTION_ROOM : undefined);
 }
 
-/** All of her as she stands, at its last update's pose: what her companion's window stands her by. */
+/**
+ * How far a VRM model's motions reach from her middle on each side, as a share of her height: lying
+ * down for a doze or along an edge, her crown and her toes about half her height from her hips. A
+ * sleeping clip that lays her flat measured 0.57 out on one side.
+ */
+export const MOTION_REACH = 0.65;
+
+/** How far her desktop companion's window reaches from her middle on each side: none for a PSD2Live model. */
+export function companionReach(model: Pick<AvatarModel, "kind">): number {
+  return model.kind === "vrm" ? MOTION_REACH : 0;
+}
+
+/**
+ * All of her as she stands, at its last update's pose, and nothing more: her feet on its bottom,
+ * so her companion's window stands them on the edge below her.
+ */
 export function standingBox(model: Pick<AvatarModel, "inventory" | "bounds">): Box {
-  return companionBox(characterOf(model));
+  const { x0, y0, x1, y1 } = characterOf(model);
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
 /** Every mesh drawn at the last update; with none, the whole canvas stands for her. */

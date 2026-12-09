@@ -29,8 +29,10 @@ import {
   COMPANION_LINES,
   EDGE_DIP,
   feetOf,
+  figureIn,
   MIN_SHOWN,
   NO_ROOM,
+  type Room,
 } from "../src/main/companion.ts";
 import { COMPANION_PAGE } from "../src/main/policy.ts";
 import { STRINGS } from "../src/main/strings.ts";
@@ -214,6 +216,14 @@ interface Point {
 
 /** Her page's root's data attributes, by their dataset names. */
 type HerData = Readonly<Record<string, string | undefined>>;
+
+/** The room her page last told main she takes, from her root's `data-room`; none for a picture. */
+function roomIn(data: HerData): Room {
+  const [above, below, side] = (data.room ?? "").split(",").map(Number);
+  return Number.isFinite(above) && Number.isFinite(below) && Number.isFinite(side)
+    ? { above, below, side }
+    : NO_ROOM;
+}
 
 /** A mouse event for her window, at a point of it, or of the screen with `global`. */
 interface HerInput {
@@ -2413,8 +2423,7 @@ async function herDrag(walk: Walk, her: Her, step: Step) {
       const bounds = await her.bounds();
       const feet = savedFeet(walk);
       if (bounds === null || feet === null) return null;
-      // A PSD2Live model takes no room for motions.
-      const own = feetOf(bounds, NO_ROOM);
+      const own = feetOf(bounds, roomIn(await her.data()));
       return feet.x === own.x && feet.y === own.y ? bounds : null;
     },
     2000,
@@ -2431,7 +2440,7 @@ async function herDrag(walk: Walk, her: Her, step: Step) {
 }
 
 /**
- * A drag far past her display's bottom right leaves a quarter of her window on it, which companion.json
+ * A drag far past her display's bottom right leaves a quarter of her figure on it, which companion.json
  * keeps; then Settings → Desktop's Reset Position stands her at her first place, saving no feet.
  */
 async function herPlace(walk: Walk, driven: Driven, her: Her, step: Step) {
@@ -2460,8 +2469,7 @@ async function herPlace(walk: Walk, driven: Driven, her: Her, step: Step) {
       const bounds = await her.bounds();
       const feet = savedFeet(walk);
       if (bounds === null || feet === null) return null;
-      // A PSD2Live model takes no room for motions.
-      const own = feetOf(bounds, NO_ROOM);
+      const own = feetOf(bounds, roomIn(await her.data()));
       return feet.x === own.x && feet.y === own.y && bounds.x > start.x ? bounds : null;
     },
     3000,
@@ -2483,14 +2491,17 @@ async function herPlace(walk: Walk, driven: Driven, her: Her, step: Step) {
             (data) => data.place,
             async () => (await her.data()).place,
           );
+  const room = roomIn(await her.data());
+  const figure = kept === null ? null : figureIn(kept, room);
   const past =
     kept !== null &&
-    kept.x + kept.width > right &&
-    right - kept.x >= Math.ceil(kept.width * MIN_SHOWN) &&
-    kept.y + kept.height === work.y + work.height &&
+    figure !== null &&
+    figure.x + figure.width > right &&
+    right - figure.x >= Math.ceil(figure.width * MIN_SHOWN) &&
+    Math.abs(feetOf(kept, room).y - (work.y + work.height)) <= 0.5 &&
     place === "peek-right";
   step.check(
-    "a drag far past her display's bottom right has her peek in from its right side, a quarter of her window on it, on the work area's bottom",
+    "a drag far past her display's bottom right has her peek in from its right side, a quarter of her figure on it, her feet on the work area's bottom",
     past,
     `her window ${placed(start)} → ${placed(kept ?? (await her.bounds()))} on a display ${display.width}×${display.height} at (${display.x}, ${display.y}), its work area's bottom at ${work.y + work.height}; her place ${place ?? "unknown"}; companion.json's feet ${JSON.stringify(savedFeet(walk))}`,
   );
@@ -2510,8 +2521,10 @@ async function herPlace(walk: Walk, driven: Driven, her: Her, step: Step) {
     async () => {
       const bounds = await her.bounds();
       if (bounds === null) return null;
-      const edge = area.x + area.width - EDGE_DIP - (bounds.x + bounds.width);
-      const floor = area.y + area.height - (bounds.y + bounds.height);
+      const room = roomIn(await her.data());
+      const figure = figureIn(bounds, room);
+      const edge = area.x + area.width - EDGE_DIP - (figure.x + figure.width);
+      const floor = area.y + area.height - feetOf(bounds, room).y;
       return Math.abs(edge) <= 1 && Math.abs(floor) <= 1 ? bounds : null;
     },
     3000,

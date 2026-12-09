@@ -30,7 +30,14 @@ export const PAT_MS = 1_500;
 /** The least travel, in CSS px, that counts as a stroke's way. */
 export const STROKE_PX = 6;
 
-export type TapArea = "head" | "body";
+export type TapArea = "head" | "chest" | "hips" | "body";
+
+const TAP_MOODS: Readonly<Record<TapArea, MoodTag>> = {
+  head: "shy",
+  chest: "pout",
+  hips: "pout",
+  body: "surprised",
+};
 
 export interface VoiceKey {
   readonly chat: string;
@@ -146,13 +153,8 @@ export class CompanionDirector {
       return;
     }
     if (at - this.#reacted < REACT_GAP_MS) return;
-    if (area === "head") {
-      this.#react("shy", at + PULSE_MS, at);
-      this.#play("tap-head");
-    } else {
-      this.#react("surprised", at + PULSE_MS, at);
-      this.#play("tap-body");
-    }
+    this.#react(TAP_MOODS[area], at + PULSE_MS, at);
+    this.#play(`tap-${area}`);
   }
 
   /** Strokes across her head patted her: she wakes, or takes it gladly. */

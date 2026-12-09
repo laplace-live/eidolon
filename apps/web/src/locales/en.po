@@ -1765,6 +1765,11 @@ msgstr "Checking for updates…"
 msgid "Checking on the task…"
 msgstr "Checking on the task…"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Chest Tapped"
+msgstr "Chest Tapped"
+
 #: src/components/voice-picker/library.tsx
 msgid "Chinese"
 msgstr "Chinese"
@@ -3163,6 +3168,11 @@ msgstr "Hide Transcript"
 #: src/components/settings-form/labels.ts
 msgid "Higher costs more and takes longer while you wait in the call."
 msgstr "Higher costs more and takes longer while you wait in the call."
+
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Hips Tapped"
+msgstr "Hips Tapped"
 
 #: src/features/chats/labels.ts
 msgid "Hold the microphone button while you talk, or click it to start and again to send."
@@ -8589,8 +8599,16 @@ msgid "When you tap her anywhere else."
 msgstr "When you tap her anywhere else."
 
 #: src/features/studio/appearance-labels.ts
+msgid "When you tap her chest."
+msgstr "When you tap her chest."
+
+#: src/features/studio/appearance-labels.ts
 msgid "When you tap her head; else she nods."
 msgstr "When you tap her head; else she nods."
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you tap her hips."
+msgstr "When you tap her hips."
 
 #: src/features/studio/appearance-labels.ts
 msgid "When you wake her."

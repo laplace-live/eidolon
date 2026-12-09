@@ -14,6 +14,7 @@ import {
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { CharacterModel } from "@/lib/api";
 import {
+  companionReach,
   defaultCompanionBox,
   headAreaOf,
   outfitOf,
@@ -30,6 +31,8 @@ export interface CompanionStage {
   readonly box: Box | null;
   /** All of her as she stands, which her window stands by; null but for her model. */
   readonly standing: Box | null;
+  /** How far her window reaches from her middle on each side, as a share of her standing height. */
+  readonly reach: number;
   /** Her head hit area's bounds at her rest pose; null without one. */
   readonly head: Bounds | null;
   /** Frames her stage's loop has run. */
@@ -41,6 +44,7 @@ interface Shown {
   readonly stage: AvatarStage;
   readonly rest: Box;
   readonly standing: Box;
+  readonly reach: number;
   readonly head: Bounds | null;
 }
 
@@ -133,7 +137,7 @@ export function useCompanionStage(
       stage.frame(model.framing.companion ?? rest);
       stage.wear(outfit);
       stage.mouth(mouth);
-      setShown({ stage, rest, standing, head });
+      setShown({ stage, rest, standing, reach: companionReach(loaded), head });
     }, fail);
     return () => {
       live = false;
@@ -171,6 +175,7 @@ export function useCompanionStage(
     stage: view === "model" ? (shown?.stage ?? null) : null,
     box: view === "model" ? box : null,
     standing: view === "model" ? (shown?.standing ?? null) : null,
+    reach: view === "model" ? (shown?.reach ?? 0) : 0,
     head: view === "model" ? (shown?.head ?? null) : null,
     frames: () => frames.current,
   };
