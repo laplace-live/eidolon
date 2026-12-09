@@ -2276,15 +2276,8 @@ export class VrmModel implements AvatarModel {
     // On the canvas only for her bounds: the rest camera is framed from her box, before it exists.
     const charRect = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
     const headRect = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-    const onCanvas = (at: Vector3, rect: { x0: number; y0: number; x1: number; y1: number }) => {
-      if (!includeHead) return;
-      const p = this.#scratchOnCanvas.copy(at).project(this.#baseCamera);
-      const x = (p.x * 0.5 + 0.5) * VRM_CANVAS.width;
-      const y = (0.5 - p.y * 0.5) * VRM_CANVAS.height;
-      if (x < rect.x0) rect.x0 = x;
-      if (x > rect.x1) rect.x1 = x;
-      if (y < rect.y0) rect.y0 = y;
-      if (y > rect.y1) rect.y1 = y;
+    const onCanvas = (at: Vector3, rect: typeof charRect) => {
+      if (includeHead) this.#growOnCanvas(at, rect);
     };
 
     const transformVertex = (
@@ -2339,11 +2332,7 @@ export class VrmModel implements AvatarModel {
           charMin.min(box.min);
           charMax.max(box.max);
           anyChar = true;
-          for (const x of [box.min.x, box.max.x]) {
-            for (const y of [box.min.y, box.max.y]) {
-              for (const z of [box.min.z, box.max.z]) onCanvas(point.set(x, y, z), charRect);
-            }
-          }
+          if (includeHead) this.#projectWorldBox(box, charRect);
         }
         continue;
       }
@@ -2380,14 +2369,13 @@ export class VrmModel implements AvatarModel {
       }
     }
 
-    const drawn = (rect: Bounds) =>
-      includeHead && rect.x0 <= rect.x1 && rect.y0 <= rect.y1 ? rect : null;
+    const drawn = (rect: Bounds) => (rect.x0 <= rect.x1 && rect.y0 <= rect.y1 ? rect : null);
     return {
       charBox: anyChar ? { min: charMin, max: charMax } : null,
       headBox: anyHead ? { min: headMin, max: headMax } : null,
       headCenter,
-      charRect: anyChar ? drawn(charRect) : null,
-      headRect: anyHead ? drawn(headRect) : null,
+      charRect: drawn(charRect),
+      headRect: drawn(headRect),
     };
   }
 
@@ -2435,26 +2423,29 @@ export class VrmModel implements AvatarModel {
     return cam;
   }
 
-  #projectWorldBox(box: { readonly min: Vector3; readonly max: Vector3 }): Bounds | null {
-    let x0 = Infinity;
-    let y0 = Infinity;
-    let x1 = -Infinity;
-    let y1 = -Infinity;
+  /** Widens `rect` to take in `at` as drawn on the canvas. */
+  #growOnCanvas(at: Vector3, rect: { x0: number; y0: number; x1: number; y1: number }): void {
+    const p = this.#scratchOnCanvas.copy(at).project(this.#baseCamera);
+    const x = (p.x * 0.5 + 0.5) * VRM_CANVAS.width;
+    const y = (0.5 - p.y * 0.5) * VRM_CANVAS.height;
+    if (x < rect.x0) rect.x0 = x;
+    if (x > rect.x1) rect.x1 = x;
+    if (y < rect.y0) rect.y0 = y;
+    if (y > rect.y1) rect.y1 = y;
+  }
+
+  /** Widens `rect`, a new one unless given, to take in `box`'s corners; null while it is empty. */
+  #projectWorldBox(
+    box: { readonly min: Vector3; readonly max: Vector3 },
+    rect = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity },
+  ): Bounds | null {
     const corner = new Vector3();
     for (const x of [box.min.x, box.max.x]) {
       for (const y of [box.min.y, box.max.y]) {
-        for (const z of [box.min.z, box.max.z]) {
-          corner.set(x, y, z).project(this.#baseCamera);
-          const cx = (corner.x * 0.5 + 0.5) * VRM_CANVAS.width;
-          const cy = (0.5 - corner.y * 0.5) * VRM_CANVAS.height;
-          if (cx < x0) x0 = cx;
-          if (cx > x1) x1 = cx;
-          if (cy < y0) y0 = cy;
-          if (cy > y1) y1 = cy;
-        }
+        for (const z of [box.min.z, box.max.z]) this.#growOnCanvas(corner.set(x, y, z), rect);
       }
     }
-    return x0 <= x1 && y0 <= y1 ? { x0, y0, x1, y1 } : null;
+    return rect.x0 <= rect.x1 && rect.y0 <= rect.y1 ? rect : null;
   }
 
   #neckSplitY(): number | null {

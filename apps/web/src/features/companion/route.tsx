@@ -150,7 +150,7 @@ class Control {
   #dragAt: { readonly x: number; readonly y: number } | null = null;
   /** The pointer's velocity while she is dragged, DIP a second, smoothed; when it last moved. */
   #dragSpeed: { x: number; y: number; at: number } | null = null;
-  /** The room her shape last told main, `above,below`; empty for her picture. */
+  /** The room her shape last told main, `above,below,side`; empty for her picture. */
   #room = "";
   #menuOpen = false;
   /** Whether her window takes clicks, as main was last told. */

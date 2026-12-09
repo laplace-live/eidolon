@@ -415,7 +415,7 @@ export class AvatarStage {
   /** A poke at `x` across her, -1 her left on screen to 1 her right, rocks her away from it. */
   poke(x: number): void {
     if (!Number.isFinite(x)) return;
-    this.#lean.vz += POKE_SPIN * Math.min(Math.max(x, -1), 1);
+    this.#lean.vz += POKE_SPIN * clamp(x, 1);
   }
 
   /** Hits a model area under a point of the page, resolving asynchronously for worker models. */
@@ -619,35 +619,37 @@ export class AvatarStage {
 
   /** Steps her lean's spring toward the lean her window's speed sets, and gives it her model. */
   #applyLean(model: AvatarModel, step: number): void {
-    if (model.kind !== "vrm" || model.lean === undefined) return;
+    if (this.#reducedMotion || model.kind !== "vrm" || model.lean === undefined) return;
     const lean = this.#lean;
-    if (this.#reducedMotion) {
-      this.#lean = { z: 0, x: 0, vz: 0, vx: 0 };
-    } else {
-      const [vx, vy] = this.#swing;
-      // `|| 0`: still, her target is 0, not -0.
-      const z = Math.min(Math.max(-vx * LEAN_PER_SPEED, -LEAN_MAX), LEAN_MAX) || 0;
-      const x = Math.min(Math.max(vy * PITCH_PER_SPEED, -PITCH_MAX), PITCH_MAX);
-      const omega = 2 * Math.PI * LEAN_HZ;
-      // In steps of a 60th of a second at most, a late frame's quarter-second at most, so a frame
-      // that comes late can't throw the spring.
-      for (let left = Math.min(step, 0.25); left > 0; left -= 1 / 60) {
-        const dt = Math.min(left, 1 / 60);
-        lean.vz += (omega * omega * (z - lean.z) - 2 * LEAN_DAMPING * omega * lean.vz) * dt;
-        lean.z += lean.vz * dt;
-        lean.vx += (omega * omega * (x - lean.x) - 2 * LEAN_DAMPING * omega * lean.vx) * dt;
-        lean.x += lean.vx * dt;
-      }
-      const still = [lean.z - z, lean.x - x, lean.vz, lean.vx].every(
-        (v) => Math.abs(v) < LEAN_REST,
-      );
-      if (still) this.#lean = { z, x, vz: 0, vx: 0 };
+    const [vx, vy] = this.#swing;
+    // `|| 0`: still, her target is 0, not -0.
+    const z = clamp(-vx * LEAN_PER_SPEED, LEAN_MAX) || 0;
+    const x = clamp(vy * PITCH_PER_SPEED, PITCH_MAX);
+    const omega = 2 * Math.PI * LEAN_HZ;
+    // In steps of a 60th of a second at most, a late frame's quarter-second at most, so a frame
+    // that comes late can't throw the spring.
+    for (let left = Math.min(step, 0.25); left > 0; left -= 1 / 60) {
+      const dt = Math.min(left, 1 / 60);
+      lean.vz += (omega * omega * (z - lean.z) - 2 * LEAN_DAMPING * omega * lean.vz) * dt;
+      lean.z += lean.vz * dt;
+      lean.vx += (omega * omega * (x - lean.x) - 2 * LEAN_DAMPING * omega * lean.vx) * dt;
+      lean.x += lean.vx * dt;
     }
-    const { z, x } = this.#lean;
+    const settled =
+      Math.abs(lean.z - z) < LEAN_REST &&
+      Math.abs(lean.x - x) < LEAN_REST &&
+      Math.abs(lean.vz) < LEAN_REST &&
+      Math.abs(lean.vx) < LEAN_REST;
+    if (settled) {
+      lean.z = z;
+      lean.x = x;
+      lean.vz = 0;
+      lean.vx = 0;
+    }
     const [sentZ, sentX] = this.#leanSent;
-    if (z === sentZ && x === sentX) return;
-    model.lean(z, x);
-    this.#leanSent = [z, x];
+    if (lean.z === sentZ && lean.x === sentX) return;
+    model.lean(lean.z, lean.x);
+    this.#leanSent = [lean.z, lean.x];
   }
 
   /**
