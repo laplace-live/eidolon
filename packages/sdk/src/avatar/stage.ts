@@ -76,8 +76,8 @@ const IDLE_SWITCH_MAX_S = 16;
 const IDLE_FADE_MIN_S = 2;
 const IDLE_FADE_MAX_S = 3;
 /**
- * Her lean from her hips (`swing`, `poke`) is a damped spring: it swings past its mark a little
- * and settles in about a second.
+ * Her lean from her hips (`swing`) and a poke's flinch of her upper body from her waist (`poke`)
+ * are damped springs: each swings past its mark a little and settles in about a second.
  */
 const LEAN_HZ = 2.2;
 const LEAN_DAMPING = 0.3;
@@ -86,7 +86,10 @@ const LEAN_PER_SPEED = 0.0002;
 const LEAN_MAX = 0.21;
 const PITCH_PER_SPEED = 0.0001;
 const PITCH_MAX = 0.1;
-/** How fast, in radians a second, a poke at her edge starts her rocking. */
+/**
+ * How fast, in radians a second, a poke at her edge starts her flinching. Her upper body turns
+ * alone: a turn from her hips would swing her legs toward the finger and slide her feet.
+ */
 const POKE_SPIN = 1.6;
 /** Below this, in radians and radians a second, her lean has settled. */
 const LEAN_REST = 1e-4;
@@ -198,10 +201,10 @@ export class AvatarStage {
   #moodsShown: readonly MoodTag[] = [];
   /** Her window's velocity while dragged, DIP a second, which her lean leans against. */
   #swing: readonly [number, number] = [0, 0];
-  /** Her lean, side to side (z) and fore and aft (x), and how fast each changes. */
-  #lean = { z: 0, x: 0, vz: 0, vx: 0 };
-  /** The lean her model was last given. */
-  #leanSent: readonly [number, number] = [0, 0];
+  /** Her lean, side to side (z) and fore and aft (x), her flinch (f), and how fast each changes. */
+  #lean = { z: 0, x: 0, f: 0, vz: 0, vx: 0, vf: 0 };
+  /** The lean and flinch her model was last given. */
+  #leanSent: readonly [number, number, number] = [0, 0, 0];
   /** Seconds of frames applied, scaled by `#pace`, so a pause holds it as it holds the clips. */
   #time = 0;
   /** A nod or a shake the stage plays through her head's parameters, from a `#time`. */
@@ -306,8 +309,8 @@ export class AvatarStage {
       this.#fresh = true;
       this.#motionsSent = false;
       this.#stanceShown = null;
-      this.#lean = { z: 0, x: 0, vz: 0, vx: 0 };
-      this.#leanSent = [0, 0];
+      this.#lean = { z: 0, x: 0, f: 0, vz: 0, vx: 0, vf: 0 };
+      this.#leanSent = [0, 0, 0];
     }
     this.#model = model;
     this.#setup = setup;
@@ -412,10 +415,13 @@ export class AvatarStage {
     this.#swing = [Number.isFinite(vx) ? vx : 0, Number.isFinite(vy) ? vy : 0];
   }
 
-  /** A poke at `x` across her, -1 her left on screen to 1 her right, rocks her away from it. */
+  /**
+   * A poke at `x` across her, -1 her left on screen to 1 her right: her upper body flinches away
+   * from it from her waist. A VRM model's only, not under reduced motion.
+   */
   poke(x: number): void {
     if (!Number.isFinite(x)) return;
-    this.#lean.vz += POKE_SPIN * clamp(x, 1);
+    this.#lean.vf += POKE_SPIN * clamp(x, 1);
   }
 
   /** Hits a model area under a point of the page, resolving asynchronously for worker models. */
@@ -617,7 +623,10 @@ export class AvatarStage {
     this.#applyLean(model, step);
   }
 
-  /** Steps her lean's spring toward the lean her window's speed sets, and gives it her model. */
+  /**
+   * Steps her lean's spring toward the lean her window's speed sets and her flinch's toward upright,
+   * and gives them her model.
+   */
   #applyLean(model: AvatarModel, step: number): void {
     if (this.#reducedMotion || model.kind !== "vrm" || model.lean === undefined) return;
     const lean = this.#lean;
@@ -634,22 +643,28 @@ export class AvatarStage {
       lean.z += lean.vz * dt;
       lean.vx += (omega * omega * (x - lean.x) - 2 * LEAN_DAMPING * omega * lean.vx) * dt;
       lean.x += lean.vx * dt;
+      lean.vf += (-omega * omega * lean.f - 2 * LEAN_DAMPING * omega * lean.vf) * dt;
+      lean.f += lean.vf * dt;
     }
     const settled =
       Math.abs(lean.z - z) < LEAN_REST &&
       Math.abs(lean.x - x) < LEAN_REST &&
+      Math.abs(lean.f) < LEAN_REST &&
       Math.abs(lean.vz) < LEAN_REST &&
-      Math.abs(lean.vx) < LEAN_REST;
+      Math.abs(lean.vx) < LEAN_REST &&
+      Math.abs(lean.vf) < LEAN_REST;
     if (settled) {
       lean.z = z;
       lean.x = x;
+      lean.f = 0;
       lean.vz = 0;
       lean.vx = 0;
+      lean.vf = 0;
     }
-    const [sentZ, sentX] = this.#leanSent;
-    if (lean.z === sentZ && lean.x === sentX) return;
-    model.lean(lean.z, lean.x);
-    this.#leanSent = [lean.z, lean.x];
+    const [sentZ, sentX, sentF] = this.#leanSent;
+    if (lean.z === sentZ && lean.x === sentX && lean.f === sentF) return;
+    model.lean(lean.z, lean.x, lean.f);
+    this.#leanSent = [lean.z, lean.x, lean.f];
   }
 
   /**

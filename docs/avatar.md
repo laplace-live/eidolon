@@ -716,9 +716,9 @@ window, her menu and how main places and shows her, and
   window stands her feet on the edge below her and a motion that lifts her, hangs her legs, lies
   her down for a doze or along an edge, or stretches her out stays inside it. While she is held,
   her body leans from her hips against her window's speed (`stage.swing`, from the pointer's,
-  smoothed over 60 ms, and none once it holds still 120 ms), and a tap below her head rocks her
-  away from it (`stage.poke`, its side across her framing, not her wider window: `acrossFraming`),
-  on the stage's spring ([client-sdk.md](client-sdk.md#the-stage)).
+  smoothed over 60 ms, and none once it holds still 120 ms), and a tap below her head flinches
+  her upper body away from it from her waist (`stage.poke`, its side across her framing, not her
+  wider window: `acrossFraming`), on the stage's springs ([client-sdk.md](client-sdk.md#the-stage)).
 - **Her mouth.** On a call of hers the main window reads a second `MouthMeter` on the call's track
   (`CallSignals.feedMouth`: a meter's follower steps with each read, so the stages' meter and the
   feed's are two) and sends her its widest opening about 30 times a second, a message up to 8 ms
@@ -881,8 +881,8 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
     preview played once and seated for Sitting, a stance over talking with her reactions on her
     face alone while she sits, each stance stopping a reaction still moving her body and holding
     her through the next, a reaction's fallback, a mood's motion, and none under reduced motion
-    or on a PSD2Live model; and her lean, against a drag's speed and away from a poke, swinging past
-    upright before it settles, and none under reduced motion.
+    or on a PSD2Live model; and her lean against a drag's speed, swinging past upright before it
+    settles, her upper body's flinch away from a poke, and none under reduced motion.
   - `avatar-vrma.test.ts`: `.vrma` files written and read back in normalized space, a rotated rest
     counting as the T-pose, a rotated helper bone between two of hers, STEP and CUBICSPLINE keys,
     and refusals; Unity clips in both curve layouts and with CRLF line ends, Hermite curves,

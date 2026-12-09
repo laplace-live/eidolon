@@ -587,6 +587,7 @@ export class VrmModel implements AvatarModel {
   /** Her lean from her hips, as `lean` takes it. */
   #leanZ = 0;
   #leanX = 0;
+  #flinch = 0;
   #lookX = 0;
   #lookY = 0;
   #lookStrength = 1;
@@ -859,10 +860,11 @@ export class VrmModel implements AvatarModel {
     });
   }
 
-  lean(z: number, x: number): void {
+  lean(z: number, x: number, flinch: number): void {
     this.#run(() => {
       this.#leanZ = Number.isFinite(z) ? z : 0;
       this.#leanX = Number.isFinite(x) ? x : 0;
+      this.#flinch = Number.isFinite(flinch) ? flinch : 0;
     });
   }
 
@@ -1148,11 +1150,12 @@ export class VrmModel implements AvatarModel {
       rollRad * cs * TORSO_TILT,
       posed,
     );
+    // A poke's flinch turns her upper body from her waist, on screen as her lean does.
     this.#turn(
       this.#normSpine,
       pitchRad * ss * TORSO_TILT,
       yawRad * ss,
-      rollRad * ss * TORSO_TILT,
+      rollRad * ss * TORSO_TILT + this.#axisSign * this.#flinch,
       posed,
     );
     // Her whole body leans from her hips, about their parent's axes, turned on a VRM 0.x model.

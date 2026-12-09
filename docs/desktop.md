@@ -522,9 +522,10 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
   main window shows the app page, her page has said she is drawn, no quit is approved and, at a
   [launch at login](#open-at-login), Show at Login is on or the main window has shown: main keeps
   that record and logs each change of it. Her page says she is drawn only after its handshake: it
-  gives main her shape (`shape`: her model's aspect, 0.1 to 4, and the room a VRM model's motions
-  take above and below her standing figure and past each side of her framing, each up to the
-  figure's height, or her picture), which
+  gives main her shape (`shape`: her model's aspect, 0.1 to 4, the room her framing keeps above
+  and below her standing figure for its margin and a VRM model's motions, and the room her window
+  takes past each side of it for a VRM model's motions, each up to the figure's height; or her
+  picture), which
   main answers with the size it gave her window, standing her where she stood and telling her page
   her place there; it waits up to 1 s for the window
   to take that size, then, unless the page is hidden, for one drawn frame of her model, or two
