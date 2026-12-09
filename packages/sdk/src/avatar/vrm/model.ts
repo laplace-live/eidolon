@@ -11,6 +11,7 @@ import {
   type BufferAttribute,
   DirectionalLight,
   DoubleSide,
+  Euler,
   InstancedMesh,
   type InterleavedBufferAttribute,
   LoopOnce,
@@ -23,7 +24,7 @@ import {
   NoToneMapping,
   type Object3D,
   PerspectiveCamera,
-  type Quaternion,
+  Quaternion,
   Raycaster,
   Scene,
   type Skeleton,
@@ -38,11 +39,13 @@ import { composeParameterOverrides } from "../holds.ts";
 import {
   AvatarError,
   type AvatarModel,
+  type AvatarMotion,
   avatarErrorOf,
   type CanvasSurface,
   type ModelInventory,
   type ModelOutfitLike,
   type ParameterHold,
+  type PlayOptions,
   type ViewportSize,
   viewportOf,
 } from "../model.ts";
@@ -63,6 +66,7 @@ import {
   loadVrmScene,
   worldSpaceSpringBones,
 } from "./loader.ts";
+import { VrmMotionPlayer } from "./motion-player.ts";
 
 const VRM_FOV_DEG = 30;
 const MODEL_FIT_FRACTION = 0.85;
@@ -511,6 +515,9 @@ export class VrmModel implements AvatarModel {
   readonly #surface: VrmSurface;
   readonly #vrm: VRM;
   readonly #idle: VrmIdle;
+  readonly #player: VrmMotionPlayer;
+  readonly #turnEuler = new Euler();
+  readonly #turnQuat = new Quaternion();
   readonly #axisSign: 1 | -1;
   readonly #partNodes: ReadonlyMap<string, Object3D>;
   readonly #partRestVisible = new Map<string, boolean>();
@@ -653,6 +660,7 @@ export class VrmModel implements AvatarModel {
     this.#normJaw = humanoid.getNormalizedBoneNode(VRMHumanBoneName.Jaw);
 
     this.#idle = new VrmIdle(this.#vrm, seed);
+    this.#player = new VrmMotionPlayer(this.#vrm);
     humanoid.update();
     worldSpaceSpringBones(this.#vrm);
 
@@ -713,34 +721,49 @@ export class VrmModel implements AvatarModel {
     });
   }
 
-  play(
-    clip: string | null,
-    layer: 0 | 1 | 2,
-    o: { readonly loop?: boolean; readonly priority?: number } = {},
-  ): void {
+  motions(list: readonly AvatarMotion[]): void {
     this.#run(() => {
-      if (clip !== null && !this.#clips.has(clip)) return;
-      this.#restoreMixerPose();
-      this.#stopLayer(layer);
-      if (clip !== null) {
-        const anim = this.#clips.get(clip)!;
-        const loop = o.loop ?? false;
-        const authored = this.inventory.clips.find(({ id }) => id === clip);
-        const left = !loop && authored !== undefined ? authored.duration : null;
-        this.#layers.set(layer, {
-          source: anim,
-          loop,
-          activeClip: null,
-          action: null,
-          trackKey: "",
-          left,
-        });
-      }
-      this.#syncLayerTracks();
-      this.#saveMixerPose();
-      this.#applyProceduralPose();
+      this.#player.register(list);
       this.#markPoseDirty();
     });
+  }
+
+  play(clip: string | null, layer: 0 | 1 | 2, o: PlayOptions = {}): void {
+    this.#run(() => {
+      if (clip !== null && this.#player.has(clip)) {
+        if (this.#layers.has(layer)) this.#playClip(null, layer, false);
+        this.#player.play(clip, layer, o);
+        this.#markPoseDirty();
+        return;
+      }
+      if (clip !== null && !this.#clips.has(clip)) return;
+      // A motion the clip replaces stops at once; one a null stops blends out.
+      this.#player.play(null, layer, { fade: clip === null ? o.fade : 0 });
+      this.#playClip(clip, layer, o.loop ?? false);
+    });
+  }
+
+  /** Plays one of the file's own clips through the mixer, null stopping the layer's. */
+  #playClip(clip: string | null, layer: 0 | 1 | 2, loop: boolean): void {
+    this.#restoreMixerPose();
+    this.#stopLayer(layer);
+    if (clip !== null) {
+      const anim = this.#clips.get(clip)!;
+      const authored = this.inventory.clips.find(({ id }) => id === clip);
+      const left = !loop && authored !== undefined ? authored.duration : null;
+      this.#layers.set(layer, {
+        source: anim,
+        loop,
+        activeClip: null,
+        action: null,
+        trackKey: "",
+        left,
+      });
+    }
+    this.#syncLayerTracks();
+    this.#saveMixerPose();
+    this.#applyProceduralPose();
+    this.#markPoseDirty();
   }
 
   #restoreMixerPose(): void {
@@ -1075,6 +1098,8 @@ export class VrmModel implements AvatarModel {
 
   #stepFrame(dt: number, stepSprings: boolean): void {
     const { blink, chestX } = this.#idle.step(dt * 1000, this.#sway);
+    // Her gaze and breathing turn a motion's head, chest and spine further, in their parents' frames.
+    const posed = this.#player.apply(dt);
     const cs = this.#normChest ? CHEST_SHARE : 0;
     const ss = this.#normSpine ? SPINE_SHARE : 0;
     const headYawShare = 1 - cs - ss;
@@ -1090,20 +1115,26 @@ export class VrmModel implements AvatarModel {
     const pitchRad = this.#axisSign * -pitchDeg * MathUtils.DEG2RAD;
     const rollRad = this.#axisSign * -rollDeg * MathUtils.DEG2RAD;
 
-    this.#normHead?.rotation.set(
+    this.#turn(
+      this.#normHead,
       pitchRad * headPitchShare,
       yawRad * headYawShare,
       rollRad * headPitchShare,
+      posed,
     );
-    this.#normChest?.rotation.set(
+    this.#turn(
+      this.#normChest,
       chestX + pitchRad * cs * TORSO_TILT,
       yawRad * cs,
       rollRad * cs * TORSO_TILT,
+      posed,
     );
-    this.#normSpine?.rotation.set(
+    this.#turn(
+      this.#normSpine,
       pitchRad * ss * TORSO_TILT,
       yawRad * ss,
       rollRad * ss * TORSO_TILT,
+      posed,
     );
     if (this.#normJaw && this.#aaName === null && this.#jawMorphName === null) {
       this.#normJaw.rotation.set(this.#axisSign * this.#mouthLevel * JAW_OPEN_RAD, 0, 0);
@@ -1114,7 +1145,8 @@ export class VrmModel implements AvatarModel {
       bone.delta.copy(bone.raw.quaternion).multiply(bone.restInv);
     }
 
-    if (this.#layers.size > 0) {
+    // A motion holds the file's own clips until it ends.
+    if (this.#layers.size > 0 && !posed) {
       this.#restoreMixerPose();
       this.#mixer.update(dt);
       let expired = false;
@@ -1193,6 +1225,16 @@ export class VrmModel implements AvatarModel {
     for (const material of this.#vrm.materials ?? []) {
       (material as { update?: (delta: number) => void }).update?.(dt);
     }
+  }
+
+  /** Sets a normalized bone's rotation, or with `over` turns the pose it has further. */
+  #turn(node: Object3D | null, x: number, y: number, z: number, over: boolean): void {
+    if (node === null) return;
+    if (!over) {
+      node.rotation.set(x, y, z);
+      return;
+    }
+    node.quaternion.premultiply(this.#turnQuat.setFromEuler(this.#turnEuler.set(x, y, z)));
   }
 
   #markPoseDirty(): void {

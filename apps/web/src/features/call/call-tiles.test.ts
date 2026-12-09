@@ -49,6 +49,7 @@ const BROKEN = member("broken");
 
 const STAGE: StageLike = {
   show() {},
+  motions() {},
   frame() {},
   direct() {},
   mouth() {},
@@ -78,6 +79,7 @@ function staged(
             setup: {} as ResolvedSetup,
             box: { x: 0, y: 0, width: 1, height: 1 },
             outfit: null,
+            motions: [],
           })
         : failing.includes(who.id)
           ? Promise.reject(new Error("load refused"))

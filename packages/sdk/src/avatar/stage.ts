@@ -1,23 +1,35 @@
 // A canvas her model lives on: the frame loop, which pauses while nobody can see her, and the
-// direction, mouth, gaze and outfit applied to the model each frame. A model that fails is disposed
-// and reported once, so the page can show her picture instead.
+// direction, mouth, gaze, outfit and motions applied to the model each frame. A model that fails is
+// disposed and reported once, so the page can show her picture instead.
 import type { Direction } from "./direct.ts";
 import { type Box, viewFor } from "./framing.ts";
 import { HEAD_GESTURES, type HeadGesture, headGestureHolds, MoodHolds } from "./holds.ts";
 import {
   AvatarError,
   type AvatarModel,
+  type AvatarMotion,
   avatarErrorOf,
-  type Gesture,
   type ModelOutfitLike,
   moodExpressions,
   moodSettings,
+  motionClip,
   type ParameterHold,
+  type PlayOptions,
   type ResolvedSetup,
   type ViewportSize,
 } from "./model.ts";
+import type { MoodTag } from "./moods.ts";
 import { type AvatarStageMotion, AWAY } from "./motions.ts";
 import type { MouthSource } from "./mouth.ts";
+import {
+  type GestureName,
+  isReaction,
+  type MotionCategory,
+  REACTION_FALLBACKS,
+  ShuffleBag,
+  STANCE_FADES,
+  type Stance,
+} from "./pools.ts";
 import { terminateCanvasWorker } from "./worker-client.ts";
 
 /** Animation frames, which tests replace with a clock of their own. */
@@ -56,6 +68,13 @@ const MAX_PACE = 4;
 const IDLE = 0;
 const TALK = 1;
 const GESTURE = 2;
+/** Seconds a motion blends over the one before it, unless it is a stance's or an idle's. */
+const MOTION_FADE = 0.25;
+/** Seconds between her idle motions, and how long one takes to blend into the next. */
+const IDLE_SWITCH_MIN_S = 10;
+const IDLE_SWITCH_MAX_S = 16;
+const IDLE_FADE_MIN_S = 2;
+const IDLE_FADE_MAX_S = 3;
 /** How far idle eyes wander from the viewer, and how long they rest between moves. */
 const SACCADE = 0.15;
 const SACCADE_MIN_MS = 2000;
@@ -71,6 +90,8 @@ const NEUTRAL: Direction = {
   looking: "idle",
   gesture: null,
 };
+
+const between = (lo: number, hi: number): number => lo + Math.random() * (hi - lo);
 
 function clamp(value: number, limit: number): number {
   return Math.min(Math.max(value, -limit), limit);
@@ -93,15 +114,29 @@ function sameHolds(a: readonly ParameterHold[], b: readonly ParameterHold[]): bo
 
 /** What was applied to the model, so a frame applies only what changed. */
 interface Applied {
-  /** The clip the stage plays on the idle layer; null for none. */
+  /** The model's own clip the stage plays on the idle layer; null for none. */
   idle: string | null;
+  /** What a pool plays on the idle layer, by category and pool; empty to play anew; null for none. */
+  base: string | null;
   expressions: string | null;
-  /** The clip the stage plays on the talk layer; null for none. */
+  /** The model's own clip the stage plays on the talk layer; null for none. */
   talk: string | null;
+  /** What a pool plays on the talk layer, by category and pool; empty to play anew; null for none. */
+  speech: string | null;
   outfit: boolean;
   /** How far her gaze turns her; null until a setup's is applied. */
   look: number | null;
 }
+
+const NOTHING_APPLIED: Applied = {
+  idle: null,
+  base: null,
+  expressions: null,
+  talk: null,
+  speech: null,
+  outfit: false,
+  look: null,
+};
 
 export class AvatarStage {
   readonly #canvas: HTMLCanvasElement;
@@ -119,7 +154,7 @@ export class AvatarStage {
   #setup: ResolvedSetup | null = null;
   #box: Box | null = null;
   #direction: Direction = NEUTRAL;
-  #applied: Applied = { idle: null, expressions: null, talk: null, outfit: false, look: null };
+  #applied: Applied = { ...NOTHING_APPLIED };
   #moods = new MoodHolds();
   /** A model was shown anew since the last frame: its starting offset is applied once. */
   #fresh = false;
@@ -129,9 +164,23 @@ export class AvatarStage {
   #held: readonly ParameterHold[] = [];
   #gestureSeq: number | null = null;
   /** A non-speaking direction gesture waiting out `#reaction`. */
-  #delayed: { readonly name: Gesture; readonly at: number } | null = null;
-  /** A gesture a page asked for, made at the next frame. */
-  #asked: Gesture | null = null;
+  #delayed: { readonly name: GestureName; readonly at: number } | null = null;
+  /** A gesture a page asked for, and a motion it previews, made at the next frame. */
+  #asked: GestureName | null = null;
+  #askedMotion: { readonly id: string; readonly seat: boolean } | null = null;
+  /** The motions a VRM model's pools play, and whether the model shown has been given them. */
+  #motionList: readonly AvatarMotion[] = [];
+  #motionIds: ReadonlySet<string> = new Set();
+  #motionsSent = false;
+  /** The stance a page asked for, and the one a pool plays on the idle layer now. */
+  #stance: { readonly name: Stance; readonly mirror: boolean } | null = null;
+  #stanceShown: Stance | null = null;
+  /** Each category's bag, and the pool it was made for, joined. */
+  #bags = new Map<MotionCategory, { readonly key: string; readonly bag: ShuffleBag }>();
+  /** When her idle motion gives way to the next, on `#time`. */
+  #idleSwitchAt = 0;
+  /** The moods shown last frame, so a mood that comes plays its motion once. */
+  #moodsShown: readonly MoodTag[] = [];
   /** Seconds of frames applied, scaled by `#pace`, so a pause holds it as it holds the clips. */
   #time = 0;
   /** A nod or a shake the stage plays through her head's parameters, from a `#time`. */
@@ -210,6 +259,11 @@ export class AvatarStage {
     return this.#model;
   }
 
+  /** The stance a pool holds her in now; null while none does, a stance with no motion included. */
+  get shownStance(): Stance | null {
+    return this.#stanceShown;
+  }
+
   /**
    * Shows `model`, disposing the one shown before. Shown again, the same model takes `setup` in
    * place, and a clip it plays goes on unless `setup` changed it.
@@ -229,17 +283,20 @@ export class AvatarStage {
       this.#motion = null;
       this.#roles = new Map();
       this.#fresh = true;
+      this.#motionsSent = false;
+      this.#stanceShown = null;
     }
     this.#model = model;
     this.#setup = setup;
     this.#settle = true;
     const was = this.#applied;
     this.#applied = {
+      ...NOTHING_APPLIED,
       idle: same ? was.idle : null,
-      expressions: null,
+      base: same ? was.base : null,
       talk: same ? was.talk : null,
+      speech: same ? was.speech : null,
       outfit: was.outfit && same,
-      look: null,
     };
     if (!same) {
       if (this.#viewport !== null) {
@@ -282,11 +339,46 @@ export class AvatarStage {
   }
 
   /**
-   * Makes a gesture at the next frame, outside her direction and under reduced motion too: its clip
-   * once over her idle and talking, or for a nod or a head shake with no clip, a turn of her head.
+   * Makes a gesture at the next frame, outside her direction and under reduced motion too: a motion
+   * from its pool, else its clip once over her idle and talking, or for a nod or a head shake with
+   * no clip, a turn of her head. A reaction with no motion falls back to its nod or shake, if any.
    */
-  gesture(name: Gesture): void {
+  gesture(name: GestureName): void {
     this.#asked = name;
+  }
+
+  /**
+   * Plays motion `id` once over what she does at the next frame, as a gesture would: a preview; with
+   * `seat`, seated as her sit stance plays it.
+   */
+  playMotion(id: string, o: { readonly seat?: boolean } = {}): void {
+    this.#askedMotion = { id, seat: o.seat ?? false };
+  }
+
+  /**
+   * The motions her pools play, a VRM model's only, from the next frame; the latest list wins, and
+   * the same ids with the same bytes again change nothing. Under reduced motion none plays.
+   */
+  motions(list: readonly AvatarMotion[]): void {
+    const last = this.#motionList;
+    if (
+      list.length === last.length &&
+      list.every(({ id, bytes }, i) => id === last[i]?.id && bytes === last[i]?.bytes)
+    ) {
+      return;
+    }
+    this.#motionList = list;
+    this.#motionIds = new Set(list.map(({ id }) => id));
+    this.#motionsSent = false;
+  }
+
+  /**
+   * Holds her in a stance from the next frame, one of its pool's motions on her idle layer, until
+   * another or null; while she sits or peeks her reactions show on her face alone. A stance with no
+   * motion leaves her as she was.
+   */
+  stance(name: Stance | null, o: { readonly mirror?: boolean } = {}): void {
+    this.#stance = name === null ? null : { name, mirror: o.mirror ?? false };
   }
 
   /** Hits a model area under a point of the page, resolving asynchronously for worker models. */
@@ -460,11 +552,8 @@ export class AvatarStage {
       else model.lookStrength(setup.look, { sway: this.#sway });
       applied.look = setup.look;
     }
-    const idle = this.#reducedMotion ? null : setup.gestures.idle;
-    if (idle !== applied.idle) {
-      model.play(idle, IDLE, { loop: true });
-      applied.idle = idle;
-    }
+    const moving = this.#moving(model);
+    this.#applyBase(model, setup, moving);
     // A lent mood shows over the reply's when the two can't both.
     const tags = direction.pulse === null ? direction.mood : [direction.pulse, ...direction.mood];
     const expressions = moodExpressions(setup, tags);
@@ -473,12 +562,11 @@ export class AvatarStage {
       model.setExpressions(expressions);
       applied.expressions = key;
     }
-    const talk = direction.speaking && !this.#reducedMotion ? setup.gestures.talk : null;
-    if (talk !== applied.talk) {
-      model.play(talk, TALK, { loop: true });
-      applied.talk = talk;
+    this.#applySpeech(model, setup, moving);
+    if (gestures) {
+      const made = this.#gestures(model, setup);
+      this.#moodMotion(model, setup, tags, moving, made);
     }
-    if (gestures) this.#gestures(model, setup);
     this.#moods.set(moodSettings(setup, tags), this.#settle);
     this.#settle = false;
     // The head's turn goes over a mood that holds the same parameter.
@@ -491,7 +579,156 @@ export class AvatarStage {
     model.lookAt(x, y);
   }
 
-  #gestures(model: AvatarModel, setup: ResolvedSetup): void {
+  /**
+   * Whether the model plays her pools' motions: a VRM model, not under reduced motion, given the
+   * motions the stage has. The first time a model is asked, it is given them.
+   */
+  #moving(model: AvatarModel): boolean {
+    if (this.#reducedMotion || model.kind !== "vrm" || model.motions === undefined) return false;
+    if (!this.#motionsSent) {
+      this.#motionsSent = true;
+      model.motions(this.#motionList);
+      // Played again from the motions the model has now, or let go if its pool has none now.
+      if (this.#applied.base !== null) this.#applied.base = "";
+      if (this.#applied.speech !== null) this.#applied.speech = "";
+    }
+    return this.#motionIds.size > 0;
+  }
+
+  /** A category's motions the stage has. */
+  #pool(setup: ResolvedSetup, category: MotionCategory): readonly string[] {
+    const ids = this.#motionIds;
+    return setup.motions[category].filter((id) => ids.has(id));
+  }
+
+  /** Plays the next of a pool's motions on a layer. */
+  #playPool(
+    model: AvatarModel,
+    category: MotionCategory,
+    pool: readonly string[],
+    layer: 0 | 1 | 2,
+    o: PlayOptions & { readonly fade: number },
+  ): void {
+    const key = pool.join("\n");
+    let drawn = this.#bags.get(category);
+    if (drawn === undefined || drawn.key !== key) {
+      drawn = { key, bag: new ShuffleBag(pool) };
+      this.#bags.set(category, drawn);
+    }
+    const id = drawn.bag.draw();
+    if (id !== null) model.play(motionClip(id), layer, o);
+  }
+
+  /**
+   * Her idle layer: the stance asked for, from its pool; else her idle pool's motions, one after
+   * another; else the model's own idle clip.
+   */
+  #applyBase(model: AvatarModel, setup: ResolvedSetup, moving: boolean): void {
+    const applied = this.#applied;
+    const left = this.#stanceShown;
+    const stance = moving ? this.#stance : null;
+    const stancePool = stance === null ? [] : this.#pool(setup, stance.name);
+    if (stance !== null && stancePool.length > 0) {
+      const key = `${stance.name}:${stance.mirror ? "mirror" : "plain"}:${stancePool.join(",")}`;
+      if (key === applied.base) return;
+      const fade = Math.max(STANCE_FADES[stance.name], left === null ? 0 : STANCE_FADES[left]);
+      this.#playPool(model, stance.name, stancePool, IDLE, {
+        loop: true,
+        fade,
+        mirror: stance.mirror,
+        seat: stance.name === "sit",
+      });
+      // Her body is the stance's while she sits or peeks: a reaction under way lets go of it too.
+      if (stance.name === "sit" || stance.name === "peek") model.play(null, GESTURE, { fade });
+      applied.base = key;
+      applied.idle = null;
+      this.#stanceShown = stance.name;
+      return;
+    }
+    const idlePool = moving ? this.#pool(setup, "idle") : [];
+    if (idlePool.length > 0) {
+      const key = `idle:${idlePool.join(",")}`;
+      const rotating = key === applied.base;
+      if (rotating && this.#time < this.#idleSwitchAt) return;
+      this.#idleSwitchAt = this.#time + between(IDLE_SWITCH_MIN_S, IDLE_SWITCH_MAX_S);
+      if (rotating && idlePool.length === 1) return;
+      const fade = rotating
+        ? between(IDLE_FADE_MIN_S, IDLE_FADE_MAX_S)
+        : left === null
+          ? MOTION_FADE
+          : STANCE_FADES[left];
+      this.#playPool(model, "idle", idlePool, IDLE, { loop: true, fade });
+      applied.base = key;
+      applied.idle = null;
+      this.#stanceShown = null;
+      return;
+    }
+    const idle = this.#reducedMotion ? null : setup.gestures.idle;
+    if (applied.base !== null) {
+      const fade = left === null ? MOTION_FADE : STANCE_FADES[left];
+      model.play(idle, IDLE, idle === null ? { loop: true, fade } : { loop: true });
+      applied.base = null;
+      applied.idle = idle;
+      this.#stanceShown = null;
+    } else if (idle !== applied.idle) {
+      model.play(idle, IDLE, { loop: true });
+      applied.idle = idle;
+    }
+  }
+
+  /**
+   * Her talk layer, while no stance holds her: her talk pool's motions while she speaks, a new one
+   * each time she starts, and her thinking pool's while she thinks; else the model's talk clip.
+   */
+  #applySpeech(model: AvatarModel, setup: ResolvedSetup, moving: boolean): void {
+    const applied = this.#applied;
+    const direction = this.#direction;
+    const held = this.#stanceShown !== null;
+    const category =
+      !moving || held ? null : direction.speaking ? "talk" : direction.thinking ? "thinking" : null;
+    const pool = category === null ? [] : this.#pool(setup, category);
+    if (category !== null && pool.length > 0) {
+      const key = `${category}:${pool.join(",")}`;
+      if (key === applied.speech) return;
+      this.#playPool(model, category, pool, TALK, { loop: true, fade: MOTION_FADE });
+      applied.speech = key;
+      applied.talk = null;
+      return;
+    }
+    const talk = direction.speaking && !this.#reducedMotion && !held ? setup.gestures.talk : null;
+    if (applied.speech !== null) {
+      model.play(talk, TALK, talk === null ? { loop: true, fade: MOTION_FADE } : { loop: true });
+      applied.speech = null;
+      applied.talk = talk;
+    } else if (talk !== applied.talk) {
+      model.play(talk, TALK, { loop: true });
+      applied.talk = talk;
+    }
+  }
+
+  /** A mood that comes plays one of its pool's motions once, unless a gesture came with it. */
+  #moodMotion(
+    model: AvatarModel,
+    setup: ResolvedSetup,
+    tags: readonly MoodTag[],
+    moving: boolean,
+    made: boolean,
+  ): void {
+    const shown = this.#moodsShown;
+    this.#moodsShown = tags;
+    if (!moving || this.#stanceShown !== null || made) return;
+    for (const tag of tags) {
+      if (shown.includes(tag)) continue;
+      const pool = this.#pool(setup, tag);
+      if (pool.length === 0) continue;
+      this.#playPool(model, tag, pool, GESTURE, { fade: MOTION_FADE });
+      return;
+    }
+  }
+
+  /** Makes the gestures due now; true when it made one, or played a motion a page asked for. */
+  #gestures(model: AvatarModel, setup: ResolvedSetup): boolean {
+    let made = false;
     const direction = this.#direction;
     const gesture = direction.gesture;
     if (gesture !== null && gesture.seq !== this.#gestureSeq) {
@@ -502,6 +739,7 @@ export class AvatarStage {
         } else {
           this.#delayed = null;
           this.#make(model, setup, gesture.name);
+          made = true;
         }
       }
     }
@@ -510,28 +748,53 @@ export class AvatarStage {
       const { name } = this.#delayed;
       this.#delayed = null;
       this.#make(model, setup, name);
+      made = true;
     }
     if (this.#asked !== null) {
       this.#delayed = null;
       this.#make(model, setup, this.#asked);
       this.#asked = null;
+      made = true;
     }
+    const tried = this.#askedMotion;
+    this.#askedMotion = null;
+    if (tried !== null && this.#moving(model) && this.#motionIds.has(tried.id)) {
+      this.#delayed = null;
+      this.#motion = null;
+      model.play(motionClip(tried.id), GESTURE, { fade: MOTION_FADE, seat: tried.seat });
+      made = true;
+    }
+    return made;
   }
 
   /**
-   * A gesture's clip once on the gesture layer, or for a nod or a head shake with no clip, a turn of
-   * her head; either replaces a gesture still playing.
+   * A motion from the gesture's pool once on the gesture layer (while she sits or peeks, none), else
+   * its clip, or for a nod or a head shake with no clip, a turn of her head; a reaction with neither
+   * makes its fallback's. Either replaces a gesture still playing.
    */
-  #make(model: AvatarModel, setup: ResolvedSetup, name: Gesture): void {
-    const clip = setup.gestures[name];
+  #make(model: AvatarModel, setup: ResolvedSetup, name: GestureName): void {
+    const fallback = isReaction(name) ? (REACTION_FALLBACKS[name] ?? null) : null;
+    const faceOnly = this.#stanceShown === "sit" || this.#stanceShown === "peek";
+    if (this.#moving(model) && !faceOnly) {
+      for (const category of fallback === null ? [name] : [name, fallback]) {
+        const pool = this.#pool(setup, category);
+        if (pool.length === 0) continue;
+        this.#motion = null;
+        this.#playPool(model, category, pool, GESTURE, { fade: MOTION_FADE });
+        return;
+      }
+    }
+    const gesture = isReaction(name) ? fallback : name;
+    if (gesture === null) return;
+    const clip = faceOnly ? null : setup.gestures[gesture];
     if (clip !== null) {
       this.#motion = null;
       model.play(clip, GESTURE, { priority: 2 });
       return;
     }
-    if (name !== "nod" && name !== "shake") return;
+    if (gesture !== "nod" && gesture !== "shake") return;
     model.play(null, GESTURE);
-    this.#motion = { name, at: this.#time };
+    this.#motion = { name: gesture, at: this.#time };
   }
 
   /** What the nod or shake under way holds now on her head's parameters; none once it is over. */

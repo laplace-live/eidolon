@@ -1,11 +1,24 @@
-import { GESTURES, MOOD_TAGS } from "@laplace.live/eidolon-sdk/avatar";
+import {
+  GESTURES,
+  MOOD_TAGS,
+  MOTION_CATEGORIES,
+  REACTIONS,
+  STANCES,
+} from "@laplace.live/eidolon-sdk/avatar";
 import { expect, test, vi } from "vitest";
 import { linguiMacro } from "@/test/lingui-macro";
 import { CHARACTER_MODEL_KINDS } from "../../../../bot/src/local/api.ts";
 
 vi.doMock("@lingui/core/macro", linguiMacro);
-const { GESTURE_LABELS, MODEL_KIND_LABELS, MOOD_LABELS, NAME_PROBLEMS, STAGE_ERRORS } =
-  await import("./appearance-labels");
+const {
+  GESTURE_LABELS,
+  MODEL_KIND_LABELS,
+  MOOD_LABELS,
+  MOTION_LABELS,
+  motionCategoryLabel,
+  NAME_PROBLEMS,
+  STAGE_ERRORS,
+} = await import("./appearance-labels");
 
 /** Each key's message, which must be there and its own. */
 function messages(
@@ -25,6 +38,16 @@ test("every mood her cues tag has its own label", () => {
 
 test("every gesture has its own label", () => {
   expect(messages(GESTURE_LABELS, GESTURES)).toEqual(["Idle", "Talking", "Nod", "Head Shake"]);
+});
+
+test("every motion category has a name, and every stance and reaction says when it plays", () => {
+  const kinds = [...STANCES, ...REACTIONS];
+  const names = Object.fromEntries(kinds.map((kind) => [kind, MOTION_LABELS[kind].name]));
+  const whens = Object.fromEntries(kinds.map((kind) => [kind, MOTION_LABELS[kind].when]));
+  expect(messages(names, kinds)).toContain("Dragged");
+  expect(messages(whens, kinds)).toHaveLength(kinds.length);
+  const all = MOTION_CATEGORIES.map((category) => motionCategoryLabel(category).message);
+  expect(new Set(all).size).toBe(MOTION_CATEGORIES.length);
 });
 
 test("every kind of model is named for what it is", () => {

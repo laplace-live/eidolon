@@ -4,12 +4,14 @@ import {
   AvatarError,
   type AvatarErrorCode,
   type AvatarModel,
+  type AvatarMotion,
   avatarErrorOf,
   type CharacterModelKind,
   isPsd2liveHeader,
   type ModelInventory,
   type ModelOutfitLike,
   type ParameterHold,
+  type PlayOptions,
   type ViewportSize,
   viewportOf,
 } from "./model.ts";
@@ -131,6 +133,8 @@ class WorkerAvatarModel implements AvatarModel {
   #trapHandler: ((error: AvatarError) => void) | null = null;
   #trapped: AvatarError | null = null;
   #disposed = false;
+  /** The motions the worker has, by id, so their bytes cross only once. */
+  #sentMotions = new Map<string, Uint8Array>();
 
   constructor(
     host: CanvasWorkerHost,
@@ -157,13 +161,34 @@ class WorkerAvatarModel implements AvatarModel {
     this.#mutations.expressions = [...ids];
   }
 
-  play(
-    clip: string | null,
-    layer: 0 | 1 | 2,
-    o?: { readonly loop?: boolean; readonly priority?: number },
-  ): void {
+  play(clip: string | null, layer: 0 | 1 | 2, o?: PlayOptions): void {
     if (this.#disposed) return;
-    this.#mutations.ops.push({ op: "play", clip, layer, loop: o?.loop, priority: o?.priority });
+    this.#mutations.ops.push({
+      op: "play",
+      clip,
+      layer,
+      loop: o?.loop,
+      priority: o?.priority,
+      fade: o?.fade,
+      mirror: o?.mirror,
+      seat: o?.seat,
+    });
+  }
+
+  /** Sends the worker the motions it hasn't got, ahead of the frames that play them. */
+  motions(list: readonly AvatarMotion[]): void {
+    if (this.#disposed || !this.#isActive()) return;
+    const sent = this.#sentMotions;
+    const next = new Map<string, Uint8Array>();
+    const motions = list.map(({ id, bytes }) => {
+      next.set(id, bytes);
+      return sent.get(id) === bytes ? { id } : { id, bytes };
+    });
+    if (next.size === sent.size && motions.every((motion) => motion.bytes === undefined)) {
+      return;
+    }
+    this.#sentMotions = next;
+    this.#host.post({ type: "motions", motions });
   }
 
   mouth(level: number): void {

@@ -7,9 +7,11 @@ import {
   direct,
   directionOf,
   directionState,
-  type Gesture,
+  type GestureName,
   type MoodTag,
+  type Stance,
 } from "@laplace.live/eidolon-sdk/avatar";
+import type { CompanionPlace } from "@/lib/desktop";
 import { type CompanionCall, NO_COMPANION_CALL } from "./protocol";
 
 export const COMPANION_TICK_MS = 100;
@@ -22,6 +24,11 @@ export const POKES = 5;
 export const POKE_WINDOW_MS = 3_000;
 /** How long the pokes' pout lasts, and her rest from taps after it. */
 export const POKE_REST_MS = 3_000;
+/** Strokes across her head that pat it: this many turns of the pointer's way within PAT_MS. */
+export const PAT_TURNS = 3;
+export const PAT_MS = 1_500;
+/** The least travel, in CSS px, that counts as a stroke's way. */
+export const STROKE_PX = 6;
 
 export type TapArea = "head" | "body";
 
@@ -127,12 +134,7 @@ export class CompanionDirector {
   }
 
   tap(area: TapArea, at: number): void {
-    const dozing = this.dozing(at);
-    this.#touched = at;
-    if (dozing) {
-      this.#react("surprised", at + PULSE_MS, at);
-      return;
-    }
+    if (this.#woke(at)) return;
     if (at < this.#restUntil) return;
     this.#pokes = this.#pokes.filter((poke) => at - poke < POKE_WINDOW_MS);
     this.#pokes.push(at);
@@ -140,21 +142,36 @@ export class CompanionDirector {
       this.#pokes = [];
       this.#restUntil = at + POKE_REST_MS;
       this.#react("pout", at + POKE_REST_MS, at);
-      this.#play("shake");
+      this.#play("annoyed");
       return;
     }
     if (at - this.#reacted < REACT_GAP_MS) return;
     if (area === "head") {
       this.#react("shy", at + PULSE_MS, at);
-      this.#play("nod");
+      this.#play("tap-head");
     } else {
       this.#react("surprised", at + PULSE_MS, at);
+      this.#play("tap-body");
     }
+  }
+
+  /** Strokes across her head patted her: she wakes, or takes it gladly. */
+  pat(at: number): void {
+    if (this.#woke(at)) return;
+    if (at < this.#restUntil || at - this.#reacted < REACT_GAP_MS) return;
+    this.#react("happy", at + PULSE_MS, at);
+    this.#play("pat-head");
   }
 
   pickUp(at: number): void {
     this.#touched = at;
     this.#react("surprised", at + PICK_UP_MS, at);
+  }
+
+  /** A drag ended: she lands where she was put down. */
+  putDown(at: number): void {
+    this.#touched = at;
+    this.#play("land");
   }
 
   /** A menu opened, a press on her picture: she was touched. */
@@ -244,7 +261,17 @@ export class CompanionDirector {
     this.#reacted = at;
   }
 
-  #play(name: Gesture): void {
+  /** A touch at `at`: true when it woke her from a doze, which is all it does then. */
+  #woke(at: number): boolean {
+    const dozing = this.dozing(at);
+    this.#touched = at;
+    if (!dozing) return false;
+    this.#react("surprised", at + PULSE_MS, at);
+    this.#play("wake");
+    return true;
+  }
+
+  #play(name: GestureName): void {
     this.#seq += 1;
     this.#gesture = { name, seq: this.#seq };
   }
@@ -253,5 +280,63 @@ export class CompanionDirector {
     if (gesture === null || gesture.seq === this.#seen[source]) return;
     this.#seen[source] = gesture.seq;
     if (play) this.#play(gesture.name);
+  }
+}
+
+/**
+ * What holds her body: the drag while she is held, a doze, else where she was put down; null for
+ * none. A doze with no motion of hers in (`dozes`) leaves her where she was put: the stage would
+ * stand her up.
+ */
+export function stanceOf(o: {
+  readonly dragging: boolean;
+  readonly dozing: boolean;
+  readonly place: CompanionPlace;
+  readonly dozes: boolean;
+}): { readonly name: Stance; readonly mirror: boolean } | null {
+  if (o.dragging) return { name: "drag", mirror: false };
+  if (o.dozing && o.dozes) return { name: "doze", mirror: false };
+  switch (o.place) {
+    case "sit":
+      return { name: "sit", mirror: false };
+    // Motions peek in from the right; the left mirrors them.
+    case "peek-right":
+      return { name: "peek", mirror: false };
+    case "peek-left":
+      return { name: "peek", mirror: true };
+    case "stand":
+      return null;
+  }
+}
+
+/** Strokes of the pointer across her head: PAT_TURNS turns of its way within PAT_MS pat her. */
+export class Strokes {
+  #from: number | null = null;
+  #way = 0;
+  #turns: number[] = [];
+
+  /** The pointer at `x` over her head at `at`; true once that pats her. */
+  move(x: number, at: number): boolean {
+    if (this.#from === null) {
+      this.#from = x;
+      return false;
+    }
+    const travel = x - this.#from;
+    if (Math.abs(travel) < STROKE_PX) return false;
+    this.#from = x;
+    const way = Math.sign(travel);
+    if (way === this.#way) return false;
+    if (this.#way !== 0) this.#turns = [...this.#turns.filter((turn) => at - turn < PAT_MS), at];
+    this.#way = way;
+    if (this.#turns.length < PAT_TURNS) return false;
+    this.#turns = [];
+    return true;
+  }
+
+  /** The pointer left her head. */
+  leave(): void {
+    this.#from = null;
+    this.#way = 0;
+    this.#turns = [];
   }
 }

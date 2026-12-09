@@ -41,6 +41,7 @@ function model(id: string, outfits: readonly ModelOutfit[] = [], worn: string | 
     gestures: {},
     outfits,
     outfit: worn,
+    motions: {},
   } satisfies CharacterModel;
 }
 

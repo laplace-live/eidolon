@@ -498,18 +498,20 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
 `test/companion-flow.test.ts`); `companion-window.ts` carries it out on Electron.
 
 - **Her settings** are `companion.json` in the profile, beside `window-bounds.json`, never in the
-  data home: `on` (off at first), `showAtLogin` and `alwaysOnTop` (both on at first), `size` and
-  her `feet`, each read on its own, a field of another kind its default, and written through a
-  temporary file.
+  data home: `on` (off at first), `showAtLogin` and `alwaysOnTop` (both on at first), `size`, her
+  `feet`, and `sitting`, whether a drop sat her on the edge her feet are on, each read on its own, a
+  field of another kind its default, and written through a temporary file.
 - **Her window** is hidden at first, transparent (`#00000000`), frameless and shadowless, not
   resizable, minimizable, maximizable or fullscreenable, off the taskbar, and never focusable
   (`focusable: false`); on macOS it takes every click as a first click (`acceptFirstMouse`, without
-  which macOS keeps a never-active window's clicks from its page), is hidden in Mission Control and
-  left out of the Window menu's window list. Her renderer is sandboxed with context isolation, no
-  Node integration, no `<webview>` and no spellcheck, and gets `--eidolon-window=companion`, by
-  which the one preload knows her window. Main shows her with `showInactive()`, never `show()`, so
-  showing her never takes the focus; floats her while Always on Top is on
-  (`setAlwaysOnTop(true, "floating")`); on macOS puts her on every Space
+  which macOS keeps a never-active window's clicks from its page), is hidden in Mission Control,
+  left out of the Window menu's window list, and may be larger than the screen
+  (`enableLargerThanScreen`), since the room her motions take can reach past a display. Her
+  renderer is sandboxed with context isolation, no Node integration, no `<webview>` and no
+  spellcheck, and gets `--eidolon-window=companion`, by which the one preload knows her window.
+  Main shows her with `showInactive()`, never `show()`, so showing her never takes the focus;
+  floats her while Always on Top is on (`setAlwaysOnTop(true, "floating")`); on macOS puts her on
+  every Space
   (`setVisibleOnAllWorkspaces` with `skipTransformProcessType`, without which Electron takes the
   app's Dock icon and menu bar away while she is on); and lets clicks through her window, forwarding
   the mouse's moves to her page. Nothing of hers vetoes a close: her window has no
@@ -520,8 +522,10 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
   main window shows the app page, her page has said she is drawn, no quit is approved and, at a
   [launch at login](#open-at-login), Show at Login is on or the main window has shown: main keeps
   that record and logs each change of it. Her page says she is drawn only after its handshake: it
-  gives main her shape (`shape`: her model's aspect, 0.1 to 4, or her picture), which main answers
-  with the size it gave her window, standing her where she stood; it waits up to 1 s for the window
+  gives main her shape (`shape`: her model's aspect, 0.1 to 4, and the room a VRM model's motions
+  take above and below her standing figure, each up to the figure's height, or her picture), which
+  main answers with the size it gave her window, standing her where she stood and telling her page
+  her place there; it waits up to 1 s for the window
   to take that size, then, unless the page is hidden, for one drawn frame of her model, or two
   animation frames for her picture; then it says `drawn`. So main never shows a window that hasn't
   drawn her. Her page says `drawn(null)` while it can't read status, and when its chunk fails to
@@ -531,18 +535,19 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
   document in her window, main's load or her guard's, takes her back to undrawn, hidden until it
   draws her. Turning her off closes her window; one closed by anything else is made again only at
   the app page's next load.
-- **Her size:** Small, Medium or Large, 360, 480 or 640 DIP tall and as wide as her framing's
-  aspect (0.42, a full-length figure's, until her page says), or for her picture 96, 128 or 160 DIP
-  square; at most 90% of the work area each way, scaled as one.
-- **Where she stands** is her feet, her window's bottom centre in screen DIPs, which main keeps
-  unrounded: a new size or shape, her model swapped for her picture included, keeps her standing
-  there, growing from her feet, never moving her by the half DIP an odd width would. She may stand
-  partly off a display, peeking in from an edge, as long as a quarter of her window each way
-  (`MIN_SHOWN`) is on one, so that something of her is left to take hold of. Her first place is the
-  primary display's work area, on its bottom, her window's right edge 24 DIP in from the area's, for
-  the shape her page first says. She goes there whenever less than `MIN_SHOWN` of her would show (a
-  display unplugged from under her), and at Settings › Desktop's Reset Position, which saves no feet
-  (`resetCompanionPlace`).
+- **Her size:** Small, Medium or Large, her standing figure 360, 480 or 640 DIP tall, her window
+  that height with her room above and below it added, and as wide as her framing's aspect (0.42, a
+  full-length figure's, until her page says), or for her picture 96, 128 or 160 DIP square; her
+  figure at most 90% of the work area each way, scaled as one, while her room may reach past it.
+- **Where she stands** is her feet, her standing figure's bottom centre in screen DIPs, which main
+  keeps unrounded: a new size or shape, her model swapped for her picture included, keeps her
+  standing there, growing from her feet, never moving her by the half DIP an odd width would. She
+  may stand partly off a display, peeking in from an edge, as long as a quarter of her figure each
+  way (`MIN_SHOWN`) is on one, so that something of her is left to take hold of. Her first place
+  is the primary display's work area, on its bottom, her window's right edge 24 DIP in from the
+  area's, for the shape her page first says. She goes there whenever less than `MIN_SHOWN` of her
+  would show (a display unplugged from under her), and at Settings › Desktop's Reset Position,
+  which saves no feet (`resetCompanionPlace`).
 - **Click-through.** Her window lets clicks through, until her page finds her under the pointer
   from the forwarded moves: a 1-pixel alpha read of her model's last drawn frame, above 24/255, at
   most one read at a time and always of the latest point; for her picture, inside its disc. Her
@@ -554,9 +559,17 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
   travel since the press, from the screen points her page sends (`drag`), never by polling the
   cursor, and keeps `MIN_SHOWN` of it on the display under the pointer, so she crosses from one
   display to the next with it. A drop sets and saves her feet; one with her feet within 24 DIP of
-  the work area's bottom stands her on it. A new size or shape during a drag stands her under the
-  pointer, and the rest of the drag keeps her new size. A shorter press is a tap, which her page
-  alone answers.
+  the bottom of the work area over them stands her on it, and one farther below it, onto no work
+  area, sits her on that edge, saved as `sitting` until a drop or Reset Position stands her
+  elsewhere. Wherever 40% of her figure (`PEEK_SHARE`) lies past a display's left or right side,
+  onto no display, she peeks in from it rather than sit: such a drop below the work area stands her
+  on its bottom to peek, and a new size that leaves her sitting that far past a side has her peek
+  until she is smaller again. Main tells her page each change of her place, a pick-up standing her
+  on both sides, and again after each shape (`companion-place`: `stand`, `sit`, `peek-left` or
+  `peek-right`), and her page holds her in its stance
+  ([avatar.md](avatar.md#the-desktop-companion)). A new size or shape during a drag stands her
+  under the pointer, and the rest of the drag keeps her new size. A shorter press is a tap, which
+  her page alone answers.
 - **Her menu**, on a right-click on her, is main's own native menu at the cursor
   (`companionMenu` in `menus.ts`, in the shell's language), from the state her page gives it:
   **Call**, or **Hang Up** and **Mute Microphone** (**Unmute Microphone** while it is off) while a
@@ -612,8 +625,8 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
 - **No permission.** The session's handlers grant the microphone and clipboard writes to the main
   window's webContents alone, so her page gets neither, nor anything else. Main takes from her page
   only her own channels (`SENDERS`), and her preload gives her `window.eidolonCompanion` alone:
-  `platform`, `link`, `hit`, `drag`, `shape`, `drawn`, `follow`, `onCursor` and `menu`, each sending
-  only what main takes.
+  `platform`, `link`, `hit`, `drag`, `shape`, `drawn`, `follow`, `onCursor`, `onPlace` and `menu`,
+  whose senders send only what main takes, while `onCursor` and `onPlace` hear main's answers.
 - **Show at Login,** her own setting in `companion.json`, never a second login item: at a launch at
   login she shows once drawn while the window stays hidden, or with it off only once the window
   first shows. Her showing releases nothing the window's first showing does, the held update check
@@ -1707,7 +1720,8 @@ Each step prints one line, made of the checks inside it:
    scheme forced too, and above 200 at her eyes. Mouse events injected into her window, each move
    checked to arrive, make her eyes take clicks and her corner pass them, a tap on her head lend her
    `shy` with no model call, a drag move her window 60 px left and 40 up and keep her feet in
-   `companion.json`, and a drag far past her display's corner leave a quarter of her window on it;
+   `companion.json`, and a drag far past her display's bottom right leave her peeking in from its
+   right side, a quarter of her window on it and her feet on the work area's bottom;
    Settings → Desktop's Reset Position stands her at her first place again, saving no feet, Studio's
    Model Options logs Show in Finder for the rig's file, and a right-click logs her menu. Her reply
    in a new chat makes her `happy`, and her voice message, which plays as it arrives under

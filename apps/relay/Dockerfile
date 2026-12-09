@@ -17,6 +17,7 @@ COPY apps/bot/package.json apps/bot/
 COPY apps/cli/package.json apps/cli/
 COPY apps/desktop/package.json apps/desktop/
 COPY apps/eidolon/package.json apps/eidolon/
+COPY apps/motion-viewer/package.json apps/motion-viewer/
 COPY apps/relay/package.json apps/relay/
 COPY apps/web/package.json apps/web/
 COPY packages/access/package.json packages/access/

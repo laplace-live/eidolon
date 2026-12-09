@@ -12,6 +12,7 @@ import {
   DRAW_TIMEOUT_MS,
   feetOf,
   MENU_SETTLE_MS,
+  NO_ROOM,
   POP_TIMEOUT_MS,
   placement,
   RETRY_MS,
@@ -94,6 +95,7 @@ function companion(
     setAlwaysOnTop: record("setAlwaysOnTop"),
     passClicks: record("passClicks"),
     cursor: record("cursor"),
+    place: record("place"),
     throttle: record("throttle"),
     areas: () => areas,
     displays: () => displays,
@@ -187,7 +189,12 @@ describe("her showing", () => {
     expect(FIRST).toEqual(
       placement(
         null,
-        companionSize("medium", { kind: "model", aspect: DEFAULT_ASPECT }, LAPTOP),
+        companionSize(
+          "medium",
+          { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0 },
+          LAPTOP,
+        ),
+        NO_ROOM,
         [LAPTOP, EXTERNAL],
         [LAPTOP_DISPLAY, EXTERNAL_DISPLAY],
       ),
@@ -210,7 +217,7 @@ describe("her showing", () => {
     const { flow, lines, names } = shownCompanion({}, { background: true });
     flow.follow(true);
     flow.shape({ kind: "picture" });
-    expect(names()).toEqual(["open", "passClicks", "setBounds"]);
+    expect(names()).toEqual(["open", "passClicks", "setBounds", "place"]);
     expect(lines).toEqual([COMPANION_LINES.drawn("model"), COMPANION_LINES.offScreen]);
     flow.shellPage();
     expect(lines.at(-1)).toBe(COMPANION_LINES.hidden);
@@ -358,24 +365,29 @@ describe("her window", () => {
     const { flow, calls } = companion({ on: true });
     flow.appPage();
     expect(flow.shape({ kind: "picture" })).toEqual({ width: 128, height: 128 });
-    // Her window's right edge 24 DIP in, as for a full-length figure's.
-    expect(calls.at(-1)).toEqual(["setBounds", { x: 1360, y: 772, width: 128, height: 128 }]);
+    // Her window's right edge 24 DIP in, as for a full-length figure's; her page told she stands.
+    expect(calls.slice(-2)).toEqual([
+      ["setBounds", { x: 1360, y: 772, width: 128, height: 128 }],
+      ["place", "stand"],
+    ]);
   });
 
   test("once drawn, a new shape grows from her feet, as it does from feet she was left on", () => {
-    const { flow, calls } = companion({ on: true });
+    const { flow, values } = companion({ on: true });
     flow.appPage();
     flow.drawn("model");
     flow.shape({ kind: "picture" });
-    const feet = feetOf(FIRST);
-    expect(calls.at(-1)).toEqual([
-      "setBounds",
-      { x: feet.x - 64, y: feet.y - 128, width: 128, height: 128 },
-    ]);
+    const feet = feetOf(FIRST, NO_ROOM);
+    expect(values("setBounds").at(-1)).toEqual({
+      x: feet.x - 64,
+      y: feet.y - 128,
+      width: 128,
+      height: 128,
+    });
     const saved = companion({ on: true, feet: { x: 300, y: 900 } });
     saved.flow.appPage();
     saved.flow.shape({ kind: "picture" });
-    expect(saved.calls.at(-1)).toEqual(["setBounds", { x: 236, y: 772, width: 128, height: 128 }]);
+    expect(saved.values("setBounds").at(-1)).toEqual({ x: 236, y: 772, width: 128, height: 128 });
   });
 
   test("she opens where her feet were left, on the display that holds them", () => {
@@ -397,19 +409,50 @@ describe("her window", () => {
     expect(gone.calls[0]).toEqual(["open", FIRST]);
   });
 
-  test("a drag goes past a display's edge until a quarter of her shows, and the drop keeps her there", () => {
+  test("a drag goes past a display's edge until a quarter of her shows, and a drop there keeps her there", () => {
     const { flow, values } = shownCompanion();
     // Held by her head, to the laptop's bottom edge.
     flow.drag({ phase: "start", x: 1387, y: 430 });
-    flow.drag({ phase: "move", x: 1387, y: 800 });
-    flow.drag({ phase: "end", x: 1387, y: 981 });
+    flow.drag({ phase: "move", x: 1387, y: 981 });
     const below = { x: 1286, y: 982 - 120, width: 202, height: 480 };
-    expect(values("setBounds")).toEqual([{ ...FIRST, y: 790 }, below]);
+    expect(values("setBounds")).toEqual([below]);
+    // Held by her feet, past the external display's right edge and near its bottom: she stands on
+    // it there, a quarter of her showing, and peeks in.
+    flow.drag({ phase: "start", x: 1387, y: 1340 });
+    flow.drag({ phase: "end", x: 4072 + 70, y: 1200 });
+    const past = { x: 4072 - 51, y: 1215 - 480, width: 202, height: 480 };
+    expect(values("setBounds").at(-1)).toEqual(past);
     expect(values("save").at(-1)).toEqual({
       ...DEFAULT_COMPANION,
       on: true,
-      feet: feetOf(below),
+      feet: feetOf(past, NO_ROOM),
     });
+    expect(values("place")).toEqual(["peek-right"]);
+  });
+
+  test("a drop below the work area's bottom sits her on it, until a drop stands her elsewhere", () => {
+    const { flow, values } = shownCompanion();
+    flow.drag({ phase: "start", x: 1387, y: 430 });
+    flow.drag({ phase: "end", x: 1387, y: 981 });
+    expect(values("setBounds")).toEqual([FIRST]);
+    expect(values("save").at(-1)).toEqual({
+      ...DEFAULT_COMPANION,
+      on: true,
+      feet: feetOf(FIRST, NO_ROOM),
+      sitting: true,
+    });
+    // Picked up, which stands her, and put down there again: she sits again.
+    flow.drag({ phase: "start", x: 1387, y: 430 });
+    flow.drag({ phase: "end", x: 1387, y: 981 });
+    expect(values("place")).toEqual(["sit", "sit"]);
+    // Reshaped, she sits on.
+    flow.shape({ kind: "picture" });
+    expect(values("place")).toEqual(["sit", "sit", "sit"]);
+    flow.drag({ phase: "start", x: 1387, y: 850 });
+    flow.drag({ phase: "end", x: 1387, y: 700 });
+    expect(values("save").at(-1)).toMatchObject({ sitting: false });
+    // Her page stood her as it picked her up: there is nothing more to tell it.
+    expect(values("place")).toEqual(["sit", "sit", "sit"]);
   });
 
   test("Reset Position stands her at her first place and saves no feet, her window or not", () => {
@@ -419,6 +462,7 @@ describe("her window", () => {
     expect(calls).toEqual([
       ["save", { ...DEFAULT_COMPANION, on: true, feet: null }],
       ["setBounds", FIRST],
+      ["place", "stand"],
     ]);
     expect(lines.at(-1)).toBe(COMPANION_LINES.placeReset);
     const off = companion({ feet: { x: 300, y: 900 } });
@@ -430,7 +474,7 @@ describe("her window", () => {
     const { flow, values } = companion({ on: true, feet: { x: 300, y: 900 } });
     flow.appPage();
     flow.resetPlace();
-    flow.shape({ kind: "model", aspect: 1 });
+    flow.shape({ kind: "model", aspect: 1, above: 0, below: 0 });
     expect(values("setBounds").at(-1)).toEqual({
       x: 1512 - 24 - 480,
       y: 420,
@@ -520,28 +564,33 @@ describe("her window", () => {
   });
 
   test("a display that goes takes her back to her first place on the primary's", () => {
-    const { flow, calls, setScreens, window } = companion({ on: true, feet: { x: 3000, y: 1215 } });
+    const { flow, values, setScreens, window } = companion({
+      on: true,
+      feet: { x: 3000, y: 1215 },
+    });
     flow.appPage();
     setScreens([LAPTOP], [LAPTOP_DISPLAY]);
     flow.displaysChanged();
-    expect(calls.at(-1)).toEqual(["setBounds", FIRST]);
+    expect(values("setBounds").at(-1)).toEqual(FIRST);
     expect(window()).toEqual(FIRST);
     // With her window still on a display, she stays.
     flow.displaysChanged();
-    expect(calls.at(-1)).toEqual(["setBounds", FIRST]);
+    expect(values("setBounds").at(-1)).toEqual(FIRST);
     // She stands there now: her picture's window keeps her feet.
     flow.shape({ kind: "picture" });
-    const feet = feetOf(FIRST);
-    expect(calls.at(-1)).toEqual([
-      "setBounds",
-      { x: feet.x - 64, y: feet.y - 128, width: 128, height: 128 },
-    ]);
+    const feet = feetOf(FIRST, NO_ROOM);
+    expect(values("setBounds").at(-1)).toEqual({
+      x: feet.x - 64,
+      y: feet.y - 128,
+      width: 128,
+      height: 128,
+    });
   });
 
   test("reshaped between odd and even widths, she stands on her own feet, never drifting", () => {
     // Where a drag of her 205-DIP-wide model left her feet: half a DIP into a pixel.
     const feet = { x: 700.5, y: 900 };
-    const model = { kind: "model", aspect: 0.427 } as const;
+    const model = { kind: "model", aspect: 0.427, above: 0, below: 0 } as const;
     const { flow, values } = shownCompanion({ feet });
     expect(flow.shape(model)).toEqual({ width: 205, height: 480 });
     const standing = values("setBounds").at(-1);
@@ -556,13 +605,13 @@ describe("her window", () => {
   });
 
   test("a Dock that grew under her leaves her where she stood, rather than off to her first place", () => {
-    const { flow, calls, setScreens } = shownCompanion({ feet: { x: 300, y: 900 } });
+    const { flow, values, setScreens } = shownCompanion({ feet: { x: 300, y: 900 } });
     setScreens(
       [{ ...LAPTOP, height: LAPTOP.height - 75 }, EXTERNAL],
       [LAPTOP_DISPLAY, EXTERNAL_DISPLAY],
     );
     flow.displaysChanged();
-    expect(calls.at(-1)).toEqual(["setBounds", { x: 199, y: 420, width: 202, height: 480 }]);
+    expect(values("setBounds").at(-1)).toEqual({ x: 199, y: 420, width: 202, height: 480 });
   });
 });
 
@@ -671,13 +720,26 @@ describe("her menu", () => {
     const fake = shownCompanion({ feet });
     fake.reset();
     expect(await choose(fake, idle, "Large")).toBe("size:large");
-    const large = companionSize("large", { kind: "model", aspect: DEFAULT_ASPECT }, LAPTOP);
+    const large = companionSize(
+      "large",
+      { kind: "model", aspect: DEFAULT_ASPECT, above: 0, below: 0 },
+      LAPTOP,
+    );
     expect(large.height).toBe(640);
     expect(fake.calls).toEqual([
       ["popup"],
       ["save", { ...DEFAULT_COMPANION, on: true, feet, size: "large" }],
       ["setBounds", { x: Math.round(feet.x - large.width / 2), y: 900 - 640, ...large }],
+      ["place", "stand"],
     ]);
+  });
+
+  test("Large grows her past a display's side as she sits there: she peeks in from it", async () => {
+    // Her feet 24 DIP in from the laptop's left side: 38% of her past it at Medium, 41% at Large.
+    const fake = shownCompanion({ feet: { x: 24, y: 900 }, sitting: true });
+    await choose(fake, idle, "Large");
+    expect(fake.values("place")).toEqual(["peek-left"]);
+    expect(fake.values("save").at(-1)).toMatchObject({ sitting: true });
   });
 
   test("Always on Top turns floating off, and saves it", async () => {

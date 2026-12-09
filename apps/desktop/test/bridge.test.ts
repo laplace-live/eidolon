@@ -442,23 +442,39 @@ describe("the desktop companion's values", () => {
     }
   });
 
-  test("her shape is her picture, or her model framed between 0.1 and 4 wide for its height", () => {
+  test("her shape is her picture, or her model framed between 0.1 and 4 wide for its height, with up to her height of room above and below", () => {
+    const room = { above: 0, below: 0 };
     expect(companionShapeOf({ kind: "picture", aspect: 9 })).toEqual({ kind: "picture" });
-    expect(companionShapeOf({ kind: "model", aspect: 0.42, extra: 1 })).toEqual({
+    expect(companionShapeOf({ kind: "model", aspect: 0.42, ...room, extra: 1 })).toEqual({
       kind: "model",
       aspect: 0.42,
+      ...room,
     });
-    expect(companionShapeOf({ kind: "model", aspect: 0.1 })).toEqual({
+    expect(companionShapeOf({ kind: "model", aspect: 0.1, above: 1, below: 0.45 })).toEqual({
       kind: "model",
       aspect: 0.1,
+      above: 1,
+      below: 0.45,
     });
-    expect(companionShapeOf({ kind: "model", aspect: 4 })).toEqual({ kind: "model", aspect: 4 });
+    expect(companionShapeOf({ kind: "model", aspect: 4, ...room })).toEqual({
+      kind: "model",
+      aspect: 4,
+      ...room,
+    });
+    // A page of an older server says no room.
+    expect(companionShapeOf({ kind: "model", aspect: 0.5 })).toEqual({
+      kind: "model",
+      aspect: 0.5,
+      ...room,
+    });
     for (const shape of [
-      { kind: "model", aspect: 0.09 },
-      { kind: "model", aspect: 4.01 },
-      { kind: "model", aspect: Number.NaN },
-      { kind: "model", aspect: Number.POSITIVE_INFINITY },
-      { kind: "model", aspect: "0.5" },
+      { kind: "model", aspect: 0.09, ...room },
+      { kind: "model", aspect: 4.01, ...room },
+      { kind: "model", aspect: Number.NaN, ...room },
+      { kind: "model", aspect: Number.POSITIVE_INFINITY, ...room },
+      { kind: "model", aspect: "0.5", ...room },
+      { kind: "model", aspect: 0.5, above: -0.1, below: 0 },
+      { kind: "model", aspect: 0.5, above: 0, below: 1.01 },
       { kind: "model" },
       { kind: "video", aspect: 1 },
       "picture",
@@ -1039,7 +1055,7 @@ describe("the preload's bridges", () => {
       null,
     ]);
     const bridge = companionBridge(ipc, "win32");
-    expect(await bridge.shape({ kind: "model", aspect: 0.42 })).toEqual({
+    expect(await bridge.shape({ kind: "model", aspect: 0.42, above: 0.25, below: 0.45 })).toEqual({
       width: 202,
       height: 480,
     });
@@ -1051,7 +1067,7 @@ describe("the preload's bridges", () => {
     await expect(bridge.shape({ kind: "model", aspect: 9 } as never)).rejects.toThrow();
     await expect(bridge.menu({ ...MENU_STATE, call: "ringing" } as never)).rejects.toThrow();
     expect(invoked).toEqual([
-      [BRIDGE.companionShape, { kind: "model", aspect: 0.42 }],
+      [BRIDGE.companionShape, { kind: "model", aspect: 0.42, above: 0.25, below: 0.45 }],
       [BRIDGE.companionShape, { kind: "picture" }],
       [BRIDGE.companionMenu, MENU_STATE],
       [BRIDGE.companionMenu, { ...MENU_STATE, call: "up", live: true }],
@@ -1069,10 +1085,32 @@ describe("the preload's bridges", () => {
     expect(received).toEqual([[{ x: 12, y: -40 }]]);
   });
 
+  test("main's place for her reaches her page as one of hers alone", () => {
+    const { ipc, deliver } = fakeIpc();
+    const received: unknown[][] = [];
+    companionBridge(ipc, "darwin").onPlace((...args) => received.push(args));
+    deliver(BRIDGE.companionPlace, "sit");
+    deliver(BRIDGE.companionPlace, "lie");
+    deliver(BRIDGE.companionPlace);
+    deliver(BRIDGE.companionPlace, "peek-left");
+    expect(received).toEqual([["sit"], ["peek-left"]]);
+  });
+
   test("her bridge has no member that hears a pick for the call, nor any of the app page's", () => {
     const bridge = companionBridge(fakeIpc().ipc, "darwin");
     expect(Object.keys(bridge).sort()).toEqual(
-      ["drag", "drawn", "follow", "hit", "link", "menu", "onCursor", "platform", "shape"].sort(),
+      [
+        "drag",
+        "drawn",
+        "follow",
+        "hit",
+        "link",
+        "menu",
+        "onCursor",
+        "onPlace",
+        "platform",
+        "shape",
+      ].sort(),
     );
   });
 });
