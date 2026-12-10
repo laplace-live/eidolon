@@ -617,7 +617,7 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
       lastConnectedAt: Date.now(),
       lastVersion: paired.serverVersion,
     };
-    const client = new SubspaceClient(saved, {}, paired.tunnel);
+    const client = new SubspaceClient(saved, {}, paired);
     const res1 = await client.proxyFetch(
       new Request("http://127.0.0.1/api/local/status"),
       "/api/local/status",
@@ -1090,8 +1090,7 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
       { clientName: "Fallback Client" },
     );
     expect(fallbackHand.transport).toBe("relay");
-    fallbackHand.tunnel.mux.close();
-    fallbackHand.tunnel.ws.close();
+    fallbackHand.tunnel.close();
   });
 
   test("queued invite_revoke blocks copied Relay tickets after Relay reconnect and host_hello installs devices atomically", async () => {
@@ -1726,10 +1725,7 @@ describe("the Relay's push gateway", () => {
 
     const offer = await host.createPairingOffer({ mode: "relay" });
     const paired = await performPairingHandshake(offer, { clientName: "Phone" });
-    cleanups.push(() => {
-      paired.tunnel.mux.close();
-      paired.tunnel.ws.close();
-    });
+    cleanups.push(() => paired.tunnel.close());
     const { grantId } = paired;
 
     // iOS: the sandbox host when the phone says so, else production, with a provider token.
