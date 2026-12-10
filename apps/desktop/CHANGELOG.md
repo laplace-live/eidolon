@@ -1,5 +1,20 @@
 # laplace-eidolon-desktop
 
+## 0.20.0
+
+### Minor Changes
+
+- b3e7942: Lean the desktop companion when dragged or poked, with chest and hips taps
+- 6185b8b: Move VRM models with motions by category, bundled or imported
+- b819372: Send push notifications to paired phones for her replies and tasks
+- b819372: Send her voice's loudness on calls that ask, to move an avatar's mouth
+
+### Patch Changes
+
+- 4ed7127: Load only the motions a call plays as it starts
+- a300eb3: Stand the desktop companion's feet on the edge below her
+- 44166dc: Keep VRM companions' feet on the edge as they idle, and their nods in sight
+
 ## 0.19.0
 
 ### Minor Changes
