@@ -40,6 +40,7 @@ import {
   subspaceRelayUrl,
   utf8Encode,
 } from "../src/index.ts";
+import { pairDevice, type TunnelSocket } from "../src/tunnel/index.ts";
 import { createWsFramePump } from "../src/ws.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -54,6 +55,18 @@ function tempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+/** Pairs on Node's own WebSocket and keeps the socket, for a test to act on underneath its tunnel. */
+async function pairRecorded(offer: Parameters<typeof pairDevice>[0], clientName: string) {
+  const sockets: WebSocket[] = [];
+  const createSocket = (url: string): TunnelSocket => {
+    const socket = new WebSocket(url);
+    sockets.push(socket);
+    return socket;
+  };
+  const paired = await pairDevice(offer, { createSocket, clientName });
+  return { ...paired, socket: sockets.at(-1)! };
 }
 
 describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => {
@@ -179,15 +192,14 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
 
     const port = await host.startDirect(0);
     const offer = await host.createPairingOffer({ mode: "direct", address: "127.0.0.1", port });
-    const { performPairingHandshake } = await import("../src/index.ts");
-    const paired = await performPairingHandshake(offer, { clientName: "Test Client" });
+    const paired = await pairRecorded(offer, "Test Client");
 
     const saved: SubspaceSavedServer = {
       id: "srv-err-1",
       name: paired.hostName,
       hostPublicKeyB64: offer.hostPublicKeyB64,
-      grantId: paired.grantId,
-      deviceToken: paired.deviceToken,
+      grantId: paired.server.grantId,
+      deviceToken: paired.server.deviceToken,
       mode: "direct",
       endpoint: { host: "127.0.0.1", port },
       addedAt: Date.now(),
@@ -199,14 +211,16 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
     expect(client.state).toBe("connected");
 
     // Simulate a corrupt/tampered encrypted frame reaching the client WebSocket.
-    paired.tunnel.ws.emit("message", Buffer.from([1, 2, 3, 4]), true);
+    paired.socket.dispatchEvent(
+      new MessageEvent("message", { data: new Uint8Array([1, 2, 3, 4]).buffer }),
+    );
     await new Promise((r) => setTimeout(r, 40));
     expect(client.state).not.toBe("connected");
     expect(client.lastError).toBeTruthy();
     client.stop();
 
     // Revoke the grant and ensure proxyFetch preserves pairing-failed rather than subspace-unreachable.
-    expect(host.revokeGrant(paired.grantId)).toBe(true);
+    expect(host.revokeGrant(paired.server.grantId)).toBe(true);
     let thrown: unknown = null;
     try {
       await client.proxyFetch(
@@ -681,8 +695,7 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
       kind: "invite",
       relayTicket: expectedRelayTicket,
     });
-    paired.tunnel.mux.close();
-    paired.tunnel.ws.close();
+    paired.tunnel.close();
 
     // Relay sees only derived relayToken and its hash, never raw deviceToken.
     await vi.waitFor(() => expect(seenDeviceHashes).toHaveLength(1));
@@ -3402,8 +3415,7 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
       port: 0,
     });
     const legHand = await performPairingHandshake(tmpOffer);
-    legHand.tunnel.mux.close();
-    legHand.tunnel.ws.close();
+    legHand.tunnel.close();
     const rawLegGrants = legStore.readGrants().map(({ relayTokenSha256: _r, ...rest }) => rest);
     legStore.saveGrants(rawLegGrants);
     legStore.saveIdentity({ ...(await legStore.loadOrCreateIdentity()), shareMode: "off" });
@@ -3444,19 +3456,30 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
     await vi.waitFor(() => expect(rebootHost.relayConnected).toBe(true), { timeout: 10_000 });
     expect(legStore.readGrants()[0]?.relayTokenSha256).toMatch(/^[0-9a-f]{64}$/);
 
-    // 5. SubspaceClient.connect() drops a cached tunnel whose ws.readyState is no longer OPEN before close fires.
+    // 5. SubspaceClient.connect() drops a cached tunnel whose socket has started closing before close fires.
     fallbackClient.stop();
     const freshPort = await hostMgr.host.startDirect(0);
+    const raceOffer = await hostMgr.host.createPairingOffer({
+      mode: "direct",
+      address: "127.0.0.1",
+      port: freshPort,
+    });
+    const racePaired = await pairRecorded(raceOffer, "Race Client");
     const liveSaved = clientMgr.store.readServers().servers[0]!;
     const raceClient = new SubspaceClient(
-      { ...liveSaved, endpoint: { host: "127.0.0.1", port: freshPort } },
+      {
+        ...liveSaved,
+        grantId: racePaired.server.grantId,
+        deviceToken: racePaired.server.deviceToken,
+        endpoint: { host: "127.0.0.1", port: freshPort },
+      },
       {},
+      racePaired.tunnel,
     );
     cleanups.push(() => raceClient.stop());
-    const firstTunnel = await raceClient.connect();
-    expect(firstTunnel.transport).toBe("direct");
-    firstTunnel.ws.close(1000, "Simulate half-closed socket");
-    expect(firstTunnel.ws.readyState).not.toBe(1);
+    expect(raceClient.activeTransport).toBe("direct");
+    racePaired.socket.close(1000, "Simulate half-closed socket");
+    expect(racePaired.socket.readyState).not.toBe(1);
     await hostMgr.host.stopDirect();
     const resAfterHalfClose = await raceClient.proxyFetch(
       new Request("http://local/after-half-close"),
@@ -3556,8 +3579,7 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
     );
     expect(paired.transport).toBe("direct");
     expect(paired.grantId).toBe("g-slow-ok");
-    paired.tunnel.mux.close();
-    paired.tunnel.ws.close();
+    paired.tunnel.close();
 
     // 3. Host with > 48 KiB of grants bounds host_hello frame size and overflows remaining device_install frames to host_hello_ack.
     const { WebSocketServer: RelayWsServer } = await import("ws");

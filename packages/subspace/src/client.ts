@@ -3,38 +3,20 @@ import { errorText, logger } from "@eidolon/config";
 import WebSocket from "ws";
 import {
   deriveRelayDeviceToken,
-  deriveRelayInviteToken,
-  type E2eeAuthRequest,
-  type E2eeAuthResponse,
-  E2eeError,
-  type E2eeSession,
-  isPairingExpired,
-  MuxEndpoint,
   type RelayEndpoint,
   RelayEndpointSchema,
   type SubspacePairingOffer,
-  startClientHandshake,
 } from "./protocol/index.ts";
-import { RELAY_CLOSE_CODE, RELAY_PATHS, type RelayReadyMessage } from "./relay-contract.ts";
-import { httpToWsUrl } from "./settings.ts";
+import { RELAY_CLOSE_CODE } from "./relay-contract.ts";
 import type { SubspaceSavedServer } from "./store.ts";
+import { dialServer, pairDevice, type Tunnel, type TunnelTarget } from "./tunnel/dial.ts";
 import { SubspaceConnectError } from "./tunnel/errors.ts";
+import type { SocketClose, TunnelSocket } from "./tunnel/socket.ts";
 import { ClientCallBridgePool } from "./webrtc-bridge.ts";
-import {
-  createWsFramePump,
-  guardWsErrors,
-  nextWsMessage,
-  rawDataToText,
-  rawDataToUint8Array,
-  safeCloseWs,
-  sendWs,
-  type WsFramePump,
-} from "./ws.ts";
+import { guardWsErrors } from "./ws.ts";
 
 export type SubspaceConnectionState = "disconnected" | "connecting" | "connected" | "error";
 
-const CONNECT_TIMEOUT_MS = 15_000;
-const DIRECT_FALLBACK_OPEN_TIMEOUT_MS = 2_500;
 const PING_INTERVAL_MS = 15_000;
 const STRIPPED_PROXY_HEADERS = new Set([
   "authorization",
@@ -101,278 +83,26 @@ export function isMacLocalNetworkBlocked(
   return normalized.endsWith(".local") || (!normalized.includes(".") && !normalized.includes(":"));
 }
 
-function toWsConnectError(
-  err: Error,
-  mapError?: (err: Error) => SubspaceConnectError | undefined,
-): SubspaceConnectError {
-  return (
-    mapError?.(err) ??
-    new SubspaceConnectError("subspace-unreachable", "Could not connect to remote server")
-  );
-}
-
-function closeCodeToError(
-  code: number,
-  msg: string,
-  fallbackPrefix: string,
-  credentialKind?: "invite" | "device",
-): SubspaceConnectError {
-  if (code === RELAY_CLOSE_CODE.UNAUTHORIZED) {
-    return new SubspaceConnectError(
-      "pairing-failed",
-      credentialKind === "device" ? "Device access was revoked" : msg || "Unauthorized",
-    );
-  }
-  if (code === RELAY_CLOSE_CODE.HOST_NOT_FOUND) {
-    return new SubspaceConnectError(
-      "subspace-unreachable",
-      msg || "Remote Eidolon server is offline",
-    );
-  }
-  return new SubspaceConnectError("subspace-unreachable", msg || `${fallbackPrefix} (${code})`);
-}
-
-function waitForOpen(
-  ws: WebSocket,
-  timeoutMs: number,
-  credentialKind?: "invite" | "device",
-  mapError?: (err: Error) => SubspaceConnectError | undefined,
-): Promise<void> {
+// `ws` emits `error` on a socket nobody listens to once the reader lets go (a dial that times out
+// while connecting closes it), and an EventEmitter throws on that.
+function createNodeSocket(url: string): TunnelSocket {
+  const ws = new WebSocket(url);
   guardWsErrors(ws);
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      ws.off("open", onOpen);
-      ws.off("close", onClose);
-      ws.off("error", onError);
-      fn();
-    };
-    const timer = setTimeout(
-      () =>
-        finish(() =>
-          reject(new SubspaceConnectError("subspace-unreachable", "Connection timed out")),
-        ),
-      timeoutMs,
-    );
-    const onOpen = () => finish(resolve);
-    const onClose = (code: number, reason: Buffer) => {
-      finish(() =>
-        reject(closeCodeToError(code, reason.toString("utf8"), "Closed", credentialKind)),
-      );
-    };
-    const onError = (err: Error) =>
-      finish(() => {
-        logger.warning(`[subspace] Client WebSocket connect error: ${errorText(err)}`);
-        reject(toWsConnectError(err, mapError));
-      });
-    ws.on("open", onOpen);
-    ws.on("close", onClose);
-    ws.on("error", onError);
-  });
+  return ws;
 }
 
-function nextMessage(
-  ws: WebSocket,
-  timeoutMs: number,
-  credentialKind?: "invite" | "device",
-  mapError?: (err: Error) => SubspaceConnectError | undefined,
-): Promise<WebSocket.RawData> {
-  return nextWsMessage(ws, timeoutMs, {
-    onTimeout: () => new SubspaceConnectError("subspace-unreachable", "Handshake timed out"),
-    onClose: (code, msg) => closeCodeToError(code, msg, "Connection closed", credentialKind),
-    onError: (err) => {
-      logger.warning(`[subspace] Client WebSocket handshake error: ${errorText(err)}`);
-      return toWsConnectError(err, mapError);
-    },
-  });
-}
+const localNetworkError = (close: SocketClose, target: TunnelTarget) =>
+  isMacLocalNetworkBlocked(close.error, target.mode, target.endpoint?.host)
+    ? new SubspaceConnectError(
+        "local-network-blocked",
+        "Could not reach the server on your local network; check that it is running and that Local Network access is enabled in macOS System Settings",
+      )
+    : undefined;
 
-function targetWsUrl(server: Pick<SubspaceSavedServer, "mode" | "endpoint" | "relay">): string {
-  if (server.mode === "direct") {
-    if (!server.endpoint) throw new Error("Direct Subspace server lacks endpoint");
-    const proto = server.endpoint.tls ? "wss" : "ws";
-    const host =
-      server.endpoint.host.includes(":") && !server.endpoint.host.startsWith("[")
-        ? `[${server.endpoint.host}]`
-        : server.endpoint.host;
-    return `${proto}://${host}:${server.endpoint.port}/v1/subspace`;
-  }
-  if (!server.relay) throw new Error("Relay Subspace server lacks relay details");
-  return httpToWsUrl(server.relay.url, RELAY_PATHS.CLIENT_CONNECT);
-}
+const nodeLog = (message: string, error?: unknown) =>
+  logger.warning(error === undefined ? message : `${message}: ${errorText(error)}`);
 
-interface ActiveTunnel {
-  readonly transport: "direct" | "relay";
-  readonly ws: WebSocket;
-  readonly session: E2eeSession;
-  readonly mux: MuxEndpoint;
-  readonly attachMessages?: (handler: (raw: WebSocket.RawData) => void) => void;
-}
-
-async function dialAuthenticatedTunnel(input: {
-  readonly target: Pick<SubspaceSavedServer, "mode" | "endpoint" | "relay">;
-  readonly hostPublicKeyB64: string;
-  readonly relayCredential:
-    | { readonly kind: "invite"; readonly relayTicket: string }
-    | { readonly kind: "device"; readonly grantId: string; readonly relayToken: string };
-  readonly relayUnexpectedErrorCode: SubspaceConnectError["code"];
-  readonly buildE2eeAuth: (authBinding: string) => E2eeAuthRequest;
-  readonly handshakeTimeoutMs?: number;
-  readonly signal?: AbortSignal;
-}): Promise<{ readonly tunnel: ActiveTunnel; readonly authRes: E2eeAuthResponse }> {
-  if (input.signal?.aborted) {
-    throw new SubspaceConnectError("subspace-unreachable", "Disconnected");
-  }
-  const deadline =
-    input.handshakeTimeoutMs !== undefined ? Date.now() + input.handshakeTimeoutMs : null;
-  const remainingTimeoutMs = (): number => {
-    if (deadline === null) return CONNECT_TIMEOUT_MS;
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-      throw new SubspaceConnectError("subspace-unreachable", "Connection timed out");
-    }
-    return remaining;
-  };
-  const mapConnectError = (err: Error): SubspaceConnectError | undefined =>
-    isMacLocalNetworkBlocked(err, input.target.mode, input.target.endpoint?.host)
-      ? new SubspaceConnectError(
-          "local-network-blocked",
-          "Could not reach the server on your local network; check that it is running and that Local Network access is enabled in macOS System Settings",
-        )
-      : undefined;
-  const ws = new WebSocket(targetWsUrl(input.target));
-  guardWsErrors(ws);
-  let framePump: WsFramePump | null = null;
-  const onAbort = () => ws.terminate();
-  input.signal?.addEventListener("abort", onAbort, { once: true });
-  try {
-    await waitForOpen(ws, remainingTimeoutMs(), input.relayCredential.kind, mapConnectError);
-    if (input.target.mode === "relay") {
-      await sendWs(
-        ws,
-        JSON.stringify({
-          type: "client_auth",
-          v: 1,
-          relayHostId: input.target.relay!.relayHostId,
-          credential: input.relayCredential,
-        }),
-      );
-      const readyRaw = rawDataToText(
-        await nextMessage(ws, remainingTimeoutMs(), input.relayCredential.kind, mapConnectError),
-      );
-      const relayReady = JSON.parse(readyRaw) as RelayReadyMessage;
-      if (relayReady.type !== "relay_ready") {
-        throw new SubspaceConnectError(
-          input.relayUnexpectedErrorCode,
-          "Unexpected Relay handshake response",
-        );
-      }
-    }
-    const hs = await startClientHandshake(input.hostPublicKeyB64);
-    await sendWs(ws, hs.helloRaw);
-    const e2eeReady = rawDataToText(
-      await nextMessage(ws, remainingTimeoutMs(), input.relayCredential.kind, mapConnectError),
-    );
-    const session = await hs.finish(e2eeReady);
-    // Start a bounded frame pump before sending e2ee_auth so frames sent behind authRes aren't lost.
-    framePump = createWsFramePump(ws, { onOverflow: () => ws.terminate() });
-    await session.sendJson(input.buildE2eeAuth(session.authBinding), (sealed) =>
-      sendWs(ws, sealed),
-    );
-    const authRes = await session.openJson<E2eeAuthResponse>(
-      rawDataToUint8Array(
-        await framePump.nextMessage(
-          // Keep the short fallback timeout before sending a single-use invite; once submitted, wait for the host's response so pairing doesn't burn the ticket.
-          input.relayCredential.kind === "invite" ? CONNECT_TIMEOUT_MS : remainingTimeoutMs(),
-          {
-            onTimeout: () =>
-              new SubspaceConnectError("subspace-unreachable", "Handshake timed out"),
-            onClose: (code, msg) =>
-              closeCodeToError(code, msg, "Connection closed", input.relayCredential.kind),
-            onError: (err) => {
-              logger.warning(`[subspace] Client WebSocket handshake error: ${errorText(err)}`);
-              return toWsConnectError(err, mapConnectError);
-            },
-          },
-        ),
-      ),
-    );
-    const mux = new MuxEndpoint({
-      sendFrame: (frame) => session.send(frame, (sealed) => sendWs(ws, sealed)),
-    });
-    const activePump = framePump;
-    return {
-      tunnel: {
-        transport: input.target.mode,
-        ws,
-        session,
-        mux,
-        attachMessages: (handler) => activePump.attach(handler),
-      },
-      authRes,
-    };
-  } catch (error) {
-    framePump?.clear();
-    ws.terminate();
-    throw error;
-  } finally {
-    input.signal?.removeEventListener("abort", onAbort);
-  }
-}
-
-async function dialWithFallback(input: {
-  readonly target: Pick<SubspaceSavedServer, "mode" | "endpoint" | "relay">;
-  readonly hostPublicKeyB64: string;
-  readonly relayCredential:
-    | { readonly kind: "invite"; readonly relayTicket: string }
-    | { readonly kind: "device"; readonly grantId: string; readonly relayToken: string };
-  readonly relayUnexpectedErrorCode: SubspaceConnectError["code"];
-  readonly buildE2eeAuth: (authBinding: string) => E2eeAuthRequest;
-  readonly directFallbackTimeoutMs?: number;
-  readonly signal?: AbortSignal;
-}): Promise<{ readonly tunnel: ActiveTunnel; readonly authRes: E2eeAuthResponse }> {
-  const endpoint = input.target.endpoint;
-  const relay = input.target.relay;
-  if (endpoint !== undefined && relay !== undefined) {
-    try {
-      return await dialAuthenticatedTunnel({
-        ...input,
-        target: { mode: "direct", endpoint },
-        handshakeTimeoutMs: input.directFallbackTimeoutMs ?? DIRECT_FALLBACK_OPEN_TIMEOUT_MS,
-      });
-    } catch (directErr) {
-      if (input.signal?.aborted) throw directErr;
-      logger.info(
-        `[subspace] Direct connection to ${endpoint.host}:${endpoint.port} failed (${errorText(directErr)}); falling back to Subspace Relay`,
-      );
-      try {
-        return await dialAuthenticatedTunnel({
-          ...input,
-          target: { mode: "relay", relay },
-        });
-      } catch (relayErr) {
-        if (
-          directErr instanceof SubspaceConnectError &&
-          directErr.code === "local-network-blocked" &&
-          relayErr instanceof SubspaceConnectError &&
-          relayErr.code === "subspace-unreachable"
-        ) {
-          throw directErr;
-        }
-        throw relayErr;
-      }
-    }
-  }
-  const singleMode: "direct" | "relay" =
-    endpoint !== undefined ? "direct" : relay !== undefined ? "relay" : input.target.mode;
-  return await dialAuthenticatedTunnel({
-    ...input,
-    target: { mode: singleMode, endpoint, relay },
-  });
-}
+const NODE_DIAL = { createSocket: createNodeSocket, log: nodeLog, mapError: localNetworkError };
 
 export async function performPairingHandshake(
   offer: SubspacePairingOffer,
@@ -384,56 +114,22 @@ export async function performPairingHandshake(
   readonly deviceToken: string;
   readonly transport: "direct" | "relay";
   readonly relay?: RelayEndpoint;
-  readonly tunnel: ActiveTunnel;
+  readonly tunnel: Tunnel;
 }> {
-  if (isPairingExpired(offer)) {
-    throw new SubspaceConnectError("pairing-expired", "This pairing link has expired");
-  }
-  const clientName = (
-    options.clientName?.trim() ||
-    hostname().replace(/\.local$/i, "") ||
-    "Eidolon Client"
-  ).slice(0, 120);
-  try {
-    const relayTicket = await deriveRelayInviteToken(offer.ticket);
-    const { tunnel, authRes } = await dialWithFallback({
-      target: { mode: offer.mode, endpoint: offer.endpoint, relay: offer.relay },
-      hostPublicKeyB64: offer.hostPublicKeyB64,
-      relayCredential: { kind: "invite", relayTicket },
-      relayUnexpectedErrorCode: "pairing-failed",
-      directFallbackTimeoutMs: options.directFallbackTimeoutMs,
-      buildE2eeAuth: (authBinding) => ({
-        type: "e2ee_auth",
-        kind: "pair",
-        ticket: offer.ticket,
-        clientName,
-        authBinding,
-      }),
-    });
-    if (!authRes.ok || typeof authRes.deviceToken !== "string") {
-      tunnel.ws.terminate();
-      throw new SubspaceConnectError(
-        "pairing-failed",
-        authRes.ok ? "Missing device token" : authRes.message,
-      );
-    }
-    return {
-      grantId: authRes.grantId,
-      hostName: authRes.hostName,
-      serverVersion: authRes.serverVersion,
-      deviceToken: authRes.deviceToken,
-      transport: tunnel.transport,
-      relay: authRes.relay ?? offer.relay,
-      tunnel,
-    };
-  } catch (error) {
-    if (error instanceof SubspaceConnectError) throw error;
-    if (error instanceof E2eeError) {
-      throw new SubspaceConnectError("pairing-failed", error.message);
-    }
-    logger.warning(`[subspace] Pairing handshake failed: ${errorText(error)}`);
-    throw new SubspaceConnectError("pairing-failed", "Could not connect to remote server");
-  }
+  const paired = await pairDevice(offer, {
+    ...NODE_DIAL,
+    directFallbackTimeoutMs: options.directFallbackTimeoutMs,
+    clientName: options.clientName?.trim() || hostname().replace(/\.local$/i, ""),
+  });
+  return {
+    grantId: paired.server.grantId,
+    hostName: paired.hostName,
+    serverVersion: paired.serverVersion,
+    deviceToken: paired.server.deviceToken,
+    transport: paired.tunnel.transport,
+    relay: paired.server.relay,
+    tunnel: paired.tunnel,
+  };
 }
 
 export interface SubspaceClientConnectedInfo {
@@ -463,8 +159,8 @@ export class SubspaceClient {
   readonly #bridges: ClientCallBridgePool;
   readonly #activePcIds = new Map<string, "direct" | "relay">();
 
-  #tunnel: ActiveTunnel | null = null;
-  #connecting: Promise<ActiveTunnel> | null = null;
+  #tunnel: Tunnel | null = null;
+  #connecting: Promise<Tunnel> | null = null;
   #connectAbort: AbortController | null = null;
   #connectEpoch = 0;
   #state: SubspaceConnectionState = "disconnected";
@@ -484,7 +180,7 @@ export class SubspaceClient {
   constructor(
     server: SubspaceSavedServer,
     events: SubspaceClientEvents = {},
-    initialTunnel?: ActiveTunnel,
+    initialTunnel?: Tunnel,
     options: SubspaceClientOptions = {},
   ) {
     this.#server = server;
@@ -667,11 +363,9 @@ export class SubspaceClient {
     this.stop();
   }
 
-  async connect(): Promise<ActiveTunnel> {
+  async connect(): Promise<Tunnel> {
     if (this.#tunnel !== null) {
-      if (!this.#tunnel.mux.closed && this.#tunnel.ws.readyState === WebSocket.OPEN) {
-        return this.#tunnel;
-      }
+      if (!this.#tunnel.closed) return this.#tunnel;
       this.#failActiveTunnel(this.#tunnel, "Disconnected", null);
     }
     if (this.#connecting !== null) return this.#connecting;
@@ -714,7 +408,7 @@ export class SubspaceClient {
           // Ignore non-JSON /api/offer payloads.
         }
       }
-      let tunnel: ActiveTunnel;
+      let tunnel: Tunnel;
       try {
         tunnel = await this.connect();
       } catch (error) {
@@ -783,36 +477,22 @@ export class SubspaceClient {
     this.#connecting = null;
   }
 
-  async #openTunnel(epoch: number, signal: AbortSignal): Promise<ActiveTunnel> {
+  async #openTunnel(epoch: number, signal: AbortSignal): Promise<Tunnel> {
     this.#setState("connecting", null);
     try {
       const relayToken = await deriveRelayDeviceToken(this.#server.deviceToken);
-      const { tunnel, authRes } = await dialWithFallback({
-        target: this.#server,
-        hostPublicKeyB64: this.#server.hostPublicKeyB64,
-        relayCredential: {
-          kind: "device",
-          grantId: this.#server.grantId,
-          relayToken,
-        },
-        relayUnexpectedErrorCode: "subspace-unreachable",
+      const { tunnel, authRes } = await dialServer(this.#server, relayToken, {
+        ...NODE_DIAL,
+        log: (message, error) => nodeLog(`${message} (${this.#server.id})`, error),
         directFallbackTimeoutMs: this.#directFallbackTimeoutMs,
-        buildE2eeAuth: (authBinding) => ({
-          type: "e2ee_auth",
-          kind: "token",
-          grantId: this.#server.grantId,
-          deviceToken: this.#server.deviceToken,
-          authBinding,
-        }),
         signal,
       });
       if (signal.aborted || !this.#wanted || epoch !== this.#connectEpoch) {
-        tunnel.mux.close("Disconnected");
-        tunnel.ws.terminate();
+        tunnel.close();
         throw new SubspaceConnectError("subspace-unreachable", "Disconnected");
       }
       if (!authRes.ok) {
-        tunnel.ws.terminate();
+        tunnel.close();
         if (authRes.code === "invalid-token" || authRes.code === "unauthorized") {
           this.#revoked = true;
         }
@@ -846,7 +526,7 @@ export class SubspaceClient {
   }
 
   #failActiveTunnel(
-    tunnel: ActiveTunnel,
+    tunnel: Tunnel,
     dropReason: string,
     errorReason: string | null = dropReason,
     errorCode: SubspaceConnectError["code"] = "subspace-unreachable",
@@ -861,7 +541,7 @@ export class SubspaceClient {
     if (this.#wanted && !this.#revoked) this.#scheduleReconnect();
   }
 
-  #attachTunnel(tunnel: ActiveTunnel): void {
+  #attachTunnel(tunnel: Tunnel): void {
     this.#dropTunnel("Replaced by new connection");
     this.#tunnel = tunnel;
     tunnel.mux.setOnRelayUpdate((raw) => {
@@ -881,21 +561,8 @@ export class SubspaceClient {
     }, PING_INTERVAL_MS);
     this.#pingTimer.unref?.();
 
-    const handleTunnelMessage = (raw: WebSocket.RawData) => {
-      void (async () => {
-        try {
-          const plain = await tunnel.session.open(rawDataToUint8Array(raw));
-          await tunnel.mux.handleFrame(plain);
-        } catch (error) {
-          logger.warning(
-            `[subspace] Client tunnel frame error for ${this.#server.id}: ${errorText(error)}`,
-          );
-          this.#failActiveTunnel(tunnel, "Tunnel error", "Could not connect to remote server");
-        }
-      })();
-    };
-    tunnel.ws.on("close", (code, reason) => {
-      if (code === RELAY_CLOSE_CODE.UNAUTHORIZED) {
+    tunnel.run((close) => {
+      if (close.code === RELAY_CLOSE_CODE.UNAUTHORIZED) {
         this.#revoked = true;
         this.#failActiveTunnel(
           tunnel,
@@ -905,19 +572,11 @@ export class SubspaceClient {
         );
         return;
       }
-      const msg = reason.toString("utf8") || null;
-      this.#failActiveTunnel(tunnel, msg ?? "Disconnected", msg);
+      const error =
+        close.error !== undefined ? "Could not connect to remote server" : close.reason || null;
+      this.#failActiveTunnel(tunnel, close.reason || "Disconnected", error);
     });
-    tunnel.ws.on("error", (err) => {
-      logger.warning(`[subspace] Client socket error for ${this.#server.id}: ${errorText(err)}`);
-      this.#failActiveTunnel(tunnel, "Socket error", "Could not connect to remote server");
-    });
-    if (tunnel.attachMessages !== undefined) {
-      tunnel.attachMessages(handleTunnelMessage);
-    } else {
-      tunnel.ws.on("message", handleTunnelMessage);
-    }
-    if (tunnel.ws.readyState !== WebSocket.OPEN) {
+    if (tunnel.closed) {
       this.#failActiveTunnel(tunnel, "Disconnected");
       return;
     }
@@ -947,10 +606,7 @@ export class SubspaceClient {
       }
     }
     this.#bridges.closeAll();
-    if (current !== null) {
-      current.mux.close(reason);
-      safeCloseWs(current.ws, 1000, reason);
-    }
+    current?.close(reason);
   }
 
   #ensureCallProbeTimer(): void {

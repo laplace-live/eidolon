@@ -218,7 +218,7 @@ export class TunnelClient {
           ? error
           : new SubspaceConnectError("subspace-unreachable", "Could not connect to remote server");
       if (!(error instanceof SubspaceConnectError)) {
-        this.#options.log?.(`[subspace] Connection error: ${String(error)}`);
+        this.#options.log?.("[subspace] Connection error", error);
       }
       // The host refuses a grant it no longer has; dialing again would only be refused again.
       const revoked = failure.code === "pairing-failed";

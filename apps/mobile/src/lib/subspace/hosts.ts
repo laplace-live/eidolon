@@ -53,8 +53,8 @@ const tokenKey = (hostId: string) => `eidolon.host-token.${hostId}`;
 const TOKEN_RETRY_MS = 5_000;
 
 const createSocket = (url: string): TunnelSocket => new WebSocket(url);
-const log = (message: string) => {
-  if (__DEV__) console.log(message);
+const log = (message: string, error?: unknown) => {
+  if (__DEV__) console.log(error === undefined ? message : `${message}: ${String(error)}`);
 };
 
 let client: TunnelClient | null = null;
