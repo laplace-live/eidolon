@@ -88,7 +88,7 @@ The app still shares source with the rest of the repo, bundled by Metro from whe
   `apps/web/src/phone.test.ts` fails when a web change pulls a browser-only import into what the
   phone bundles.
 - **`packages/subspace/src/tunnel/`** is the Subspace client on the standard WebSocket with no
-  `node:*` import, which the phone pairs and connects with.
+  `node:*` import, which the phone pairs and connects with, and the computer too, on `ws` sockets.
 
 ## Connecting
 

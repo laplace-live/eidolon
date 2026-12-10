@@ -1,5 +1,5 @@
-// The standard WebSocket's subset that browsers, React Native and Node's global WebSocket all have,
-// and a reader that owns its messages from the first one.
+// The standard WebSocket's subset that browsers, React Native, Node's global WebSocket and `ws`
+// sockets all have, and a reader that owns its messages from the first one.
 
 export interface TunnelSocket {
   binaryType: string;

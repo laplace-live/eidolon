@@ -16,7 +16,7 @@ const BACKOFF_MAX_MS = 15_000;
 export interface TunnelClientState {
   readonly status: "stopped" | "connecting" | "connected" | "waiting";
   readonly transport: "direct" | "relay" | null;
-  /** The host took this device's grant back; only pairing again reconnects. */
+  /** The host refused this device's grant; nothing redials it but an explicit `start`. */
   readonly revoked: boolean;
   readonly error: string | null;
   readonly errorCode: SubspaceConnectError["code"] | null;
@@ -41,6 +41,9 @@ export interface TunnelRequest {
 
 const encoder = new TextEncoder();
 
+const sameRelay = (a?: RelayEndpoint, b?: RelayEndpoint) =>
+  a?.url === b?.url && a?.relayHostId === b?.relayHostId;
+
 function bodyStream(body: TunnelRequest["body"]): ReadableStream<Uint8Array> | null {
   if (body === undefined || body === null) return null;
   if (typeof body !== "string" && !(body instanceof Uint8Array)) return body;
@@ -54,9 +57,9 @@ function bodyStream(body: TunnelRequest["body"]): ReadableStream<Uint8Array> | n
 }
 
 /**
- * A paired server's tunnel, kept up: it redials with backoff, pings, and stops for good once the
- * host revokes the device. It carries requests; a caller on a computer that proxies its own HTTP
- * and bridges UDP uses `SubspaceClient`.
+ * A paired server's tunnel, kept up: it redials with backoff, pings, and stops redialing once the
+ * host revokes the device. It carries requests; on a computer, `SubspaceClient` holds one to proxy
+ * HTTP and bridge UDP calls.
  */
 export class TunnelClient {
   #server: TunnelServer;
@@ -87,16 +90,20 @@ export class TunnelClient {
     return this.#state;
   }
 
+  get tunnel(): Tunnel | null {
+    return this.#tunnel;
+  }
+
   /** Takes a tunnel that is already authenticated, the one pairing ran on. */
   adopt(tunnel: Tunnel, serverVersion: string): void {
     this.#wanted = true;
     this.#attach(tunnel, serverVersion);
   }
 
+  /** Keeps the tunnel up from now on; a grant the host revoked gets asked once more. */
   start(): void {
     this.#wanted = true;
-    if (this.#state.revoked) return;
-    if (this.#tunnel === null && this.#connecting === null) void this.connect().catch(() => {});
+    if (this.#tunnel === null && this.#connecting === null) void this.#dial().catch(() => {});
   }
 
   stop(): void {
@@ -145,9 +152,7 @@ export class TunnelClient {
     const moved =
       server.endpoint?.host !== this.#server.endpoint?.host ||
       server.endpoint?.port !== this.#server.endpoint?.port ||
-      (this.#tunnel?.transport !== "direct" &&
-        (server.relay?.url !== this.#server.relay?.url ||
-          server.relay?.relayHostId !== this.#server.relay?.relayHostId));
+      (this.#tunnel?.transport !== "direct" && !sameRelay(server.relay, this.#server.relay));
     this.#server = server;
     if (!moved || !this.#wanted || this.#state.revoked) return;
     this.#cancelConnecting();
@@ -156,11 +161,19 @@ export class TunnelClient {
   }
 
   async connect(): Promise<Tunnel> {
-    if (this.#tunnel !== null) return this.#tunnel;
+    const tunnel = this.#tunnel;
+    if (tunnel !== null) {
+      if (!tunnel.closed) return tunnel;
+      this.#lost(tunnel, "Disconnected", false);
+    }
     if (this.#connecting !== null) return this.#connecting;
     if (this.#state.revoked) {
       throw new SubspaceConnectError("pairing-failed", "Device access was revoked");
     }
+    return this.#dial();
+  }
+
+  #dial(): Promise<Tunnel> {
     this.#wanted = true;
     this.#cancelRetry();
     const abort = new AbortController();
@@ -191,7 +204,14 @@ export class TunnelClient {
   }
 
   async #open(signal: AbortSignal): Promise<Tunnel> {
-    this.#set({ status: "connecting", error: null, errorCode: null });
+    // A server move drops a live tunnel straight into a dial, past `#lost`, which clears these.
+    this.#set({
+      status: "connecting",
+      transport: null,
+      error: null,
+      errorCode: null,
+      latencyMs: null,
+    });
     const current = () => !signal.aborted && this.#wanted;
     try {
       const relayToken = await deriveRelayDeviceToken(this.#server.deviceToken);
@@ -209,7 +229,10 @@ export class TunnelClient {
       }
       this.#backoffMs = BACKOFF_START_MS;
       this.#attach(tunnel, authRes.serverVersion);
-      if (authRes.relay !== undefined) this.#options.onRelay?.(authRes.relay);
+      // The host names its Relay in every reply; `onRelay` hears only of a change.
+      if (authRes.relay !== undefined && !sameRelay(authRes.relay, this.#server.relay)) {
+        this.#options.onRelay?.(authRes.relay);
+      }
       return tunnel;
     } catch (error) {
       if (!current()) throw error;
@@ -218,7 +241,7 @@ export class TunnelClient {
           ? error
           : new SubspaceConnectError("subspace-unreachable", "Could not connect to remote server");
       if (!(error instanceof SubspaceConnectError)) {
-        this.#options.log?.(`[subspace] Connection error: ${String(error)}`);
+        this.#options.log?.("[subspace] Connection error", error);
       }
       // The host refuses a grant it no longer has; dialing again would only be refused again.
       const revoked = failure.code === "pairing-failed";
@@ -241,14 +264,7 @@ export class TunnelClient {
       const parsed = RelayEndpointSchema.safeParse(raw);
       if (parsed.success) this.#options.onRelay?.(parsed.data);
     });
-    this.#set({
-      status: "connected",
-      transport: tunnel.transport,
-      revoked: false,
-      error: null,
-      errorCode: null,
-      serverVersion,
-    });
+    // Before `onState`: a listener that moves the server from there drops this tunnel, timer too.
     this.#pingTimer = setInterval(() => {
       tunnel.mux.ping().then(
         (latencyMs) => {
@@ -258,10 +274,20 @@ export class TunnelClient {
       );
     }, PING_INTERVAL_MS);
     (this.#pingTimer as { unref?(): void }).unref?.();
+    this.#set({
+      status: "connected",
+      transport: tunnel.transport,
+      revoked: false,
+      error: null,
+      errorCode: null,
+      serverVersion,
+    });
     tunnel.run((close) => {
       this.#lost(
         tunnel,
-        close.reason || "Disconnected",
+        close.error !== undefined
+          ? "Could not connect to remote server"
+          : close.reason || "Disconnected",
         close.code === RELAY_CLOSE_CODE.UNAUTHORIZED,
       );
     });

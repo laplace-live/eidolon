@@ -59,8 +59,7 @@ describe("Direct WebSocket SubspaceHost <-> SubspaceClient", () => {
     const firstPair = await performPairingHandshake(offer, { clientName: "E2E Laptop" });
     expect(firstPair.serverVersion).toBe("0.14.0-test");
     expect(firstPair.deviceToken.length).toBeGreaterThan(20);
-    firstPair.tunnel.mux.close();
-    firstPair.tunnel.ws.close();
+    firstPair.tunnel.close();
 
     // Single-use pairing ticket cannot be redeemed a second time.
     await expect(
@@ -145,16 +144,8 @@ describe("Direct WebSocket SubspaceHost <-> SubspaceClient", () => {
     const port = await host.startDirect(0);
     const offer = await host.createPairingOffer({ mode: "direct", address: "127.0.0.1", port });
     const paired = await performPairingHandshake(offer, { clientName: "UDP Gate Client" });
-    paired.tunnel.ws.on("message", (raw) => {
-      void paired.tunnel.session
-        .open(new Uint8Array(raw as Buffer))
-        .then((plain) => paired.tunnel.mux.handleFrame(plain))
-        .catch(() => {});
-    });
-    cleanups.push(() => {
-      paired.tunnel.mux.close();
-      paired.tunnel.ws.close();
-    });
+    paired.tunnel.run(() => {});
+    cleanups.push(() => paired.tunnel.close());
 
     // Un-offered port must be rejected immediately with CALL_UDP_CLOSE.
     let unallowedClosed = false;
@@ -225,8 +216,7 @@ describe("Direct WebSocket SubspaceHost <-> SubspaceClient", () => {
     const port = await host.startDirect(0);
     const offer = await host.createPairingOffer({ mode: "direct", address: "127.0.0.1", port });
     const paired = await performPairingHandshake(offer, { clientName: "Race Client" });
-    paired.tunnel.mux.close();
-    paired.tunnel.ws.close();
+    paired.tunnel.close();
 
     // Pause verifyGrantToken until we call host.revokeGrant mid-handshake.
     const originalVerify = store.verifyGrantToken.bind(store);
@@ -306,7 +296,7 @@ describe("Direct WebSocket SubspaceHost <-> SubspaceClient", () => {
         lastVersion: paired.serverVersion,
       },
       {},
-      paired.tunnel,
+      paired,
     );
     cleanups.push(() => client.stop());
 

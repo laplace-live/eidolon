@@ -371,8 +371,7 @@ export class SubspaceManager {
     const handshake = await performPairingHandshake(offer);
     await this.#refreshRemoteActiveCalls();
     if (this.#hasActiveCallsOnHostKey(offer.hostPublicKeyB64)) {
-      handshake.tunnel.mux.close("Call active");
-      handshake.tunnel.ws.terminate();
+      handshake.tunnel.close("Call active");
       throw codedError(
         "call-active",
         "A call is in progress on this server; hang up before re-pairing it",
@@ -395,7 +394,7 @@ export class SubspaceManager {
     const persisted =
       file.servers.find((s) => s.hostPublicKeyB64 === saved.hostPublicKeyB64) ?? saved;
     this.#clients.get(persisted.id)?.stop();
-    this.#attachClient(persisted, handshake.tunnel);
+    this.#attachClient(persisted, handshake);
     await this.#refreshRemoteActiveCalls();
     if (input.activate && this.#totalActiveCalls() === 0) {
       await this.setActiveHostId(persisted.id);
@@ -782,27 +781,23 @@ export class SubspaceManager {
 
   #attachClient(
     server: SubspaceSavedServer,
-    initialTunnel?: ConstructorParameters<typeof SubspaceClient>[2],
+    paired?: ConstructorParameters<typeof SubspaceClient>[2],
   ): SubspaceClient {
     const client = new SubspaceClient(
       server,
       {
-        onConnected: (info) => {
-          this.#updateSavedServer(server.id, (s) => {
-            const nextRelay = info.relay ?? s.relay;
-            return {
-              ...s,
-              ...(nextRelay !== undefined ? { relay: nextRelay } : {}),
-              lastConnectedAt: Date.now(),
-              lastVersion: info.version,
-            };
-          });
+        onConnected: (version) => {
+          this.#updateSavedServer(server.id, (s) => ({
+            ...s,
+            lastConnectedAt: Date.now(),
+            lastVersion: version,
+          }));
         },
         onRelayUpdated: (relay) => {
           this.#updateSavedServer(server.id, (s) => ({ ...s, relay }));
         },
       },
-      initialTunnel,
+      paired,
       this.#deps.callBridgeIdleMs === undefined
         ? undefined
         : { callBridgeIdleMs: this.#deps.callBridgeIdleMs },
