@@ -156,7 +156,9 @@ function receive(raw: unknown): void {
     case "model": {
       const { meta } = message;
       const bytes = new Uint8Array(meta.size);
-      // A model starts over: what was still filling belonged to the one before.
+      // A model starts over: what was still filling belonged to the one before, and so did its
+      // motions, which the stage would otherwise hand the new model until its own list arrives.
+      stage.motions([]);
       incoming = [
         {
           bytes,
