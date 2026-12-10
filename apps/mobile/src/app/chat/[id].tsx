@@ -1,13 +1,7 @@
 import { displayOf, waitWhileTypingOf } from "@eidolon/chat";
 import { useLingui } from "@lingui/react/macro";
-import {
-  useFocusEffect,
-  useIsFocused,
-  useIsPreview,
-  useLocalSearchParams,
-  useRouter,
-} from "expo-router";
-import { type ComponentRef, useRef, useState } from "react";
+import { useIsFocused, useIsPreview, useLocalSearchParams, useRouter } from "expo-router";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { findNodeHandle, Platform, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,6 +16,7 @@ import { signalTyping } from "@/lib/chats";
 import { ChatLog, type ChatLogRef } from "~/components/chat/ChatLog";
 import { Composer } from "~/components/chat/Composer";
 import { LinkBanner } from "~/components/LinkBanner";
+import { useLocked } from "~/components/LockGate";
 import { ChatAvatar } from "~/components/PersonaAvatar";
 import { Screen } from "~/components/ui/Screen";
 import { EmptyState, LoadingState } from "~/components/ui/States";
@@ -51,14 +46,17 @@ export default function Chat() {
   const box = useRef<ComponentRef<typeof View>>(null);
   // What the owner is reading needs no notification, and clears the ones it already has.
   const focused = useIsFocused();
-  // A long press on the chat list shows this page as a preview: a look, not a visit.
+  // A long press on the chat list shows this page as a preview: a look, not a visit. Nor is a
+  // page under App Lock's cover seen.
   const preview = useIsPreview();
-  const watching = useAppActive() && focused && !preview;
-  useFocusEffect(() => {
+  const locked = useLocked();
+  const watching = useAppActive() && focused && !preview && !locked;
+  useEffect(() => {
+    if (!watching) return;
     setSeeing(id);
     void dismissFor(activeHostId(), id);
     return () => setSeeing(null);
-  });
+  }, [watching, id]);
   // UIKit's bar is drawn over the page: 44 points under the status bar.
   const headerHeight = useSafeAreaInsets().top + 44;
   const { chat, listed, events, summary, participants } = useChatSummary(id);

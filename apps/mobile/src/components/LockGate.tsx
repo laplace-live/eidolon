@@ -1,13 +1,23 @@
 import { useLingui } from "@lingui/react/macro";
 import * as LocalAuthentication from "expo-local-authentication";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { AppState, View } from "react-native";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { AppState, Platform, View } from "react-native";
+import { FullWindowOverlay } from "react-native-screens";
 import { Button } from "~/components/ui/Button";
 import { Icon } from "~/components/ui/Icon";
 import { Text } from "~/components/ui/Text";
 import { useColors } from "~/hooks/useColors";
 import { prefsStore } from "~/lib/prefs";
 import { useStore } from "~/lib/store";
+import { systemScreenOpen } from "~/lib/system-screen";
 
 const NOTHING_TO_ASK: ReadonlySet<string> = new Set([
   "not_enrolled",
@@ -21,6 +31,13 @@ export async function canLock(): Promise<boolean> {
     () => LocalAuthentication.SecurityLevel.NONE,
   );
   return level !== LocalAuthentication.SecurityLevel.NONE;
+}
+
+const Locked = createContext(false);
+
+/** Whether the lock covers the app: nothing under it is seen. */
+export function useLocked(): boolean {
+  return useContext(Locked);
 }
 
 /**
@@ -56,7 +73,7 @@ export function LockGate({ children }: { children: ReactNode }) {
       return;
     }
     const app = AppState.addEventListener("change", (state) => {
-      if (state === "background" && !asking.current) setLocked(true);
+      if (state === "background" && !asking.current && !systemScreenOpen()) setLocked(true);
     });
     return () => app.remove();
   }, [wanted]);
@@ -70,23 +87,31 @@ export function LockGate({ children }: { children: ReactNode }) {
     return () => app.remove();
   }, [locked, unlock]);
 
-  return (
-    <View style={{ flex: 1 }}>
-      {children}
-      {locked ? (
-        <View
-          testID="lock"
-          className="absolute inset-0 items-center justify-center gap-5 px-8"
-          style={{ backgroundColor: colors.surface }}
-        >
-          <Icon name="lock" size={40} color={colors.onSurfaceVariant} />
-          <Text variant="title">{t`LAPLACE Eidolon Is Locked`}</Text>
-          {/* A button keeps to its row's start: a row of its own is what the column centres. */}
-          <View className="flex-row">
-            <Button testID="unlock" label={t`Unlock`} onPress={() => void unlock()} />
-          </View>
-        </View>
-      ) : null}
+  const cover = locked ? (
+    <View
+      testID="lock"
+      className="absolute inset-0 items-center justify-center gap-5 px-8"
+      style={{ backgroundColor: colors.surface }}
+    >
+      <Icon name="lock" size={40} color={colors.onSurfaceVariant} />
+      <Text variant="title">{t`LAPLACE Eidolon Is Locked`}</Text>
+      {/* A button keeps to its row's start: a row of its own is what the column centres. */}
+      <View className="flex-row">
+        <Button testID="unlock" label={t`Unlock`} onPress={() => void unlock()} />
+      </View>
     </View>
+  ) : null;
+  return (
+    <Locked.Provider value={locked}>
+      <View style={{ flex: 1 }}>
+        {children}
+        {/* iOS presents a modal page above the app's own views: the cover takes the window. */}
+        {cover !== null && Platform.OS === "ios" ? (
+          <FullWindowOverlay>{cover}</FullWindowOverlay>
+        ) : (
+          cover
+        )}
+      </View>
+    </Locked.Provider>
   );
 }

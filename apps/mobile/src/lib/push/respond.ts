@@ -85,9 +85,12 @@ export function usePushTaps(ready: boolean): void {
   useEffect(() => {
     if (!settled || !response) return;
     if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
-    const id = response.notification.request.identifier;
+    // Android posts each chat's notices under one identifier, and the hook keeps the last response
+    // while a new one's identifier matches it: cleared, the next tap on that chat comes through.
+    const id = `${response.notification.request.identifier}@${response.notification.date}`;
     if (handled.current === id) return;
     handled.current = id;
+    Notifications.clearLastNotificationResponse();
     const target = targetIn(response.notification);
     if (target !== null) void open(target, router);
   }, [settled, response, router]);

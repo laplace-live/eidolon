@@ -3,6 +3,7 @@
 // learns it the next time it is the one in use and reachable.
 import { bytesToBase64, randomBytes } from "@eidolon/subspace/protocol";
 import * as Application from "expo-application";
+import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { AppState, Platform } from "react-native";
 import { ApiError, call } from "@/lib/api";
@@ -11,7 +12,8 @@ import { prefsStore, setPrefs } from "~/lib/prefs";
 import { readKeys, writeKeys } from "~/lib/push/keys";
 import { ensureChannel } from "~/lib/push/task";
 import { createStore, memoryStorage } from "~/lib/store";
-import { activeHostId, linkStore } from "~/lib/subspace/hosts";
+import { activeHostId, hostsStore, linkStore } from "~/lib/subspace/hosts";
+import { withSystemScreen } from "~/lib/system-screen";
 
 /**
  * Why notifications asked for aren't coming: the system's permission is off, the push service
@@ -57,6 +59,9 @@ async function apnsEnvironment(): Promise<"sandbox" | "production"> {
   const environment = await Application.getIosPushNotificationServiceEnvironmentAsync().catch(
     () => null,
   );
+  // It is read from the build's provisioning profile, which TestFlight and the App Store strip: a
+  // phone with none runs a store build, and the simulator has none either.
+  if (environment === null) return Device.isDevice ? "production" : "sandbox";
   return environment === "production" ? "production" : "sandbox";
 }
 
@@ -83,13 +88,17 @@ async function unregister(host: string): Promise<void> {
 
 async function run(): Promise<void> {
   const host = activeHostId();
-  if (host === null || linkStore.get().status !== "connected") return;
+  const connected = host !== null && linkStore.get().status === "connected";
   const prefs = prefsStore.get();
   if (!prefs.notifications) {
     problem(null);
-    await unregister(host);
+    // A computer hears it only while it is the one in use: until then, without its key here, what
+    // it still sends opens to nothing.
+    if (Object.keys(await readKeys()).length > 0) await writeKeys({});
+    if (connected) await unregister(host);
     return;
   }
+  if (!connected) return;
   if (!(await Notifications.getPermissionsAsync()).granted) return problem("permission");
   const token = await deviceToken();
   if (token === null) return problem("token");
@@ -104,7 +113,9 @@ async function run(): Promise<void> {
     locale: i18n.locale,
     previews: prefs.notificationPreviews,
   };
-  const print = JSON.stringify(body);
+  // The grant too: paired again after a revoke, the computer holds no registration for the new one.
+  const grant = hostsStore.get().hosts.find((item) => item.id === host)?.server.grantId;
+  const print = JSON.stringify([grant, body]);
   if (told.get(host) === print) return;
   try {
     const answer = await call("PUT /api/local/push", { body });
@@ -130,9 +141,11 @@ export function syncPush(): Promise<void> {
 /** Turns notifications on: asks the system for its permission, which it asks once. */
 export async function enablePush(): Promise<void> {
   await ensureChannel();
-  const permission = await Notifications.requestPermissionsAsync({
-    ios: { allowAlert: true, allowSound: true, allowBadge: false },
-  });
+  const permission = await withSystemScreen(() =>
+    Notifications.requestPermissionsAsync({
+      ios: { allowAlert: true, allowSound: true, allowBadge: false },
+    }),
+  );
   setPrefs({ notifications: true });
   if (!permission.granted) problem("permission");
 }

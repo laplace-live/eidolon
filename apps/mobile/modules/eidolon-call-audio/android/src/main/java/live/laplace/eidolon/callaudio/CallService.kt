@@ -20,6 +20,11 @@ class CallService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    // Comes after the start it ends, whose startForeground has run: a later start keeps it going.
+    if (intent?.action == STOP) {
+      stopSelf(startId)
+      return START_NOT_STICKY
+    }
     NotificationManagerCompat.from(this).createNotificationChannel(
       NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_LOW)
         .setName(intent?.getStringExtra(CHANNEL_NAME) ?: "Calls")
@@ -62,6 +67,7 @@ class CallService : Service() {
     private const val TITLE = "title"
     private const val TEXT = "text"
     private const val CHANNEL_NAME = "channel"
+    private const val STOP = "live.laplace.eidolon.callaudio.STOP"
 
     fun start(context: Context, title: String, text: String, channel: String) {
       val intent = Intent(context, CallService::class.java)
@@ -76,7 +82,15 @@ class CallService : Service() {
     }
 
     fun stop(context: Context) {
-      context.stopService(Intent(context, CallService::class.java))
+      val intent = Intent(context, CallService::class.java).setAction(STOP)
+      try {
+        // Through the service, behind its start: a stopService that lands before the start's
+        // startForeground crashes the app, as a call that fails at once would.
+        context.startService(intent)
+      } catch (error: IllegalStateException) {
+        // Behind another app with the service no longer in the foreground: no start waits on it.
+        context.stopService(intent)
+      }
     }
   }
 }

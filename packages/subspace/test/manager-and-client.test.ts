@@ -986,7 +986,7 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
     expect(store.savePushRegistration(phone)).toBe(false);
     expect(store.readPushRegistrations()).toEqual([]);
 
-    for (const id of ["grant-phone", "grant-tablet"]) {
+    for (const id of ["grant-phone", "grant-tablet", "grant-again"]) {
       store.addGrant({
         id,
         clientName: id,
@@ -1011,6 +1011,12 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
 
     expect(store.removeGrant("grant-phone")).toBe(true);
     expect(store.readPushRegistrations()).toEqual([]);
+
+    // The tablet paired again: its new grant takes the token the old one still holds.
+    expect(store.savePushRegistration(tablet)).toBe(true);
+    const again = { ...tablet, grantId: "grant-again" };
+    expect(store.savePushRegistration(again)).toBe(true);
+    expect(store.readPushRegistrations()).toEqual([again]);
   });
 
   test("SubspaceHost serializes concurrent startDirect calls without leaking listeners", async () => {
