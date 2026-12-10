@@ -85,6 +85,10 @@ export function rewriteSdpAnswer(
 ): string {
   const eol = sdp.includes("\r\n") ? "\r\n" : "\n";
   const lines = sdp.split(/\r?\n/);
+  // An answer sent while the host still gathers has no end-of-candidates, so the bridge's
+  // candidate can come last: it goes before the final line break, as libwebrtc refuses a blank line.
+  const ended = lines[lines.length - 1] === "";
+  if (ended) lines.pop();
   const out: string[] = [];
   let inMedia = false;
   let injectedInSection = false;
@@ -145,5 +149,5 @@ export function rewriteSdpAnswer(
     out.push(line);
   }
   injectIfNeeded();
-  return out.join(eol);
+  return ended ? `${out.join(eol)}${eol}` : out.join(eol);
 }

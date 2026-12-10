@@ -28,6 +28,7 @@ import { Touchable } from "~/components/ui/Touchable";
 import { useColors } from "~/hooks/useColors";
 import { readLocalFile } from "~/lib/files";
 import { haptics } from "~/lib/haptics";
+import { withSystemScreen } from "~/lib/system-screen";
 import { toast } from "~/lib/toast";
 import { Bytes } from "~/web/api";
 import { toastError } from "~/web/feedback";
@@ -162,15 +163,17 @@ export function Composer({
   const sendable = !disabled && !uploading && (words !== "" || drafts.length > 0);
 
   const pick = async () => {
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsMultipleSelection: true,
-      selectionLimit: MAX_LINE_FILES - drafts.length,
-      // The host takes JPEG, PNG and WebP: a HEIC photo goes as the JPEG the picker makes of it.
-      quality: 0.85,
-      preferredAssetRepresentationMode:
-        ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-    });
+    const picked = await withSystemScreen(() =>
+      ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsMultipleSelection: true,
+        selectionLimit: MAX_LINE_FILES - drafts.length,
+        // The host takes JPEG, PNG and WebP: a HEIC photo goes as the JPEG the picker makes of it.
+        quality: 0.85,
+        preferredAssetRepresentationMode:
+          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+      }),
+    );
     if (picked.canceled) return;
     for (const asset of picked.assets) {
       setDrafts((current) => [...current, { uri: asset.uri, kept: null }]);
@@ -191,7 +194,7 @@ export function Composer({
   };
 
   const record = async () => {
-    const permission = await requestRecordingPermissionsAsync();
+    const permission = await withSystemScreen(requestRecordingPermissionsAsync);
     if (!permission.granted) {
       toast(t`Allow the microphone in Settings to send voice messages.`);
       return;

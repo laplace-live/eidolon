@@ -561,6 +561,17 @@ describe("WebRTC SDP rewrite & UDP call bridge", () => {
     });
     expect(directSdp).toContain("100.64.0.12 45678 typ host");
     expect(directSdp).toContain("127.0.0.1 55100 typ host");
+
+    // An answer sent while the host still gathers has no end-of-candidates: the bridge's
+    // candidate still goes inside the SDP's last line break, with no blank line before it.
+    const gathering = SAMPLE_SDP.replace("a=end-of-candidates\r\n", "");
+    const late = rewriteSdpAnswer(gathering, { localPort: 55100, mode: "direct" });
+    expect(late).not.toContain("\r\n\r\n");
+    expect(
+      late.endsWith(
+        "a=candidate:subspace 1 udp 2113929215 127.0.0.1 55100 typ host generation 0\r\n",
+      ),
+    ).toBe(true);
   });
 
   test("forwards UDP datagrams bidirectionally over encrypted mux between browser loopback and host loopback", async () => {

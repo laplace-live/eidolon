@@ -15,6 +15,7 @@ import {
 } from "react-native-webrtc";
 import { send } from "@/lib/api";
 import { tunnel } from "~/lib/subspace/hosts";
+import { withSystemScreen } from "~/lib/system-screen";
 import { openUdpSocket } from "../../../modules/eidolon-udp";
 
 export interface CallRequestData {
@@ -44,6 +45,8 @@ export interface CallBridge {
 const PING_MS = 1000;
 const GATHER_MS = 1200;
 const TRICKLE_MS = 200;
+/** How long a hang-up keeps the tunnel's bridge for the DTLS alert that ends the call on the host. */
+const BRIDGE_LINGER_MS = 1000;
 /** The RTVI version the web client speaks; the bot takes any 2.x. */
 const RTVI_VERSION = "2.4.0";
 
@@ -82,7 +85,9 @@ export class CallClient {
       .then((answer) => answer.iceServers ?? []);
     ice.catch(() => {});
     this.#ice = ice;
-    this.#mic = await mediaDevices.getUserMedia({ audio: true, video: false });
+    this.#mic = await withSystemScreen(() =>
+      mediaDevices.getUserMedia({ audio: true, video: false }),
+    );
   }
 
   async connect(requestData: CallRequestData, bridge: CallBridge): Promise<void> {
@@ -160,8 +165,12 @@ export class CallClient {
     for (const track of this.#mic?.getTracks() ?? []) track.stop();
     this.#mic?.release();
     this.#mic = null;
-    this.#closeBridge?.();
+    // libwebrtc sends its DTLS close_notify after close() returns, and only that ends the call on
+    // the host at once, not ~30 s later as ICE consent runs out: the bridge passes it on and closes
+    // itself shortly after, or once the linger is up.
+    const closeBridge = this.#closeBridge;
     this.#closeBridge = null;
+    if (closeBridge !== null) setTimeout(closeBridge, BRIDGE_LINGER_MS);
   }
 
   #end(byBot: boolean): void {

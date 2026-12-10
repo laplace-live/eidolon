@@ -29,6 +29,9 @@ import { ToastHost } from "~/lib/toast";
 
 SplashScreen.preventAutoHideAsync();
 
+// A link that starts the app (eidolon://pair) opens over the gate, so Close has a page to go to.
+export const unstable_settings = { anchor: "index" };
+
 export default function RootLayout() {
   const [ready, setReady] = useState(false);
   const theme = useStore(prefsStore, (prefs) => prefs.theme);

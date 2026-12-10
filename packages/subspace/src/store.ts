@@ -270,10 +270,16 @@ export class SubspaceStore {
     }
   }
 
-  /** Replaces the grant's registration; false, storing nothing, for a grant that isn't paired. */
+  /**
+   * Replaces the grant's registration; false, storing nothing, for a grant that isn't paired. A
+   * phone paired again holds a new grant beside the old one, whose registration has its token too
+   * and goes: two would send it every notice twice.
+   */
   savePushRegistration(registration: SubspacePushRegistration): boolean {
     if (!this.readGrants().some((g) => g.id === registration.grantId)) return false;
-    const others = this.readPushRegistrations().filter((r) => r.grantId !== registration.grantId);
+    const others = this.readPushRegistrations().filter(
+      (r) => r.grantId !== registration.grantId && r.token !== registration.token,
+    );
     writeSecretJson(this.#pushPath, {
       registrations: [...others, PushRegistrationSchema.parse(registration)],
     });

@@ -8,6 +8,9 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class EidolonCallAudioModule : Module() {
+  /** Whether `begin` started the call's service: `end` after a refused microphone starts nothing. */
+  private var began = false
+
   private val audio: AudioManager?
     get() = appContext.reactContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
@@ -31,12 +34,18 @@ class EidolonCallAudioModule : Module() {
     }
 
     Function("begin") { title: String, text: String, channel: String ->
-      appContext.reactContext?.let { CallService.start(it, title, text, channel) }
+      appContext.reactContext?.let {
+        CallService.start(it, title, text, channel)
+        began = true
+      }
       Unit
     }
 
     Function("end") {
-      appContext.reactContext?.let { CallService.stop(it) }
+      if (began) {
+        began = false
+        appContext.reactContext?.let { CallService.stop(it) }
+      }
       val manager = audio ?: return@Function Unit
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         manager.clearCommunicationDevice()

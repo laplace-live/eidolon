@@ -26,3 +26,13 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+// The web app's query keys don't name the computer: another one's chats, tasks and personas go
+// as the tunnel moves to it, and what is on screen asks the new one, as the web's host switch does.
+let answering = linkStore.get().hostId;
+linkStore.subscribe(() => {
+  const host = linkStore.get().hostId;
+  if (host === null || host === answering) return;
+  if (answering !== null) void queryClient.resetQueries();
+  answering = host;
+});

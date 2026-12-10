@@ -63,11 +63,11 @@ tell and seals it for that phone; the Relay, Apple and Google carry ciphertext.
   and the tasks' snapshots by the desktop app's notification rules: a new reply of hers outside a
   call, in a group chat too, and a task that newly waits on the owner or ended. Each notice waits
   8 s (`PUSH_DELAY_MS`) and is dropped when the reply was read meanwhile
-  (`POST /api/local/chats/:id/read`, which every open chat sends) or the task's wait was answered,
-  so the phone stays quiet for what the owner is looking at. A notice is `PushNotice`
-  (`apps/bot/src/local/api.ts`): JSON with a `title` and `body` ready to show in the phone's
-  language, and the chat and seq, or the task, to open. With `previews: false` it names her or the
-  group chat and says only "New message", "A task needs you" or "A task finished".
+  (`POST /api/local/chats/:id/read`, which an open chat sends while its page is in front) or the
+  task's wait was answered, so the phone stays quiet for what the owner is looking at. A notice is
+  `PushNotice` (`apps/bot/src/local/api.ts`): JSON with a `title` and `body` ready to show in the
+  phone's language, and the chat and seq, or the task, to open. With `previews: false` it names her
+  or the group chat and says only "New message", "A task needs you" or "A task finished".
 - **Sealing (`apps/bot/src/local/push/seal.ts`):** AES-256-GCM under the phone's key, a random
   12-byte nonce, and `eidolon-push-v1` as additional data; the wire value `e` is base64 of
   `nonce || ciphertext || tag`.

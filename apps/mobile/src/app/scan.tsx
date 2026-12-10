@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, IconButton } from "~/components/ui/Button";
 import { Text } from "~/components/ui/Text";
 import { haptics } from "~/lib/haptics";
+import { withSystemScreen } from "~/lib/system-screen";
 
 export default function Scan() {
   const { t } = useLingui();
@@ -39,7 +40,7 @@ export default function Scan() {
           {permission && !permission.canAskAgain ? (
             <Button label={t`Open Settings`} onPress={() => void Linking.openSettings()} />
           ) : (
-            <Button label={t`Allow Camera`} onPress={() => void request()} />
+            <Button label={t`Allow Camera`} onPress={() => void withSystemScreen(request)} />
           )}
         </View>
       )}
