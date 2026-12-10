@@ -101,7 +101,6 @@ const page = await bundle(join(HERE, "stage/main.ts"), [
     load: (id) => (id === "\0no-vrm" ? "export {};" : null),
   },
   // character-models.ts also holds the web app's queries, which the page never runs.
-  stub("@/lib/api", "export const call = undefined, bytes = undefined;"),
   stub("@tanstack/react-query", "export const queryOptions = (options) => options;"),
 ]);
 

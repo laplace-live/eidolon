@@ -44,8 +44,7 @@ msgstr "A skill is instructions a task follows: trust a folder only if you trust
 msgid "About"
 msgstr "About"
 
-#: src/app/(tabs)/settings/host/[id].tsx
-#: src/app/(tabs)/settings/index.tsx
+#: src/hooks/useLinkText.ts
 msgid "Access revoked"
 msgstr "Access revoked"
 
@@ -231,7 +230,7 @@ msgstr "Call"
 msgid "Call ended"
 msgstr "Call ended"
 
-#. placeholder {0}: clock(item.durationMs)
+#. placeholder {0}: formatDuration(item.durationMs / 1000)
 #: src/components/chat/ChatLog.tsx
 msgid "Call ended · {0}"
 msgstr "Call ended · {0}"
@@ -313,13 +312,11 @@ msgstr "Computers"
 msgid "Connect a microphone, then try again."
 msgstr "Connect a microphone, then try again."
 
-#: src/app/(tabs)/settings/host/[id].tsx
-#: src/app/(tabs)/settings/index.tsx
+#: src/hooks/useLinkText.ts
 msgid "Connected directly"
 msgstr "Connected directly"
 
-#: src/app/(tabs)/settings/host/[id].tsx
-#: src/app/(tabs)/settings/index.tsx
+#: src/hooks/useLinkText.ts
 msgid "Connected through the Relay"
 msgstr "Connected through the Relay"
 
@@ -327,8 +324,7 @@ msgstr "Connected through the Relay"
 msgid "Connecting to your computer…"
 msgstr "Connecting to your computer…"
 
-#: src/app/(tabs)/settings/host/[id].tsx
-#: src/app/(tabs)/settings/index.tsx
+#: src/hooks/useLinkText.ts
 msgid "Connecting…"
 msgstr "Connecting…"
 
@@ -344,17 +340,15 @@ msgstr "Continue"
 msgid "Dark"
 msgstr "Dark"
 
-#: src/app/(tabs)/chats/index.tsx
-#: src/app/chat/[id].tsx
-#: src/app/chat/settings.tsx
+#: src/hooks/useAskToDeleteChat.ts
 msgid "Delete"
 msgstr "Delete"
 
-#: src/app/(tabs)/chats/index.tsx
 #: src/app/chat/[id].tsx
 #: src/app/chat/settings.tsx
 #: src/components/chat/ChatRowLink.android.tsx
 #: src/components/chat/ChatRowLink.ios.tsx
+#: src/hooks/useAskToDeleteChat.ts
 msgid "Delete Chat"
 msgstr "Delete Chat"
 
@@ -680,8 +674,7 @@ msgstr "Normal is on for this chat"
 msgid "Not in use"
 msgstr "Not in use"
 
-#: src/app/(tabs)/settings/host/[id].tsx
-#: src/app/(tabs)/settings/index.tsx
+#: src/hooks/useLinkText.ts
 msgid "Not reachable"
 msgstr "Not reachable"
 

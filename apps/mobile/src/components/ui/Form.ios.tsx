@@ -42,7 +42,7 @@ import { useColorScheme, useColors } from "~/hooks/useColors";
 import { haptics } from "~/lib/haptics";
 import type { FormProps, FormRow } from "./Form.types";
 
-export type { FormProps, FormRow, FormSection } from "./Form.types";
+export type { FormRow, FormSection } from "./Form.types";
 
 /** SwiftUI's button role, which a lint rule for ARIA roles would take for one of those. */
 const DESTRUCTIVE = "destructive" as const;
@@ -65,7 +65,8 @@ function Tile({ icon, tint }: { icon: IconName; tint: string }) {
   );
 }
 
-function Title({ row, fallback }: { row: FormRow; fallback: string }) {
+function Title({ row }: { row: FormRow }) {
+  const colors = useColors();
   const title =
     "note" in row && row.note ? (
       <VStack alignment="leading" spacing={2}>
@@ -86,7 +87,7 @@ function Title({ row, fallback }: { row: FormRow; fallback: string }) {
     );
   }
   return row.icon ? (
-    <Label icon={<Tile icon={row.icon} tint={row.tint ?? fallback} />}>{title}</Label>
+    <Label icon={<Tile icon={row.icon} tint={row.tint ?? colors.primary} />}>{title}</Label>
   ) : (
     title
   );
@@ -124,13 +125,13 @@ function TextRow({ row }: { row: Extract<FormRow, { kind: "text" }> }) {
   );
 }
 
-function Row({ row, fallback }: { row: FormRow; fallback: string }): ReactElement {
+function Row({ row }: { row: FormRow }): ReactElement {
   const colors = useColors();
   switch (row.kind) {
     case "switch":
       return (
         <HStack>
-          <Title row={row} fallback={fallback} />
+          <Title row={row} />
           <Spacer />
           <Toggle
             testID={row.testID}
@@ -146,7 +147,7 @@ function Row({ row, fallback }: { row: FormRow; fallback: string }): ReactElemen
       );
     case "value":
       return (
-        <LabeledContent testID={row.testID} label={<Title row={row} fallback={fallback} />}>
+        <LabeledContent testID={row.testID} label={<Title row={row} />}>
           <SwiftText>{row.value}</SwiftText>
         </LabeledContent>
       );
@@ -160,7 +161,7 @@ function Row({ row, fallback }: { row: FormRow; fallback: string }): ReactElemen
           modifiers={[buttonStyle("plain"), contentShape(shapes.rectangle())]}
         >
           <HStack>
-            <Title row={row} fallback={fallback} />
+            <Title row={row} />
             <Spacer />
             {row.checked ? (
               <SwiftImage systemName="checkmark.circle.fill" size={22} color={colors.bubble} />
@@ -174,7 +175,7 @@ function Row({ row, fallback }: { row: FormRow; fallback: string }): ReactElemen
       return (
         <Picker
           testID={row.testID}
-          label={<Title row={row} fallback={fallback} />}
+          label={<Title row={row} />}
           selection={row.selected}
           onSelectionChange={row.onSelect}
           modifiers={[
@@ -206,7 +207,7 @@ function Row({ row, fallback }: { row: FormRow; fallback: string }): ReactElemen
           modifiers={[buttonStyle("plain"), contentShape(shapes.rectangle())]}
         >
           <HStack>
-            <Title row={row} fallback={fallback} />
+            <Title row={row} />
             <Spacer />
             {row.value ? (
               <SwiftText modifiers={[foregroundStyle("secondary")]}>{row.value}</SwiftText>
@@ -247,7 +248,7 @@ export function Form({ sections, title, sheet }: FormProps) {
           footer={section.footer ? <SwiftText>{section.footer}</SwiftText> : undefined}
         >
           {section.rows.map((row) => (
-            <Row key={row.label} row={row} fallback={colors.primary} />
+            <Row key={row.label} row={row} />
           ))}
         </Section>
       ))}

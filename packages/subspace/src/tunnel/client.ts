@@ -64,7 +64,6 @@ export class TunnelClient {
   #tunnel: Tunnel | null = null;
   #connecting: Promise<Tunnel> | null = null;
   #abort: AbortController | null = null;
-  #epoch = 0;
   #wanted = false;
   #backoffMs = BACKOFF_START_MS;
   #retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -86,10 +85,6 @@ export class TunnelClient {
 
   get state(): TunnelClientState {
     return this.#state;
-  }
-
-  get server(): TunnelServer {
-    return this.#server;
   }
 
   /** Takes a tunnel that is already authenticated, the one pairing ran on. */
@@ -126,14 +121,6 @@ export class TunnelClient {
     if (this.#tunnel === null && this.#connecting === null) void this.connect().catch(() => {});
   }
 
-  /** Drops a tunnel the app can no longer trust, one the OS may have frozen, and redials. */
-  reconnect(): void {
-    if (!this.#wanted || this.#state.revoked) return;
-    this.#cancelConnecting();
-    this.#drop("Reconnecting");
-    this.retryNow();
-  }
-
   /**
    * Pings now and redials if no answer comes: a socket the OS froze in the background still reads
    * as open, and what it is sent goes nowhere.
@@ -149,7 +136,6 @@ export class TunnelClient {
       if (this.#tunnel === tunnel) this.#set({ latencyMs });
     } catch {
       if (this.#tunnel !== tunnel) return;
-      this.#backoffMs = BACKOFF_START_MS;
       this.#lost(tunnel, "Keepalive timeout", false);
       this.retryNow();
     }
@@ -163,7 +149,10 @@ export class TunnelClient {
         (server.relay?.url !== this.#server.relay?.url ||
           server.relay?.relayHostId !== this.#server.relay?.relayHostId));
     this.#server = server;
-    if (moved && this.#wanted) this.reconnect();
+    if (!moved || !this.#wanted || this.#state.revoked) return;
+    this.#cancelConnecting();
+    this.#drop("Reconnecting");
+    this.retryNow();
   }
 
   async connect(): Promise<Tunnel> {
@@ -174,10 +163,9 @@ export class TunnelClient {
     }
     this.#wanted = true;
     this.#cancelRetry();
-    const epoch = ++this.#epoch;
     const abort = new AbortController();
     this.#abort = abort;
-    const task = this.#open(epoch, abort.signal).finally(() => {
+    const task = this.#open(abort.signal).finally(() => {
       if (this.#connecting === task) this.#connecting = null;
       if (this.#abort === abort) this.#abort = null;
     });
@@ -202,9 +190,9 @@ export class TunnelClient {
     return tunnel.mux.openCallChannel(hostPort, hostAddress);
   }
 
-  async #open(epoch: number, signal: AbortSignal): Promise<Tunnel> {
+  async #open(signal: AbortSignal): Promise<Tunnel> {
     this.#set({ status: "connecting", error: null, errorCode: null });
-    const current = () => !signal.aborted && this.#wanted && epoch === this.#epoch;
+    const current = () => !signal.aborted && this.#wanted;
     try {
       const relayToken = await deriveRelayDeviceToken(this.#server.deviceToken);
       const { tunnel, authRes } = await dialServer(this.#server, relayToken, {
@@ -315,7 +303,6 @@ export class TunnelClient {
   }
 
   #cancelConnecting(): void {
-    this.#epoch += 1;
     this.#abort?.abort();
     this.#abort = null;
     this.#connecting = null;

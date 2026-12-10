@@ -122,6 +122,9 @@ export const PUSH_FAILURES = [
 /** APNs caps a notification's whole body at 4 KiB, FCM a data message at the same. */
 export const PUSH_SEALED_MAX_CHARS = 3072;
 
+/** An APNs device token: hex, as it is a path segment of the Relay's request to Apple. */
+export const APNS_DEVICE_TOKEN = /^[0-9a-f]{2,200}$/i;
+
 export const PushSendSchema = z.object({
   type: z.literal("push_send"),
   id: z.string().min(1).max(64),

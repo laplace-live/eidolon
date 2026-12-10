@@ -11,28 +11,30 @@ function folder(kind: string): Directory {
   return directory;
 }
 
-/**
- * The local URI of `name` among the active host's `kind` files, loading it when the cache has none.
- * Two callers of one file share one load.
- */
+/** Two callers of one file share one load. */
+function once(kind: string, name: string, run: () => Promise<string>): Promise<string> {
+  const key = `${activeHostId()}/${kind}/${name}`;
+  const pending = loading.get(key);
+  if (pending) return pending;
+  const task = run().finally(() => loading.delete(key));
+  loading.set(key, task);
+  return task;
+}
+
+/** The local URI of `name` among the active host's `kind` files, loading it when the cache has none. */
 export function cachedFile(
   kind: string,
   name: string,
   load: () => Promise<ArrayBuffer>,
 ): Promise<string> {
-  const key = `${activeHostId()}/${kind}/${name}`;
-  const pending = loading.get(key);
-  if (pending) return pending;
-  const task = (async () => {
+  return once(kind, name, async () => {
     const file = new File(folder(kind), name);
     if (file.exists) return file.uri;
     const bytes = new Uint8Array(await load());
     file.create();
     file.write(bytes);
     return file.uri;
-  })().finally(() => loading.delete(key));
-  loading.set(key, task);
-  return task;
+  });
 }
 
 /**
@@ -75,10 +77,7 @@ export function cachedStream(
   size: number,
   open: () => Promise<ReadableStream<Uint8Array>>,
 ): Promise<string> {
-  const key = `${activeHostId()}/${kind}/${name}`;
-  const pending = loading.get(key);
-  if (pending) return pending;
-  const task = (async () => {
+  return once(kind, name, async () => {
     const file = new File(folder(kind), name);
     if (file.exists && file.size === size) return file.uri;
     const part = new File(folder(kind), `${name}.part`);
@@ -107,9 +106,7 @@ export function cachedStream(
     if (file.exists) file.delete();
     part.move(file);
     return file.uri;
-  })().finally(() => loading.delete(key));
-  loading.set(key, task);
-  return task;
+  });
 }
 
 /** The bytes of a file on this phone, such as a picked photo. */

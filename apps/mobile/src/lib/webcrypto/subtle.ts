@@ -45,7 +45,11 @@ function bytesOf(data: Bytes): Uint8Array {
     : new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength);
 }
 
+/** A fresh result as an ArrayBuffer, copied only when it shares a larger one: AES runs every frame. */
 function bufferOf(bytes: Uint8Array): ArrayBuffer {
+  if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+    return bytes.buffer as ArrayBuffer;
+  }
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
@@ -94,7 +98,7 @@ export function createSubtle(aes: AesGcm) {
 
     async exportKey(format: string, key: unknown): Promise<ArrayBuffer> {
       if (format !== "raw") throw unsupported(`${format} export`);
-      return bufferOf(keyOf(key, "x25519-public").bytes);
+      return bufferOf(keyOf(key, "x25519-public").bytes.slice());
     },
 
     async importKey(

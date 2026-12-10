@@ -1,4 +1,4 @@
-import { type NativeModule, requireOptionalNativeModule } from "expo";
+import { type NativeModule, requireNativeModule } from "expo";
 
 declare class EidolonCallAudioModule extends NativeModule {
   /** Android's alone. */
@@ -7,13 +7,12 @@ declare class EidolonCallAudioModule extends NativeModule {
   end(): void;
 }
 
-/** Null in native builds made before the module existed. */
-const native = requireOptionalNativeModule<EidolonCallAudioModule>("EidolonCallAudio");
+const native = requireNativeModule<EidolonCallAudioModule>("EidolonCallAudio");
 
 /** Plays the call through the speaker, or through the earpiece. */
 export function setSpeaker(on: boolean): void {
   try {
-    native?.setSpeaker(on);
+    native.setSpeaker(on);
   } catch {
     // No audio session yet: the call sets it again once it connects.
   }
@@ -26,7 +25,7 @@ export function setSpeaker(on: boolean): void {
  */
 export function beginCall(title: string, text: string, channel: string): void {
   try {
-    native?.begin?.(title, text, channel);
+    native.begin?.(title, text, channel);
   } catch {
     // The call still works while the app stays in front.
   }
@@ -34,5 +33,5 @@ export function beginCall(title: string, text: string, channel: string): void {
 
 /** Ends what `beginCall` started, and gives the phone's audio back as it was before the call. */
 export function endCallAudio(): void {
-  native?.end();
+  native.end();
 }

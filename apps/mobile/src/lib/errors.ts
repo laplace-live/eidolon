@@ -8,7 +8,7 @@ export function connectErrorText(error: unknown): MessageDescriptor {
   return msg`Something went wrong. Try again.`;
 }
 
-export function codeText(code: SubspaceConnectError["code"]): MessageDescriptor {
+function codeText(code: SubspaceConnectError["code"]): MessageDescriptor {
   switch (code) {
     case "invalid-pairing-code":
       return msg`That isn't a pairing link from Eidolon.`;

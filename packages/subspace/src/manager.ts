@@ -7,12 +7,7 @@ import {
   signOutRelaySession,
   startDeviceAuthorization,
 } from "./auth-client.ts";
-import {
-  performPairingHandshake,
-  SubspaceClient,
-  SubspaceConnectError,
-  type SubspaceConnectionState,
-} from "./client.ts";
+import { performPairingHandshake, SubspaceClient, type SubspaceConnectionState } from "./client.ts";
 import {
   grantSupportsRelay,
   hostTransportNeeds,
@@ -44,6 +39,7 @@ import {
   type SubspaceShareMode,
   SubspaceStore,
 } from "./store.ts";
+import { SubspaceConnectError } from "./tunnel/errors.ts";
 
 export interface SubspaceManagerDeps {
   readonly dataHome: string;

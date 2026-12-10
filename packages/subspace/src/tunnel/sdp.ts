@@ -21,6 +21,8 @@ export function normalizeCandidateIp(raw: string): string {
   return pct >= 0 ? `${bare.slice(0, pct).toLowerCase()}${bare.slice(pct)}` : bare.toLowerCase();
 }
 
+export const DTLS_ALERT_CLOSE_DELAY_MS = 200;
+
 /** A DTLS alert ends the call: the bridge closes shortly after one passes. */
 export function isDtlsAlert(packet: Uint8Array): boolean {
   if (packet.length < 15 || packet[0] !== 21) return false;

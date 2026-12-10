@@ -4,7 +4,7 @@ import { ICONS } from "~/const/icons";
 import { useColors } from "~/hooks/useColors";
 import type { HeaderProps } from "./Header.types";
 
-export type { HeaderAction, HeaderItem, HeaderProps } from "./Header.types";
+export type { HeaderProps } from "./Header.types";
 
 /**
  * UIKit's navigation bar, through the native stack: the screen's content scrolls beneath it, so

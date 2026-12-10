@@ -2,6 +2,7 @@ import { createSocket, type Socket } from "node:dgram";
 import { isIP } from "node:net";
 import type { MuxCallChannelHandle, MuxEndpoint } from "./protocol/index.ts";
 import {
+  DTLS_ALERT_CLOSE_DELAY_MS,
   extractHostUdpCandidate,
   type HostUdpCandidate,
   isDtlsAlert,
@@ -9,16 +10,7 @@ import {
   rewriteSdpAnswer,
 } from "./tunnel/sdp.ts";
 
-export {
-  extractHostUdpCandidate,
-  extractHostUdpCandidates,
-  extractHostUdpPort,
-  type HostUdpCandidate,
-  rewriteSdpAnswer,
-} from "./tunnel/sdp.ts";
-
 const UDP_BRIDGE_IDLE_MS = 20_000;
-const DTLS_ALERT_CLOSE_DELAY_MS = 200;
 function stripIpZone(ip: string): string {
   const pct = ip.indexOf("%");
   return pct >= 0 ? ip.slice(0, pct) : ip;

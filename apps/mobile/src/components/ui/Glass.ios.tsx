@@ -3,8 +3,6 @@ import { View } from "react-native";
 import { useColorScheme, useColors } from "~/hooks/useColors";
 import type { GlassProps } from "./Glass.types";
 
-export type { GlassProps };
-
 /**
  * Liquid Glass, the material iOS 26 floats its controls on: what sits over content rather than in
  * it, such as the message box and a call's buttons. Before iOS 26 it is a tonal surface, opaque

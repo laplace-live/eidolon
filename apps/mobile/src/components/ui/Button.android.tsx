@@ -3,7 +3,6 @@ import {
   Button as ComposeButton,
   IconButton as ComposeIconButton,
   Text as ComposeText,
-  FilledIconButton,
   FilledTonalButton,
   FilledTonalIconButton,
   Host,
@@ -29,8 +28,6 @@ import type {
 } from "./Button.types";
 import { Glyph } from "./Glyph";
 
-export type { ButtonProps, IconButtonProps };
-
 function tokens(
   variant: ButtonVariant,
   c: Palette,
@@ -44,8 +41,6 @@ function tokens(
       return { fill: "transparent", border: c.outlineVariant, ink: c.onSurfaceVariant };
     case "text":
       return { fill: "transparent", ink: c.primary };
-    case "danger":
-      return { fill: c.errorContainer, ink: c.onErrorContainer };
   }
 }
 
@@ -145,16 +140,9 @@ function iconTokens(
   c: Palette,
   color?: string,
 ): { fill: string; ink: string } {
-  switch (variant) {
-    case "filled":
-      return { fill: c.primary, ink: c.onPrimary };
-    case "tonal":
-      return { fill: c.surfaceContainerHighest, ink: c.onSurface };
-    case "danger":
-      return { fill: c.error, ink: c.onError };
-    default:
-      return { fill: "transparent", ink: color ?? c.onSurfaceVariant };
-  }
+  return variant === "tonal"
+    ? { fill: c.surfaceContainerHighest, ink: c.onSurface }
+    : { fill: "transparent", ink: color ?? c.onSurfaceVariant };
 }
 
 /** Compose's Material 3 circular icon button. */
@@ -174,12 +162,7 @@ export function IconButton({
   const { fill, ink } = iconTokens(variant, colors, color);
   const content = disabled ? alpha(colors.onSurface, 0.38) : ink;
   const disabledFill = fill === "transparent" ? "transparent" : alpha(colors.onSurface, 0.12);
-  const Component =
-    variant === "filled" || variant === "danger"
-      ? FilledIconButton
-      : variant === "tonal"
-        ? FilledTonalIconButton
-        : ComposeIconButton;
+  const Component = variant === "tonal" ? FilledTonalIconButton : ComposeIconButton;
   return (
     <Host matchContents colorScheme={scheme}>
       <Component

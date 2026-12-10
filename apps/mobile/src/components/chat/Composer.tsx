@@ -1,6 +1,7 @@
-import { type Attachment, MAX_VOICE_MS } from "@eidolon/chat";
+import { type Attachment, MAX_LINE_FILES, MAX_VOICE_MS } from "@eidolon/chat";
 import { useLingui } from "@lingui/react/macro";
 import {
+  type AudioRecorder,
   RecordingPresets,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
@@ -14,8 +15,10 @@ import { Platform, TextInput, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { VoiceClip } from "@/features/chats/stream";
+import { TypingSignal } from "@/features/chats/typing";
 import { MIN_RECORDING_MS } from "@/features/chats/voice";
 import { uploadChatFile } from "@/lib/chats";
+import { formatDuration } from "@/lib/format";
 import { IconButton } from "~/components/ui/Button";
 import { Glass } from "~/components/ui/Glass";
 import { Icon, type IconName } from "~/components/ui/Icon";
@@ -25,7 +28,6 @@ import { Touchable } from "~/components/ui/Touchable";
 import { useColors } from "~/hooks/useColors";
 import { readLocalFile } from "~/lib/files";
 import { haptics } from "~/lib/haptics";
-import { clock } from "~/lib/time";
 import { toast } from "~/lib/toast";
 import { Bytes } from "~/web/api";
 import { toastError } from "~/web/feedback";
@@ -90,6 +92,49 @@ function Round({
   );
 }
 
+/** The take under way and how long it runs; it ends itself at the longest the host hears. */
+function Recording({
+  recorder,
+  onFinish,
+}: {
+  recorder: AudioRecorder;
+  onFinish(keep: boolean): Promise<void>;
+}) {
+  const { t } = useLingui();
+  const colors = useColors();
+  const take = useAudioRecorderState(recorder, 200);
+  const overLong = take.durationMillis >= MAX_VOICE_MS;
+  useEffect(() => {
+    if (overLong) void onFinish(true);
+  }, [overLong, onFinish]);
+  return (
+    <Glass
+      className="flex-row items-center gap-2 pr-1.5 pl-1"
+      style={{ minHeight: BOX, borderRadius: BOX / 2 }}
+    >
+      <IconButton
+        testID="voice-cancel"
+        icon="trash"
+        label={t`Delete Recording`}
+        color={colors.error}
+        onPress={() => void onFinish(false)}
+      />
+      <View className="size-2.5 rounded-full bg-error" />
+      <Text testID="voice-time" className="flex-1" style={{ fontVariant: ["tabular-nums"] }}>
+        {formatDuration(take.durationMillis / 1000)}
+      </Text>
+      <Round
+        testID="voice-send"
+        icon="send"
+        label={t`Send Voice Message`}
+        fill={colors.bubble}
+        ink={colors.onBubble}
+        onPress={() => void onFinish(true)}
+      />
+    </Glass>
+  );
+}
+
 /** The message box: photos to send with a line, the line, and Send or Stop. */
 export function Composer({
   chat,
@@ -109,8 +154,9 @@ export function Composer({
   const [text, setText] = useState("");
   const [drafts, setDrafts] = useState<readonly Draft[]>([]);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-  const take = useAudioRecorderState(recorder, 200);
   const [recording, setRecording] = useState(false);
+  const [typing] = useState(() => new TypingSignal());
+  useEffect(() => () => typing.cancel(), [typing]);
   const uploading = drafts.some((draft) => draft.kept === null);
   const words = text.trim();
   const sendable = !disabled && !uploading && (words !== "" || drafts.length > 0);
@@ -119,7 +165,7 @@ export function Composer({
     const picked = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsMultipleSelection: true,
-      selectionLimit: 8 - drafts.length,
+      selectionLimit: MAX_LINE_FILES - drafts.length,
       // The host takes JPEG, PNG and WebP: a HEIC photo goes as the JPEG the picker makes of it.
       quality: 0.85,
       preferredAssetRepresentationMode:
@@ -128,10 +174,11 @@ export function Composer({
     if (picked.canceled) return;
     for (const asset of picked.assets) {
       setDrafts((current) => [...current, { uri: asset.uri, kept: null }]);
+      const type = asset.mimeType ?? "image/jpeg";
       try {
         const kept = await uploadChatFile(
           chat,
-          new Bytes(await readLocalFile(asset.uri), asset.mimeType ?? "image/jpeg").asBlob(),
+          new Bytes(await readLocalFile(asset.uri), type).asBlob(),
         );
         setDrafts((current) =>
           current.map((draft) => (draft.uri === asset.uri ? { ...draft, kept } : draft)),
@@ -160,31 +207,27 @@ export function Composer({
   const finish = async (keep: boolean) => {
     if (!recording) return;
     setRecording(false);
-    const durationMs = take.durationMillis;
+    const durationMs = recorder.getStatus().durationMillis;
     await recorder.stop();
     await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
     const uri = recorder.uri;
-    if (!keep || uri === null || durationMs < MIN_RECORDING_MS) return;
+    if (!keep || uri === null || durationMs < MIN_RECORDING_MS || onSendVoice === undefined) {
+      return;
+    }
+    let audio: Blob;
     try {
-      onSendVoice?.({
-        audio: new Bytes(await readLocalFile(uri), "audio/mp4").asBlob(),
-        durationMs,
-      });
+      audio = new Bytes(await readLocalFile(uri), "audio/mp4").asBlob();
     } catch (error) {
       toastError(error);
+      return;
     }
+    onSendVoice({ audio, durationMs });
   };
-
-  // A take stops by itself at the longest the host hears.
-  const overLong = recording && take.durationMillis >= MAX_VOICE_MS;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: finish reads the take as it stands
-  useEffect(() => {
-    if (overLong) void finish(true);
-  }, [overLong]);
 
   const send = () => {
     if (!sendable) return;
     haptics.tap();
+    typing.cancel();
     onSend(
       words,
       drafts.flatMap((draft) => (draft.kept ? [draft.kept] : [])),
@@ -198,7 +241,7 @@ export function Composer({
   const action =
     busy && !sendable
       ? ("stop" as const)
-      : !sendable && !disabled && onSendVoice !== undefined && words === "" && drafts.length === 0
+      : !disabled && onSendVoice !== undefined && words === "" && drafts.length === 0
         ? ("mic" as const)
         : ("send" as const);
   return (
@@ -232,30 +275,7 @@ export function Composer({
         </View>
       ) : null}
       {recording ? (
-        <Glass
-          className="flex-row items-center gap-2 pr-1.5 pl-1"
-          style={{ minHeight: BOX, borderRadius: BOX / 2 }}
-        >
-          <IconButton
-            testID="voice-cancel"
-            icon="trash"
-            label={t`Delete Recording`}
-            color={colors.error}
-            onPress={() => void finish(false)}
-          />
-          <View className="size-2.5 rounded-full bg-error" />
-          <Text testID="voice-time" className="flex-1" style={{ fontVariant: ["tabular-nums"] }}>
-            {clock(take.durationMillis)}
-          </Text>
-          <Round
-            testID="voice-send"
-            icon="send"
-            label={t`Send Voice Message`}
-            fill={colors.bubble}
-            ink={colors.onBubble}
-            onPress={() => void finish(true)}
-          />
-        </Glass>
+        <Recording recorder={recorder} onFinish={finish} />
       ) : (
         <View className="flex-row items-end gap-2">
           <Glass
@@ -270,7 +290,7 @@ export function Composer({
               size={BOX}
               iconSize={22}
               color={colors.onSurface}
-              disabled={disabled || drafts.length >= 8}
+              disabled={disabled || drafts.length >= MAX_LINE_FILES}
               onPress={() => void pick()}
             />
           </Glass>
@@ -283,7 +303,7 @@ export function Composer({
               value={text}
               onChangeText={(next) => {
                 setText(next);
-                if (next !== "") onTyping?.();
+                typing.typed(next, onTyping);
               }}
               editable={!disabled}
               placeholder={placeholder}

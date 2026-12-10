@@ -6,6 +6,7 @@ import {
   Text as ComposeText,
   RadioButton,
   RNHostView,
+  type TextFieldProps,
 } from "@expo/ui/jetpack-compose";
 import {
   clickable,
@@ -17,7 +18,7 @@ import {
 } from "@expo/ui/jetpack-compose/modifiers";
 import type { ReactElement } from "react";
 import { View } from "react-native";
-import { alpha } from "~/const/colors";
+import { alpha, type Palette } from "~/const/colors";
 import { useColorScheme, useColors } from "~/hooks/useColors";
 import { haptics } from "~/lib/haptics";
 import { Icon, type IconName } from "./Icon";
@@ -27,7 +28,7 @@ const CHECK = require("../../../assets/icons/check.xml");
 const CLOSE = require("../../../assets/icons/close.xml");
 
 /** Compose's Material 3 switch with its thumb icons, for inside a Host; it shows and takes no tap. */
-export function SwitchControl({ value, disabled }: { value: boolean; disabled?: boolean }) {
+function SwitchControl({ value, disabled }: { value: boolean; disabled?: boolean }) {
   const c = useColors();
   return (
     <ComposeSwitch
@@ -75,8 +76,6 @@ export interface ListRowProps {
   tint?: string;
   /** Text at the row's end, such as a setting's value. */
   value?: string;
-  /** A React Native element at the row's end. */
-  trailing?: ReactElement;
   action?: RowAction;
   /** Deletes something of the owner's: the headline and icon turn error red. */
   destructive?: boolean;
@@ -90,10 +89,39 @@ export interface ListRowProps {
 const OUTER = 20;
 const INNER = 4;
 
+/** A card's corners by where it sits in its group. */
+export function cardCorners(place: { first: boolean; last: boolean }) {
+  const top = place.first ? OUTER : INNER;
+  const bottom = place.last ? OUTER : INNER;
+  return { topStart: top, topEnd: top, bottomStart: bottom, bottomEnd: bottom };
+}
+
 /** The fill of a row's card on a grouped page: lighter than the page in light, a step up in dark. */
 export function useRowFill(): string {
   const colors = useColors();
   return useColorScheme() === "light" ? colors.surface : colors.surfaceContainerHigh;
+}
+
+/** The kit's text field on `container`: the theme's ink, cursor and selection, no indicator line. */
+export function fieldLook(
+  c: Palette,
+  container: string,
+): Pick<TextFieldProps, "textStyle" | "textSelectionColors" | "colors"> {
+  return {
+    textStyle: { fontSize: 16, lineHeight: 24, letterSpacing: 0.5 },
+    textSelectionColors: { handleColor: c.primary, backgroundColor: alpha(c.primary, 0.4) },
+    colors: {
+      focusedTextColor: c.onSurface,
+      unfocusedTextColor: c.onSurface,
+      focusedContainerColor: container,
+      unfocusedContainerColor: container,
+      focusedIndicatorColor: "transparent",
+      unfocusedIndicatorColor: "transparent",
+      cursorColor: c.primary,
+      focusedPlaceholderColor: c.onSurfaceVariant,
+      unfocusedPlaceholderColor: c.onSurfaceVariant,
+    },
+  };
 }
 
 /**
@@ -107,7 +135,6 @@ export function ListRow({
   leading,
   tint,
   value,
-  trailing,
   action,
   destructive,
   disabled,
@@ -199,8 +226,6 @@ export function ListRow({
           checkmarkColor: c.onPrimary,
         }}
       />
-    ) : trailing ? (
-      <RNHostView matchContents>{trailing}</RNHostView>
     ) : value ? (
       <ComposeText maxLines={1} overflow="ellipsis" style={{ typography: "bodyMedium" }}>
         {value}
@@ -218,18 +243,7 @@ export function ListRow({
         trailingContentColor: dim(c.onSurfaceVariant),
       }}
       modifiers={[
-        ...(place
-          ? [
-              clip(
-                Shapes.RoundedCorner({
-                  topStart: place.first ? OUTER : INNER,
-                  topEnd: place.first ? OUTER : INNER,
-                  bottomStart: place.last ? OUTER : INNER,
-                  bottomEnd: place.last ? OUTER : INNER,
-                }),
-              ),
-            ]
-          : []),
+        ...(place ? [clip(Shapes.RoundedCorner(cardCorners(place)))] : []),
         ...(press ? [press] : []),
         ...(testID ? [testIdModifier(testID)] : []),
       ]}

@@ -9,6 +9,7 @@ import { base64Of } from "~/lib/base64";
 import { onStageMessage } from "~/lib/call/stage-bus";
 import { cachedStream } from "~/lib/files";
 import { activeHostId } from "~/lib/subspace/hosts";
+import type { FromApp, ToApp } from "../../stage/protocol";
 
 // The avatar stage page: the SDK's stage in one HTML file (scripts/build-stage.mts).
 const PAGE = require("../../assets/stage.html");
@@ -88,7 +89,7 @@ export function AvatarStage({
   }, []);
 
   const post = useCallback(
-    (message: unknown) => view.current?.postMessage(JSON.stringify(message)),
+    (message: FromApp) => view.current?.postMessage(JSON.stringify(message)),
     [],
   );
 
@@ -154,9 +155,9 @@ export function AvatarStage({
         request.url === ORIGIN || request.url === "about:blank"
       }
       onMessage={(event) => {
-        let message: { t?: string; message?: string };
+        let message: ToApp;
         try {
-          message = JSON.parse(event.nativeEvent.data);
+          message = JSON.parse(event.nativeEvent.data) as ToApp;
         } catch {
           return;
         }

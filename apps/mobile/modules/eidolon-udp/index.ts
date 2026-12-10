@@ -1,4 +1,4 @@
-import { type EventSubscription, type NativeModule, requireOptionalNativeModule } from "expo";
+import { type EventSubscription, type NativeModule, requireNativeModule } from "expo";
 
 declare class EidolonUdpModule extends NativeModule<{
   datagram: (event: { id: number; data: Uint8Array }) => void;
@@ -8,8 +8,7 @@ declare class EidolonUdpModule extends NativeModule<{
   close(id: number): void;
 }
 
-/** Null in Expo Go and in native builds made before the module existed. */
-const native = requireOptionalNativeModule<EidolonUdpModule>("EidolonUdp");
+const native = requireNativeModule<EidolonUdpModule>("EidolonUdp");
 
 export interface UdpSocket {
   /** The loopback port it is bound to. */
@@ -26,7 +25,6 @@ export interface UdpSocket {
 
 /** Binds a UDP socket on 127.0.0.1 at a port the OS picks. */
 export async function openUdpSocket(): Promise<UdpSocket> {
-  if (native === null) throw new Error("This build has no EidolonUdp native module");
   const { id, port } = await native.open();
   let listener: ((data: Uint8Array) => void) | null = null;
   let subscription: EventSubscription | null = native.addListener("datagram", (event) => {

@@ -1,15 +1,14 @@
 import { type NativeModule, requireOptionalNativeModule } from "expo";
 
 declare class EidolonUiModule extends NativeModule {
-  /** Missing in native builds made before it existed. */
-  attachScrollEdgeElements?(
+  attachScrollEdgeElements(
     containerTag: number,
     scrollViewTag: number,
     edge: "top" | "bottom",
   ): Promise<void>;
 }
 
-/** Null on Android, and in native builds made before the module existed. */
+/** Null on Android, which has no such module. */
 const native = requireOptionalNativeModule<EidolonUiModule>("EidolonUi");
 
 /**
@@ -22,5 +21,5 @@ export function attachScrollEdgeElements(
   scrollViewTag: number,
   edge: "top" | "bottom",
 ): void {
-  native?.attachScrollEdgeElements?.(containerTag, scrollViewTag, edge).catch(() => {});
+  native?.attachScrollEdgeElements(containerTag, scrollViewTag, edge).catch(() => {});
 }

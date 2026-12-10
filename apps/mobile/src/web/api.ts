@@ -16,8 +16,6 @@ import type {
 
 export type * from "../../../web/src/lib/api";
 
-export const CLIENT_ERROR_CODES = ["unreachable", "bad-response"] as const;
-
 export class ApiError extends Error {
   override readonly name = "ApiError";
   /** 0 when no response arrived. */
@@ -39,20 +37,8 @@ export class ApiError extends Error {
   }
 }
 
-/** The web app's guard against a write reaching another host; one phone talks to one host. */
-export class StaleHostMutationError extends Error {
-  override readonly name = "StaleHostMutationError";
-}
-
 export function asApiError(error: unknown): ApiError {
   return error instanceof ApiError ? error : new ApiError(0, "unreachable", String(error));
-}
-
-export function errorDetail(error: unknown): string | undefined {
-  if (!(error instanceof Error)) return undefined;
-  return error instanceof ApiError && error.id !== null
-    ? `${error.message} (error ${error.id})`
-    : error.message;
 }
 
 /** Bytes to upload, standing where the web app passes a Blob: React Native's can't be read back. */
@@ -83,7 +69,9 @@ interface Loose {
 }
 
 type Spec<R extends Route> = LocalApi[R];
-function urlOf(route: string, { params = {}, query = {} }: Loose = {}): string {
+
+/** A route's path with its `:name` segments filled: what `fetchFile` and the like ask the host for. */
+export function url(route: string, { params = {}, query = {} }: Loose = {}): string {
   const path = route
     .slice(route.indexOf(" ") + 1)
     .replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name] ?? ""));
@@ -94,29 +82,14 @@ function urlOf(route: string, { params = {}, query = {} }: Loose = {}): string {
   return search ? `${path}?${search}` : path;
 }
 
-/** A route's path with its `:name` segments filled: what `fetchFile` and the like ask the host for. */
-export function url(route: string, input?: Loose): string {
-  return urlOf(route, input);
-}
-
-const decoder = () => new TextDecoder();
-
 /** What a caller of `send` reads of fetch's Response. */
 class TunnelResponse {
   readonly status: number;
-  readonly statusText: string;
   readonly body: ReadableStream<Uint8Array> | null;
-  readonly headers: { get(name: string): string | null };
-  bodyUsed = false;
 
   constructor(res: MuxHttpResponse) {
     this.status = res.status;
-    this.statusText = res.statusText;
     this.body = res.body;
-    this.headers = {
-      get: (name) =>
-        res.headers.find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1] ?? null,
-    };
   }
 
   get ok(): boolean {
@@ -124,7 +97,6 @@ class TunnelResponse {
   }
 
   async bytes(): Promise<Uint8Array> {
-    this.bodyUsed = true;
     return await readBytes(this.body);
   }
 
@@ -134,7 +106,7 @@ class TunnelResponse {
   }
 
   async text(): Promise<string> {
-    return decoder().decode(await this.bytes());
+    return new TextDecoder().decode(await this.bytes());
   }
 
   async json(): Promise<unknown> {
@@ -174,7 +146,7 @@ export async function send(route: string, input: Loose = {}): Promise<Response> 
   try {
     res = await tunnel().request({
       method,
-      path: urlOf(route, input),
+      path: url(route, input),
       headers,
       body: payload,
       signal,

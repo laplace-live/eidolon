@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Form, type FormRow } from "~/components/ui/Form";
 import { Screen } from "~/components/ui/Screen";
+import { useLinkText } from "~/hooks/useLinkText";
 import { confirm } from "~/lib/confirm";
 import { forgetPush } from "~/lib/push/register";
 import { useStore } from "~/lib/store";
@@ -13,25 +14,14 @@ export default function HostDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const host = useStore(hostsStore, (state) => state.hosts.find((item) => item.id === id));
   const active = useStore(hostsStore, (state) => state.activeId === id);
-  const link = useStore(linkStore, (state) => state);
+  const linkText = useLinkText();
+  const latencyMs = useStore(linkStore, (state) => state.latencyMs);
   if (!host)
     return (
       <Screen title="" grouped back>
         {null}
       </Screen>
     );
-
-  const status = !active
-    ? t`Not in use`
-    : link.revoked
-      ? t`Access revoked`
-      : link.status === "connected"
-        ? link.transport === "relay"
-          ? t`Connected through the Relay`
-          : t`Connected directly`
-        : link.status === "connecting"
-          ? t`Connecting…`
-          : t`Not reachable`;
 
   const forget = async () => {
     const yes = await confirm({
@@ -49,9 +39,14 @@ export default function HostDetail() {
   };
 
   const facts: FormRow[] = [
-    { kind: "value", testID: "host-status", label: t`Status`, value: status },
-    ...(active && link.latencyMs !== null
-      ? [{ kind: "value" as const, label: t`Latency`, value: `${link.latencyMs} ms` }]
+    {
+      kind: "value",
+      testID: "host-status",
+      label: t`Status`,
+      value: active ? linkText : t`Not in use`,
+    },
+    ...(active && latencyMs !== null
+      ? [{ kind: "value" as const, label: t`Latency`, value: `${latencyMs} ms` }]
       : []),
     ...(host.server.endpoint
       ? [

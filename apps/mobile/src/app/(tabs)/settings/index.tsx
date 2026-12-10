@@ -5,13 +5,14 @@ import { Linking, Platform } from "react-native";
 import { canLock } from "~/components/LockGate";
 import { Form, type FormRow, type FormSection } from "~/components/ui/Form";
 import { Screen } from "~/components/ui/Screen";
+import { useLinkText } from "~/hooks/useLinkText";
 import { LOCALES, type Locale } from "~/lib/i18n";
 import { prefsStore, setPrefs, type ThemePref } from "~/lib/prefs";
 import { enablePush, type PushProblem, pushStore } from "~/lib/push/register";
 import { useStore } from "~/lib/store";
-import { hostsStore, type Link, linkStore } from "~/lib/subspace/hosts";
-import { wallpaperColorsAvailable } from "~/lib/theme";
+import { hostsStore } from "~/lib/subspace/hosts";
 import { toast } from "~/lib/toast";
+import { wallpaperColorsAvailable } from "~/lib/wallpaper";
 
 const LOCALE_NAMES: Record<Locale, string> = { en: "English", "zh-Hans": "简体中文" };
 const THEMES: readonly ThemePref[] = ["system", "light", "dark"];
@@ -23,17 +24,10 @@ export default function Settings() {
   const router = useRouter();
   const hosts = useStore(hostsStore, (state) => state.hosts);
   const activeId = useStore(hostsStore, (state) => state.activeId);
-  const link = useStore(linkStore, (state) => state);
+  const linkText = useLinkText();
   const prefs = useStore(prefsStore, (state) => state);
   const pushProblem = useStore(pushStore, (state) => state.problem);
 
-  const linkText = (state: Link): string => {
-    if (state.revoked) return t`Access revoked`;
-    if (state.status === "connected") {
-      return state.transport === "relay" ? t`Connected through the Relay` : t`Connected directly`;
-    }
-    return state.status === "connecting" ? t`Connecting…` : t`Not reachable`;
-  };
   const pushText = (problem: PushProblem | null): string | undefined => {
     if (!prefs.notifications) return undefined;
     switch (problem) {
@@ -63,7 +57,7 @@ export default function Settings() {
             kind: "link",
             testID: `host-${host.name}`,
             label: host.name,
-            note: host.id === activeId ? linkText(link) : t`Not in use`,
+            note: host.id === activeId ? linkText : t`Not in use`,
             icon: "computer",
             tint: "#5e5ce6",
             onPress: () =>

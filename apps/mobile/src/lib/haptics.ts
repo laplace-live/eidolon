@@ -7,6 +7,5 @@ export const haptics = {
   toggle: () => quiet(Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)),
   tap: () => quiet(Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)),
   success: () => quiet(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)),
-  warn: () => quiet(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)),
   error: () => quiet(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)),
 };

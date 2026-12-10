@@ -214,19 +214,6 @@ export function messageNotice(
   };
 }
 
-/**
- * Her goal on one line. It can quote what someone typed to her, and a control, format or bidi
- * character would break the notice's lines or reorder its text.
- */
-function goalLine(goal: string): string {
-  const line = goal
-    .replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  const chars = [...line];
-  return chars.length > GOAL_CHARS ? `${chars.slice(0, GOAL_CHARS).join("").trimEnd()}…` : line;
-}
-
 /** A task's notice: runtime facts, her name, her goal and fixed words, never what a worker wrote. */
 export function taskNotice(
   task: Pick<TaskSnapshot, "id" | "chat" | "brief">,
@@ -236,7 +223,7 @@ export function taskNotice(
 ): PushNotice {
   const strings = STRINGS[reader.locale];
   const phrase = state === "waiting" ? strings.taskWaiting : strings.taskEnded;
-  const goal = reader.previews ? goalLine(task.brief.goal) : "";
+  const goal = reader.previews ? oneLine(task.brief.goal, GOAL_CHARS) : "";
   return {
     kind: "task",
     task: task.id,

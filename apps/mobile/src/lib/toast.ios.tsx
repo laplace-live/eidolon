@@ -1,13 +1,23 @@
 import { useEffect } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useStore } from "~/lib/store";
-import { toastStore } from "~/lib/toast-store";
-import { Text } from "./Text";
+import { Text } from "~/components/ui/Text";
+import { createStore, memoryStorage, useStore } from "~/lib/store";
 
 const SHOWN_MS = 3500;
 
-/** iOS's place for a toast: a line under the status bar that leaves by itself. */
+const toastStore = createStore<{ text: string | null; at: number }>(
+  "toast",
+  { text: null, at: 0 },
+  memoryStorage,
+);
+
+/** A line shown for a moment, such as why a request failed. */
+export function toast(text: string): void {
+  toastStore.set({ text, at: Date.now() });
+}
+
+/** iOS has no toast of its own: a line under the status bar that leaves by itself. */
 export function ToastHost() {
   const insets = useSafeAreaInsets();
   const text = useStore(toastStore, (toast) => toast.text);

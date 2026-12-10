@@ -7,6 +7,8 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { captionOf } from "@/features/call/captions";
 import type { CallEnd, CallPhase } from "@/features/call/phase";
+import { formatDuration } from "@/lib/format";
+import { useNow } from "@/lib/use-now";
 import { AvatarStage } from "~/components/AvatarStage";
 import { CallControl } from "~/components/call/CallControl";
 import { PersonaAvatar } from "~/components/PersonaAvatar";
@@ -22,20 +24,9 @@ import {
 } from "~/lib/call/call";
 import { usePersonas } from "~/lib/personas";
 import { useStore } from "~/lib/store";
-import { clock } from "~/lib/time";
 
 /** How long a call that ended keeps its screen, so why it ended can be read. */
 const ENDED_SHOWN_MS = 1600;
-
-function useNow(running: boolean): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(timer);
-  }, [running]);
-  return now;
-}
 
 /** Words over her picture keep an edge of their own: she may be as bright as they are. */
 const OVER_HER = {
@@ -77,7 +68,7 @@ export default function Call() {
   const personas = usePersonas();
   const call = useStore(callStore, (state) => state);
   const { phase, target } = call;
-  const now = useNow(phase.name === "live");
+  const now = useNow(phase.name === "live", 500);
 
   useEffect(() => {
     if (phase.name !== "ended" && phase.name !== "idle") return;
@@ -114,7 +105,9 @@ export default function Call() {
       case "connecting":
         return t`Calling…`;
       case "live":
-        return current.answeredAt === null ? t`Ringing…` : clock(now - current.answeredAt);
+        return current.answeredAt === null
+          ? t`Ringing…`
+          : formatDuration((now - current.answeredAt) / 1000);
       case "ending":
         return t`Hanging up…`;
       case "ended":

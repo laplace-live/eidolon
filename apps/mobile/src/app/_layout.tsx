@@ -8,14 +8,13 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { Uniwind } from "uniwind";
 import { LockGate } from "~/components/LockGate";
 import { ICON_FONT } from "~/components/ui/Icon";
-import { ToastHost } from "~/components/ui/ToastHost";
 import { useColorScheme, useColors } from "~/hooks/useColors";
 import { DialogHost } from "~/lib/confirm";
 import { activateLocale, i18n, systemLocale } from "~/lib/i18n";
@@ -24,8 +23,9 @@ import { watchPush } from "~/lib/push/register";
 import { usePushTaps } from "~/lib/push/respond";
 import { queryClient } from "~/lib/query";
 import { useStore } from "~/lib/store";
-import { connectActive, hostsStore, watchReachability } from "~/lib/subspace/hosts";
+import { connectActive, watchReachability } from "~/lib/subspace/hosts";
 import { useWallpaperColors } from "~/lib/theme";
+import { ToastHost } from "~/lib/toast";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -36,15 +36,12 @@ export default function RootLayout() {
   useWallpaperColors(useStore(prefsStore, (prefs) => prefs.wallpaperColors));
 
   useEffect(() => {
-    Promise.all([
-      prefsStore.hydrate(),
-      hostsStore.hydrate(),
-      // iOS draws SF Symbols; Android's Material Symbols are a font.
+    // iOS draws SF Symbols; Android's Material Symbols are a font.
+    const icons =
       Platform.OS === "android"
         ? loadAsync({ [ICON_FONT.name]: ICON_FONT.font }).catch(() => {})
-        : null,
-    ]).finally(() => {
-      activateLocale(prefsStore.get().locale ?? systemLocale());
+        : null;
+    void Promise.resolve(icons).then(() => {
       void connectActive();
       setReady(true);
       SplashScreen.hideAsync().catch(() => {});
@@ -62,8 +59,8 @@ export default function RootLayout() {
   }, [theme]);
 
   useEffect(() => {
-    if (ready) activateLocale(locale ?? systemLocale());
-  }, [locale, ready]);
+    activateLocale(locale ?? systemLocale());
+  }, [locale]);
 
   if (!ready) return null;
   return (
@@ -91,21 +88,19 @@ function NavigationTheme({ children }: { children: ReactNode }) {
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(colors.surface).catch(() => {});
   }, [colors.surface]);
-  const theme = useMemo(() => {
-    const base = scheme === "dark" ? DarkTheme : DefaultTheme;
-    return {
-      ...base,
-      colors: {
-        ...base.colors,
-        primary: colors.primary,
-        background: colors.surface,
-        card: colors.surface,
-        text: colors.onSurface,
-        border: colors.outlineVariant,
-        notification: colors.error,
-      },
-    };
-  }, [scheme, colors]);
+  const base = scheme === "dark" ? DarkTheme : DefaultTheme;
+  const theme = {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: colors.primary,
+      background: colors.surface,
+      card: colors.surface,
+      text: colors.onSurface,
+      border: colors.outlineVariant,
+      notification: colors.error,
+    },
+  };
   return (
     <ThemeProvider value={theme}>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />

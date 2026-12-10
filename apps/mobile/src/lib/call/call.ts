@@ -1,5 +1,6 @@
 // The call this phone is on, one at a time: its phase and transcript as the web app's reducers
 // keep them, fed from the call client's messages.
+import { parseServerMessage } from "@laplace.live/eidolon-sdk";
 import { msg } from "@lingui/core/macro";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import {
@@ -21,6 +22,7 @@ import { i18n } from "~/lib/i18n";
 import { createStore, memoryStorage } from "~/lib/store";
 import { hostsStore, linkStore } from "~/lib/subspace/hosts";
 import { beginCall, endCallAudio, setSpeaker } from "../../../modules/eidolon-call-audio";
+import { STAGE_EVENTS } from "../../../stage/protocol";
 import { CallClient } from "./client";
 import { tellStages } from "./stage-bus";
 
@@ -58,12 +60,8 @@ const NO_CALL: CallState = {
 
 export const callStore = createStore<CallState>("call", NO_CALL, memoryStorage);
 
-/** Her mouth, 0 shut to 1 open, and whose it is on a group call: read at its own pace, apart from the call's state. */
-export const mouthStore = createStore<{ open: number; persona: string | null }>(
-  "mouth",
-  { open: 0, persona: null },
-  memoryStorage,
-);
+/** Her mouth, 0 shut to 1 open: read at its own pace, apart from the call's state. */
+export const mouthStore = createStore<{ open: number }>("mouth", { open: 0 }, memoryStorage);
 
 let client: CallClient | null = null;
 let heardAt = 0;
@@ -85,7 +83,7 @@ function openness(db: number): number {
   return Math.min(1, Math.max(0, (db + 45) / 30));
 }
 
-function feedMouth(batch: readonly number[], persona: string | null): void {
+function feedMouth(batch: readonly number[]): void {
   setTimeout(() => {
     levels.push(...batch);
     if (mouthTimer !== null) return;
@@ -94,13 +92,13 @@ function feedMouth(batch: readonly number[], persona: string | null): void {
       if (next === undefined) {
         if (mouthTimer !== null) clearInterval(mouthTimer);
         mouthTimer = null;
-        mouthStore.set({ open: 0, persona });
+        mouthStore.set({ open: 0 });
         return;
       }
       const before = mouthStore.get().open;
       // Opens at once, shuts over a few frames, as a jaw does.
       const target = openness(next);
-      mouthStore.set({ open: target > before ? target : before * 0.6 + target * 0.4, persona });
+      mouthStore.set({ open: target > before ? target : before * 0.6 + target * 0.4 });
     }, FRAME_MS);
   }, LEAD_MS);
 }
@@ -109,11 +107,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function onMessage(type: string, data: unknown): void {
-  // Her avatar's page reads the call's events for itself; her loudness goes to it below.
-  if (!(type === "server-message" && isRecord(data) && data.type === "mouth")) {
-    tellStages({ t: "rtvi", type, data });
+function onServerMessage(data: unknown): void {
+  const message = parseServerMessage(data);
+  switch (message.type) {
+    case "mouth":
+      tellStages({ t: "mouth", levels: message.levels });
+      feedMouth(message.levels);
+      return;
+    case "speaker":
+      transcript({ type: "speaker", speaker: message.speaker });
+      return;
+    case "selfie":
+      if (message.urls.length > 0) {
+        transcript({ type: "selfie", paths: message.urls, persona: message.persona });
+      }
+      return;
   }
+}
+
+function onMessage(type: string, data: unknown): void {
+  // Her avatar's page reads some of the call's events for itself; her loudness goes to it apart.
+  const mouth = type === "server-message" && isRecord(data) && data.type === "mouth";
+  if (STAGE_EVENTS.has(type) && !mouth) tellStages({ t: "rtvi", type, data });
   const heard = () => {
     heardAt = Date.now();
   };
@@ -166,33 +181,16 @@ function onMessage(type: string, data: unknown): void {
         callStore.set((state) => ({ ...state, error: data.error as string }));
       }
       return;
-    case "server-message": {
-      if (!isRecord(data)) return;
-      if (data.type === "mouth" && Array.isArray(data.levels)) {
-        const heard = data.levels.filter((level): level is number => typeof level === "number");
-        tellStages({ t: "mouth", levels: heard });
-        feedMouth(heard, typeof data.persona === "string" ? data.persona : null);
-      } else if (data.type === "speaker" && typeof data.persona === "string") {
-        transcript({
-          type: "speaker",
-          speaker: { persona: data.persona, name: typeof data.name === "string" ? data.name : "" },
-        });
-      } else if (data.type === "selfie" && Array.isArray(data.urls) && data.urls.length > 0) {
-        transcript({
-          type: "selfie",
-          paths: data.urls.filter((url): url is string => typeof url === "string"),
-          persona: typeof data.persona === "string" ? data.persona : null,
-        });
-      }
+    case "server-message":
+      onServerMessage(data);
       return;
-    }
   }
 }
 
 function over(): void {
   client = null;
   levels.length = 0;
-  mouthStore.set({ open: 0, persona: null });
+  mouthStore.set({ open: 0 });
   tellStages({ t: "reset" });
   endCallAudio();
   deactivateKeepAwake("call");
@@ -212,7 +210,7 @@ export async function startCall(target: CallTarget): Promise<void> {
   void activateKeepAwakeAsync("call");
   const call = new CallClient({
     onMessage,
-    onClosed: ({ byBot }) => {
+    onClosed: (byBot) => {
       if (client !== call) return;
       over();
       const at = Date.now();

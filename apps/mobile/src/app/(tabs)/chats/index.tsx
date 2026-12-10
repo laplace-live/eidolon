@@ -1,10 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { FlatList, Platform, RefreshControl, View } from "react-native";
 import { previewText } from "@/features/chats/items";
-import { chatsQuery, useDeleteChat } from "@/features/chats/queries";
+import { chatsQuery } from "@/features/chats/queries";
 import type { LocalChatSummary } from "@/lib/chats";
 import { ChatRowLink } from "~/components/chat/ChatRowLink";
 import { LinkBanner } from "~/components/LinkBanner";
@@ -13,20 +13,12 @@ import { Fab } from "~/components/ui/Fab";
 import { Screen } from "~/components/ui/Screen";
 import { EmptyState, LoadingState } from "~/components/ui/States";
 import { Text } from "~/components/ui/Text";
+import { useAskToDeleteChat } from "~/hooks/useAskToDeleteChat";
 import { useColors } from "~/hooks/useColors";
-import { confirm } from "~/lib/confirm";
-import { type Personas, usePersonas } from "~/lib/personas";
+import { chatTitle, type Personas, usePersonas } from "~/lib/personas";
 import { useStore } from "~/lib/store";
 import { linkStore } from "~/lib/subspace/hosts";
 import { listTime } from "~/lib/time";
-
-/** A chat's title: its own, else her name, else the group's names. */
-export function chatTitle(
-  chat: Pick<LocalChatSummary, "title" | "participants">,
-  personas: Personas,
-): string {
-  return chat.title ?? chat.participants.map((id) => personas.name(id)).join(", ");
-}
 
 const AVATAR = 52;
 /** The row's left edge to its text: where the line between rows starts. */
@@ -34,7 +26,7 @@ const TEXT_INSET = 16 + 12 + AVATAR + 12;
 
 function ChatRow({ chat, personas }: { chat: LocalChatSummary; personas: Personas }) {
   const { t, i18n } = useLingui();
-  const remove = useDeleteChat(() => {});
+  const askToDelete = useAskToDeleteChat(() => {});
   const title = chatTitle(chat, personas);
   const writing = chat.active && !chat.lastText;
   const unread = chat.unread > 0;
@@ -42,17 +34,7 @@ function ChatRow({ chat, personas }: { chat: LocalChatSummary; personas: Persona
     <ChatRowLink
       testID={`chat-${chat.id}`}
       chat={chat.id}
-      title={title}
-      onDelete={() =>
-        void confirm({
-          title: t`Delete Chat`,
-          message: title,
-          confirmLabel: t`Delete`,
-          destructive: true,
-        }).then((yes) => {
-          if (yes) remove.mutate(chat.id);
-        })
-      }
+      onDelete={() => askToDelete(chat.id, title)}
     >
       <View className="flex-row items-center py-2 pr-edge">
         {/* The mark of something unread stands before her picture, as the system's lists have it. */}
@@ -89,23 +71,23 @@ export default function Chats() {
   const router = useRouter();
   const colors = useColors();
   const connected = useStore(linkStore, (link) => link.status === "connected");
-  const chats = useQuery({ ...chatsQuery, enabled: connected });
+  const chats = useQuery(chatsQuery);
   const personas = usePersonas();
   const [sought, setSought] = useState("");
   const [pulled, setPulled] = useState(false);
   // Android's New Chat button shortens to its icon once the list has moved.
   const [atTop, setAtTop] = useState(true);
   const compose = () => router.push("/chat/new");
-  const shown = useMemo(() => {
-    const all = chats.data ?? [];
-    const words = sought.trim().toLowerCase();
-    if (words === "") return all;
-    return all.filter(
-      (chat) =>
-        chatTitle(chat, personas).toLowerCase().includes(words) ||
-        (chat.lastText ?? "").toLowerCase().includes(words),
-    );
-  }, [chats.data, sought, personas]);
+  const words = sought.trim().toLowerCase();
+  const all = chats.data ?? [];
+  const shown =
+    words === ""
+      ? all
+      : all.filter(
+          (chat) =>
+            chatTitle(chat, personas).toLowerCase().includes(words) ||
+            (chat.lastText ?? "").toLowerCase().includes(words),
+        );
   return (
     <Screen
       title={t`Chats`}

@@ -1,15 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { View } from "react-native";
 import type { AudioAttachment } from "@/features/chats/items";
 import { claimPlayback, releasePlayback } from "@/features/chats/voice";
+import { formatDuration } from "@/lib/format";
 import { Icon } from "~/components/ui/Icon";
 import { Spinner } from "~/components/ui/Spinner";
 import { Text } from "~/components/ui/Text";
 import { Touchable } from "~/components/ui/Touchable";
+import { alpha } from "~/const/colors";
 import { useColors } from "~/hooks/useColors";
-import { clock } from "~/lib/time";
 import { useChatFile } from "./Attachment";
 import { bubbleShape, type Place } from "./Bubble";
 
@@ -18,7 +19,7 @@ export interface VoiceBubbleProps {
   voice: AudioAttachment;
   mine: boolean;
   /** Where it stands in a run of one speaker's lines (ChatLog). */
-  place?: Place;
+  place: Place;
   /** Plays on its own once its file is here, as her reply to a line sent from this phone does. */
   autoPlay?: boolean;
   /** It stopped: `next` says whether the next one waiting may play. */
@@ -30,7 +31,7 @@ export function VoiceBubble({
   chat,
   voice,
   mine,
-  place = "single",
+  place,
   autoPlay,
   onAutoPlayEnded,
 }: VoiceBubbleProps) {
@@ -40,8 +41,20 @@ export function VoiceBubble({
   const player = useAudioPlayer(file.data ?? null);
   const status = useAudioPlayerStatus(player);
   const handle = useRef({ pause: () => player.pause() });
-  handle.current.pause = () => player.pause();
+  // The source's arrival makes a new player, which a pause from another message must reach.
+  useEffect(() => {
+    handle.current.pause = () => player.pause();
+  }, [player]);
   const auto = useRef({ started: false, told: false });
+  /** Tells the chat once that the message it played on its own is done. */
+  const tellEnded = useCallback(
+    (next: boolean) => {
+      if (!auto.current.started || auto.current.told) return;
+      auto.current.told = true;
+      onAutoPlayEnded?.(next);
+    },
+    [onAutoPlayEnded],
+  );
 
   const play = () => {
     if (status.didJustFinish || (status.duration > 0 && status.currentTime >= status.duration)) {
@@ -61,11 +74,8 @@ export function VoiceBubble({
   useEffect(() => {
     if (!status.didJustFinish) return;
     releasePlayback(handle.current);
-    if (auto.current.started && !auto.current.told) {
-      auto.current.told = true;
-      onAutoPlayEnded?.(true);
-    }
-  }, [status.didJustFinish, onAutoPlayEnded]);
+    tellEnded(true);
+  }, [status.didJustFinish, tellEnded]);
 
   useEffect(() => {
     const held = handle.current;
@@ -85,10 +95,7 @@ export function VoiceBubble({
         if (status.playing) {
           player.pause();
           // A pause by hand keeps the ones waiting from starting after it.
-          if (auto.current.started && !auto.current.told) {
-            auto.current.told = true;
-            onAutoPlayEnded?.(false);
-          }
+          tellEnded(false);
         } else play();
       }}
       className={`flex-row items-center gap-2.5 py-2 pr-4 pl-2 ${mine ? "self-end bg-bubble" : "self-start bg-surface-container-high"}`}
@@ -96,7 +103,9 @@ export function VoiceBubble({
     >
       <View
         className="size-8 items-center justify-center rounded-full"
-        style={{ backgroundColor: mine ? `${colors.onBubble}33` : colors.surfaceContainerHighest }}
+        style={{
+          backgroundColor: mine ? alpha(colors.onBubble, 0.2) : colors.surfaceContainerHighest,
+        }}
       >
         {file.data ? (
           <Icon name={status.playing ? "pause" : "play"} size={15} color={ink} />
@@ -106,7 +115,7 @@ export function VoiceBubble({
       </View>
       <Icon name="waveform" size={18} color={ink} />
       <Text variant="subhead" style={{ color: ink, fontVariant: ["tabular-nums"] }}>
-        {clock(shown)}
+        {formatDuration(shown / 1000)}
       </Text>
     </Touchable>
   );

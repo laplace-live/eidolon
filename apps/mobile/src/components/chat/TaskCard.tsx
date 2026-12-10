@@ -20,8 +20,13 @@ import { useColors } from "~/hooks/useColors";
 import { confirm } from "~/lib/confirm";
 import { haptics } from "~/lib/haptics";
 
+const CARD =
+  "mx-edge my-2 rounded-[20px] border border-outline-variant bg-surface dark:bg-surface-container";
 /** A card lifted a hair off the page, as the system's own cards are. */
-const CARD_SHADOW = "0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05)";
+const CARD_STYLE = {
+  borderCurve: "continuous",
+  boxShadow: "0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05)",
+} as const;
 
 function statusIcon(task: TaskSnapshot): IconName {
   switch (task.status) {
@@ -120,10 +125,7 @@ export function TaskCard({ chat, id }: { chat: string; id: string }) {
   const task = useChatTask(chat, id);
   if (task === undefined) {
     return (
-      <View
-        className="mx-edge my-2 flex-row items-center gap-3 rounded-[20px] border border-outline-variant bg-surface px-4 py-3.5 dark:bg-surface-container"
-        style={{ borderCurve: "continuous", boxShadow: CARD_SHADOW }}
-      >
+      <View className={`${CARD} flex-row items-center gap-3 px-4 py-3.5`} style={CARD_STYLE}>
         <Spinner size="small" />
         <Text variant="subhead" tone="muted">{t`Task`}</Text>
       </View>
@@ -150,22 +152,21 @@ export function Card({ task, onOpenChat }: { task: TaskSnapshot; onOpenChat?: ()
     approve.mutate({ answer: value, pending });
   };
   // Always is left out where the web app leaves it out: a script, a command that could change
-  // the app's mods, and a path it could only read or that names no folder.
+  // the app's mods, and a path it could only read or that names no folder. Trust has its own.
   const always =
     pending === undefined ||
-    pending.kind === "script" ||
     (pending.kind === "command" && pending.mods === true) ||
     (pending.kind === "path" && (pending.folder === undefined || pending.access === "read"))
       ? null
-      : pending.kind === "fetch"
-        ? t`Allow Any Site`
-        : pending.kind === "command"
-          ? t`Always in This Folder`
-          : pending.kind === "mcp"
-            ? t`Always Allow This Tool`
-            : pending.kind === "trust"
-              ? null
-              : t`Always Allow This Folder`;
+      : {
+          start: t`Always Allow This Folder`,
+          path: t`Always Allow This Folder`,
+          fetch: t`Allow Any Site`,
+          command: t`Always in This Folder`,
+          mcp: t`Always Allow This Tool`,
+          script: null,
+          trust: null,
+        }[pending.kind];
   const runs = pending?.kind === "command" || pending?.kind === "script" || pending?.kind === "mcp";
   const live = task.status === "running";
   // What the card's badge says at a glance: done, failed, waiting on the owner, or under way.
@@ -180,11 +181,7 @@ export function Card({ task, onOpenChat }: { task: TaskSnapshot; onOpenChat?: ()
             ? colors.primary
             : colors.onSurfaceVariant;
   return (
-    <View
-      testID={`task-${task.id}`}
-      className="mx-edge my-2 overflow-hidden rounded-[20px] border border-outline-variant bg-surface dark:bg-surface-container"
-      style={{ borderCurve: "continuous", boxShadow: CARD_SHADOW }}
-    >
+    <View testID={`task-${task.id}`} className={`${CARD} overflow-hidden`} style={CARD_STYLE}>
       <View className="gap-2 px-4 pt-3.5 pb-3.5">
         <View className="flex-row items-center gap-2.5">
           <View
