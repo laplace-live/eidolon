@@ -486,6 +486,8 @@ describe("the notifier in the server", () => {
 
     await (await chats.send(chat, "在吗", [])).ended;
     await chats.markRead(chat, await said("嗯，读过了"));
+    // Its timer runs out before her next line: the owner's own line would mark it read too.
+    await advance();
     await (await chats.send(chat, "再说一句", [])).ended;
     await advance();
     await vi.waitFor(() => expect(sent).toHaveLength(2));

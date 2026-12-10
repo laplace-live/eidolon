@@ -65,8 +65,8 @@ msgid "Allow microphone access for this page in your browser's site settings, th
 msgstr "Allow microphone access for this page in your browser's site settings, then try again."
 
 #: src/app/(tabs)/settings/index.tsx
-msgid "Allow notifications for LAPLACE Eidolon in Settings. Tap to open it."
-msgstr "Allow notifications for LAPLACE Eidolon in Settings. Tap to open it."
+msgid "Allow notifications for LAPLACE Eidolon in Settings."
+msgstr "Allow notifications for LAPLACE Eidolon in Settings."
 
 #: src/components/chat/TaskCard.tsx
 msgid "Allow Once"
@@ -720,8 +720,8 @@ msgid "Pair This Phone"
 msgstr "Pair This Phone"
 
 #: src/app/welcome.tsx
-msgid "Pair With Your Computer"
-msgstr "Pair With Your Computer"
+msgid "Pair with Your Computer"
+msgstr "Pair with Your Computer"
 
 #: src/app/(tabs)/settings/host/[id].tsx
 msgid "Paired"
@@ -1087,8 +1087,8 @@ msgid "Type"
 msgstr "Type"
 
 #: src/app/call.tsx
-msgid "Type a Message"
-msgstr "Type a Message"
+msgid "Type a message"
+msgstr "Type a message"
 
 #: src/components/LockGate.tsx
 msgid "Unlock"

@@ -32,7 +32,7 @@ export default function Settings() {
     if (!prefs.notifications) return undefined;
     switch (problem) {
       case "permission":
-        return t`Allow notifications for LAPLACE Eidolon in Settings. Tap to open it.`;
+        return t`Allow notifications for LAPLACE Eidolon in Settings.`;
       case "token":
         return t`This phone couldn't sign up for notifications.`;
       case "host":
