@@ -786,11 +786,11 @@ export class SubspaceManager {
     const client = new SubspaceClient(
       server,
       {
-        onConnected: (info) => {
+        onConnected: (version) => {
           this.#updateSavedServer(server.id, (s) => ({
             ...s,
             lastConnectedAt: Date.now(),
-            lastVersion: info.version,
+            lastVersion: version,
           }));
         },
         onRelayUpdated: (relay) => {

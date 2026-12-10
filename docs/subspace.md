@@ -33,9 +33,10 @@ share it verbatim:
    calls work even behind strict symmetric NATs.
 
 The client half, `packages/subspace/src/tunnel/`, has no `node:*` imports either, and the phone
-bundles it ([mobile.md](mobile.md#connecting)). The computer's `SubspaceClient` pairs, dials and
-keeps its tunnel with the same `TunnelClient` on `ws` sockets, and adds the local proxy, the UDP
-call bridges, and the `PATCH /api/offer` probe that follows a Direct call through a tunnel drop.
+bundles it ([mobile.md](mobile.md#connecting)). The computer pairs with the same `pairDevice` on
+`ws` sockets, and its `SubspaceClient` keeps the tunnel up with the same `TunnelClient`, adding the
+local proxy, the UDP call bridges, and the `PATCH /api/offer` probe that follows a Direct call
+through a tunnel drop.
 
 ## Local proxy & desktop isolation
 
