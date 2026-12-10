@@ -617,7 +617,7 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
       lastConnectedAt: Date.now(),
       lastVersion: paired.serverVersion,
     };
-    const client = new SubspaceClient(saved, {}, paired.tunnel);
+    const client = new SubspaceClient(saved, {}, paired);
     const res1 = await client.proxyFetch(
       new Request("http://127.0.0.1/api/local/status"),
       "/api/local/status",

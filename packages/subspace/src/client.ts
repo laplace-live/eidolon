@@ -1,15 +1,10 @@
 import { hostname } from "node:os";
 import { errorText, logger } from "@eidolon/config";
 import WebSocket from "ws";
-import {
-  deriveRelayDeviceToken,
-  type RelayEndpoint,
-  RelayEndpointSchema,
-  type SubspacePairingOffer,
-} from "./protocol/index.ts";
-import { RELAY_CLOSE_CODE } from "./relay-contract.ts";
+import type { RelayEndpoint, SubspacePairingOffer } from "./protocol/index.ts";
 import type { SubspaceSavedServer } from "./store.ts";
-import { dialServer, pairDevice, type Tunnel, type TunnelTarget } from "./tunnel/dial.ts";
+import { TunnelClient, type TunnelClientState } from "./tunnel/client.ts";
+import { pairDevice, type Tunnel, type TunnelTarget } from "./tunnel/dial.ts";
 import { SubspaceConnectError } from "./tunnel/errors.ts";
 import type { SocketClose, TunnelSocket } from "./tunnel/socket.ts";
 import { ClientCallBridgePool } from "./webrtc-bridge.ts";
@@ -17,7 +12,6 @@ import { guardWsErrors } from "./ws.ts";
 
 export type SubspaceConnectionState = "disconnected" | "connecting" | "connected" | "error";
 
-const PING_INTERVAL_MS = 15_000;
 const STRIPPED_PROXY_HEADERS = new Set([
   "authorization",
   "cookie",
@@ -135,13 +129,11 @@ export async function performPairingHandshake(
 export interface SubspaceClientConnectedInfo {
   readonly version: string;
   readonly transport: "direct" | "relay";
-  readonly relay?: RelayEndpoint;
 }
 
 export interface SubspaceClientEvents {
   readonly onConnected?: (info: SubspaceClientConnectedInfo) => void;
   readonly onRelayUpdated?: (relay: RelayEndpoint) => void;
-  readonly onStateChange?: () => void;
 }
 
 export interface SubspaceClientOptions {
@@ -155,38 +147,26 @@ export class SubspaceClient {
   #server: SubspaceSavedServer;
   readonly #events: SubspaceClientEvents;
   readonly #callProbeIntervalMs: number;
-  readonly #directFallbackTimeoutMs: number | undefined;
   readonly #bridges: ClientCallBridgePool;
   readonly #activePcIds = new Map<string, "direct" | "relay">();
+  readonly #link: TunnelClient;
 
-  #tunnel: Tunnel | null = null;
-  #connecting: Promise<Tunnel> | null = null;
-  #connectAbort: AbortController | null = null;
-  #connectEpoch = 0;
-  #state: SubspaceConnectionState = "disconnected";
-  #lastError: string | null = null;
-  #lastErrorCode: SubspaceConnectError["code"] | null = null;
-  #latencyMs: number | null = null;
-  #wanted = false;
-  #revoked = false;
+  #status: TunnelClientState["status"] = "stopped";
+  #transport: TunnelClientState["transport"] = null;
   #manuallyDisconnected = false;
   #pendingOffers = 0;
-  #backoffMs = 500;
-  #reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  #pingTimer: ReturnType<typeof setInterval> | null = null;
   #callProbeTimer: ReturnType<typeof setInterval> | null = null;
   #callProbeTask: Promise<void> | null = null;
 
   constructor(
     server: SubspaceSavedServer,
     events: SubspaceClientEvents = {},
-    initialTunnel?: Tunnel,
+    paired?: { readonly tunnel: Tunnel; readonly serverVersion: string },
     options: SubspaceClientOptions = {},
   ) {
     this.#server = server;
     this.#events = events;
     this.#callProbeIntervalMs = options.callProbeIntervalMs ?? 5_000;
-    this.#directFallbackTimeoutMs = options.directFallbackTimeoutMs;
     this.#bridges = new ClientCallBridgePool({
       idleTimeoutMs: options.callBridgeIdleMs,
       onCallOpened: (pcId) => {
@@ -204,10 +184,14 @@ export class SubspaceClient {
         }
       },
     });
-    if (initialTunnel !== undefined) {
-      this.#wanted = true;
-      this.#attachTunnel(initialTunnel);
-    }
+    this.#link = new TunnelClient(server, {
+      ...NODE_DIAL,
+      log: (message, error) => nodeLog(`${message} (${server.id})`, error),
+      directFallbackTimeoutMs: options.directFallbackTimeoutMs,
+      onState: (state) => this.#onState(state),
+      onRelay: (relay) => this.#events.onRelayUpdated?.(relay),
+    });
+    if (paired !== undefined) this.#link.adopt(paired.tunnel, paired.serverVersion);
   }
 
   #hasDirectActiveCalls(): boolean {
@@ -222,23 +206,25 @@ export class SubspaceClient {
   }
 
   get activeTransport(): "direct" | "relay" | null {
-    return this.#tunnel?.transport ?? null;
+    return this.#link.tunnel?.transport ?? null;
   }
 
   get state(): SubspaceConnectionState {
-    return this.#state;
+    const { status, error } = this.#link.state;
+    if (status === "connected" || status === "connecting") return status;
+    return status === "waiting" || error !== null ? "error" : "disconnected";
   }
 
   get lastError(): string | null {
-    return this.#lastError;
+    return this.#link.state.error;
   }
 
   get lastErrorCode(): SubspaceConnectError["code"] | null {
-    return this.#lastErrorCode;
+    return this.#link.state.errorCode;
   }
 
   get latencyMs(): number | null {
-    return this.#latencyMs;
+    return this.#link.tunnel === null ? null : this.#link.state.latencyMs;
   }
 
   get manuallyDisconnected(): boolean {
@@ -260,13 +246,15 @@ export class SubspaceClient {
     if (directPcIds.length === 0) {
       return this.activeCallCount;
     }
-    if (!this.#wanted || this.#revoked) {
+    const stopped = () => this.#link.state.status === "stopped";
+    if (stopped()) {
       this.#activePcIds.clear();
       this.#bridges.closeAll();
       this.#stopCallProbeTimer();
       return this.activeCallCount;
     }
-    if (this.#tunnel === null || this.#tunnel.mux.closed) {
+    const tunnel = this.#link.tunnel;
+    if (tunnel === null || tunnel.closed) {
       // Direct LAN WebRTC calls outlive temporary tunnel drops; wait until reconnect
       // can probe PATCH /api/offer rather than clearing active calls while offline.
       return this.activeCallCount;
@@ -275,15 +263,14 @@ export class SubspaceClient {
       await this.#callProbeTask;
       return this.activeCallCount;
     }
-    const tunnel = this.#tunnel;
     const task = (async () => {
       for (const pcId of directPcIds) {
-        if (!this.#wanted || this.#revoked) {
+        if (stopped()) {
           this.#activePcIds.clear();
           this.#bridges.closeAll();
           break;
         }
-        if (this.#tunnel !== tunnel || tunnel.mux.closed) {
+        if (this.#link.tunnel !== tunnel || tunnel.closed) {
           break;
         }
         try {
@@ -299,12 +286,12 @@ export class SubspaceClient {
             this.#bridges.closeBridge(pcId);
           }
         } catch {
-          if (!this.#wanted || this.#revoked) {
+          if (stopped()) {
             this.#activePcIds.clear();
             this.#bridges.closeAll();
             break;
           }
-          if (this.#tunnel !== tunnel || tunnel.mux.closed) {
+          if (this.#link.tunnel !== tunnel || tunnel.closed) {
             break;
           }
         }
@@ -319,43 +306,22 @@ export class SubspaceClient {
   }
 
   updateServer(server: SubspaceSavedServer): void {
-    const directChanged =
-      server.endpoint?.host !== this.#server.endpoint?.host ||
-      server.endpoint?.port !== this.#server.endpoint?.port;
-    const relayChanged =
-      server.relay?.url !== this.#server.relay?.url ||
-      server.relay?.relayHostId !== this.#server.relay?.relayHostId;
-    const activeTransport = this.activeTransport;
-    const endpointChanged =
-      directChanged ||
-      (activeTransport !== "direct" && relayChanged) ||
-      (activeTransport === null && server.mode !== this.#server.mode);
     this.#server = server;
-    if (endpointChanged && this.#wanted) {
-      this.#cancelConnecting();
-      this.#dropTunnel("Server settings updated");
-      void this.connect().catch(() => {});
-    }
+    this.#link.updateServer(server);
   }
 
   start(): void {
-    this.#wanted = true;
-    this.#revoked = false;
     this.#manuallyDisconnected = false;
-    if (this.#tunnel === null && this.#connecting === null) {
-      void this.connect().catch(() => {});
-    }
+    this.#link.start();
   }
 
   stop(): void {
-    this.#wanted = false;
-    if (this.#reconnectTimer !== null) {
-      clearTimeout(this.#reconnectTimer);
-      this.#reconnectTimer = null;
-    }
-    this.#cancelConnecting();
-    this.#dropTunnel("Disconnected");
-    this.#setState("disconnected", null);
+    this.#link.stop();
+    // `#onState` clears calls only on leaving "connected"; a Direct call kept through a drop isn't.
+    this.#activePcIds.clear();
+    this.#bridges.closeAll();
+    this.#stopCallProbeTimer();
+    this.#callProbeTask = null;
   }
 
   disconnectManually(): void {
@@ -364,27 +330,10 @@ export class SubspaceClient {
   }
 
   async connect(): Promise<Tunnel> {
-    if (this.#tunnel !== null) {
-      if (!this.#tunnel.closed) return this.#tunnel;
-      this.#failActiveTunnel(this.#tunnel, "Disconnected", null);
-    }
-    if (this.#connecting !== null) return this.#connecting;
-    this.#wanted = true;
-    this.#revoked = false;
     this.#manuallyDisconnected = false;
-    if (this.#reconnectTimer !== null) {
-      clearTimeout(this.#reconnectTimer);
-      this.#reconnectTimer = null;
-    }
-    const epoch = ++this.#connectEpoch;
-    const abort = new AbortController();
-    this.#connectAbort = abort;
-    const task = this.#openTunnel(epoch, abort.signal).finally(() => {
-      if (this.#connecting === task) this.#connecting = null;
-      if (this.#connectAbort === abort) this.#connectAbort = null;
-    });
-    this.#connecting = task;
-    return task;
+    // The link refuses a revoked grant; Connect and a proxied request ask it once more.
+    if (this.#link.state.revoked) this.#link.start();
+    return await this.#link.connect();
   }
 
   async proxyFetch(request: Request, targetPathWithSearch: string): Promise<Response> {
@@ -470,143 +419,34 @@ export class SubspaceClient {
     }
   }
 
-  #cancelConnecting(): void {
-    this.#connectEpoch += 1;
-    this.#connectAbort?.abort();
-    this.#connectAbort = null;
-    this.#connecting = null;
-  }
-
-  async #openTunnel(epoch: number, signal: AbortSignal): Promise<Tunnel> {
-    this.#setState("connecting", null);
-    try {
-      const relayToken = await deriveRelayDeviceToken(this.#server.deviceToken);
-      const { tunnel, authRes } = await dialServer(this.#server, relayToken, {
-        ...NODE_DIAL,
-        log: (message, error) => nodeLog(`${message} (${this.#server.id})`, error),
-        directFallbackTimeoutMs: this.#directFallbackTimeoutMs,
-        signal,
-      });
-      if (signal.aborted || !this.#wanted || epoch !== this.#connectEpoch) {
-        tunnel.close();
-        throw new SubspaceConnectError("subspace-unreachable", "Disconnected");
+  #onState(state: TunnelClientState): void {
+    const was = this.#status;
+    const transport = this.#transport;
+    this.#status = state.status;
+    this.#transport = state.transport;
+    if (state.status === "connected") {
+      if (was === "connected") return;
+      if (this.#hasDirectActiveCalls()) {
+        this.#ensureCallProbeTimer();
+        void this.refreshActiveCallCount();
       }
-      if (!authRes.ok) {
-        tunnel.close();
-        if (authRes.code === "invalid-token" || authRes.code === "unauthorized") {
-          this.#revoked = true;
-        }
-        throw new SubspaceConnectError("pairing-failed", authRes.message);
+      // Only a dial reports a connect: the tunnel pairing ran on comes in from "stopped".
+      if (was === "connecting") {
+        this.#events.onConnected?.({ version: state.serverVersion!, transport: state.transport! });
       }
-      this.#backoffMs = 500;
-      this.#attachTunnel(tunnel);
-      this.#events.onConnected?.({
-        version: authRes.serverVersion,
-        transport: tunnel.transport,
-        relay: authRes.relay,
-      });
-      return tunnel;
-    } catch (error) {
-      if (signal.aborted || !this.#wanted || epoch !== this.#connectEpoch) throw error;
-      const connectError =
-        error instanceof SubspaceConnectError
-          ? error
-          : new SubspaceConnectError("subspace-unreachable", "Could not connect to remote server");
-      if (connectError.code === "pairing-failed") {
-        this.#revoked = true;
-      } else if (!(error instanceof SubspaceConnectError)) {
-        logger.warning(
-          `[subspace] Client connection error for ${this.#server.id}: ${errorText(error)}`,
-        );
-      }
-      this.#setState("error", connectError.message, connectError.code);
-      if (this.#wanted && !this.#revoked) this.#scheduleReconnect();
-      throw connectError;
-    }
-  }
-
-  #failActiveTunnel(
-    tunnel: Tunnel,
-    dropReason: string,
-    errorReason: string | null = dropReason,
-    errorCode: SubspaceConnectError["code"] = "subspace-unreachable",
-  ): void {
-    if (this.#tunnel !== tunnel) return;
-    this.#dropTunnel(dropReason);
-    this.#setState(
-      this.#wanted ? "error" : "disconnected",
-      this.#wanted ? errorReason : null,
-      this.#wanted ? errorCode : null,
-    );
-    if (this.#wanted && !this.#revoked) this.#scheduleReconnect();
-  }
-
-  #attachTunnel(tunnel: Tunnel): void {
-    this.#dropTunnel("Replaced by new connection");
-    this.#tunnel = tunnel;
-    tunnel.mux.setOnRelayUpdate((raw) => {
-      const parsed = RelayEndpointSchema.safeParse(raw);
-      if (parsed.success) this.#events.onRelayUpdated?.(parsed.data);
-    });
-    this.#setState("connected", null);
-    this.#pingTimer = setInterval(() => {
-      void tunnel.mux
-        .ping()
-        .then((ms) => {
-          if (this.#tunnel === tunnel) this.#latencyMs = ms;
-        })
-        .catch(() => {
-          this.#failActiveTunnel(tunnel, "Keepalive timeout");
-        });
-    }, PING_INTERVAL_MS);
-    this.#pingTimer.unref?.();
-
-    tunnel.run((close) => {
-      if (close.code === RELAY_CLOSE_CODE.UNAUTHORIZED) {
-        this.#revoked = true;
-        this.#failActiveTunnel(
-          tunnel,
-          "Device access was revoked",
-          "Device access was revoked",
-          "pairing-failed",
-        );
-        return;
-      }
-      const error =
-        close.error !== undefined ? "Could not connect to remote server" : close.reason || null;
-      this.#failActiveTunnel(tunnel, close.reason || "Disconnected", error);
-    });
-    if (tunnel.closed) {
-      this.#failActiveTunnel(tunnel, "Disconnected");
       return;
     }
-
-    if (this.#hasDirectActiveCalls()) {
-      this.#ensureCallProbeTimer();
-      void this.refreshActiveCallCount();
-    }
-  }
-
-  #dropTunnel(reason: string): void {
-    if (this.#pingTimer !== null) {
-      clearInterval(this.#pingTimer);
-      this.#pingTimer = null;
-    }
+    if (was !== "connected") return;
     this.#stopCallProbeTimer();
     this.#callProbeTask = null;
-    const current = this.#tunnel;
-    const droppedTransport = current?.transport ?? this.#server.mode;
-    this.#tunnel = null;
-    this.#latencyMs = null;
-    if (!this.#wanted || this.#revoked) {
+    if (state.status === "stopped") {
       this.#activePcIds.clear();
-    } else if (droppedTransport === "relay") {
-      for (const [pcId, transport] of this.#activePcIds) {
-        if (transport === "relay") this.#activePcIds.delete(pcId);
+    } else if (transport === "relay") {
+      for (const [pcId, callTransport] of this.#activePcIds) {
+        if (callTransport === "relay") this.#activePcIds.delete(pcId);
       }
     }
     this.#bridges.closeAll();
-    current?.close(reason);
   }
 
   #ensureCallProbeTimer(): void {
@@ -621,30 +461,5 @@ export class SubspaceClient {
     if (this.#callProbeTimer === null) return;
     clearInterval(this.#callProbeTimer);
     this.#callProbeTimer = null;
-  }
-
-  #scheduleReconnect(): void {
-    if (!this.#wanted || this.#revoked || this.#reconnectTimer !== null) return;
-    const delay = this.#backoffMs;
-    this.#backoffMs = Math.min(15_000, Math.round(this.#backoffMs * 1.8));
-    this.#reconnectTimer = setTimeout(() => {
-      this.#reconnectTimer = null;
-      if (this.#wanted && !this.#revoked) void this.connect().catch(() => {});
-    }, delay);
-    this.#reconnectTimer.unref?.();
-  }
-
-  #setState(
-    state: SubspaceConnectionState,
-    error: string | null,
-    errorCode: SubspaceConnectError["code"] | null = null,
-  ): void {
-    if (this.#state === state && this.#lastError === error && this.#lastErrorCode === errorCode) {
-      return;
-    }
-    this.#state = state;
-    this.#lastError = error;
-    this.#lastErrorCode = errorCode;
-    this.#events.onStateChange?.();
   }
 }

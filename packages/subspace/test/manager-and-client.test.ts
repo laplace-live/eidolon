@@ -206,7 +206,7 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
       lastConnectedAt: Date.now(),
       lastVersion: paired.serverVersion,
     };
-    const client = new SubspaceClient(saved, {}, paired.tunnel);
+    const client = new SubspaceClient(saved, {}, paired);
     cleanups.push(() => client.stop());
     expect(client.state).toBe("connected");
 
@@ -3474,7 +3474,7 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
         endpoint: { host: "127.0.0.1", port: freshPort },
       },
       {},
-      racePaired.tunnel,
+      racePaired,
     );
     cleanups.push(() => raceClient.stop());
     expect(raceClient.activeTransport).toBe("direct");
@@ -3768,7 +3768,7 @@ describe("SubspaceManager, SubspaceClient, and SubspaceHost regressions", () => 
           receivedRelay = relay;
         },
       },
-      hand.tunnel,
+      hand,
     );
     cleanups.push(() => fastClient.stop());
 
