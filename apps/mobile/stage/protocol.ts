@@ -4,7 +4,15 @@ import type { CharacterModel } from "../../bot/src/local/api.ts";
 /** What the app sends. A call's event comes as the bot sent it, by its RTVI type. */
 export type FromApp =
   | { readonly t: "model"; readonly meta: CharacterModel }
-  /** A piece of the model's file, base64, by where it starts. */
+  /**
+   * The motions her stage plays from now. Their files' pieces follow the model's, in this order,
+   * and none is empty: the page fills them in turn, and would wait on an empty one for good.
+   */
+  | {
+      readonly t: "motions";
+      readonly motions: readonly { readonly id: string; readonly size: number }[];
+    }
+  /** A piece of the file on its way, the model's or a motion's, base64, by where it starts. */
   | { readonly t: "chunk"; readonly at: number; readonly data: string }
   | { readonly t: "rtvi"; readonly type: string; readonly data: unknown }
   | { readonly t: "mouth"; readonly levels: readonly number[] }
@@ -12,7 +20,7 @@ export type FromApp =
 
 export type ToApp =
   | { readonly t: "ready" }
-  /** A piece of the model is in: the app sends the next ones as these come back. */
+  /** A piece is in: the app sends the next ones as these come back. */
   | { readonly t: "got" }
   | { readonly t: "shown" }
   | { readonly t: "error"; readonly message: string };

@@ -1,6 +1,7 @@
-// The pools her VRM models play, by motion id, apart from the bundled motions' files (motions.ts):
-// the phone's avatar page sets a model up from this, and bundles none of the web app's assets.
-import type { MotionCategory } from "@laplace.live/eidolon-sdk/avatar";
+// The pools her VRM models play, by motion id, apart from the bundled motions' files
+// (bundled-motions.ts): the phone's avatar page sets a model up from this, and bundles none of the
+// web app's assets.
+import { type MotionCategory, REACTIONS, STANCES } from "@laplace.live/eidolon-sdk/avatar";
 import type { BuiltInMotion, CharacterModel } from "./api";
 
 /** The pools each bundled motion plays in where the owner chose none, in BUILT_IN_MOTIONS' order. */
@@ -28,3 +29,6 @@ export type Pools = Readonly<Record<string, readonly string[]>>;
 export function poolsOf(model: Pick<CharacterModel, "kind" | "motions">): Pools {
   return model.kind === "vrm" ? { ...DEFAULT_POOLS, ...model.motions } : {};
 }
+
+/** The pools only her desktop companion plays, which Studio groups apart and a call leaves out. */
+export const COMPANION_CATEGORIES: readonly MotionCategory[] = [...STANCES, ...REACTIONS];

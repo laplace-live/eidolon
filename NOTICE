@@ -853,7 +853,8 @@ Idle motions
 ============
 
 The three idle motions a VRM model plays until its owner picks others, in
-apps/web/src/assets/motions/ (web/assets/ in the npm package, each name followed by its hash).
+apps/web/src/assets/motions/ (web/assets/ in the npm package, each name followed by its hash), and
+in the phone app, whose stage build copies them into apps/mobile/assets/motions/.
 
 chatvrm-idle.vrma: idle_loop.vrma from pixiv's ChatVRM, unchanged.
 https://github.com/pixiv/ChatVRM

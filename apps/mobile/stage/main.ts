@@ -1,8 +1,9 @@
 // Her avatar as a page of its own, which the app shows in a WebView: the SDK's stage and the web
 // app's model setup, bundled into one HTML file (scripts/build-stage.mts). React Native can't run
-// the stage itself: it draws through WebGL in a worker. The app sends the model and the call's
-// events in; nothing here reaches the network.
+// the stage itself: it draws through WebGL in a worker. The app sends the model, her motions and
+// the call's events in; nothing here reaches the network.
 import {
+  type AvatarMotion,
   AvatarStage,
   type DirectionEvent,
   type DirectionState,
@@ -111,12 +112,21 @@ const canvas = document.querySelector("canvas") as HTMLCanvasElement;
 const mouth = new LevelMouth();
 const stage = new AvatarStage(canvas, {
   fps: 60,
+  reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
   onError: (error) => tell({ t: "error", message: `${error.code}: ${error.message}` }),
 });
 stage.mouth(mouth);
 
+/** A file whose pieces are on their way: her model's, or one of her motions'. */
+interface Incoming {
+  readonly bytes: Uint8Array;
+  got: number;
+  readonly done: () => void;
+}
+
 let state: DirectionState = directionState();
-let pending: { meta: CharacterModel; bytes: Uint8Array; got: number } | null = null;
+/** The files the app's pieces fill, in the order it sends them. */
+let incoming: Incoming[] = [];
 
 function steer(event: DirectionEvent | null): void {
   if (event === null) return;
@@ -143,23 +153,54 @@ function receive(raw: unknown): void {
     return;
   }
   switch (message.t) {
-    case "model":
-      pending = { meta: message.meta, bytes: new Uint8Array(message.meta.size), got: 0 };
+    case "model": {
+      const { meta } = message;
+      const bytes = new Uint8Array(meta.size);
+      // A model starts over: what was still filling belonged to the one before, and so did its
+      // motions, which the stage would otherwise hand the new model until its own list arrives.
+      stage.motions([]);
+      incoming = [
+        {
+          bytes,
+          got: 0,
+          done: () => {
+            show(meta, bytes).catch((error: unknown) =>
+              tell({ t: "error", message: error instanceof Error ? error.message : String(error) }),
+            );
+          },
+        },
+      ];
       return;
+    }
+    case "motions": {
+      const { motions } = message;
+      const list: AvatarMotion[] = [];
+      if (motions.length === 0) stage.motions(list);
+      for (const { id, size } of motions) {
+        const bytes = new Uint8Array(size);
+        incoming.push({
+          bytes,
+          got: 0,
+          done: () => {
+            list.push({ id, bytes });
+            if (list.length === motions.length) stage.motions(list);
+          },
+        });
+      }
+      return;
+    }
     case "chunk": {
-      if (pending === null) return;
+      const file = incoming[0];
+      if (file === undefined) return;
       const piece = atob(message.data);
       for (let index = 0; index < piece.length; index += 1) {
-        pending.bytes[message.at + index] = piece.charCodeAt(index);
+        file.bytes[message.at + index] = piece.charCodeAt(index);
       }
-      pending.got += piece.length;
+      file.got += piece.length;
       tell({ t: "got" });
-      if (pending.got < pending.bytes.length) return;
-      const { meta, bytes } = pending;
-      pending = null;
-      show(meta, bytes).catch((error: unknown) =>
-        tell({ t: "error", message: error instanceof Error ? error.message : String(error) }),
-      );
+      if (file.got < file.bytes.length) return;
+      incoming.shift();
+      file.done();
       return;
     }
     case "rtvi":

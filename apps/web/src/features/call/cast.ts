@@ -14,8 +14,7 @@ import {
   outfitOf,
   setupOf,
 } from "@/lib/character-models";
-import { poolsOf } from "@/lib/motion-pools";
-import { loadPoolMotions } from "@/lib/motions";
+import { loadCallMotions } from "@/lib/motions";
 import type { CastMember } from "./target";
 
 export interface LoadedModel {
@@ -23,7 +22,7 @@ export interface LoadedModel {
   readonly setup: ResolvedSetup;
   readonly box: Box;
   readonly outfit: ModelOutfit | null;
-  /** The files of the motions her model's pools name. */
+  /** The files of the motions a call plays from her model's pools. */
   readonly motions: readonly AvatarMotion[];
 }
 
@@ -43,7 +42,7 @@ export async function loadCastModel(
   if (model === undefined) return null;
   const [bytes, motions] = await Promise.all([
     queryClient.query(characterModelFileQuery(member.id, model.id, model.sha256)),
-    loadPoolMotions(queryClient, member.id, poolsOf(model)),
+    loadCallMotions(queryClient, member.id, model),
   ]);
   signal.throwIfAborted();
   const { loadAvatarModel } = await import("./avatar-loader");

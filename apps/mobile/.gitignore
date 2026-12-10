@@ -4,8 +4,9 @@
 .expo/
 expo-env.d.ts
 
-# Built by `pnpm build:stage` from the SDK's avatar code.
+# Built by `pnpm build:stage` from the SDK's avatar code, with the web app's bundled motions.
 /assets/stage.html
+/assets/motions/
 
 # The owner's Firebase config for Android pushes (app.config.ts reads it when present).
 /google-services.json
