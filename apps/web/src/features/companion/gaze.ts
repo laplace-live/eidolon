@@ -50,6 +50,12 @@ export function nearHead(
   return Math.hypot(point.x - eye.x, point.y - eye.y) <= reach;
 }
 
+/** Where `point` of her window lies across her framing as the stage fits it: -1 at its left, 1 at its right. */
+export function acrossFraming(point: Point, box: Box, element: WindowSize): number {
+  const half = (box.width * scaleOf(box, element)) / 2;
+  return half > 0 ? (point.x - element.width / 2) / half : 0;
+}
+
 /** Her gaze toward the cursor, each axis -1..1, y up: tanh of the distance over `reach`. */
 export function gazeToward(
   cursor: CompanionCursor,

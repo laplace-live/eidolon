@@ -45,6 +45,8 @@ const post = (message: StageWorkerToMain): void => {
 
 let canvas: OffscreenCanvas | null = null;
 let model: AvatarModel | null = null;
+/** The bytes of the motions the model knows, kept so a list naming them again needn't resend them. */
+let motionBytes = new Map<string, Uint8Array>();
 let loadSeq = 0;
 // Serializes loads, frame draws, hit tests, and model teardown.
 const enqueue = serialQueue();
@@ -58,6 +60,7 @@ function disposeQuietly(target: AvatarModel): void {
 function disposeCurrentModel(): void {
   const prev = model;
   model = null;
+  motionBytes = new Map();
   if (prev !== null) disposeQuietly(prev);
 }
 
@@ -174,12 +177,20 @@ function applyFrame(
   }
   if (msg.expressions !== undefined) current.setExpressions(msg.expressions);
   if (msg.holds !== undefined) current.hold(msg.holds);
+  if (msg.lean !== undefined) current.lean?.(msg.lean[0], msg.lean[1], msg.lean[2]);
   current.lookAt(msg.lookAt[0], msg.lookAt[1]);
   current.mouth(msg.mouth);
   let stepped = false;
   for (const entry of msg.ops ?? []) {
     if (entry.op === "play") {
-      current.play(entry.clip, entry.layer, { loop: entry.loop, priority: entry.priority });
+      current.play(entry.clip, entry.layer, {
+        loop: entry.loop,
+        priority: entry.priority,
+        fade: entry.fade,
+        mirror: entry.mirror,
+        seat: entry.seat,
+        plant: entry.plant,
+      });
     } else if (entry.op === "step") {
       current.update(entry.dt);
       stepped = true;
@@ -266,6 +277,24 @@ scope.addEventListener("message", (event: MessageEvent<MainToStageWorker>) => {
         } catch (error) {
           trap(current, error);
           post({ type: "hitResult", id: msg.id, area: null });
+        }
+      });
+      break;
+    }
+    case "motions": {
+      void enqueue(() => {
+        const current = model;
+        if (current === null) return;
+        const next = new Map<string, Uint8Array>();
+        for (const { id, bytes } of msg.motions) {
+          const known = bytes ?? motionBytes.get(id);
+          if (known !== undefined) next.set(id, known);
+        }
+        motionBytes = next;
+        try {
+          current.motions?.([...next].map(([id, bytes]) => ({ id, bytes })));
+        } catch (error) {
+          trap(current, error);
         }
       });
       break;

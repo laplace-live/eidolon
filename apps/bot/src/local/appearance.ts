@@ -11,6 +11,7 @@ import {
   type CharacterModel,
   type CharacterModelKind,
   type CharacterModelPatch,
+  MAX_POOL_MOTIONS,
   type ModelBox,
   type ModelInventory,
   type ModelOutfit,
@@ -55,7 +56,7 @@ export function modelFilePath(persona: string, model: Pick<CharacterModel, "id" 
 }
 
 /** Every name in `folder`, sorted; none when it isn't one. */
-function namesIn(folder: string): string[] {
+export function namesIn(folder: string): string[] {
   try {
     return readdirSync(folder).sort();
   } catch {
@@ -63,21 +64,28 @@ function namesIn(folder: string): string[] {
   }
 }
 
+const MODEL_EXTENSION = /\.(?:p2lrt|vrm)$/i;
+
 /**
- * The id a model imported from `filename` gets: its name without `.p2lrt` or `.vrm`, NFC and
- * lowercase, each run of anything but `[a-z0-9_-]` a `-`, at most 64 characters, `model` when
- * nothing is left, then `-2`, `-3`… past the names `taken`.
+ * The id a model imported from `filename` gets: its name without `.p2lrt` or `.vrm` (`extension`),
+ * NFC and lowercase, each run of anything but `[a-z0-9_-]` a `-`, at most 64 characters, `model`
+ * (`fallback`) when nothing is left, then `-2`, `-3`… past the names `taken`.
  */
-export function modelSlug(filename: string | null, taken: ReadonlySet<string>): string {
+export function modelSlug(
+  filename: string | null,
+  taken: ReadonlySet<string>,
+  extension = MODEL_EXTENSION,
+  fallback = "model",
+): string {
   const base =
     (filename ?? "")
       .normalize("NFC")
+      .replace(extension, "")
       .toLowerCase()
-      .replace(/\.(?:p2lrt|vrm)$/, "")
       .replace(/[^a-z0-9_-]+/g, "-")
       .replace(/^[-_]+/, "")
       .slice(0, MAX_ID)
-      .replace(/-+$/, "") || "model";
+      .replace(/-+$/, "") || fallback;
   for (let n = 1; ; n++) {
     const suffix = n === 1 ? "" : `-${n}`;
     const id = `${base.slice(0, MAX_ID - suffix.length).replace(/-+$/, "")}${suffix}`;
@@ -93,17 +101,17 @@ function nameOf(value: unknown): string | null {
   return length > 0 && length <= MAX_NAME && !/\p{Cc}/u.test(name) ? name : null;
 }
 
-/** What a model imported from `filename` is called until the owner renames it. */
-function nameFrom(filename: string | null): string {
+/** What a file imported as `filename` is called until the owner renames it. */
+export function nameFrom(filename: string | null, extension = MODEL_EXTENSION): string {
   const stem = (filename ?? "")
     .normalize("NFC")
-    .replace(/\.(?:p2lrt|vrm)$/i, "")
+    .replace(extension, "")
     .replace(/\p{Cc}/gu, "");
   return [...stem.trim()].slice(0, MAX_NAME).join("").trim();
 }
 
 /** `name`, or past the names `taken`, `name 2`, `name 3`…, cut to fit MAX_NAME characters. */
-function freeName(name: string, taken: ReadonlySet<string>): string {
+export function freeName(name: string, taken: ReadonlySet<string>): string {
   const chars = [...name];
   for (let n = 1; ; n++) {
     const suffix = n === 1 ? "" : ` ${n}`;
@@ -187,6 +195,7 @@ const isModelFields = shaped({
     }),
   ),
   outfit: orNull(isString),
+  motions: orAbsent(recordOf(listOf(isString))),
 });
 
 /**
@@ -210,7 +219,7 @@ export function readModel(persona: string, model: string): CharacterModel | null
   // Picked, never spread: an id written into the file would stand for another folder.
   const { name, kind, size, sha256, importedAt, updatedAt } = fields as ModelFields;
   const { inventory, framing, moods, gestures, outfits, outfit } = fields as ModelFields;
-  const { look = 1, moodParameters = {} } = fields as Partial<ModelFields>;
+  const { look = 1, moodParameters = {}, motions = {} } = fields as Partial<ModelFields>;
   return {
     id: model,
     name,
@@ -227,6 +236,7 @@ export function readModel(persona: string, model: string): CharacterModel | null
     gestures,
     outfits,
     outfit,
+    motions,
   };
 }
 
@@ -288,6 +298,7 @@ export function importModel(
     gestures: {},
     outfits: [],
     outfit: null,
+    motions: {},
   };
   const folder = join(modelsDir(persona), id);
   try {
@@ -410,17 +421,26 @@ function framingOf(value: unknown): CharacterModel["framing"] | null {
   return call === undefined || companion === undefined ? null : { call, companion };
 }
 
-function moodsOf(value: unknown, inventory: ModelInventory): Record<string, string[]> | null {
+/** Lists by key, each naming up to `max` of the ids `known`, once; null for anything else. */
+function idListsOf(
+  value: unknown,
+  known: ReadonlySet<string>,
+  max: number,
+): Record<string, string[]> | null {
   if (!isPlainObject(value)) return null;
-  const expressions = new Set(inventory.expressions.map(({ id }) => id));
-  const isExpression = (id: unknown): id is string => typeof id === "string" && expressions.has(id);
-  const moods: Record<string, string[]> = {};
-  for (const [mood, ids] of Object.entries(value)) {
-    if (!KEY.test(mood) || !Array.isArray(ids) || ids.length > MAX_MOOD_EXPRESSIONS) return null;
-    if (!ids.every(isExpression) || !unique(ids)) return null;
-    moods[mood] = ids;
+  const isKnown = (id: unknown): id is string => typeof id === "string" && known.has(id);
+  const lists: Record<string, string[]> = {};
+  for (const [key, ids] of Object.entries(value)) {
+    if (!KEY.test(key) || !Array.isArray(ids) || ids.length > max) return null;
+    if (!ids.every(isKnown) || !unique(ids)) return null;
+    lists[key] = ids;
   }
-  return moods;
+  return lists;
+}
+
+function moodsOf(value: unknown, inventory: ModelInventory): Record<string, string[]> | null {
+  const expressions = new Set(inventory.expressions.map(({ id }) => id));
+  return idListsOf(value, expressions, MAX_MOOD_EXPRESSIONS);
 }
 
 function gesturesOf(value: unknown, inventory: ModelInventory): Record<string, string> | null {
@@ -512,13 +532,19 @@ const PATCH_FIELDS: readonly string[] = [
   "gestures",
   "outfits",
   "outfit",
+  "motions",
 ] satisfies (keyof CharacterModelPatch)[];
 
 /**
- * The fields `body` sets, each checked against `model`'s file, or why one is refused, which names
- * the field and never the value. Outfits that leave out the one she wears take it off her.
+ * The fields `body` sets, each checked against `model`'s file and the ids of the `motions` a pool
+ * may name, or why one is refused, which names the field and never the value. Outfits that leave
+ * out the one she wears take it off her.
  */
-export function checkPatch(model: CharacterModel, body: unknown): CharacterModelPatch | string {
+export function checkPatch(
+  model: CharacterModel,
+  body: unknown,
+  motions: ReadonlySet<string>,
+): CharacterModelPatch | string {
   if (!isPlainObject(body) || Object.keys(body).some((key) => !PATCH_FIELDS.includes(key))) {
     return `Send any of ${PATCH_FIELDS.join(", ")}`;
   }
@@ -555,7 +581,19 @@ export function checkPatch(model: CharacterModel, body: unknown): CharacterModel
   } else if (model.outfit !== null && !owned.some(({ id }) => id === model.outfit)) {
     outfit = null;
   }
-  const patch = { name, framing, look, moods, moodParameters, gestures, outfits, outfit };
+  const pools = has("motions") ? idListsOf(body.motions, motions, MAX_POOL_MOTIONS) : undefined;
+  if (pools === null) return "motions map a category to up to 16 of her motions, each once";
+  const patch = {
+    name,
+    framing,
+    look,
+    moods,
+    moodParameters,
+    gestures,
+    outfits,
+    outfit,
+    motions: pools,
+  };
   return Object.fromEntries(
     Object.entries(patch).filter(([, value]) => value !== undefined),
   ) as CharacterModelPatch;
@@ -570,6 +608,24 @@ export function patchModel(
   const patched = { ...model, ...patch, updatedAt: new Date().toISOString() };
   save(persona, patched);
   return patched;
+}
+
+/**
+ * Takes motion `motion` out of every pool of her models; a pool it leaves empty is dropped, so the
+ * app's own play again.
+ */
+export function pruneMotion(persona: string, motion: string): void {
+  for (const model of listModels(persona)) {
+    const pools = Object.entries(model.motions);
+    if (!pools.some(([, ids]) => ids.includes(motion))) continue;
+    const motions = Object.fromEntries(
+      pools.flatMap(([category, ids]) => {
+        const left = ids.filter((id) => id !== motion);
+        return left.length > 0 || ids.length === 0 ? [[category, left]] : [];
+      }),
+    );
+    patchModel(persona, model, { motions });
+  }
 }
 
 /** Deletes her model `model`'s folder; false when it doesn't lie in the data home. */

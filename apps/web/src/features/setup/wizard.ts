@@ -221,6 +221,7 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set([
   "messages",
   "models",
   "mods",
+  "motions",
   "notification-avatar",
   "offer",
   "participants",

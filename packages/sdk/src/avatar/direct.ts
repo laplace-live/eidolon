@@ -4,6 +4,7 @@
 import { type MarkupToken, parseMarkup } from "../markup.ts";
 import type { Gesture } from "./model.ts";
 import { type MoodTag, moodTags, soundCueEffect } from "./moods.ts";
+import type { GestureName } from "./pools.ts";
 
 /** A call event, at a time in milliseconds on any steady clock. */
 export type DirectionEvent =
@@ -41,7 +42,7 @@ export type DirectionEvent =
 
 /** A gesture to make once: a new `seq` is a new gesture. */
 export interface DirectionGesture {
-  readonly name: Gesture;
+  readonly name: GestureName;
   readonly seq: number;
 }
 

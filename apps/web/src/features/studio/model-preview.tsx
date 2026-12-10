@@ -29,6 +29,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { ApiError, type CharacterModel, type PersonaSummary } from "@/lib/api";
 import { errorMessage } from "@/lib/labels";
+import { poolMotionIds, poolsOf, useMotionFiles } from "@/lib/motions";
 import { cn } from "@/lib/utils";
 import { STAGE_ERRORS } from "./appearance-labels";
 import { FramingPanel, type PreviewShape, TestPanel } from "./model-controls";
@@ -250,11 +251,31 @@ export function ModelPreviewCard({
   const size = useSize(surface);
 
   const { inventory } = model;
-  const { moods, moodParameters, gestures, look } = draft;
+  const vrm = model.kind === "vrm";
+  const { moods, moodParameters, gestures, look, motions } = draft;
+  const pools = useMemo(() => poolsOf({ kind: model.kind, motions }), [model.kind, motions]);
   const setup = useMemo(
-    () => resolveSetup(inventory, { moods, moodParameters, gestures, look }),
-    [inventory, moods, moodParameters, gestures, look],
+    () => resolveSetup(inventory, { moods, moodParameters, gestures, look, motions: pools }),
+    [inventory, moods, moodParameters, gestures, look, pools],
   );
+  // Motions Play tried beyond her pools', loaded beside theirs, and the one waiting for its file.
+  const [tried, setTried] = useState<readonly string[]>([]);
+  const [playing, setPlaying] = useState<{ readonly id: string; readonly seat: boolean } | null>(
+    null,
+  );
+  const files = useMotionFiles(vrm ? persona.id : undefined, [
+    ...new Set([...poolMotionIds(pools), ...tried]),
+  ]).motions;
+  const play = useCallback((id: string, o: { readonly seat?: boolean } = {}) => {
+    setTried((current) => (current.includes(id) ? current : [...current, id]));
+    // A new one each time, so Play plays again.
+    setPlaying({ id, seat: o.seat ?? false });
+  }, []);
+  useEffect(() => {
+    if (playing === null || ready === null || !files.some(({ id }) => id === playing.id)) return;
+    ready.stage.playMotion(playing.id, { seat: playing.seat });
+    setPlaying(null);
+  }, [playing, ready, files]);
   const worn = draft.outfits.find((outfit) => outfit.id === draft.outfit) ?? null;
   const shownOutfit =
     tab === "outfits" && editing !== null
@@ -264,6 +285,9 @@ export function ModelPreviewCard({
   const rest = ready?.rest ?? null;
   const box = draft.framing.call ?? rest;
   const framing = tab === "framing";
+  // All of her, as her desktop companion shows her, while her motions are set up.
+  const whole =
+    tab === "motion" && vrm && ready !== null ? (draft.framing.companion ?? ready.whole) : null;
   const editBox = useCallback(
     (change: (box: Box) => Box) => {
       if (rest === null) return;
@@ -354,8 +378,9 @@ export function ModelPreviewCard({
                   persona={persona}
                   model={model}
                   setup={setup}
-                  box={draft.framing.call}
+                  box={whole ?? draft.framing.call}
                   outfit={shownOutfit}
+                  motions={files}
                   onReady={(next) => {
                     setReady(next);
                     if (next !== null) setFailure(null);
@@ -427,9 +452,16 @@ export function ModelPreviewCard({
               </TabsContent>
               <TabsContent value="motion">
                 <MotionPanel
+                  persona={persona.id}
+                  kind={model.kind}
                   stage={ready?.stage ?? null}
                   look={draft.look}
                   onLook={(look) => setDraft((previous) => ({ ...previous, look }))}
+                  motions={draft.motions}
+                  onMotions={(change) =>
+                    setDraft((previous) => ({ ...previous, motions: change(previous.motions) }))
+                  }
+                  onPlay={play}
                 />
               </TabsContent>
               <TabsContent value="moods">

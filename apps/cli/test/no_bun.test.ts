@@ -17,6 +17,7 @@ const CODE_DIRS = [
   "apps/desktop/scripts",
   "apps/eidolon/src",
   "apps/eidolon/scripts",
+  "apps/motion-viewer/src",
   ...readdirSync(join(ROOT, "packages")).map((name) => `packages/${name}/src`),
   "packages/sdk/scripts",
   "scripts",

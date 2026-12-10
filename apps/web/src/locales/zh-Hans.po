@@ -47,6 +47,10 @@ msgstr "{amount} 分钟音频"
 msgid "{amount} of it is estimated from list prices."
 msgstr "其中 {amount} 是按标价估算的。"
 
+#: src/features/studio/model-motions.tsx
+msgid "{category} is full: a category plays up to 16 motions."
+msgstr "{category}已满：每个类别最多 16 个动画。"
+
 #: src/features/studio/text-editor.tsx
 msgid "{chars} characters · {lines} lines"
 msgstr "{chars} 个字符 · {lines} 行"
@@ -399,6 +403,10 @@ msgstr "{name} 已上传。"
 msgid "{name} was created, but her avatar didn't upload. Add it in her studio."
 msgstr "已创建{name}，但头像没有上传成功。可以在她的工作室里添加。"
 
+#: src/features/studio/model-motions.tsx
+msgid "{name} wasn't imported."
+msgstr "{name} 未能导入。"
+
 #: src/features/call/call-page.tsx
 msgid "{name}'s models need fixing"
 msgstr "{name}的模型设置需要修改"
@@ -642,6 +650,14 @@ msgstr "模组可以为应用添加页面、主页上的区块或样式。"
 msgid "A model can be up to {max}."
 msgstr "模型最大为 {max}。"
 
+#: src/features/studio/model-motions.tsx
+msgid "A motion can be up to 32 MiB."
+msgstr "动画最大 32 MiB。"
+
+#: src/features/studio/model-motions.tsx
+msgid "A motion is a VRM Animation (.vrma) or a Unity clip (.anim)."
+msgstr "动画须为 VRM 动画（.vrma）或 Unity 动画片段（.anim）。"
+
 #: src/features/studio/appearance-labels.ts
 msgid "A name can be up to {max} characters."
 msgstr "名称最多 {max} 个字符。"
@@ -823,6 +839,10 @@ msgstr "添加密钥"
 msgid "Add links above, and each video is listed here with where it stands."
 msgstr "在上面添加链接，每个视频都会列在这里，并显示它的进度。"
 
+#: src/features/studio/model-motions.tsx
+msgid "Add Motion to {name}"
+msgstr "为{name}添加动画"
+
 #: src/features/studio/voice-styles-card.tsx
 msgid "Add one, then ask her for it in a call."
 msgstr "添加一个，然后在通话中让她切换。"
@@ -896,6 +916,14 @@ msgstr "被点名"
 msgid "Advanced"
 msgstr "高级"
 
+#: src/features/studio/appearance-labels.ts
+msgid "After a while alone."
+msgstr "独处一段时间后。"
+
+#: src/features/studio/appearance-labels.ts
+msgid "After too many taps; else she shakes her head."
+msgstr "被戳太多次后；没有动画时她会摇头。"
+
 #: src/features/chats/chat-settings.tsx
 msgid "After you send a line, everyone waits until you stop typing for a moment, so lines sent in a row get one answer."
 msgstr "你发出一句后，大家会等你停下打字片刻再回答，连着发的几句会合在一起回答。"
@@ -919,6 +947,10 @@ msgstr "所有人设"
 #: src/features/settings/skills-card.tsx
 msgid "All Skills"
 msgstr "全部技能"
+
+#: src/features/studio/model-motions.tsx
+msgid "All the Time"
+msgstr "随时"
 
 #: src/features/usage/route.tsx
 msgid "All Time"
@@ -1052,6 +1084,11 @@ msgstr "生气"
 msgid "Animated 2D PSD2Live and 3D VRM models of her. The one you make active is how she looks."
 msgstr "她的 2D PSD2Live 与 3D VRM 动态模型。设为当前形象的那个，就是她的样子。"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Annoyed"
+msgstr "不耐烦"
+
 #: src/components/settings-form/labels.ts
 msgid "Anonymous Calls per Window"
 msgstr "匿名用户每个窗口的通话次数"
@@ -1121,6 +1158,11 @@ msgstr "API 密钥"
 #: src/features/studio/route.tsx
 msgid "Appearance"
 msgstr "形象"
+
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Appearing"
+msgstr "登场"
 
 #: src/features/subspace/share-card.tsx
 msgid "Apply"
@@ -1255,6 +1297,10 @@ msgstr "助手任务"
 msgid "Assistant Tools"
 msgstr "助手工具"
 
+#: src/features/studio/appearance-labels.ts
+msgid "At Ease"
+msgstr "稍息"
+
 #: src/features/chats/composer.tsx
 msgid "Attach Files"
 msgstr "添加附件"
@@ -1326,6 +1372,11 @@ msgstr "后台模式下她不会出现。"
 msgid "Billed"
 msgstr "收费"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Body Tapped"
+msgstr "被戳身体"
+
 #: src/components/settings-form/model-picker.tsx
 msgid "Browse {provider}'s models"
 msgstr "浏览 {provider} 的模型"
@@ -1379,6 +1430,10 @@ msgstr "内置触发词：{words}"
 #: src/features/home/readiness-labels.ts
 msgid "Built, but the broadcast overview isn't."
 msgstr "已构建，但直播概览还没有生成。"
+
+#: src/features/studio/model-motions.tsx
+msgid "Bundled"
+msgstr "内置"
 
 #: src/features/usage/route.tsx
 msgid "By Model"
@@ -1710,6 +1765,11 @@ msgstr "正在检查更新…"
 msgid "Checking on the task…"
 msgstr "正在查看任务…"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Chest Tapped"
+msgstr "被戳胸口"
+
 #: src/components/voice-picker/library.tsx
 msgid "Chinese"
 msgstr "中文"
@@ -2030,6 +2090,7 @@ msgstr "决策模型"
 #: src/features/studio/call-sound-card.tsx
 #: src/features/studio/identity-section.tsx
 #: src/features/studio/model-moods.tsx
+#: src/features/studio/model-motions.tsx
 msgid "Default"
 msgstr "默认"
 
@@ -2062,6 +2123,10 @@ msgstr "默认：{model}。留空将使用该模型，或填写你的服务端�
 #: src/features/studio/facts-editor.tsx
 msgid "Delete"
 msgstr "删除"
+
+#: src/features/studio/model-motions.tsx
+msgid "Delete {name}"
+msgstr "删除{name}"
 
 #: src/features/chats/chat-menu.tsx
 #: src/features/studio/facts-editor.tsx
@@ -2203,6 +2268,11 @@ msgstr "下载时不使用 Cookie。"
 msgid "Downloads, transcribes, refines and indexes her videos. Each step skips what's already done."
 msgstr "下载、转写、整理并索引她的视频。每一步都会跳过已经完成的部分。"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Dozing"
+msgstr "打盹"
+
 #: src/features/settings/desktop-card.tsx
 msgid "Drag her anywhere, even partly off the screen. Reset Position brings her back to the bottom right of your main display."
 msgstr "可以把她拖到任何地方，一部分移出屏幕也行。「重置位置」会让她回到主显示器的右下角。"
@@ -2210,6 +2280,11 @@ msgstr "可以把她拖到任何地方，一部分移出屏幕也行。「重置
 #: src/features/studio/model-controls.tsx
 msgid "Drag her on the preview to move her, and scroll or pinch to zoom."
 msgstr "在预览里拖动她来移动，滚动滚轮或双指捏合来缩放。"
+
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Dragged"
+msgstr "被拖动"
 
 #: src/features/chats/attachments.tsx
 msgid "Drop to Attach"
@@ -2251,6 +2326,10 @@ msgstr "每项分数都在 0 到 1 之间。被点名：这句话是对她说的
 #: src/features/chats/labels.ts
 msgid "Each task shows as one card that updates as it works. On a call, she tells you when a task starts, waits for you and ends."
 msgstr "每个任务显示为一张卡片，随着进展更新。通话中，任务开始、等你处理和结束时她会告诉你。"
+
+#: src/features/studio/model-motions.tsx
+msgid "Each time, she plays one of a category's motions at random; where you choose none, she plays the bundled ones. Import VRM Animation (.vrma) files or Unity humanoid clips (.anim): one named like drag__swing.vrma goes straight into its category. While this tab is open, the preview shows all of her."
+msgstr "每次她会从一个类别的动画里随机播放一个；没有选择动画的类别会播放内置动画。可以导入 VRM 动画（.vrma）文件或 Unity 人形动画片段（.anim）：像 drag__swing.vrma 这样命名的文件会直接放进对应类别。打开此标签页时，预览会显示她的全身。"
 
 #: src/features/tasks/transcript-view.tsx
 msgid "Earlier steps summarized, from {tokens} tokens"
@@ -2304,9 +2383,17 @@ msgstr "Eidolon 用你自己的密钥调用付费服务。可以保留推荐的�
 msgid "Eidolon can't price what this task's model spends, so its spend pause can't work. Continuing turns its spend pause off."
 msgstr "Eidolon 无法计算这个任务的模型花了多少钱，所以花费暂停无法生效。继续会关闭它的花费暂停。"
 
+#: src/features/studio/model-motions.tsx
+msgid "Eidolon can't read that Unity clip: it must be a humanoid clip."
+msgstr "Eidolon 无法读取这个 Unity 动画片段：它必须是人形动画。"
+
 #: src/lib/labels.ts
 msgid "Eidolon can't use that model file."
 msgstr "Eidolon 无法使用这个模型文件。"
+
+#: src/lib/labels.ts
+msgid "Eidolon can't use that motion file."
+msgstr "Eidolon 无法使用这个动画文件。"
 
 #: src/features/usage/route.tsx
 msgid "Eidolon can't write its usage ledger at <0>{path}</0>. Set <1>EIDOLON_USAGE_DB</1> to a file it can write, then restart."
@@ -2812,6 +2899,7 @@ msgid "Gentle"
 msgstr "温柔"
 
 #: src/features/studio/model-moods.tsx
+#: src/features/studio/model-motions.tsx
 msgid "Gestures"
 msgstr "动作"
 
@@ -2899,9 +2987,19 @@ msgid "Happy"
 msgstr "开心"
 
 #: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Head Patted"
+msgstr "被摸头"
+
+#: src/features/studio/appearance-labels.ts
 msgctxt "gesture"
 msgid "Head Shake"
 msgstr "摇头"
+
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Head Tapped"
+msgstr "被戳头"
 
 #: src/features/studio/model-motion.tsx
 msgid "Head Turn"
@@ -2958,6 +3056,10 @@ msgstr "她的模型运行时在绘制她时停止了。"
 #: src/features/studio/model-list.tsx
 msgid "Her Models"
 msgstr "她的模型"
+
+#: src/features/studio/model-motions.tsx
+msgid "Her Motions"
+msgstr "她的动画"
 
 #: src/features/studio/model-controls.tsx
 msgid "Her mouth follows your voice, and her eyes follow your pointer. Nothing is recorded."
@@ -3066,6 +3168,11 @@ msgstr "收起文字"
 #: src/components/settings-form/labels.ts
 msgid "Higher costs more and takes longer while you wait in the call."
 msgstr "画质越高越贵，通话中等待的时间也越长。"
+
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Hips Tapped"
+msgstr "被戳腰臀"
 
 #: src/features/chats/labels.ts
 msgid "Hold the microphone button while you talk, or click it to start and again to send."
@@ -3212,6 +3319,18 @@ msgstr "导入 PSD2Live 导出的 .p2lrt、.vrm 3D 模型，或包含模型的�
 #: src/features/studio/model-list.tsx
 msgid "Import a Model"
 msgstr "导入模型"
+
+#: src/features/studio/model-motions.tsx
+msgid "Import Files"
+msgstr "导入文件"
+
+#: src/features/studio/model-motions.tsx
+msgid "Import Files…"
+msgstr "导入文件…"
+
+#: src/features/studio/model-motions.tsx
+msgid "Import Motions"
+msgstr "导入动画"
 
 #: src/components/update-dialog.tsx
 msgid "Improved"
@@ -3695,6 +3814,11 @@ msgstr "知识索引"
 msgid "LAN"
 msgstr "局域网"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Landing"
+msgstr "落地"
+
 #: src/components/preferences.tsx
 msgid "Language"
 msgstr "语言"
@@ -4159,6 +4283,7 @@ msgid "Mood: {moods}"
 msgstr "情绪：{moods}"
 
 #: src/features/studio/model-moods.tsx
+#: src/features/studio/model-motions.tsx
 #: src/features/studio/model-preview.tsx
 msgid "Moods"
 msgstr "情绪"
@@ -4166,6 +4291,10 @@ msgstr "情绪"
 #: src/features/studio/model-preview.tsx
 msgid "Motion"
 msgstr "动态"
+
+#: src/features/studio/model-motions.tsx
+msgid "Motions"
+msgstr "动画"
 
 #: src/features/studio/model-controls.tsx
 msgid "Move Down"
@@ -4370,6 +4499,10 @@ msgstr "没有读出情绪，她保持平常的表情。"
 msgid "No mood found, so only her cues change her face."
 msgstr "没有读出情绪，只有提示会改变她的表情。"
 
+#: src/features/studio/model-motions.tsx
+msgid "No motion by that name."
+msgstr "没有这个名字的动画。"
+
 #: src/features/home/readiness-labels.ts
 msgid "No outfit references, so she can't take selfies."
 msgstr "没有服装参考图，她无法自拍。"
@@ -4515,6 +4648,7 @@ msgstr "还没有当前形象，所以她显示头像。把一个模型设为当
 
 #: src/features/settings/commands-card.tsx
 #: src/features/settings/trusted-folders-card.tsx
+#: src/features/studio/model-motions.tsx
 msgid "None yet."
 msgstr "还没有。"
 
@@ -4671,6 +4805,10 @@ msgstr "确定"
 #: src/components/settings-form/labels.ts
 msgid "On"
 msgstr "开"
+
+#: src/features/studio/model-motions.tsx
+msgid "On the Desktop"
+msgstr "在桌面上"
 
 #: src/components/settings-form/labels.ts
 msgid "On, a task may ask to run commands and scripts on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good; nothing allows a script for good. Off, no task starts either. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
@@ -5019,6 +5157,11 @@ msgstr "{time} 暂停：{reason}"
 msgid "pauses at {amount}"
 msgstr "到 {amount} 时暂停"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Peeking"
+msgstr "探头"
+
 #: src/features/studio/references-section.tsx
 msgid "People she can take a selfie with: one picture each, named after them."
 msgstr "可以和她一起自拍的人：每人一张图片，以名字命名。"
@@ -5151,6 +5294,7 @@ msgstr "播放"
 
 #: src/features/studio/call-sound-card.tsx
 #: src/features/studio/model-moods.tsx
+#: src/features/studio/model-motions.tsx
 msgid "Play {name}"
 msgstr "播放{name}"
 
@@ -5242,6 +5386,14 @@ msgstr "公开部署"
 #: src/components/voice-picker/index.tsx
 msgid "Public Library"
 msgstr "公开声音库"
+
+#: src/features/studio/appearance-labels.ts
+msgid "Put down below the screen's bottom edge, to sit on it."
+msgstr "放到屏幕下边缘以下时，她会坐在边缘上。"
+
+#: src/features/studio/appearance-labels.ts
+msgid "Put down partly past the screen's side."
+msgstr "放到部分越过屏幕侧边时。"
 
 #: src/features/tasks/labels.ts
 msgctxt "task kind"
@@ -5399,6 +5551,10 @@ msgstr "立即重启"
 msgid "Relaunching…"
 msgstr "正在重启…"
 
+#: src/features/studio/appearance-labels.ts
+msgid "Relaxed"
+msgstr "放松"
+
 #: src/features/subspace/servers-card.tsx
 #: src/features/subspace/share-card.tsx
 msgid "Relay"
@@ -5447,6 +5603,10 @@ msgstr "删除{name}"
 msgctxt "picture"
 msgid "Remove {name}"
 msgstr "移除 {name}"
+
+#: src/features/studio/model-motions.tsx
+msgid "Remove {name} from {category}"
+msgstr "从{category}中移除{name}"
 
 #: src/features/settings/accounts-card.tsx
 #: src/features/studio/model-list.tsx
@@ -5885,6 +6045,10 @@ msgstr "按名字搜索"
 #: src/components/settings-form/model-picker.tsx
 msgid "Search models"
 msgstr "搜索模型"
+
+#: src/features/studio/model-motions.tsx
+msgid "Search motions"
+msgstr "搜索动画"
 
 #: src/features/studio/model-moods.tsx
 msgid "Search parameters"
@@ -6332,6 +6496,11 @@ msgstr "开始记录以来"
 msgid "Single-use link expires at {time}. Generating a new code invalidates this one."
 msgstr "一次性链接将于 {time} 过期。生成新配对码会使当前链接失效。"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Sitting"
+msgstr "坐着"
+
 #: src/features/settings/route.tsx
 #: src/features/settings/skills-card.tsx
 msgid "Skills"
@@ -6482,6 +6651,10 @@ msgstr "通话语言"
 #: src/features/usage/route.tsx
 msgid "Stacked by provider."
 msgstr "按服务商堆叠。"
+
+#: src/features/studio/appearance-labels.ts
+msgid "Standing Still"
+msgstr "静立"
 
 #: src/features/chats/chat-list.tsx
 msgid "Start Chat"
@@ -6963,6 +7136,10 @@ msgid "That model was removed. Reload to see her models."
 msgstr "该形象模型已被移除，请刷新后查看她的形象模型。"
 
 #: src/lib/labels.ts
+msgid "That motion was removed. Reload to see her motions."
+msgstr "该动画已被移除，请刷新后查看她的动画。"
+
+#: src/lib/labels.ts
 msgid "That paired device is no longer listed."
 msgstr "找不到该已配对设备。"
 
@@ -7270,6 +7447,10 @@ msgstr "找不到这个模型的文件。"
 #: src/components/settings-form/labels.ts
 msgid "The most context a task's requests carry, in tokens. 0 uses the model's full window, compacting when it fills. Default 0."
 msgstr "任务每次请求最多携带的上下文，以 token 计。0 表示使用模型的完整上下文窗口，装满时自动压缩。默认 0。"
+
+#: src/features/studio/model-motions.tsx
+msgid "The motions you imported for her, which any of her VRM models can play. Deleting one takes it out of every model's categories."
+msgstr "你为她导入的动画，她的任何 VRM 模型都能播放。删除后，它会从每个模型的类别中移除。"
 
 #: src/features/jobs/list.tsx
 msgid "The offline work that builds each persona's knowledge. A job keeps running when you close this page."
@@ -8264,6 +8445,11 @@ msgstr "等你同意它花费超过 {spent}"
 msgid "Waiting for your OK to work in {folder}"
 msgstr "等你同意它在 {folder} 里工作"
 
+#: src/features/studio/appearance-labels.ts
+msgctxt "motion"
+msgid "Waking Up"
+msgstr "醒来"
+
 #: src/features/tasks/parts.tsx
 msgid "Web Access"
 msgstr "联网权限"
@@ -8392,9 +8578,41 @@ msgstr "你要求切换时会说的话。留空时，模型只按名称判断。
 msgid "When LAPLACE Eidolon opens at login, she shows too, before you open its window."
 msgstr "LAPLACE Eidolon 在登录时打开后，她也会出现，不必先打开它的窗口。"
 
+#: src/features/studio/appearance-labels.ts
+msgid "When she shows up on the desktop."
+msgstr "她出现在桌面上时。"
+
 #: src/features/studio/video-table.tsx
 msgid "When was it streamed?"
 msgstr "这场直播是哪天？"
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you put her down."
+msgstr "你把她放下时。"
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you stroke her head; else she nods."
+msgstr "你摸她的头时；没有动画时她会点头。"
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you tap her anywhere else."
+msgstr "你戳她身体其他地方时。"
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you tap her chest."
+msgstr "你戳她胸口时。"
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you tap her head; else she nods."
+msgstr "你戳她的头时；没有动画时她会点头。"
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you tap her hips."
+msgstr "你戳她腰臀时。"
+
+#: src/features/studio/appearance-labels.ts
+msgid "When you wake her."
+msgstr "你叫醒她时。"
 
 #: src/components/settings-form/labels.ts
 msgid "Where calls and jobs record what they spend. Default usage.db in the data home."
@@ -8415,6 +8633,10 @@ msgstr "这个账号用哪个索引搜索。每次搜索不到一美分。"
 #: src/features/studio/voice-section.tsx
 msgid "Which provider and model read her lines."
 msgstr "由哪个服务商的哪个模型朗读她的台词。"
+
+#: src/features/studio/appearance-labels.ts
+msgid "While you drag her."
+msgstr "你拖动她时。"
 
 #: src/features/studio/models-section.tsx
 msgid "Who hears you and who thinks for her: a provider and a model each. She speaks with the voice set under <0>Voice</0>."

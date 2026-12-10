@@ -334,7 +334,10 @@ describe("companionInvokes", () => {
 
   test("takes her shape and her menu's state from her page alone, in their shapes", async () => {
     const { answer, calls } = herInvokes();
-    expect(answer(BRIDGE.companionShape)(her, { kind: "model", aspect: 0.5, x: 1 })).toEqual({
+    const room = { above: 0, below: 0, side: 0 };
+    expect(
+      answer(BRIDGE.companionShape)(her, { kind: "model", aspect: 0.5, ...room, x: 1 }),
+    ).toEqual({
       width: 202,
       height: 480,
     });
@@ -350,7 +353,7 @@ describe("companionInvokes", () => {
       expect(() => answer(BRIDGE.companionMenu)(her, state)).toThrow("her menu");
     }
     expect(calls).toEqual([
-      ["shape", { kind: "model", aspect: 0.5 }],
+      ["shape", { kind: "model", aspect: 0.5, ...room }],
       ["menu", MENU_STATE],
     ]);
   });

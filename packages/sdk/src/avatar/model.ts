@@ -3,6 +3,7 @@
 // the standard names PSD2Live gives a generated rig.
 import type { Bounds, View } from "./framing.ts";
 import { MOOD_TAGS, type MoodTag } from "./moods.ts";
+import { type MotionPools, motionPools } from "./pools.ts";
 
 /** Every character model format the stage loads. */
 export const CHARACTER_MODEL_KINDS = ["psd2live", "vrm"] as const;
@@ -95,6 +96,34 @@ export type ModelOutfitLike = Pick<ModelOutfit, "poses" | "parameters" | "hidden
 
 export type CanvasSurface = HTMLCanvasElement | OffscreenCanvas;
 
+/** A VRM Animation (.vrma) file a VRM model plays as the clip `motion:<id>`. */
+export interface AvatarMotion {
+  readonly id: string;
+  readonly bytes: Uint8Array;
+}
+
+export const motionClip = (id: string): string => `motion:${id}`;
+
+export interface PlayOptions {
+  readonly loop?: boolean;
+  readonly priority?: number;
+  /**
+   * Seconds a motion blends in over what the layer played, which blends out as long; a null clip
+   * blends the layer's motion out as long. Clips other than motions start and stop at once.
+   */
+  readonly fade?: number;
+  /** Plays a motion mirrored, left for right. */
+  readonly mirror?: boolean;
+  /** Plays a motion seated: its hips lowered until their lowest rests on her seat, at her feet' floor. */
+  readonly seat?: boolean;
+  /**
+   * Plays a motion she stands in: while it shows, her lowest foot is kept from going below where
+   * her feet rest, her body raised as far as the motion would sink it and never lowered, so a hop
+   * still leaves the floor. Each layer's plays cover those below as they fade in.
+   */
+  readonly plant?: boolean;
+}
+
 export interface ViewportSize {
   readonly width: number;
   readonly height: number;
@@ -119,11 +148,12 @@ export interface AvatarModel {
    * without it, a clip above layer 0 stops as it ends, or after one pass of a clip authored to
    * loop, so the layers below show through again.
    */
-  play(
-    clip: string | null,
-    layer: 0 | 1 | 2,
-    o?: { readonly loop?: boolean; readonly priority?: number },
-  ): void;
+  play(clip: string | null, layer: 0 | 1 | 2, o?: PlayOptions): void;
+  /**
+   * The motions it can play, replacing those it had; one it can't read is left out. Only a VRM
+   * model plays motions.
+   */
+  motions?(list: readonly AvatarMotion[]): void;
   /** How far her mouth is open, 0..1. */
   mouth(level: number): void;
   /** Where she looks, each axis -1..1 (x right, y up). */
@@ -133,6 +163,12 @@ export interface AvatarModel {
    * and optionally how strongly breathing sways her (1 unless given).
    */
   lookStrength(strength: number, o?: { readonly sway?: number }): void;
+  /**
+   * Leans her whole body from her hips over whatever she plays, in radians: `z` turns her on
+   * screen, positive counterclockwise, and `x` tips her, positive forward; `flinch` turns her
+   * upper body alone from her waist the way `z` does. A VRM model's only.
+   */
+  lean?(z: number, x: number, flinch: number): void;
   /** Advances her clips and idle behaviors by `seconds`, settling physics at that pose. */
   advance?(seconds: number): void;
   /** The ids of the parameters a role such as AngleX moves; none when the model gives it none. */
@@ -188,7 +224,7 @@ export function avatarErrorOf(error: unknown, code: AvatarErrorCode): AvatarErro
 
 /**
  * The owner's choices for a model: mood → expression ids and parameters it holds, gesture → clip
- * id, and how far she turns.
+ * id, how far she turns, and the motions each category picks from.
  */
 export interface SetupOverrides {
   readonly moods?: Readonly<Record<string, readonly string[]>>;
@@ -196,6 +232,8 @@ export interface SetupOverrides {
   readonly gestures?: Readonly<Record<string, string>>;
   /** How far her gaze turns her, 0..1; 1 unless given. */
   readonly look?: number;
+  /** Category → the motions it picks from at random; a VRM model's only. */
+  readonly motions?: Readonly<Record<string, readonly string[]>>;
 }
 
 /**
@@ -208,6 +246,8 @@ export interface ResolvedSetup {
   readonly gestures: Readonly<Record<Gesture, string | null>>;
   /** 0..1 of the runtime's turn. */
   readonly look: number;
+  /** Each category's motion ids, which the stage plays once it has the motions. */
+  readonly motions: MotionPools;
 }
 
 const MAX_EXPRESSIONS = 2;
@@ -313,6 +353,7 @@ export function resolveSetup(
     moodParameters,
     gestures,
     look: look !== undefined && Number.isFinite(look) ? Math.min(Math.max(look, 0), 1) : 1,
+    motions: motionPools(overrides.motions),
   };
 }
 

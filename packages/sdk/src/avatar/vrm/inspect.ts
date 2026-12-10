@@ -837,6 +837,8 @@ export function parseVrm(bytes: Uint8Array): ParsedVrm {
     }));
     const hitAreas: ModelNamed[] = [
       spendEntry({ id: spendText("HitAreaHead"), name: spendText("Head") }),
+      spendEntry({ id: spendText("HitAreaChest"), name: spendText("Chest") }),
+      spendEntry({ id: spendText("HitAreaHips"), name: spendText("Hips") }),
       spendEntry({ id: spendText("HitAreaBody"), name: spendText("Body") }),
     ];
 

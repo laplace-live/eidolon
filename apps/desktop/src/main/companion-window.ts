@@ -187,6 +187,9 @@ export function companionWindow(
         w.webContents.send(BRIDGE.companionCursor, cursor);
       }, CURSOR_MS);
     },
+    place(place) {
+      current()?.webContents.send(BRIDGE.companionPlace, place);
+    },
     throttle(allowed) {
       mainWindow()?.webContents.setBackgroundThrottling(allowed);
     },

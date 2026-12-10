@@ -143,6 +143,9 @@ describe("tapArea", () => {
     expect(tapArea("HitAreaHead", inventory, false)).toBe("head");
     expect(tapArea("HitAreaBody", inventory, false)).toBe("body");
     expect(tapArea(null, inventory, false)).toBe("body");
+    // A VRM model's chest and hips.
+    expect(tapArea("HitAreaChest", inventory, false)).toBe("chest");
+    expect(tapArea("HitAreaHips", inventory, false)).toBe("hips");
     // A rig with a head hit area goes by it alone.
     expect(tapArea("HitAreaBody", inventory, true)).toBe("body");
     expect(tapArea(null, inventory, true)).toBe("body");
