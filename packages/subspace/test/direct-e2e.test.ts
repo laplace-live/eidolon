@@ -296,7 +296,7 @@ describe("Direct WebSocket SubspaceHost <-> SubspaceClient", () => {
         lastVersion: paired.serverVersion,
       },
       {},
-      paired.tunnel,
+      paired,
     );
     cleanups.push(() => client.stop());
 

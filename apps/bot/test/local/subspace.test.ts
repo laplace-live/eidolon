@@ -480,7 +480,7 @@ describe("Local server Subspace proxy & host switching", () => {
         lastVersion: handshake.serverVersion,
       },
       {},
-      handshake.tunnel,
+      handshake,
     );
     cleanups.push(() => client.stop());
 

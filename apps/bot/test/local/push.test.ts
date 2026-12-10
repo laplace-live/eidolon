@@ -591,7 +591,7 @@ describe("/api/local/push", () => {
         lastVersion: handshake.serverVersion,
       },
       {},
-      handshake.tunnel,
+      handshake,
     );
     cleanups.push(() => client.stop());
     const call = (method: "PUT" | "DELETE", json?: unknown) =>
