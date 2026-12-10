@@ -2,6 +2,86 @@
   "schema": 1,
   "releases": [
     {
+      "date": "2026-12-10T18:05:55.107Z",
+      "versions": {
+        "laplace-eidolon": "0.31.0",
+        "@laplace.live/eidolon": "0.31.0",
+        "laplace-eidolon-desktop": "0.20.0",
+        "@laplace.live/eidolon-sdk": "0.8.0"
+      },
+      "items": [
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "@laplace.live/eidolon-sdk",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Lean the desktop companion when dragged or poked, with chest and hips taps"
+        },
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "@laplace.live/eidolon-sdk",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Move VRM models with motions by category, bundled or imported"
+        },
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Send push notifications to paired phones for her replies and tasks"
+        },
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Send her voice's loudness on calls that ask, to move an avatar's mouth"
+        },
+        {
+          "kind": "feature",
+          "packages": [
+            "@laplace.live/eidolon-sdk"
+          ],
+          "text": "Add the mouthLevels offer option and typed mouth server messages"
+        },
+        {
+          "kind": "performance",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Load only the motions a call plays as it starts"
+        },
+        {
+          "kind": "fix",
+          "packages": [
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Stand the desktop companion's feet on the edge below her"
+        },
+        {
+          "kind": "fix",
+          "packages": [
+            "@laplace.live/eidolon-sdk",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Keep VRM companions' feet on the edge as they idle, and their nods in sight"
+        }
+      ]
+    },
+    {
       "date": "2026-12-02T14:12:00.397Z",
       "versions": {
         "laplace-eidolon": "0.30.0",
