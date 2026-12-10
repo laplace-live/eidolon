@@ -1,6 +1,6 @@
 // A call on eidolon's voice engine: @eidolon/voice's loop, bound to a chat when the offer names one.
 // docs/voice-engine.md.
-import type { AllowedOffer } from "@eidolon/access";
+import { type AllowedOffer, mouthLevelsFrom } from "@eidolon/access";
 import { CHAT_FORMAT, type ChatHeader, summarize } from "@eidolon/chat";
 import {
   activePersona,
@@ -140,6 +140,7 @@ async function runNative(
         ...(group ? { group } : {}),
         ...(cascade?.extras === undefined ? {} : { extras: cascade.extras }),
         ...(cascade?.outside === undefined ? {} : { outside: cascade.outside }),
+        ...(mouthLevelsFrom(admission.requestData) ? { mouthLevels: true } : {}),
       },
       call.deps,
       NO_SHUTDOWN,

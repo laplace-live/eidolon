@@ -21,7 +21,7 @@ import type {
   ModelParameterSetting,
   SettingRow,
 } from "@/lib/api";
-import { DEFAULT_POOLS } from "@/lib/motions";
+import { DEFAULT_POOLS } from "@/lib/motion-pools";
 
 export type ModelDraft = Pick<
   CharacterModel,

@@ -21,7 +21,6 @@ export {
   type SubspaceClientConnectedInfo,
   type SubspaceClientEvents,
   type SubspaceClientOptions,
-  SubspaceConnectError,
   type SubspaceConnectionState,
 } from "./client.ts";
 export {
@@ -29,6 +28,8 @@ export {
   SubspaceHost,
   type SubspaceHostDeps,
   type SubspaceHostEvent,
+  type SubspacePeer,
+  type SubspacePushOutcome,
 } from "./host.ts";
 export {
   type SubspaceDeviceFlowSnapshot,
@@ -60,18 +61,22 @@ export {
 export {
   type SubspaceGrantRecord,
   type SubspaceHostIdentity,
+  type SubspacePushRegistration,
   type SubspaceRelayAuthRecord,
   type SubspaceSavedServer,
   type SubspaceServersFile,
   type SubspaceShareMode,
   SubspaceStore,
 } from "./store.ts";
+export { SubspaceConnectError } from "./tunnel/errors.ts";
 export {
-  ClientCallBridgePool,
-  type ClientCallBridgePoolOptions,
   extractHostUdpCandidate,
   extractHostUdpCandidates,
   extractHostUdpPort,
-  openHostUdpBridge,
   rewriteSdpAnswer,
+} from "./tunnel/sdp.ts";
+export {
+  ClientCallBridgePool,
+  type ClientCallBridgePoolOptions,
+  openHostUdpBridge,
 } from "./webrtc-bridge.ts";

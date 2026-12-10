@@ -1,8 +1,9 @@
 // Ensures apps/relay/Dockerfile and .github/workflows/relay.yml stay in sync with every workspace
 // manifest (--frozen-lockfile) and transitive @eidolon/* workspace dependency of @eidolon/relay.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
+import { workspaceMembers } from "../../../scripts/workspaces.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 
@@ -14,25 +15,17 @@ interface WorkspaceManifest {
 
 function readWorkspaces(): Map<string, WorkspaceManifest> {
   const found = new Map<string, WorkspaceManifest>();
-  for (const group of ["apps", "packages"] as const) {
-    const groupDir = join(ROOT, group);
-    if (!existsSync(groupDir)) continue;
-    for (const entry of readdirSync(groupDir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const relDir = `${group}/${entry.name}`;
-      const relManifest = `${relDir}/package.json`;
-      const absManifest = join(ROOT, relManifest);
-      if (!existsSync(absManifest)) continue;
-      const parsed = JSON.parse(readFileSync(absManifest, "utf8")) as {
-        readonly name: string;
-        readonly dependencies?: Readonly<Record<string, string>>;
-      };
-      found.set(parsed.name, {
-        dir: relDir,
-        manifestPath: relManifest,
-        dependencies: parsed.dependencies ?? {},
-      });
-    }
+  for (const relDir of workspaceMembers(ROOT)) {
+    const relManifest = `${relDir}/package.json`;
+    const parsed = JSON.parse(readFileSync(join(ROOT, relManifest), "utf8")) as {
+      readonly name: string;
+      readonly dependencies?: Readonly<Record<string, string>>;
+    };
+    found.set(parsed.name, {
+      dir: relDir,
+      manifestPath: relManifest,
+      dependencies: parsed.dependencies ?? {},
+    });
   }
   return found;
 }
@@ -128,6 +121,21 @@ describe("apps/relay Docker image and CI workflow", () => {
     for (const watchedByTs of [".github/workflows/docker.yml", ".github/workflows/relay.yml"]) {
       expect(tsPushPaths).toContain(watchedByTs);
       expect(tsPrPaths).toContain(watchedByTs);
+    }
+  });
+
+  test("neither image builds for the phone app, which the workspace leaves out", () => {
+    const relayYml = readFileSync(join(ROOT, ".github/workflows/relay.yml"), "utf8");
+    const dockerYml = readFileSync(join(ROOT, ".github/workflows/docker.yml"), "utf8");
+    expect(workspaceMembers(ROOT)).not.toContain("apps/mobile");
+    for (const event of ["push", "pull_request"] as const) {
+      expect(workflowPathList(dockerYml, event, "paths-ignore")).toContain("apps/mobile/**");
+      // A later `!` pattern takes back what apps/*/package.json matched.
+      const relayPaths = workflowPathList(relayYml, event, "paths");
+      expect(relayPaths).toContain("apps/*/package.json");
+      expect(relayPaths.indexOf("!apps/mobile/**")).toBeGreaterThan(
+        relayPaths.indexOf("apps/*/package.json"),
+      );
     }
   });
 });

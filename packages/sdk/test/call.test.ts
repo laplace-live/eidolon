@@ -208,6 +208,7 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
       requestData: {
         audioQuality: "best",
         loginSyncToken: "tok_123",
+        mouthLevels: true,
         persona: "milky-green",
         chat: { header, events: [] },
       },
@@ -216,6 +217,7 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
     expect(req.requestData).toMatchObject({
       audioQuality: "best",
       loginSyncToken: "tok_123",
+      mouthLevels: true,
       persona: "milky-green",
       chat: { header, events: [] },
     });

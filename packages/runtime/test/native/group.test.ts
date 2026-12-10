@@ -89,6 +89,7 @@ afterEach(() => {
 async function groupCall(
   rounds: readonly (readonly ParticipantId[])[],
   adds: Pick<CallBinding, "extras" | "outside"> = {},
+  requestData: AllowedOffer["requestData"] = null,
 ) {
   const transport = new FakeTransport();
   const stt = new FakeStt();
@@ -179,7 +180,7 @@ async function groupCall(
     onEnded: (end) => ends.push(end),
     ...adds,
   };
-  const done = runNativeSafely(transport, ADMISSION, deps, binding);
+  const done = runNativeSafely(transport, { ...ADMISSION, requestData }, deps, binding);
   await until(() => transport.connected, 10_000);
   transport.rtvi("client-ready", { version: "2.3.0" });
   await settle();
@@ -267,6 +268,24 @@ describe("a group call", () => {
     expect(new Set(c.sent.map((s) => s.persona))).toEqual(new Set([HOST]));
     expect(new Set(c.clients).size).toBe(1);
     expect(c.ends).toEqual(["hangup"]);
+    expect(logs.messages("ERROR")).toEqual([]);
+  }, 15_000);
+
+  test("asked for her audio's levels, the transport's mouth messages name whoever is speaking", async () => {
+    const c = await groupCall([[HOST, OTHER]], {}, { mouthLevels: true });
+    const mouth = (persona: ParticipantId) => ({
+      label: "rtvi-ai",
+      type: "server-message",
+      data: { type: "mouth", levels: [-20, -24, -100], persona },
+    });
+    await c.says("今天做什么");
+    await until(() => c.minds.length === 1);
+    await c.speaks(HOST);
+    expect(c.transport.mouth?.([-20, -24, -100])).toEqual(mouth(HOST));
+    await until(() => c.minds.length === 2);
+    await c.speaks(OTHER);
+    expect(c.transport.mouth?.([-20, -24, -100])).toEqual(mouth(OTHER));
+    await c.hangUp();
     expect(logs.messages("ERROR")).toEqual([]);
   }, 15_000);
 

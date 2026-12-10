@@ -6,11 +6,13 @@ import {
   type RTCDataChannel,
   RTCPeerConnection,
   RTCRtpCodecParameters,
+  type RTCRtpSender,
   type RTCRtpTransceiver,
   useVP8,
 } from "werift";
 import { AudioIn } from "../src/audio_in.ts";
 import { AudioOut, type PcmSource } from "../src/audio_out.ts";
+import { MOUTH_HANGOVER_FRAMES } from "../src/levels.ts";
 import { libopusWasmCodec } from "../src/opus.ts";
 import { type Peer, type PeerCall, peerCallTransport } from "../src/peer.ts";
 import { createSignallingServerWith, type SignallingServer } from "../src/signalling.ts";
@@ -18,6 +20,7 @@ import {
   admission,
   CAN_DIAL,
   captureLogs,
+  FakeSender,
   type LogCapture,
   loud,
   PASS_THROUGH_RULES,
@@ -42,7 +45,11 @@ class FakePeer {
   /** What receiveAudio was handed, while it receives. */
   onPcm: ((pcm: Int16Array) => void) | null = null;
   /** What playAudio was handed, while it plays. */
-  playing: { source: PcmSource; live: () => boolean } | null = null;
+  playing: {
+    source: PcmSource;
+    live: () => boolean;
+    onFrame: ((pcm: Int16Array) => void) | undefined;
+  } | null = null;
   plays = 0;
 
   on(event: string, listener: (...args: unknown[]) => void): void {
@@ -79,9 +86,13 @@ class FakePeer {
     };
   }
 
-  playAudio(source: PcmSource, live: () => boolean): () => void {
+  playAudio(
+    source: PcmSource,
+    live: () => boolean,
+    onFrame?: (pcm: Int16Array) => void,
+  ): () => void {
     this.plays++;
-    this.playing = { source, live };
+    this.playing = { source, live, onFrame };
     return () => {
       this.playing = null;
     };
@@ -196,6 +207,105 @@ describe("a native call's transport on a peer", () => {
     peer.fire("closed");
     await transport.disconnect();
     expect(peer.disconnects).toBe(0);
+  });
+});
+
+/** A FakePeer whose audio really plays: AudioOut's clock, into a sender that keeps what it gets. */
+class PlayingPeer extends FakePeer {
+  readonly sender = new FakeSender();
+  readonly #out = new AudioOut(this.sender as unknown as RTCRtpSender, libopusWasmCodec);
+  /** How many packets had gone out as each app message was sent. */
+  readonly sentAfter: number[] = [];
+
+  override sendAppMessage(message: unknown): void {
+    this.sentAfter.push(this.sender.sent.length);
+    super.sendAppMessage(message);
+  }
+
+  override playAudio(
+    source: PcmSource,
+    live: () => boolean,
+    onFrame?: (pcm: Int16Array) => void,
+  ): () => void {
+    return this.#out.play(source, live, onFrame);
+  }
+}
+
+/** A tone for its first `packets` packets, then silence. */
+function burst(packets: number): PcmSource {
+  const tone = new ToneSource(24_000);
+  let pulls = packets * 2;
+  return {
+    rate: tone.rate,
+    pull: (samples) => (pulls-- > 0 ? tone.pull(samples) : new Int16Array(samples)),
+  };
+}
+
+describe("her audio's levels on a call's transport", () => {
+  /**
+   * Plays a 13-packet burst and the silence that ends its run, then stops her audio; `from` is
+   * just before its clock started.
+   */
+  async function played(mouth: boolean): Promise<{ peer: PlayingPeer; from: number }> {
+    const peer = new PlayingPeer();
+    const transport = transportOn(peer);
+    transport.attachSpeaker(burst(13), mouth ? (levels) => ({ type: "mouth", levels }) : undefined);
+    const from = performance.now();
+    await transport.connect();
+    await until(() => peer.sender.sent.length >= 13 + MOUTH_HANGOVER_FRAMES + 5, 4000);
+    peer.fire("disconnected");
+    return { peer, from };
+  }
+
+  test("asked for, they go out three packets a batch as her audio plays, and a silent batch ends the run", async () => {
+    const { peer, from } = await played(true);
+    // The tone peaks at 8000: -15 dBFS.
+    expect(peer.sent).toEqual([
+      { type: "mouth", levels: [-15, -15, -15] },
+      { type: "mouth", levels: [-15, -15, -15] },
+      { type: "mouth", levels: [-15, -15, -15] },
+      { type: "mouth", levels: [-15, -15, -15] },
+      { type: "mouth", levels: [-15, -100, -100] },
+      { type: "mouth", levels: [-100, -100, -100] },
+      { type: "mouth", levels: [-100, -100, -100] },
+      { type: "mouth", levels: [-100, -100] },
+    ]);
+    // Each batch with its last packet, and nothing for the silence after the run.
+    expect(peer.sentAfter).toEqual([3, 6, 9, 12, 15, 18, 21, 23]);
+
+    // Her audio keeps its clock: seq +1, timestamp +960, and 20 ms a packet from its start. A cold
+    // libopus sends the first packets late and together, so the run's last one is timed.
+    const headers = peer.sender.sent.map(({ rtp }) => rtp.header);
+    for (const [i, header] of headers.entries()) {
+      expect(header.marker).toBe(true);
+      if (i === 0) continue;
+      const previous = headers[i - 1]!;
+      expect(header.sequenceNumber).toBe((previous.sequenceNumber + 1) & 0xffff);
+      expect(header.timestamp).toBe((previous.timestamp + 960) >>> 0);
+    }
+    expect(peer.sender.sent[22]!.at - from).toBeGreaterThanOrEqual(22 * 20);
+  });
+
+  test("not asked for, nothing is sent for the same audio", async () => {
+    const { peer } = await played(false);
+    expect(peer.sent).toEqual([]);
+    expect(peer.sender.sent.length).toBeGreaterThanOrEqual(13 + MOUTH_HANGOVER_FRAMES + 5);
+  });
+
+  test("a batch held when ICE drops goes no further: the next connected starts a new run", async () => {
+    const peer = new FakePeer();
+    const transport = transportOn(peer);
+    transport.attachSpeaker(new ToneSource(24_000), (levels) => ({ type: "mouth", levels }));
+    await transport.connect();
+    const frame = (fill: number) => peer.playing?.onFrame?.(new Int16Array(480).fill(fill));
+    frame(8000);
+    frame(8000);
+    peer.fire("disconnected");
+    peer.fire("connected");
+    frame(1000);
+    frame(1000);
+    frame(1000);
+    expect(peer.sent).toEqual([{ type: "mouth", levels: [-30, -30, -30] }]);
   });
 });
 

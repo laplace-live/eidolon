@@ -222,7 +222,7 @@ function bound(
       audioIn: transport.audioIn,
       messages: transport.messages,
       closed: transport.closed,
-      attachSpeaker: (source) => transport.attachSpeaker(source),
+      attachSpeaker: (source, mouth) => transport.attachSpeaker(source, mouth),
       send(message) {
         transport.send(message);
         const { data } = message;

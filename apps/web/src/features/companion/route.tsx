@@ -28,7 +28,8 @@ import {
   onCompanionPort,
   type WindowSize,
 } from "@/lib/desktop";
-import { characterMotionsQuery, poolMotionIds, poolsOf, useMotionFiles } from "@/lib/motions";
+import { poolsOf } from "@/lib/motion-pools";
+import { characterMotionsQuery, poolMotionIds, useMotionFiles } from "@/lib/motions";
 import { statusQuery } from "@/lib/query";
 import { COMPANION_TICK_MS, CompanionDirector, Strokes, stanceOf, type TapArea } from "./director";
 import { acrossFraming, CURSOR_REST_MS, eyePoint, gazeToward, nearHead } from "./gaze";

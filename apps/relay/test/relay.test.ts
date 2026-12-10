@@ -1,5 +1,7 @@
-import { generateKeyPairSync, sign } from "node:crypto";
+import { generateKeyPairSync, type KeyObject, sign, verify } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer as createHttp2Server } from "node:http2";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -26,6 +28,8 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";
 import { loadRelayConfig } from "../src/config.ts";
 import { createRelayTokenVerifier, RelayJwksUnavailableError } from "../src/jwks-verifier.ts";
+import { createApnsSender, createFcmSender } from "../src/push.ts";
+import { PUSH_LIMIT, PUSH_WINDOW_MS } from "../src/relay.ts";
 import { openRelayDatabase, RelayStore } from "../src/relay-db.ts";
 import { startRelayServer } from "../src/server.ts";
 
@@ -546,6 +550,7 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
       onlineHosts: 0,
       publicUrl: "https://relay.example.test",
       auth: { issuer: auth.issuer, audience: "eidolon-relay" },
+      push: { ios: false, android: false },
     });
 
     const hostStore = new SubspaceStore(join(dir, "host"));
@@ -1539,5 +1544,491 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
       }),
     );
     expect((await stallClosed).code).toBe(RELAY_CLOSE_CODE.TIMEOUT);
+  });
+});
+
+interface FakeApnsRequest {
+  readonly path: string;
+  readonly headers: Record<string, unknown>;
+  readonly body: unknown;
+}
+
+/** APNs as a host on 127.0.0.1: HTTP/2 without TLS, answering each device token as `answer` says. */
+async function startFakeApns(
+  answer: (token: string) => { status: number; reason?: string } = () => ({ status: 200 }),
+) {
+  const requests: FakeApnsRequest[] = [];
+  const server = createHttp2Server();
+  server.on("stream", (stream, headers) => {
+    const chunks: Buffer[] = [];
+    stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+    stream.on("end", () => {
+      const path = String(headers[":path"]);
+      requests.push({
+        path,
+        headers: { ...headers },
+        body: JSON.parse(Buffer.concat(chunks).toString("utf8")),
+      });
+      const { status, reason } = answer(path.split("/").at(-1) ?? "");
+      stream.respond({ ":status": status });
+      stream.end(reason === undefined ? "" : JSON.stringify({ reason }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, requests };
+}
+
+interface FakeGoogle {
+  readonly origin: string;
+  readonly grants: URLSearchParams[];
+  readonly sends: { readonly authorization: string | null; readonly body: unknown }[];
+}
+
+/** Google's token endpoint and FCM's send route as one host on 127.0.0.1. */
+async function startFakeGoogle(
+  answer: (token: string) => { status: number; errorCode?: string } = () => ({ status: 200 }),
+): Promise<FakeGoogle> {
+  const grants: URLSearchParams[] = [];
+  const sends: FakeGoogle["sends"][number][] = [];
+  const srvx = serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    reusePort: false,
+    silent: true,
+    gracefulShutdown: false,
+    async fetch(request) {
+      const { pathname } = new URL(request.url);
+      if (request.method === "POST" && pathname === "/token") {
+        grants.push(new URLSearchParams(await request.text()));
+        return Response.json({
+          access_token: `access-${grants.length}`,
+          expires_in: 3600,
+          token_type: "Bearer",
+        });
+      }
+      if (request.method === "POST" && pathname === "/v1/projects/eidolon-test/messages:send") {
+        const body = (await request.json()) as { message: { token: string } };
+        sends.push({ authorization: request.headers.get("authorization"), body });
+        const { status, errorCode } = answer(body.message.token);
+        if (status === 200) return Response.json({ name: "projects/eidolon-test/messages/1" });
+        const details = [
+          { "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", errorCode },
+        ];
+        return Response.json({ error: { code: status, details } }, { status });
+      }
+      return Response.json({ error: "not-found" }, { status: 404 });
+    },
+  });
+  await srvx.ready();
+  cleanups.push(() => srvx.close(true));
+  const address = srvx.node?.server?.address() as AddressInfo;
+  return { origin: `http://127.0.0.1:${address.port}`, grants, sends };
+}
+
+/** A JWT's header and claims, once `key` is seen to have signed it. */
+function verifiedJwt(token: string, key: KeyObject, algorithm: "ES256" | "RS256") {
+  const [header, claims, signature] = token.split(".") as [string, string, string];
+  const data = Buffer.from(`${header}.${claims}`);
+  const signed = Buffer.from(signature, "base64url");
+  const valid =
+    algorithm === "ES256"
+      ? verify("sha256", data, { key, dsaEncoding: "ieee-p1363" }, signed)
+      : verify("RSA-SHA256", data, key, signed);
+  if (!valid) throw new Error("the JWT's signature doesn't verify");
+  const part = (text: string) => JSON.parse(Buffer.from(text, "base64url").toString("utf8"));
+  return { header: part(header), claims: part(claims) };
+}
+
+describe("the Relay's push gateway", () => {
+  const IOS_TOKEN = "0123456789abcdef".repeat(4);
+  const SEALED = Buffer.from("only the phone opens this").toString("base64");
+
+  test("hands a host's sealed notice to APNs or FCM as each takes it, for a device that host paired", async () => {
+    const apnsKey = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const fcmKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const gone = (token: string) =>
+      token.startsWith("dead")
+        ? { status: 410, reason: "Unregistered" }
+        : token.startsWith("bad0")
+          ? { status: 400, reason: "BadDeviceToken" }
+          : token.startsWith("feed")
+            ? { status: 400, reason: "DeviceTokenNotForTopic" }
+            : token.startsWith("5005")
+              ? { status: 500, reason: "InternalServerError" }
+              : { status: 200 };
+    const production = await startFakeApns(gone);
+    const sandbox = await startFakeApns();
+    const google = await startFakeGoogle((token) =>
+      token === "gone"
+        ? { status: 404, errorCode: "UNREGISTERED" }
+        : token === "wrong"
+          ? { status: 400, errorCode: "INVALID_ARGUMENT" }
+          : { status: 200 },
+    );
+    const auth = await startMockAuthServer(new Map([["sess-alice", "alice"]]));
+    let clock = 1_800_000_000_000;
+    const relay = await startRelayServer({
+      host: "127.0.0.1",
+      port: 0,
+      authIssuer: auth.issuer,
+      authAudience: "eidolon-relay",
+      jwksUrl: `${auth.url}/.well-known/jwks.json`,
+      dbPath: ":memory:",
+      pushSenders: {
+        ios: createApnsSender(
+          {
+            keyPem: apnsKey.privateKey.export({ type: "pkcs8", format: "pem" }) as string,
+            keyId: "KEY1234567",
+            teamId: "TEAM123456",
+            topic: "live.laplace.eidolon.mobile",
+          },
+          {
+            origins: { production: production.origin, sandbox: sandbox.origin },
+            now: () => clock,
+          },
+        ),
+        android: createFcmSender(
+          {
+            projectId: "eidolon-test",
+            clientEmail: "push@eidolon-test.iam.gserviceaccount.com",
+            privateKey: fcmKey.privateKey.export({ type: "pkcs8", format: "pem" }) as string,
+            tokenUri: `${google.origin}/token`,
+          },
+          { origin: google.origin, now: () => clock },
+        ),
+      },
+    });
+    cleanups.push(() => relay.stop());
+    const health = (await (await fetch(`${relay.url}/healthz`)).json()) as { push: unknown };
+    expect(health.push).toEqual({ ios: true, android: true });
+
+    const dir = mkdtempSync(join(tmpdir(), "eidolon-relay-push-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const hostStore = new SubspaceStore(join(dir, "host"));
+    hostStore.saveRelayAuth({
+      authUrl: auth.url,
+      relayUrl: relay.url,
+      token: "sess-alice",
+      user: { id: "alice", name: "Alice", email: "alice@laplace.live", image: null },
+      savedAt: Date.now(),
+    });
+    const host = new SubspaceHost({
+      store: hostStore,
+      serverVersion: () => "0.17.0-push-test",
+      relayUrl: () => relay.url,
+      dispatch: async () => new Response("Not Found", { status: 404 }),
+    });
+    cleanups.push(() => host.stop());
+    const push = { platform: "ios", token: IOS_TOKEN, e: SEALED } as const;
+    // No Relay connection yet: nothing is asked of anyone.
+    expect(await host.sendPush({ ...push, grantId: "any" })).toBe("offline");
+
+    const offer = await host.createPairingOffer({ mode: "relay" });
+    const paired = await performPairingHandshake(offer, { clientName: "Phone" });
+    cleanups.push(() => {
+      paired.tunnel.mux.close();
+      paired.tunnel.ws.close();
+    });
+    const { grantId } = paired;
+
+    // iOS: the sandbox host when the phone says so, else production, with a provider token.
+    expect(await host.sendPush({ ...push, grantId, environment: "sandbox" })).toBe("sent");
+    expect(await host.sendPush({ ...push, grantId })).toBe("sent");
+    expect(production.requests).toHaveLength(1);
+    expect(sandbox.requests).toHaveLength(1);
+    const [apns] = sandbox.requests as [FakeApnsRequest];
+    expect(apns).toMatchObject({
+      path: `/3/device/${IOS_TOKEN}`,
+      headers: {
+        ":method": "POST",
+        "apns-topic": "live.laplace.eidolon.mobile",
+        "apns-push-type": "alert",
+        "apns-priority": "10",
+      },
+    });
+    expect(apns.body).toEqual({
+      aps: {
+        alert: { title: "LAPLACE Eidolon", body: "New activity" },
+        "mutable-content": 1,
+        sound: "default",
+      },
+      e: SEALED,
+    });
+    const bearer = String(apns.headers.authorization);
+    expect(bearer.startsWith("bearer ")).toBe(true);
+    expect(verifiedJwt(bearer.slice("bearer ".length), apnsKey.publicKey, "ES256")).toEqual({
+      header: { alg: "ES256", kid: "KEY1234567" },
+      claims: { iss: "TEAM123456", iat: Math.floor(clock / 1000) },
+    });
+    // One provider token for 50 minutes, then a new one.
+    expect(production.requests[0]?.headers.authorization).toBe(bearer);
+    clock += 50 * 60_000;
+    expect(await host.sendPush({ ...push, grantId })).toBe("sent");
+    expect(production.requests[1]?.headers.authorization).not.toBe(bearer);
+
+    // Android: data alone, under a service account's access token, kept until it nears its end.
+    const android = { platform: "android", token: "fcm:APA91b-token", e: SEALED } as const;
+    expect(await host.sendPush({ ...android, grantId })).toBe("sent");
+    expect(await host.sendPush({ ...android, grantId })).toBe("sent");
+    expect(google.sends).toEqual([
+      {
+        authorization: "Bearer access-1",
+        body: {
+          message: {
+            token: "fcm:APA91b-token",
+            data: { e: SEALED },
+            android: { priority: "HIGH" },
+          },
+        },
+      },
+      expect.objectContaining({ authorization: "Bearer access-1" }),
+    ]);
+    expect(google.grants).toHaveLength(1);
+    const [grant] = google.grants as [URLSearchParams];
+    expect(grant.get("grant_type")).toBe("urn:ietf:params:oauth:grant-type:jwt-bearer");
+    const issued = Math.floor(clock / 1000);
+    expect(verifiedJwt(grant.get("assertion") ?? "", fcmKey.publicKey, "RS256")).toEqual({
+      header: { alg: "RS256", typ: "JWT" },
+      claims: {
+        iss: "push@eidolon-test.iam.gserviceaccount.com",
+        scope: "https://www.googleapis.com/auth/firebase.messaging",
+        aud: `${google.origin}/token`,
+        iat: issued,
+        exp: issued + 3600,
+      },
+    });
+    clock += 59 * 60_000 + 1;
+    expect(await host.sendPush({ ...android, grantId })).toBe("sent");
+    expect(google.sends.at(-1)?.authorization).toBe("Bearer access-2");
+
+    // A token Apple or Google no longer knows, one they refuse, and their own trouble.
+    const outcomes: [string, string][] = [];
+    for (const [platform, token] of [
+      ["ios", `dead${IOS_TOKEN}`],
+      ["ios", `bad0${IOS_TOKEN}`],
+      ["android", "gone"],
+      ["ios", `feed${IOS_TOKEN}`],
+      ["ios", "not hex/../x"],
+      ["android", "wrong"],
+      ["ios", `5005${IOS_TOKEN}`],
+    ] as const) {
+      outcomes.push([
+        token.slice(0, 5),
+        await host.sendPush({ platform, token, e: SEALED, grantId }),
+      ]);
+    }
+    expect(outcomes).toEqual([
+      ["dead0", "unregistered"],
+      ["bad00", "unregistered"],
+      ["gone", "unregistered"],
+      ["feed0", "rejected"],
+      ["not h", "rejected"],
+      ["wrong", "rejected"],
+      ["50050", "failed"],
+    ]);
+
+    // Another host's device, or none: refused before anything leaves the Relay.
+    const before = [production.requests.length, sandbox.requests.length, google.sends.length];
+    expect(await host.sendPush({ ...push, grantId: "someone-elses" })).toBe("rejected");
+    expect(host.revokeGrant(grantId)).toBe(true);
+    await vi.waitFor(async () => {
+      expect(await host.sendPush({ ...push, grantId })).toBe("rejected");
+    });
+    expect([production.requests.length, sandbox.requests.length, google.sends.length]).toEqual(
+      before,
+    );
+  });
+
+  test("answers unconfigured with no credentials, and holds each host to its limit", async () => {
+    const auth = await startMockAuthServer(
+      new Map([
+        ["sess-alice", "alice"],
+        ["sess-bob", "bob"],
+      ]),
+    );
+    const jwtFor = async (session: string) => {
+      const res = await fetch(`${auth.url}/api/auth/token`, {
+        headers: { authorization: `Bearer ${session}` },
+      });
+      return ((await res.json()) as { token: string }).token;
+    };
+    const base = {
+      host: "127.0.0.1",
+      port: 0,
+      authIssuer: auth.issuer,
+      authAudience: "eidolon-relay",
+      jwksUrl: `${auth.url}/.well-known/jwks.json`,
+      dbPath: ":memory:",
+    };
+    const device = { grantId: "grant-1", tokenHash: "a".repeat(64), clientName: "Phone" };
+    const result = async (
+      host: Awaited<ReturnType<typeof connectRawRelayHost>>,
+      id: string,
+      fields: Record<string, unknown> = {},
+    ) => {
+      host.ws.send(
+        JSON.stringify({
+          type: "push_send",
+          id,
+          grantId: "grant-1",
+          platform: "ios",
+          token: IOS_TOKEN,
+          e: SEALED,
+          ...fields,
+        }),
+      );
+      const {
+        type: _type,
+        id: _id,
+        ...answer
+      } = await host.waitMessage((m) => m.type === "push_result" && m.id === id);
+      return answer;
+    };
+
+    const bare = await startRelayServer(base);
+    cleanups.push(() => bare.stop());
+    const health = (await (await fetch(`${bare.url}/healthz`)).json()) as { push: unknown };
+    expect(health.push).toEqual({ ios: false, android: false });
+    const unserved = await connectRawRelayHost(bare.url, await jwtFor("sess-alice"), {
+      devices: [device],
+    });
+    expect(await result(unserved, "u1")).toEqual({ ok: false, reason: "unconfigured" });
+    expect(await result(unserved, "u2", { platform: "android" })).toEqual({
+      ok: false,
+      reason: "unconfigured",
+    });
+
+    let clock = 1_800_000_000_000;
+    const pushed: string[] = [];
+    const relay = await startRelayServer({
+      ...base,
+      now: () => clock,
+      pushSenders: {
+        ios: {
+          send: async ({ token }) => {
+            pushed.push(token);
+            return "ok";
+          },
+          close: () => {},
+        },
+      },
+    });
+    cleanups.push(() => relay.stop());
+    const alice = await connectRawRelayHost(relay.url, await jwtFor("sess-alice"), {
+      devices: [device],
+    });
+    const bob = await connectRawRelayHost(relay.url, await jwtFor("sess-bob"), {
+      devices: [device],
+    });
+    // A push that never leaves the Relay counts for nothing.
+    expect(await result(alice, "x", { grantId: "unknown" })).toEqual({
+      ok: false,
+      reason: "rejected",
+    });
+    expect(await result(alice, "y", { platform: "android" })).toEqual({
+      ok: false,
+      reason: "unconfigured",
+    });
+    const burst = async (tag: string) => {
+      const answers: Record<string, unknown>[] = [];
+      for (let n = 0; n < PUSH_LIMIT / 2; n++) answers.push(await result(alice, `${tag}${n}`));
+      return answers.every((answer) => answer.ok === true);
+    };
+    expect(await burst("a")).toBe(true);
+    clock += PUSH_WINDOW_MS / 2;
+    expect(await burst("b")).toBe(true);
+    expect(await result(alice, "over")).toEqual({ ok: false, reason: "rate-limited" });
+    expect(pushed).toHaveLength(PUSH_LIMIT);
+    // Another host has its own count.
+    expect(await result(bob, "b1")).toEqual({ ok: true });
+    // The window rolls: the first half's pushes are past it, the second half's still count.
+    clock += PUSH_WINDOW_MS / 2;
+    expect(await burst("c")).toBe(true);
+    expect(await result(alice, "over-again")).toEqual({ ok: false, reason: "rate-limited" });
+  });
+
+  test("loadRelayConfig reads the push credentials, whole or not at all", () => {
+    const names = [
+      "EIDOLON_RELAY_APNS_KEY",
+      "EIDOLON_RELAY_APNS_KEY_ID",
+      "EIDOLON_RELAY_APNS_TEAM_ID",
+      "EIDOLON_RELAY_APNS_TOPIC",
+      "EIDOLON_RELAY_FCM_SERVICE_ACCOUNT",
+    ] as const;
+    const before = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+    const clear = () => {
+      for (const name of names) delete process.env[name];
+    };
+    try {
+      clear();
+      expect(loadRelayConfig().push).toEqual({ apns: null, fcm: null });
+
+      const p8 = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({
+        type: "pkcs8",
+        format: "pem",
+      }) as string;
+      const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
+        type: "pkcs8",
+        format: "pem",
+      }) as string;
+      // As an env file holds it: on one line.
+      process.env.EIDOLON_RELAY_APNS_KEY = p8.replaceAll("\n", String.raw`\n`);
+      process.env.EIDOLON_RELAY_APNS_KEY_ID = " KEY1234567 ";
+      process.env.EIDOLON_RELAY_APNS_TEAM_ID = "TEAM123456";
+      process.env.EIDOLON_RELAY_FCM_SERVICE_ACCOUNT = JSON.stringify({
+        type: "service_account",
+        project_id: "eidolon-test",
+        client_email: "push@eidolon-test.iam.gserviceaccount.com",
+        private_key: rsa,
+        token_uri: "https://oauth2.googleapis.com/token",
+      });
+      expect(loadRelayConfig().push).toEqual({
+        apns: {
+          keyPem: p8,
+          keyId: "KEY1234567",
+          teamId: "TEAM123456",
+          topic: "live.laplace.eidolon.mobile",
+        },
+        fcm: {
+          projectId: "eidolon-test",
+          clientEmail: "push@eidolon-test.iam.gserviceaccount.com",
+          privateKey: rsa,
+          tokenUri: "https://oauth2.googleapis.com/token",
+        },
+      });
+      process.env.EIDOLON_RELAY_APNS_TOPIC = "live.laplace.eidolon.dev";
+      expect(loadRelayConfig().push.apns?.topic).toBe("live.laplace.eidolon.dev");
+
+      delete process.env.EIDOLON_RELAY_APNS_KEY_ID;
+      expect(() => loadRelayConfig()).toThrow("EIDOLON_RELAY_APNS_KEY_ID");
+      process.env.EIDOLON_RELAY_APNS_KEY_ID = "KEY1234567";
+      // Neither refusal quotes the key it was given. ES256 signs with P-256 alone.
+      const p384 = generateKeyPairSync("ec", { namedCurve: "P-384" }).privateKey.export({
+        type: "pkcs8",
+        format: "pem",
+      }) as string;
+      for (const key of [rsa, p384]) {
+        process.env.EIDOLON_RELAY_APNS_KEY = key;
+        expect(() => loadRelayConfig()).toThrow(/^EIDOLON_RELAY_APNS_KEY must be the PEM/);
+      }
+      process.env.EIDOLON_RELAY_APNS_KEY = p8;
+      for (const account of [
+        { private_key: rsa },
+        {
+          project_id: " ",
+          client_email: "push@eidolon-test.iam.gserviceaccount.com",
+          private_key: rsa,
+        },
+      ]) {
+        process.env.EIDOLON_RELAY_FCM_SERVICE_ACCOUNT = JSON.stringify(account);
+        expect(() => loadRelayConfig()).toThrow(/^EIDOLON_RELAY_FCM_SERVICE_ACCOUNT must be/);
+      }
+    } finally {
+      clear();
+      for (const name of names) {
+        if (before[name] !== undefined) process.env[name] = before[name];
+      }
+    }
   });
 });

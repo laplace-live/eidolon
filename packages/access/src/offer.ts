@@ -59,6 +59,11 @@ export function audioQualityFrom(requestData: JsonObject | null): unknown {
   return requestData?.audioQuality;
 }
 
+/** Whether the offer asks for her audio's loudness as `mouth` server messages: `true` alone. */
+export function mouthLevelsFrom(requestData: JsonObject | null): boolean {
+  return requestData?.mouthLevels === true;
+}
+
 export interface OfferInput {
   /**
    * The request body, decoded with U+FFFD replacement (`Request.text()`). A Request body reads

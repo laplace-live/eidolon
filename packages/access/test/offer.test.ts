@@ -6,6 +6,7 @@ import {
   admitOffer,
   type JsonObject,
   loginSyncTokenFrom,
+  mouthLevelsFrom,
   type OfferAdmission,
   type OfferGuardDeps,
   offerRequestData,
@@ -340,6 +341,15 @@ describe("body parsing", () => {
     const parsed = parseOfferBody(JSON.stringify(body));
     expect(offerRequestData(parsed)).toEqual(requestData);
     expect(loginSyncTokenFrom(offerRequestData(parsed))).toBe(token);
+  });
+
+  test("mouthLevels asks for her audio's levels only as true", () => {
+    expect(mouthLevelsFrom({ mouthLevels: true })).toBe(true);
+    for (const value of [false, "true", 1, null, {}]) {
+      expect(mouthLevelsFrom({ mouthLevels: value })).toBe(false);
+    }
+    expect(mouthLevelsFrom({})).toBe(false);
+    expect(mouthLevelsFrom(null)).toBe(false);
   });
 
   test("the precedence holds through the guard", async () => {

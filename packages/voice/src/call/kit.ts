@@ -7,7 +7,7 @@ import { AsyncQueue, errorText, logger } from "@eidolon/config";
 import type { CallChatOutput } from "@eidolon/engine";
 import type { MouthEvent } from "../output/mouth.ts";
 import { createSpeaker } from "../output/speaker.ts";
-import { type RtviInbound, readRtvi } from "../rtvi/codec.ts";
+import { type RtviInbound, type RtviMessage, readRtvi, rtviMessage } from "../rtvi/codec.ts";
 import type {
   CallLog,
   CallPlan,
@@ -186,6 +186,15 @@ export interface CallSetup {
   readonly close: () => Promise<void>;
 }
 
+/** A batch of her audio's levels as the client gets it; a group call's names whose they are. */
+function mouthMessage(levels: readonly number[], persona: string | null): RtviMessage {
+  return rtviMessage("server-message", {
+    type: "mouth",
+    levels,
+    ...(persona === null ? {} : { persona }),
+  });
+}
+
 /**
  * Runs a call on `transport` until it ends, around what `open` opens: the client's messages, its
  * hang-up, the plan's `outside` and `signal` reach the mailbox, which the floor reads until it
@@ -208,7 +217,13 @@ export async function runCall(
   };
   const onShutdown = (): void => kit.post({ source: "shutdown" });
   try {
-    const speaker = createSpeaker((event) => kit.post({ source: "speaker", event }));
+    // Whose audio the cursor last reached. The transport makes a batch's message in the tick that
+    // pulled its last frame, so a group call's levels are hers.
+    let voiced: string | null = null;
+    const speaker = createSpeaker((event) => {
+      if (event.type === "reply-start") voiced = event.persona;
+      kit.post({ source: "speaker", event });
+    });
     const { floor, listen } = await open({ kit, speaker, listening: listening.signal, close });
 
     void (async () => {
@@ -232,7 +247,10 @@ export async function runCall(
     void transport.closed.then(() => kit.post({ source: "transport" }));
     signal.addEventListener("abort", onShutdown, { once: true });
     if (signal.aborted) onShutdown();
-    transport.attachSpeaker(speaker);
+    transport.attachSpeaker(
+      speaker,
+      plan.mouthLevels ? (levels) => mouthMessage(levels, plan.group ? voiced : null) : undefined,
+    );
     await transport.connect();
     logger.info("Client connected");
 

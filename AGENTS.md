@@ -35,6 +35,7 @@ Read the entry for what you are about to touch. **Adding a subsystem means addin
 - Self-hosting, Docker, `/mcp`, HTTP endpoints, identity/quotas, Mem0 → [self-hosting.md](docs/self-hosting.md) · [memory-admin.md](docs/memory-admin.md)
 - Local web app (`apps/bot/src/local`, `apps/web`), jobs, security, i18n/Lingui strings, local smoke → [web-app.md](docs/web-app.md)
 - Desktop app (`apps/desktop`), forwarder, companion window, Electron lane, smokes, signing, updater → [desktop.md](docs/desktop.md)
+- Mobile app (`apps/mobile`) → [mobile.md](docs/mobile.md)
 - Assistant tasks, `FolderPolicy`, approvals, commands, skills, MCP servers, `laplace-task` → [assistant.md](docs/assistant.md)
 - Voice engine (`packages/voice`, `packages/webrtc`, `packages/runtime`), Floor, RTVI, real calls → [voice-engine.md](docs/voice-engine.md) · [frontend-loading-state.md](docs/frontend-loading-state.md)
 - Chats, JSONL store, `runTurn`, group chat director, voice messages, viewer attachments, follow-ups, `/api/chat/*` → [chat.md](docs/chat.md)
@@ -74,7 +75,7 @@ pnpm format                 # biome format --write .
 
 Match the gate to what you touched; don't reflexively run paid or full-stack suites:
 
-- **Any code under `apps/` or `packages/`** → `pnpm typecheck && pnpm lint && pnpm test [paths]` from repo root.
+- **Any code under `apps/` or `packages/`** → `pnpm typecheck && pnpm lint && pnpm test [paths]`.
 - **Any `.env` variable** → document in `.env.example` (and `docs/personas.md` if in `SETTINGS`) in the same commit.
 - **`AGENTS.md`, `README.md`, `docs/`, `.changeset/`, or `package.json` scripts** → `pnpm doc-check`.
 - **`apps/web`** → `pnpm typecheck && pnpm lint && pnpm test apps/web && pnpm build:web`; after changing UI strings, run `pnpm i18n` and fill `zh-Hans.po` ([web-app.md](docs/web-app.md#strings-and-languages)).

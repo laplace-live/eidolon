@@ -40,7 +40,8 @@ apps/bot/src/local/vrm.ts                the .vrm upload check: pure GLB 2.0 + V
 apps/bot/src/local/vrma.ts               the .vrma upload check: GLB 2.0 + VRMC_vrm_animation
 apps/bot/src/local/appearance.ts         her models on disk, which routes/appearance.ts serves
 apps/bot/src/local/motions.ts            her motions on disk, which routes/appearance.ts serves too
-apps/web/src/lib/motions.ts              the bundled motions, a model's pools, and motion files
+apps/web/src/lib/motions.ts              the bundled motions and motion files
+apps/web/src/lib/motion-pools.ts         a model's pools, with no asset: the phone's avatar page bundles it
 apps/web/src/assets/motions/             the bundled idle motions (.vrma), credited in NOTICE
 apps/web/src/features/studio/            the studio's Appearance section
 apps/web/src/components/model-stage.tsx  Studio's stage, which falls back to her picture
@@ -489,7 +490,7 @@ one of its pool's at random each time. A PSD2Live model plays its own clips alon
   ([The desktop companion](#the-desktop-companion)).
 - **The pools** hold the owner's choices alone, up to 16 ids each, of her motions or the bundled
   ones. A category the owner left out plays the bundled motions for it (`DEFAULT_POOLS`,
-  `lib/motions.ts`), which only `idle` has; one they emptied plays none.
+  `lib/motion-pools.ts`), which only `idle` has; one they emptied plays none.
 - **The bundled motions** are three MIT idles picked in the Motion Viewer: pixiv ChatVRM's
   `idle_loop.vrma` (Relaxed) and StayStill's idles 21 and 06 (Standing Still and At Ease). Their
   files are in `apps/web/src/assets/motions/`, which the build fingerprints, their ids are the

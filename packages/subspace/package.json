@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./protocol": "./src/protocol/index.ts",
-    "./relay-contract": "./src/relay-contract.ts"
+    "./relay-contract": "./src/relay-contract.ts",
+    "./tunnel": "./src/tunnel/index.ts"
   },
   "dependencies": {
     "@eidolon/config": "workspace:*",
