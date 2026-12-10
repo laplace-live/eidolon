@@ -44,6 +44,8 @@ type RelayCredential =
 export interface Tunnel {
   readonly transport: "direct" | "relay";
   readonly mux: MuxEndpoint;
+  /** Down, or its socket has started closing, which can come before `onDown` hears of it. */
+  readonly closed: boolean;
   /** Starts feeding the mux; `onDown` runs once, when the socket closes or a frame fails. */
   run(onDown: (reason: SocketClose) => void): void;
   close(reason?: string): void;
@@ -51,7 +53,14 @@ export interface Tunnel {
 
 export interface DialOptions {
   readonly createSocket: TunnelSocketFactory;
-  readonly log?: (message: string) => void;
+  /** Turns a platform's connect failure into a clearer error, e.g. a blocked local network. */
+  readonly mapError?: (
+    close: SocketClose,
+    target: TunnelTarget,
+  ) => SubspaceConnectError | undefined;
+  /** `error` comes as thrown: `String()` of Node's connect failure is only "AggregateError". */
+  readonly log?: (message: string, error?: unknown) => void;
+  readonly directFallbackTimeoutMs?: number;
   readonly signal?: AbortSignal;
 }
 
@@ -138,14 +147,19 @@ async function dialOne(
       return new SubspaceConnectError("subspace-unreachable", "Handshake timed out");
     }
     if (error instanceof SocketClosedError) {
-      if (error.close.error !== undefined && error.close.code === 1006) {
-        input.log?.(`[subspace] WebSocket error: ${String(error.close.error)}`);
-        return new SubspaceConnectError(
-          "subspace-unreachable",
-          "Could not connect to remote server",
-        );
+      const { close } = error;
+      if (close.error !== undefined) {
+        input.log?.("[subspace] WebSocket error", close.error);
+        const mapped = input.mapError?.(close, target);
+        if (mapped !== undefined) return mapped;
+        if (close.code === 1006) {
+          return new SubspaceConnectError(
+            "subspace-unreachable",
+            "Could not connect to remote server",
+          );
+        }
       }
-      return closeError(error.close, closedAs, relayCredential.kind);
+      return closeError(close, closedAs, relayCredential.kind);
     }
     return error instanceof Error ? error : new Error(String(error));
   };
@@ -201,21 +215,30 @@ async function dialOne(
     const tunnel: Tunnel = {
       transport: target.mode,
       mux,
+      get closed() {
+        return down || !isOpen(socket) || mux.closed;
+      },
       run(onDown) {
         const goDown = (reason: SocketClose) => {
           if (down) return;
           down = true;
           onDown(reason);
         };
-        reader.attach((data) => {
-          void session
-            .open(bytesOf(data))
-            .then((plain) => mux.handleFrame(plain))
-            .catch((error) => {
-              input.log?.(`[subspace] Tunnel frame error: ${String(error)}`);
-              goDown({ code: 1006, reason: "Tunnel error", error });
-            });
-        }, goDown);
+        reader.attach(
+          (data) => {
+            void session
+              .open(bytesOf(data))
+              .then((plain) => mux.handleFrame(plain))
+              .catch((error) => {
+                input.log?.("[subspace] Tunnel frame error", error);
+                goDown({ code: 1006, reason: "Tunnel error", error });
+              });
+          },
+          (close) => {
+            if (close.error !== undefined) input.log?.("[subspace] WebSocket error", close.error);
+            goDown(close);
+          },
+        );
       },
       close(reason = "Disconnected") {
         down = true;
@@ -248,14 +271,28 @@ async function dial(
     return await dialOne({
       ...input,
       target: { mode: "direct", endpoint },
-      handshakeTimeoutMs: DIRECT_FALLBACK_TIMEOUT_MS,
+      handshakeTimeoutMs: input.directFallbackTimeoutMs ?? DIRECT_FALLBACK_TIMEOUT_MS,
     });
   } catch (directError) {
     if (input.signal?.aborted) throw directError;
     input.log?.(
-      `[subspace] Direct connection to ${endpoint.host}:${endpoint.port} failed (${String(directError)}); falling back to Subspace Relay`,
+      `[subspace] Falling back to Subspace Relay; Direct connection to ${endpoint.host}:${endpoint.port} failed`,
+      directError,
     );
-    return await dialOne({ ...input, target: { mode: "relay", relay } });
+    try {
+      return await dialOne({ ...input, target: { mode: "relay", relay } });
+    } catch (relayError) {
+      // A blocked local network says more than the Relay being unreachable too.
+      if (
+        directError instanceof SubspaceConnectError &&
+        directError.code === "local-network-blocked" &&
+        relayError instanceof SubspaceConnectError &&
+        relayError.code === "subspace-unreachable"
+      ) {
+        throw directError;
+      }
+      throw relayError;
+    }
   }
 }
 
@@ -344,7 +381,7 @@ export async function pairDevice(
   } catch (error) {
     if (error instanceof SubspaceConnectError) throw error;
     if (error instanceof E2eeError) throw new SubspaceConnectError("pairing-failed", error.message);
-    options.log?.(`[subspace] Pairing handshake failed: ${String(error)}`);
+    options.log?.("[subspace] Pairing handshake failed", error);
     throw new SubspaceConnectError("pairing-failed", "Could not connect to remote server");
   }
 }

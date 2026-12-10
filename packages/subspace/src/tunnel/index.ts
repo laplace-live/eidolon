@@ -1,5 +1,5 @@
-// A Subspace client's tunnel on the standard WebSocket, with no `node:*` import: what a phone or a
-// browser pairs and talks to a remote Eidolon with.
+// A Subspace client's tunnel on the standard WebSocket, with no `node:*` import: what a phone, a
+// browser and a computer's `SubspaceClient` pair and talk to a remote Eidolon with.
 export {
   TunnelClient,
   type TunnelClientOptions,

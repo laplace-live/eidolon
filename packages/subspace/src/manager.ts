@@ -371,8 +371,7 @@ export class SubspaceManager {
     const handshake = await performPairingHandshake(offer);
     await this.#refreshRemoteActiveCalls();
     if (this.#hasActiveCallsOnHostKey(offer.hostPublicKeyB64)) {
-      handshake.tunnel.mux.close("Call active");
-      handshake.tunnel.ws.terminate();
+      handshake.tunnel.close("Call active");
       throw codedError(
         "call-active",
         "A call is in progress on this server; hang up before re-pairing it",
