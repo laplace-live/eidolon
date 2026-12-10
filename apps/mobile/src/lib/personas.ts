@@ -1,18 +1,7 @@
 import type { ParticipantId } from "@eidolon/chat";
-import { queryOptions, useQuery } from "@tanstack/react-query";
-import { call, type PersonaSummary } from "@/lib/api";
-
-export const personasQuery = queryOptions({
-  queryKey: ["personas"],
-  queryFn: ({ signal }) => call("GET /api/local/personas", { signal }),
-  staleTime: 30_000,
-});
-
-export const statusQuery = queryOptions({
-  queryKey: ["status"],
-  queryFn: ({ signal }) => call("GET /api/local/status", { signal }),
-  refetchInterval: 10_000,
-});
+import { useQuery } from "@tanstack/react-query";
+import { personasQuery } from "@/components/settings-form/queries";
+import type { PersonaSummary } from "@/lib/api";
 
 /** What a persona is called in a chat: her short name, or her name where she has none. */
 export function nameOf(persona: Pick<PersonaSummary, "name" | "shortName">): string {
@@ -28,7 +17,7 @@ export interface Personas {
 }
 
 export function usePersonas(): Personas {
-  const { data } = useQuery(personasQuery);
+  const { data } = useQuery({ ...personasQuery, staleTime: 30_000 });
   const list = data?.personas ?? [];
   const get = (id: ParticipantId) => list.find((persona) => persona.id === id);
   return {
@@ -40,4 +29,12 @@ export function usePersonas(): Personas {
       return persona ? nameOf(persona) : id;
     },
   };
+}
+
+/** A chat's title: its own, else the names of who is in it. */
+export function chatTitle(
+  chat: { readonly title: string | null; readonly participants: readonly ParticipantId[] },
+  personas: Personas,
+): string {
+  return chat.title ?? chat.participants.map((id) => personas.name(id)).join(", ");
 }

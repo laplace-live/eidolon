@@ -3,7 +3,6 @@ import type { Duplex } from "node:stream";
 import { errorText, logger, newId, withoutTrailingSlashes } from "@eidolon/config";
 import WebSocket, { WebSocketServer } from "ws";
 import { mintRelayJwt, RelayAuthExpiredError } from "./auth-client.ts";
-import { SubspaceConnectError } from "./client.ts";
 import {
   acceptHostHandshake,
   base64ToBytes,
@@ -43,7 +42,9 @@ import type {
   SubspaceShareMode,
   SubspaceStore,
 } from "./store.ts";
-import { extractHostUdpCandidates, openHostUdpBridge } from "./webrtc-bridge.ts";
+import { SubspaceConnectError } from "./tunnel/errors.ts";
+import { extractHostUdpCandidates } from "./tunnel/sdp.ts";
+import { openHostUdpBridge } from "./webrtc-bridge.ts";
 import {
   createWsFramePump,
   guardWsErrors,

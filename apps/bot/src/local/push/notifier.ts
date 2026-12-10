@@ -134,15 +134,22 @@ export class PushNotifier {
   }
 
   async #message(chat: string, message: PushMessage): Promise<void> {
-    if (this.#options.registrations().length === 0) return;
+    const registrations = this.#options.registrations();
+    if (registrations.length === 0) return;
     if (!(await this.#options.unread(chat, message.seq))) return;
     const summary = await this.#options.chat(chat);
-    await this.#deliver((reader) => messageNotice(message, summary, this.#options.names, reader));
+    await this.#deliver(
+      (reader) => messageNotice(message, summary, this.#options.names, reader),
+      registrations,
+    );
   }
 
-  async #deliver(noticeFor: (reader: PushReader) => PushNotice): Promise<void> {
+  async #deliver(
+    noticeFor: (reader: PushReader) => PushNotice,
+    registrations = this.#options.registrations(),
+  ): Promise<void> {
     await Promise.all(
-      this.#options.registrations().map(async (registration) => {
+      registrations.map(async (registration) => {
         const { grantId, platform, token, environment } = registration;
         const e = sealPush(Buffer.from(registration.keyB64, "base64"), noticeFor(registration));
         const outcome = await this.#options.send({

@@ -31,15 +31,12 @@ import type {
 import { Icon } from "./Icon";
 import { Touchable } from "./Touchable";
 
-export type { ButtonProps, IconButtonProps };
-
 /** SwiftUI's button styles by this kit's variants: iOS has no outlined button, its bordered one stands in. */
 const STYLE: Record<ButtonVariant, "borderedProminent" | "bordered" | "borderless"> = {
   filled: "borderedProminent",
   tonal: "bordered",
   outlined: "bordered",
   text: "borderless",
-  danger: "bordered",
 };
 
 const CONTROL: Record<ButtonSize, "small" | "regular" | "large"> = {
@@ -81,19 +78,12 @@ export function Button({
       <SwiftButton
         testID={testID}
         onPress={onPress}
-        role={variant === "danger" ? "destructive" : "default"}
         modifiers={[
           buttonStyle(style),
           buttonBorderShape("capsule"),
           controlSize(CONTROL[size]),
           // A filled button's label is white, which the dark theme's pale primary can't carry.
-          tint(
-            variant === "danger"
-              ? colors.error
-              : variant === "filled"
-                ? colors.bubble
-                : colors.primary,
-          ),
+          tint(variant === "filled" ? colors.bubble : colors.primary),
           disabledModifier(!!off),
         ]}
       >
@@ -125,16 +115,9 @@ function iconTokens(
   c: Palette,
   color?: string,
 ): { fill: string; ink: string } {
-  switch (variant) {
-    case "filled":
-      return { fill: c.primary, ink: c.onPrimary };
-    case "tonal":
-      return { fill: c.surfaceContainerHigh, ink: c.onSurface };
-    case "danger":
-      return { fill: c.error, ink: c.onError };
-    default:
-      return { fill: "transparent", ink: color ?? c.primary };
-  }
+  return variant === "tonal"
+    ? { fill: c.surfaceContainerHigh, ink: c.onSurface }
+    : { fill: "transparent", ink: color ?? c.primary };
 }
 
 export function IconButton({

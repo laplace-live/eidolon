@@ -11,14 +11,13 @@ import { cachedFile } from "~/lib/files";
 import { activeHostId } from "~/lib/subspace/hosts";
 
 /** A chat file's local URI, fetched from the host once: its name is its content's hash. */
-export function useChatFile(chat: string, name: string | null) {
+export function useChatFile(chat: string, name: string) {
   return useQuery({
     queryKey: ["chat-file", activeHostId(), name],
     queryFn: () =>
-      cachedFile("chat-files", name ?? "", () =>
-        bytes("GET /api/local/chats/:id/files/:name", { params: { id: chat, name: name ?? "" } }),
+      cachedFile("chat-files", name, () =>
+        bytes("GET /api/local/chats/:id/files/:name", { params: { id: chat, name } }),
       ),
-    enabled: name !== null,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: Number.POSITIVE_INFINITY,
   });
@@ -33,13 +32,13 @@ function Photo({
   chat: string;
   file: Attachment;
   size: number;
-  onOpen?: (uri: string) => void;
+  onOpen(uri: string): void;
 }) {
   const picture = useChatFile(chat, file.name);
   return (
     <Touchable
-      disabled={!picture.data || !onOpen}
-      onPress={() => picture.data && onOpen?.(picture.data)}
+      disabled={!picture.data}
+      onPress={() => picture.data && onOpen(picture.data)}
       className="overflow-hidden rounded-2xl bg-surface-container-high"
       style={{ width: size, height: size }}
     >
@@ -63,7 +62,7 @@ export function Photos({
 }: {
   chat: string;
   files: readonly Attachment[];
-  onOpen?: (uri: string) => void;
+  onOpen(uri: string): void;
 }) {
   if (files.length === 0) return null;
   const size = files.length === 1 ? 220 : 120;

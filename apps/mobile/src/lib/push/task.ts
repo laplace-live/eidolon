@@ -17,10 +17,7 @@ export const CHANNEL = "activity";
 export async function ensureChannel(): Promise<void> {
   if (Platform.OS !== "android") return;
   // With no screen up, nothing has chosen a language yet.
-  if (!i18n.locale) {
-    await prefsStore.hydrate();
-    activateLocale(prefsStore.get().locale ?? systemLocale());
-  }
+  if (!i18n.locale) activateLocale(prefsStore.get().locale ?? systemLocale());
   await Notifications.setNotificationChannelAsync(CHANNEL, {
     name: i18n._(msg`Messages and Tasks`),
     importance: Notifications.AndroidImportance.HIGH,
@@ -34,7 +31,6 @@ function sealedOf(payload: Notifications.NotificationTaskPayload): string | null
 }
 
 TaskManager.defineTask<Notifications.NotificationTaskPayload>(TASK, async ({ data }) => {
-  if (Platform.OS !== "android") return;
   const sealed = sealedOf(data);
   if (sealed === null) return;
   // A notice no key here opens is from a computer this phone forgot: nothing to show.

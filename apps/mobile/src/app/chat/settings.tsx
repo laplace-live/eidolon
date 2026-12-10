@@ -1,30 +1,15 @@
-import {
-  type ChatEvent,
-  PERMISSION_LEVELS,
-  type PermissionLevel,
-  permissionsOf,
-  summarize,
-} from "@eidolon/chat";
+import { PERMISSION_LEVELS, type PermissionLevel, permissionsOf } from "@eidolon/chat";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo } from "react";
 import { PERMISSION_HELP, PERMISSION_LABELS } from "@/features/chats/labels";
-import {
-  chatQuery,
-  chatsQuery,
-  useDeleteChat,
-  useRenameChat,
-  useSetPermissions,
-} from "@/features/chats/queries";
+import { useRenameChat, useSetPermissions } from "@/features/chats/queries";
 import { PersonaAvatar } from "~/components/PersonaAvatar";
 import { Form, type FormSection } from "~/components/ui/Form";
 import { Screen } from "~/components/ui/Screen";
 import { LoadingState } from "~/components/ui/States";
-import { confirm } from "~/lib/confirm";
+import { useAskToDeleteChat } from "~/hooks/useAskToDeleteChat";
+import { useChatSummary } from "~/hooks/useChatSummary";
 import { usePersonas } from "~/lib/personas";
-
-const NO_EVENTS: readonly ChatEvent[] = [];
 
 /** One chat's own name and what her tasks started in it may do unasked, and the way to delete it. */
 export default function ChatSettings() {
@@ -32,25 +17,15 @@ export default function ChatSettings() {
   const router = useRouter();
   const personas = usePersonas();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const chat = useQuery(chatQuery(id));
-  const chats = useQuery(chatsQuery);
-  const events = chat.data?.events ?? NO_EVENTS;
-  const header = chat.data?.header;
-  const summary = useMemo(
-    () => (header === undefined ? null : summarize(header, events)),
-    [header, events],
-  );
-  const listed = chats.data?.find((entry) => entry.id === id);
-  const participants = summary?.participants ?? listed?.participants ?? [];
+  const { chat, listed, events, summary, participants } = useChatSummary(id);
   const title = summary?.title ?? listed?.title ?? "";
   const rename = useRenameChat(() => {});
   const allow = useSetPermissions();
   // Back past the chat itself, which is gone.
-  const remove = useDeleteChat(() => router.dismissTo("/chats"));
-  const own = useMemo(() => permissionsOf(events), [events]);
+  const askToDelete = useAskToDeleteChat(() => router.dismissTo("/chats"));
   const level: PermissionLevel | undefined = allow.isPending
     ? allow.variables.permissions
-    : (own ?? chat.data?.defaultPermissions);
+    : (permissionsOf(events) ?? chat.data?.defaultPermissions);
 
   if (chat.data === undefined) {
     return (
@@ -121,15 +96,7 @@ export default function ChatSettings() {
           destructive: true,
           label: t`Delete Chat`,
           icon: "trash",
-          onPress: () =>
-            void confirm({
-              title: t`Delete Chat`,
-              message: title,
-              confirmLabel: t`Delete`,
-              destructive: true,
-            }).then((yes) => {
-              if (yes) remove.mutate(id);
-            }),
+          onPress: () => askToDelete(id, title),
         },
       ],
     },

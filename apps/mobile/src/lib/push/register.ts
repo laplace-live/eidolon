@@ -1,11 +1,11 @@
 // Tells each paired computer where and how to notify this phone: the push service's token for this
 // app, and a key only the two of them hold, which the computer seals every notice with. A computer
 // learns it the next time it is the one in use and reachable.
+import { bytesToBase64, randomBytes } from "@eidolon/subspace/protocol";
 import * as Application from "expo-application";
 import * as Notifications from "expo-notifications";
 import { AppState, Platform } from "react-native";
 import { ApiError, call } from "@/lib/api";
-import { base64Of } from "~/lib/base64";
 import { i18n } from "~/lib/i18n";
 import { prefsStore, setPrefs } from "~/lib/prefs";
 import { readKeys, writeKeys } from "~/lib/push/keys";
@@ -61,24 +61,27 @@ async function apnsEnvironment(): Promise<"sandbox" | "production"> {
 }
 
 function setRegistered(host: string, registered: boolean): void {
-  registeredStore.set(({ hosts }) => {
-    const { [host]: _, ...rest } = hosts;
+  registeredStore.set((state) => {
+    if ((state.hosts[host] === true) === registered) return state;
+    const { [host]: _, ...rest } = state.hosts;
     return { hosts: registered ? { ...rest, [host]: true } : rest };
   });
 }
 
-async function unregister(host: string): Promise<void> {
-  if (registeredStore.get().hosts[host]) {
-    await call("DELETE /api/local/push");
-    setRegistered(host, false);
-  }
+/** Drops what this phone keeps of a computer's registration: that it holds one, and its key. */
+async function forgetLocally(host: string): Promise<void> {
+  setRegistered(host, false);
   told.delete(host);
   const { [host]: _, ...keys } = await readKeys();
   await writeKeys(keys);
 }
 
+async function unregister(host: string): Promise<void> {
+  if (registeredStore.get().hosts[host]) await call("DELETE /api/local/push");
+  await forgetLocally(host);
+}
+
 async function run(): Promise<void> {
-  await registeredStore.hydrate();
   const host = activeHostId();
   if (host === null || linkStore.get().status !== "connected") return;
   const prefs = prefsStore.get();
@@ -91,7 +94,7 @@ async function run(): Promise<void> {
   const token = await deviceToken();
   if (token === null) return problem("token");
   const keys = await readKeys();
-  const keyB64 = keys[host] ?? base64Of(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  const keyB64 = keys[host] ?? bytesToBase64(randomBytes(32));
   if (keys[host] === undefined) await writeKeys({ ...keys, [host]: keyB64 });
   const body = {
     platform: Platform.OS === "ios" ? ("ios" as const) : ("android" as const),
@@ -138,14 +141,17 @@ export async function enablePush(): Promise<void> {
 export async function forgetPush(host: string): Promise<void> {
   await queue;
   try {
-    if (activeHostId() === host && linkStore.get().status === "connected") await unregister(host);
+    if (
+      registeredStore.get().hosts[host] &&
+      activeHostId() === host &&
+      linkStore.get().status === "connected"
+    ) {
+      await call("DELETE /api/local/push");
+    }
   } catch {
     // Unreachable: the computer drops it once the push service says the key is gone.
   }
-  setRegistered(host, false);
-  told.delete(host);
-  const { [host]: _, ...keys } = await readKeys();
-  await writeKeys(keys);
+  await forgetLocally(host);
 }
 
 /** Runs `syncPush` whenever what it reads may have changed. */

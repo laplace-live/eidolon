@@ -27,13 +27,6 @@ export interface OpenedPush {
   readonly notice: PushNotice;
 }
 
-type Decrypt = (
-  key: Uint8Array,
-  iv: Uint8Array,
-  aad: Uint8Array,
-  sealed: Uint8Array,
-) => Promise<ArrayBuffer>;
-
 const text = (value: unknown): value is string => typeof value === "string" && value !== "";
 
 function noticeOf(value: unknown): PushNotice | null {
@@ -45,7 +38,7 @@ function noticeOf(value: unknown): PushNotice | null {
   return null;
 }
 
-async function subtleDecrypt(
+async function decrypt(
   key: Uint8Array,
   iv: Uint8Array,
   aad: Uint8Array,
@@ -69,7 +62,6 @@ async function subtleDecrypt(
 export async function openPush(
   e: string,
   keys: Readonly<Record<string, string>>,
-  decrypt: Decrypt = subtleDecrypt,
 ): Promise<OpenedPush | null> {
   let bytes: Uint8Array;
   try {

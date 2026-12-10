@@ -52,8 +52,6 @@ const STRIPPED_PROXY_HEADERS = new Set([
   "content-length",
 ]);
 
-export { SubspaceConnectError };
-
 function hasErrnoCode(error: unknown, code: string): boolean {
   // Node 24's net.createConnection copies errors[0].code onto AggregateError; check nested first.
   const nested = (error as { errors?: unknown } | null)?.errors;

@@ -5,8 +5,6 @@ import { type ColorScheme, type Palette, palette, withWallpaper } from "~/const/
 import { createStore, memoryStorage } from "~/lib/store";
 import { wallpaperColorsAvailable, wallpaperRoles } from "~/lib/wallpaper";
 
-export { wallpaperColorsAvailable };
-
 type Palettes = Record<ColorScheme, Palette>;
 
 /** The palettes the app paints with: the brand's, or the wallpaper's roles over them. */
@@ -21,7 +19,7 @@ const cssVar = (role: string) =>
   `--color-${role.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
 
 /** Repaints the app, classes and native props alike, from the brand or from the wallpaper. */
-export function applyColorSource(wallpaper: boolean): void {
+function applyColorSource(wallpaper: boolean): void {
   const palettes: Palettes =
     wallpaper && wallpaperColorsAvailable
       ? {

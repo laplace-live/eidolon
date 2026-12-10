@@ -5,8 +5,6 @@ import { Text } from "~/components/ui/Text";
 import { Touchable } from "~/components/ui/Touchable";
 import { type CallControlProps, CONTROL } from "./CallControl.types";
 
-export type { CallControlProps };
-
 /** She may be as bright as the label over her: it keeps an edge of its own. */
 const OVER_HER = {
   textShadowColor: "rgba(0, 0, 0, 0.75)",

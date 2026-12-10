@@ -4,3 +4,8 @@ import { ToastAndroid } from "react-native";
 export function toast(text: string): void {
   ToastAndroid.show(text, ToastAndroid.LONG);
 }
+
+/** Android shows its toasts itself (toast.ios.tsx). */
+export function ToastHost() {
+  return null;
+}

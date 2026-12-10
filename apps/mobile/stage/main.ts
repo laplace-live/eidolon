@@ -1,5 +1,5 @@
 // Her avatar as a page of its own, which the app shows in a WebView: the SDK's stage and the web
-// app's model setup, bundled into one HTML file (scripts/build-stage.ts). React Native can't run
+// app's model setup, bundled into one HTML file (scripts/build-stage.mts). React Native can't run
 // the stage itself: it draws through WebGL in a worker. The app sends the model and the call's
 // events in; nothing here reaches the network.
 import {
@@ -14,22 +14,7 @@ import {
 import { MouthFollower, type MouthSource } from "../../../packages/sdk/src/avatar/mouth.ts";
 import type { CharacterModel } from "../../bot/src/local/api.ts";
 import { defaultCallBox, outfitOf, setupOf } from "../../web/src/lib/character-models.ts";
-
-/** What the app sends. A call's event comes as the bot sent it, by its RTVI type. */
-type FromApp =
-  | { readonly t: "model"; readonly meta: CharacterModel }
-  /** A piece of the model's file, base64, by where it starts. */
-  | { readonly t: "chunk"; readonly at: number; readonly data: string }
-  | { readonly t: "rtvi"; readonly type: string; readonly data: unknown }
-  | { readonly t: "mouth"; readonly levels: readonly number[] }
-  | { readonly t: "reset" };
-
-type ToApp =
-  | { readonly t: "ready" }
-  /** A piece of the model is in: the app sends the next ones as these come back. */
-  | { readonly t: "got" }
-  | { readonly t: "shown"; readonly kind: string; readonly renderer: string }
-  | { readonly t: "error"; readonly message: string };
+import { type FromApp, SIMPLE_EVENTS, type ToApp } from "./protocol.ts";
 
 declare global {
   interface Window {
@@ -76,12 +61,9 @@ class LevelMouth implements MouthSource {
   }
 }
 
-/** A call's bot-output as the direction reads it; null for the kinds it skips. */
+/** A call's bot-output as the direction reads it; `direct` skips the kinds that repeat a reply. */
 function outputEvent(data: Record<string, unknown>, at: number): DirectionEvent | null {
   const kind = data.output_type ?? data.text_type ?? data.aggregated_by;
-  if (kind === "word" || kind === "token" || kind === "backchannel" || kind === "expression") {
-    return null;
-  }
   const status = data.spoken_status;
   if (data.will_be_spoken === false || typeof data.segment_id !== "number" || !data.text)
     return null;
@@ -92,6 +74,7 @@ function outputEvent(data: Record<string, unknown>, at: number): DirectionEvent 
     segment: data.segment_id,
     text: String(data.text),
     status,
+    ...(typeof kind === "string" ? { output: kind } : {}),
   } as const;
   const progress =
     status === "in-progress"
@@ -102,14 +85,7 @@ function outputEvent(data: Record<string, unknown>, at: number): DirectionEvent 
     : event;
 }
 
-const SIMPLE = new Set([
-  "user-started-speaking",
-  "user-stopped-speaking",
-  "bot-llm-started",
-  "bot-started-speaking",
-  "bot-stopped-speaking",
-  "bot-interrupted",
-]);
+const SIMPLE = new Set(SIMPLE_EVENTS);
 
 function directionEvent(type: string, data: unknown, at: number): DirectionEvent | null {
   if (SIMPLE.has(type)) return { type, at } as DirectionEvent;
@@ -156,7 +132,7 @@ async function show(meta: CharacterModel, bytes: Uint8Array): Promise<void> {
   stage.show(model, setupOf(meta));
   stage.frame(meta.framing.call ?? defaultCallBox(model));
   stage.wear(outfitOf(meta));
-  tell({ t: "shown", kind: model.kind, renderer: model.inventory.runtime });
+  tell({ t: "shown" });
 }
 
 function receive(raw: unknown): void {

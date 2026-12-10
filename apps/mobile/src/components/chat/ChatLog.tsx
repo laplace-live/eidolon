@@ -18,13 +18,14 @@ import Animated, {
 import { type ChatItem, herRuns, itemKey, saidBy } from "@/features/chats/items";
 import { toolState } from "@/features/chats/labels";
 import type { LiveRow } from "@/features/chats/stream";
+import { formatDuration } from "@/lib/format";
 import { PersonaAvatar } from "~/components/PersonaAvatar";
 import { Icon } from "~/components/ui/Icon";
 import { Spinner } from "~/components/ui/Spinner";
 import { Text } from "~/components/ui/Text";
 import { useColors } from "~/hooks/useColors";
 import type { Personas } from "~/lib/personas";
-import { clock } from "~/lib/time";
+import { stampText } from "~/lib/time";
 import { FileChip, Photos } from "./Attachment";
 import { Bubble, bubbleShape, type Place } from "./Bubble";
 import { CHAT_PREVIEW_SHARE } from "./ChatRowLink.types";
@@ -82,18 +83,6 @@ function Note({ children }: { children: ReactNode }) {
   );
 }
 
-/** A day and time as a chat's log names them: the time today, the weekday this week, else the date. */
-export function stampText(at: number, i18n: I18n, now = Date.now()): string {
-  const date = new Date(at);
-  const time = i18n.date(date, { hour: "numeric", minute: "2-digit" });
-  if (date.toDateString() === new Date(now).toDateString()) return time;
-  const day =
-    now - at < 6 * 86_400_000
-      ? i18n.date(date, { weekday: "long" })
-      : i18n.date(date, { month: "short", day: "numeric" });
-  return `${day} ${time}`;
-}
-
 function placeOf(items: readonly ChatItem[], index: number, breakBefore: boolean): Place {
   const who = saidBy(items[index]);
   const joinsBefore =
@@ -101,6 +90,69 @@ function placeOf(items: readonly ChatItem[], index: number, breakBefore: boolean
   const joinsAfter = who !== undefined && saidBy(items[index + 1]) === who;
   if (joinsBefore) return joinsAfter ? "middle" : "last";
   return joinsAfter ? "first" : "single";
+}
+
+/** The stored lines as rows, each with its place in its speaker's run and the time above it. */
+function storedRows(
+  items: readonly ChatItem[],
+  times: ReadonlyMap<number, number>,
+  i18n: I18n,
+): Row[] {
+  const rows: Row[] = [];
+  let last: number | null = null;
+  for (const [index, item] of items.entries()) {
+    const at = times.get(item.seq);
+    const stamped =
+      at !== undefined &&
+      (last === null ||
+        at - last > STAMP_GAP_MS ||
+        new Date(at).toDateString() !== new Date(last).toDateString());
+    if (at !== undefined) last = at;
+    rows.push({
+      key: itemKey(item),
+      item,
+      place: placeOf(items, index, stamped),
+      stamp: stamped && at !== undefined ? stampText(at, i18n) : null,
+    });
+  }
+  return rows;
+}
+
+/** Her line beside her picture and under her name, as a group shows them. */
+function HerLine({
+  persona,
+  group,
+  named,
+  pictured,
+  personas,
+  className,
+  children,
+}: {
+  persona: ParticipantId | null;
+  group: boolean;
+  named: boolean;
+  pictured: boolean;
+  personas: Personas;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <View className={`flex-row items-end gap-2 px-edge ${className}`}>
+      {group ? (
+        <View style={{ width: AVATAR }}>
+          {pictured && persona ? <PersonaAvatar id={persona} size={AVATAR} /> : null}
+        </View>
+      ) : null}
+      <View className="flex-1 gap-1">
+        {group && named && persona ? (
+          <Text variant="footnote" tone="muted" className="ml-3.5 font-medium">
+            {personas.name(persona)}
+          </Text>
+        ) : null}
+        {children}
+      </View>
+    </View>
+  );
 }
 
 function ItemRow({
@@ -144,13 +196,16 @@ function ItemRow({
             .map((file) => (
               <FileChip key={file.name} file={file} />
             ))}
-          {item.voice ? <VoiceBubble chat={chat} voice={item.voice} mine place={place} /> : null}
-          {item.voice && item.text !== "" ? (
-            <Text variant="footnote" tone="muted" className="max-w-[78%] self-end text-right">
-              {item.text}
-            </Text>
-          ) : null}
-          {item.voice ? null : item.text !== "" ? (
+          {item.voice ? (
+            <>
+              <VoiceBubble chat={chat} voice={item.voice} mine place={place} />
+              {item.text !== "" ? (
+                <Text variant="footnote" tone="muted" className="max-w-[78%] self-end text-right">
+                  {item.text}
+                </Text>
+              ) : null}
+            </>
+          ) : item.text !== "" ? (
             <Bubble mine place={place}>
               <Text selectable tone="onBubble" testID="my-line">
                 {item.text}
@@ -161,66 +216,57 @@ function ItemRow({
       );
     case "persona": {
       const runs = herRuns(item.text, "drop");
-      const named = group && (place === "single" || place === "first");
-      const pictured = group && (place === "single" || place === "last");
       return (
-        <View className={`flex-row items-end gap-2 px-edge ${gap}`}>
-          {group ? (
-            <View style={{ width: AVATAR }}>
-              {pictured ? <PersonaAvatar id={item.persona} size={AVATAR} /> : null}
-            </View>
+        <HerLine
+          persona={item.persona}
+          group={group}
+          named={place === "single" || place === "first"}
+          pictured={place === "single" || place === "last"}
+          personas={personas}
+          className={gap}
+        >
+          <Photos chat={chat} files={item.images} onOpen={onOpenPhoto} />
+          {item.voice ? (
+            <VoiceBubble
+              chat={chat}
+              voice={item.voice}
+              mine={false}
+              place={place}
+              autoPlay={autoPlay}
+              onAutoPlayEnded={onAutoPlayEnded}
+            />
           ) : null}
-          <View className="flex-1 gap-1">
-            {named ? (
-              <Text variant="footnote" tone="muted" className="ml-3.5 font-medium">
-                {personas.name(item.persona)}
+          {runs ? (
+            item.voice ? (
+              <Text variant="footnote" tone="muted" className="ml-3.5 max-w-[78%]">
+                {herText(runs)}
               </Text>
-            ) : null}
-            {item.images.length > 0 ? (
-              <Photos chat={chat} files={item.images} onOpen={onOpenPhoto} />
-            ) : null}
-            {item.voice ? (
-              <VoiceBubble
-                chat={chat}
-                voice={item.voice}
-                mine={false}
-                place={place}
-                autoPlay={autoPlay}
-                onAutoPlayEnded={onAutoPlayEnded}
-              />
-            ) : null}
-            {runs ? (
-              item.voice ? (
-                <Text variant="footnote" tone="muted" className="ml-3.5 max-w-[78%]">
+            ) : (
+              <Bubble mine={false} place={place}>
+                <Text selectable testID="her-line">
                   {herText(runs)}
                 </Text>
-              ) : (
-                <Bubble mine={false} place={place}>
-                  <Text selectable testID="her-line">
-                    {herText(runs)}
-                  </Text>
-                </Bubble>
-              )
-            ) : null}
-            {item.interrupted ? (
-              <Text variant="caption" tone="muted" className="ml-3.5">{t`Interrupted`}</Text>
-            ) : null}
-            {item.cutOff ? (
-              <Text variant="caption" tone="muted" className="ml-3.5">
-                {item.cutOff === "refusal"
-                  ? t`Her model refused to go on.`
-                  : t`Her reply was cut off at its length limit.`}
-              </Text>
-            ) : null}
-            {item.sentAsText ? (
-              <Text
-                variant="caption"
-                tone="muted"
-                className="ml-3.5"
-              >{t`Her voice couldn't be made, so this stayed text.`}</Text>
-            ) : null}
-          </View>
-        </View>
+              </Bubble>
+            )
+          ) : null}
+          {item.interrupted ? (
+            <Text variant="caption" tone="muted" className="ml-3.5">{t`Interrupted`}</Text>
+          ) : null}
+          {item.cutOff ? (
+            <Text variant="caption" tone="muted" className="ml-3.5">
+              {item.cutOff === "refusal"
+                ? t`Her model refused to go on.`
+                : t`Her reply was cut off at its length limit.`}
+            </Text>
+          ) : null}
+          {item.sentAsText ? (
+            <Text
+              variant="caption"
+              tone="muted"
+              className="ml-3.5"
+            >{t`Her voice couldn't be made, so this stayed text.`}</Text>
+          ) : null}
+        </HerLine>
       );
     }
     case "failed":
@@ -241,7 +287,7 @@ function ItemRow({
               ? t`Call started`
               : item.durationMs === null
                 ? t`Call ended`
-                : t`Call ended · ${clock(item.durationMs)}`}
+                : t`Call ended · ${formatDuration(item.durationMs / 1000)}`}
           </Text>
         </Note>
       );
@@ -310,23 +356,10 @@ function LiveItem({
   personas: Personas;
 }) {
   const { t, i18n } = useLingui();
-  /** Her line on its way, beside her picture and under her name in a group. */
   const hers = (bubble: ReactNode) => (
-    <View className="mt-2.5 flex-row items-end gap-2 px-edge">
-      {group ? (
-        <View style={{ width: AVATAR }}>
-          {writer ? <PersonaAvatar id={writer} size={AVATAR} /> : null}
-        </View>
-      ) : null}
-      <View className="flex-1 gap-1">
-        {group && writer ? (
-          <Text variant="footnote" tone="muted" className="ml-3.5 font-medium">
-            {personas.name(writer)}
-          </Text>
-        ) : null}
-        {bubble}
-      </View>
-    </View>
+    <HerLine persona={writer} group={group} named pictured personas={personas} className="mt-2.5">
+      {bubble}
+    </HerLine>
   );
   switch (row.kind) {
     case "streamed": {
@@ -346,28 +379,28 @@ function LiveItem({
           </Text>
         </View>
       );
-    case "pending":
+    case "pending": {
+      const said = row.line.voice ? t`Voice message` : row.line.text;
       return (
         <Animated.View entering={FadeInDown.duration(180)} className="mt-2.5 gap-1 px-edge">
           {row.line.failed ? (
-            <View
-              className="max-w-[78%] self-end bg-error-container px-3.5 py-2"
-              style={bubbleShape(true, "single")}
-            >
-              <Text tone="onErrorContainer">
-                {row.line.voice ? t`Voice message` : row.line.text}
-              </Text>
-            </View>
+            <>
+              <View
+                className="max-w-[78%] self-end bg-error-container px-3.5 py-2"
+                style={bubbleShape(true, "single")}
+              >
+                <Text tone="onErrorContainer">{said}</Text>
+              </View>
+              <Text variant="caption" tone="error" className="self-end">{t`Not sent`}</Text>
+            </>
           ) : (
             <Bubble mine place="single" faded>
-              <Text tone="onBubble">{row.line.voice ? t`Voice message` : row.line.text}</Text>
+              <Text tone="onBubble">{said}</Text>
             </Bubble>
           )}
-          {row.line.failed ? (
-            <Text variant="caption" tone="error" className="self-end">{t`Not sent`}</Text>
-          ) : null}
         </Animated.View>
       );
+    }
     case "thinking":
       return hers(<Thinking />);
   }
@@ -393,29 +426,15 @@ export function ChatLog({
   const preview = useIsPreview();
   const { height } = useWindowDimensions();
   // Oldest first, as they read: the list opens at its end and follows the lines that arrive there.
-  const rows = useMemo<Row[]>(() => {
-    let last: number | null = null;
-    const stored: Row[] = items.map((item, index) => {
-      const at = times.get(item.seq);
-      const stamped =
-        at !== undefined &&
-        (last === null ||
-          at - last > STAMP_GAP_MS ||
-          new Date(at).toDateString() !== new Date(last).toDateString());
-      if (at !== undefined) last = at;
-      return {
-        key: itemKey(item),
-        item,
-        place: placeOf(items, index, stamped),
-        stamp: stamped && at !== undefined ? stampText(at, i18n) : null,
-      };
-    });
-    const coming: Row[] = live.map((row, index) => ({
+  // Held apart from what streams in, so a line on its way redraws its own row alone.
+  const stored = useMemo(() => storedRows(items, times, i18n), [items, times, i18n]);
+  const rows: Row[] = [
+    ...stored,
+    ...live.map((row, index) => ({
       key: `live-${row.kind}-${row.kind === "pending" ? row.line.key : index}`,
       live: row,
-    }));
-    return [...stored, ...coming];
-  }, [items, live, times, i18n]);
+    })),
+  ];
   // Keyed: FlashList hands a row's components on to another line as it scrolls, and a voice message
   // keeps what it has played in refs.
   const line = (row: Row) =>

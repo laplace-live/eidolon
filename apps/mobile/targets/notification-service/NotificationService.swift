@@ -11,9 +11,6 @@ final class NotificationService: UNNotificationServiceExtension {
   private static let keysName = "pushKeys"
   private static let additionalData = Data("eidolon-push-v1".utf8)
 
-  private var deliver: ((UNNotificationContent) -> Void)?
-  private var content: UNMutableNotificationContent?
-
   override func didReceive(
     _ request: UNNotificationRequest,
     withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
@@ -22,18 +19,10 @@ final class NotificationService: UNNotificationServiceExtension {
       contentHandler(request.content)
       return
     }
-    deliver = contentHandler
-    self.content = content
     if let sealed = content.userInfo["e"] as? String, let (host, notice) = Self.open(sealed) {
       Self.fill(content, host: host, notice: notice)
     }
     contentHandler(content)
-  }
-
-  override func serviceExtensionTimeWillExpire() {
-    if let deliver, let content {
-      deliver(content)
-    }
   }
 
   private static func keys() -> [String: String] {

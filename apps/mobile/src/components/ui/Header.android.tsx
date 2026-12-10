@@ -17,15 +17,16 @@ import {
 } from "@expo/ui/jetpack-compose/modifiers";
 import { useLingui } from "@lingui/react/macro";
 import { Stack, useCanGoBack, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, View } from "react-native";
 import { alpha, type Palette } from "~/const/colors";
 import { useColorScheme, useColors } from "~/hooks/useColors";
 import { Glyph } from "./Glyph";
 import type { HeaderAction, HeaderItem, HeaderProps } from "./Header.types";
+import { fieldLook } from "./ListRow";
 import { Menu } from "./Menu";
 
-export type { HeaderAction, HeaderItem, HeaderProps } from "./Header.types";
+export type { HeaderProps } from "./Header.types";
 
 function BarButton({
   item,
@@ -89,22 +90,7 @@ function SearchField({
       singleLine
       onValueChange={onText}
       keyboardOptions={{ imeAction: "search", capitalization: "none" }}
-      textStyle={{ fontSize: 16, lineHeight: 24, letterSpacing: 0.5 }}
-      textSelectionColors={{
-        handleColor: colors.primary,
-        backgroundColor: alpha(colors.primary, 0.4),
-      }}
-      colors={{
-        focusedTextColor: colors.onSurface,
-        unfocusedTextColor: colors.onSurface,
-        focusedContainerColor: "transparent",
-        unfocusedContainerColor: "transparent",
-        focusedIndicatorColor: "transparent",
-        unfocusedIndicatorColor: "transparent",
-        cursorColor: colors.primary,
-        focusedPlaceholderColor: colors.onSurfaceVariant,
-        unfocusedPlaceholderColor: colors.onSurfaceVariant,
-      }}
+      {...fieldLook(colors, "transparent")}
       modifiers={[fillMaxWidth(), semantics({ contentDescription: search.placeholder })]}
     >
       <TextField.Placeholder>
@@ -130,29 +116,21 @@ export function Header({ title, titleView, large, back, items, search, grouped }
   const field = useRef<TextFieldRef>(null);
   const report = search?.onChangeText;
 
-  const stopSearching = () => {
+  const stopSearching = useCallback(() => {
     setSearching(false);
     setTyped(false);
     report?.("");
-  };
+  }, [report]);
   useEffect(() => {
     if (!searching) return;
     const press = BackHandler.addEventListener("hardwareBackPress", () => {
-      setSearching(false);
-      setTyped(false);
-      report?.("");
+      stopSearching();
       return true;
     });
     return () => press.remove();
-  }, [searching, report]);
+  }, [searching, stopSearching]);
 
-  const goBack = searching
-    ? stopSearching
-    : typeof back === "function"
-      ? back
-      : (back ?? canGoBack)
-        ? () => router.back()
-        : undefined;
+  const goBack = searching ? stopSearching : (back ?? canGoBack) ? () => router.back() : undefined;
   const container = grouped && scheme === "light" ? colors.surfaceContainer : colors.surface;
   return (
     <>

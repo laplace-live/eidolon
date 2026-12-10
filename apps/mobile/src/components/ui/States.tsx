@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useColors } from "~/hooks/useColors";
 import { Icon, type IconName } from "./Icon";
@@ -10,12 +9,10 @@ export function EmptyState({
   title,
   body,
   icon,
-  action,
 }: {
   title: string;
   body?: string;
   icon: IconName;
-  action?: ReactNode;
 }) {
   const colors = useColors();
   return (
@@ -31,20 +28,14 @@ export function EmptyState({
           {body}
         </Text>
       ) : null}
-      {action ? <View className="mt-3 items-center">{action}</View> : null}
     </View>
   );
 }
 
-export function LoadingState({ label }: { label?: string }) {
+export function LoadingState() {
   return (
-    <View className="items-center justify-center gap-3 py-12">
+    <View className="items-center justify-center py-12">
       <Spinner />
-      {label ? (
-        <Text variant="subhead" tone="muted">
-          {label}
-        </Text>
-      ) : null}
     </View>
   );
 }

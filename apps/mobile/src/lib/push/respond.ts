@@ -66,12 +66,11 @@ async function open(target: PushTarget, router: ReturnType<typeof useRouter>): P
   if (!hostsStore.get().hosts.some((host) => host.id === target.host)) return;
   if (hostsStore.get().activeId !== target.host) await switchHost(target.host);
   if (router.canDismiss()) router.dismissAll();
-  if (target.kind === "task" && target.chat === null) {
+  if (target.chat === null) {
     router.navigate("/(tabs)/tasks");
     return;
   }
-  const chat = target.kind === "message" ? target.chat : (target.chat ?? "");
-  router.push({ pathname: "/chat/[id]", params: { id: chat } });
+  router.push({ pathname: "/chat/[id]", params: { id: target.chat } });
 }
 
 /** Follows a tapped notification, the one that started the app included; for the root layout. */

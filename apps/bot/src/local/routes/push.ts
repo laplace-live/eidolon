@@ -1,6 +1,6 @@
 // /api/local/push: a paired phone registers its push token and sealing key, for the Subspace grant
 // its tunnel belongs to. Only a tunneled request has a grant, so no other caller gets in.
-import type { SubspaceManager } from "@eidolon/subspace";
+import { APNS_DEVICE_TOKEN, type SubspaceManager } from "@eidolon/subspace";
 import { z } from "zod";
 import type { PushRegistered } from "../api.ts";
 import { PUSH_KEY_BYTES } from "../push/seal.ts";
@@ -14,8 +14,6 @@ export interface PushRoutesDeps {
 }
 
 const BODY_LIMIT = 16 * 1024;
-// APNs's token is a path segment of the Relay's request to Apple.
-const APNS_TOKEN = /^[0-9a-f]{2,200}$/i;
 const FCM_TOKEN = /^[\x21-\x7e]{1,4096}$/;
 
 const RegistrationSchema = z
@@ -27,7 +25,7 @@ const RegistrationSchema = z
     locale: z.string().max(64),
     previews: z.boolean(),
   })
-  .refine(({ platform, token }) => (platform === "ios" ? APNS_TOKEN : FCM_TOKEN).test(token))
+  .refine(({ platform, token }) => (platform === "ios" ? APNS_DEVICE_TOKEN : FCM_TOKEN).test(token))
   .refine(({ keyB64 }) => {
     const key = Buffer.from(keyB64, "base64");
     return key.byteLength === PUSH_KEY_BYTES && key.toString("base64") === keyB64;

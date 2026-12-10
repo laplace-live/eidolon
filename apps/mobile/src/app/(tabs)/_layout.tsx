@@ -4,23 +4,20 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { Platform } from "react-native";
 import { chatsQuery } from "@/features/chats/queries";
 import { tasksQuery } from "@/features/tasks/queries";
-import { waitingFor } from "@/features/tasks/state";
+import { waitingCount } from "@/features/tasks/state";
 import { alpha } from "~/const/colors";
 import { ICONS } from "~/const/icons";
 import { useColors } from "~/hooks/useColors";
-import { useStore } from "~/lib/store";
-import { linkStore } from "~/lib/subspace/hosts";
 
 /** The system's tab bar on iOS, Material 3's navigation bar on Android. */
 export default function TabsLayout() {
   const { t } = useLingui();
   const colors = useColors();
-  const connected = useStore(linkStore, (link) => link.status === "connected");
   // What waits on the owner, on each tab's badge: chats with something unread, tasks with a question.
-  const chats = useQuery({ ...chatsQuery, enabled: connected });
-  const tasks = useQuery({ ...tasksQuery, enabled: connected });
+  const chats = useQuery(chatsQuery);
+  const tasks = useQuery(tasksQuery);
   const unread = (chats.data ?? []).filter((chat) => chat.unread > 0).length;
-  const asking = (tasks.data?.tasks ?? []).filter((task) => waitingFor(task) !== null).length;
+  const asking = waitingCount(tasks.data?.tasks ?? []);
   return (
     <NativeTabs
       // iOS 26 folds the bar away while a list scrolls down, and back on the way up.

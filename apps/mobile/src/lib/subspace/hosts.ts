@@ -19,7 +19,6 @@ export interface Host {
   readonly name: string;
   readonly server: Omit<TunnelServer, "deviceToken">;
   readonly addedAt: number;
-  readonly lastConnectedAt: number | null;
   readonly lastVersion: string | null;
 }
 
@@ -83,8 +82,10 @@ function makeClient(host: Host, deviceToken: string): TunnelClient {
       onState: (state) => {
         if (clientHostId !== host.id) return;
         linkStore.set({ ...state, hostId: host.id });
-        if (state.status === "connected") {
-          patchHost(host.id, { lastConnectedAt: Date.now(), lastVersion: state.serverVersion });
+        // Each keepalive's latency comes as a state too.
+        const known = hostsStore.get().hosts.find((item) => item.id === host.id);
+        if (state.status === "connected" && known?.lastVersion !== state.serverVersion) {
+          patchHost(host.id, { lastVersion: state.serverVersion });
         }
       },
       onRelay: (relay) => {
@@ -121,13 +122,7 @@ export async function connectActive(): Promise<void> {
   if (hostsStore.get().activeId !== host.id) return;
   if (deviceToken === null) {
     // The keychain lost it (a restore to another phone leaves it behind): only pairing again helps.
-    linkStore.set({
-      ...IDLE,
-      hostId: host.id,
-      revoked: true,
-      error: "This phone's access is gone; pair again",
-      errorCode: "pairing-failed",
-    });
+    linkStore.set({ ...IDLE, hostId: host.id, revoked: true });
     return;
   }
   clientHostId = host.id;
@@ -148,7 +143,6 @@ export async function pairHost(offer: SubspacePairingOffer): Promise<Host> {
     name: paired.hostName,
     server,
     addedAt: known?.addedAt ?? Date.now(),
-    lastConnectedAt: Date.now(),
     lastVersion: paired.serverVersion,
   };
   try {

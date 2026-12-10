@@ -12,8 +12,6 @@ import { Text } from "~/components/ui/Text";
 import { haptics } from "~/lib/haptics";
 import { type CallControlProps, CONTROL } from "./CallControl.types";
 
-export type { CallControlProps };
-
 // The call screen is dark, or her picture, in every theme: its controls keep colors of their own,
 // solid enough to read over a bright avatar.
 const IDLE = "#34363dee";

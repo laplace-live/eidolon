@@ -3,7 +3,11 @@
 import { createPrivateKey, type KeyObject, sign } from "node:crypto";
 import { type ClientHttp2Session, connect } from "node:http2";
 import { errorText, logger } from "@eidolon/config";
-import type { PushFailure, PushSendMessage } from "@eidolon/subspace/relay-contract";
+import {
+  APNS_DEVICE_TOKEN,
+  type PushFailure,
+  type PushSendMessage,
+} from "@eidolon/subspace/relay-contract";
 
 export type PushPlatform = PushSendMessage["platform"];
 export type PushSendOutcome = "ok" | Exclude<PushFailure, "unconfigured">;
@@ -52,8 +56,6 @@ const APNS_ORIGINS: ApnsOrigins = {
 };
 // APNs refuses a provider token older than an hour, and one replaced within 20 minutes.
 const APNS_JWT_TTL_MS = 50 * 60_000;
-// The token is a path segment of the request.
-const APNS_DEVICE_TOKEN = /^[0-9a-f]{2,200}$/i;
 const FCM_ORIGIN = "https://fcm.googleapis.com";
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const FCM_TOKEN_MARGIN_MS = 60_000;
@@ -185,14 +187,9 @@ export function createApnsSender(
 
 export function createFcmSender(
   account: FcmServiceAccount,
-  options: {
-    readonly fetch?: typeof fetch;
-    readonly origin?: string;
-    readonly now?: () => number;
-  } = {},
+  options: { readonly origin?: string; readonly now?: () => number } = {},
 ): PushSender {
   const key: KeyObject = createPrivateKey(account.privateKey);
-  const fetchImpl = options.fetch ?? fetch;
   const origin = options.origin ?? FCM_ORIGIN;
   const now = options.now ?? Date.now;
   let access: { readonly token: string; readonly expiresAt: number } | null = null;
@@ -211,7 +208,7 @@ export function createFcmSender(
       },
       (data) => sign("RSA-SHA256", data, key),
     );
-    const response = await fetchImpl(account.tokenUri, {
+    const response = await fetch(account.tokenUri, {
       method: "POST",
       body: new URLSearchParams({
         grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
@@ -245,7 +242,7 @@ export function createFcmSender(
     async send({ token, e }) {
       let response: Response;
       try {
-        response = await fetchImpl(
+        response = await fetch(
           `${origin}/v1/projects/${encodeURIComponent(account.projectId)}/messages:send`,
           {
             method: "POST",

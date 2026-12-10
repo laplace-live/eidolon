@@ -13,10 +13,10 @@ export {
   type Tunnel,
   type TunnelServer,
   type TunnelTarget,
-  tunnelUrl,
 } from "./dial.ts";
 export { SubspaceConnectError } from "./errors.ts";
 export {
+  DTLS_ALERT_CLOSE_DELAY_MS,
   extractHostUdpCandidate,
   type HostUdpCandidate,
   isDtlsAlert,

@@ -24,18 +24,27 @@ import {
 } from "@expo/ui/jetpack-compose/modifiers";
 import { useLingui } from "@lingui/react/macro";
 import { Fragment, type ReactElement, useEffect, useRef, useState } from "react";
-import { alpha } from "~/const/colors";
 import { useColorScheme, useColors } from "~/hooks/useColors";
 import { haptics } from "~/lib/haptics";
 import type { FormProps, FormRow } from "./Form.types";
-import { ListRow, useRowFill } from "./ListRow";
+import { cardCorners, fieldLook, ListRow, type ListRowProps, useRowFill } from "./ListRow";
 
-export type { FormProps, FormRow, FormSection } from "./Form.types";
+export type { FormRow, FormSection } from "./Form.types";
 
 type Place = { first: boolean; last: boolean };
 type Picker = Extract<FormRow, { kind: "picker" }>;
 /** One card of a group, drawn once its place among the others is known. */
 type Card = { key: string; draw(place: Place): ReactElement };
+
+/** What a row's list item shows of every kind of row alike. */
+function itemOf(row: FormRow): Pick<ListRowProps, "testID" | "headline" | "leading" | "tint"> {
+  return {
+    testID: row.testID,
+    headline: row.label,
+    leading: row.leading ?? row.icon,
+    tint: row.tint,
+  };
+}
 
 /** A picker as Android's Settings has a list preference: its row opens a dialog of the choices. */
 function PickerRow({ row, place }: { row: Picker; place: Place }) {
@@ -46,11 +55,8 @@ function PickerRow({ row, place }: { row: Picker; place: Place }) {
   return (
     <>
       <ListRow
-        testID={row.testID}
-        headline={row.label}
+        {...itemOf(row)}
         supporting={chosen?.label}
-        leading={row.leading ?? row.icon}
-        tint={row.tint}
         action={{ kind: "click", onPress: () => setOpen(true) }}
         place={place}
       />
@@ -148,7 +154,6 @@ function TextRow({ row, place }: { row: Extract<FormRow, { kind: "text" }>; plac
     },
     [],
   );
-  const outer = (at: boolean) => (at ? 20 : 4);
   return (
     <TextField
       ref={field}
@@ -168,30 +173,8 @@ function TextRow({ row, place }: { row: Extract<FormRow, { kind: "text" }>; plac
           void field.current?.blur();
         },
       }}
-      textStyle={{ fontSize: 16, lineHeight: 24, letterSpacing: 0.5 }}
-      textSelectionColors={{
-        handleColor: colors.primary,
-        backgroundColor: alpha(colors.primary, 0.4),
-      }}
-      shape={Shape.RoundedCorner({
-        cornerRadii: {
-          topStart: outer(place.first),
-          topEnd: outer(place.first),
-          bottomStart: outer(place.last),
-          bottomEnd: outer(place.last),
-        },
-      })}
-      colors={{
-        focusedTextColor: colors.onSurface,
-        unfocusedTextColor: colors.onSurface,
-        focusedContainerColor: fill,
-        unfocusedContainerColor: fill,
-        focusedIndicatorColor: "transparent",
-        unfocusedIndicatorColor: "transparent",
-        cursorColor: colors.primary,
-        focusedPlaceholderColor: colors.onSurfaceVariant,
-        unfocusedPlaceholderColor: colors.onSurfaceVariant,
-      }}
+      {...fieldLook(colors, fill)}
+      shape={Shape.RoundedCorner({ cornerRadii: cardCorners(place) })}
       modifiers={[fillMaxWidth(), ...(row.testID ? [testIdModifier(row.testID)] : [])]}
     >
       <TextField.Placeholder>
@@ -227,11 +210,8 @@ function cards(row: FormRow): Card[] {
     case "switch":
       return one((place) => (
         <ListRow
-          testID={row.testID}
-          headline={row.label}
+          {...itemOf(row)}
           supporting={row.note}
-          leading={row.leading ?? row.icon}
-          tint={row.tint}
           disabled={row.disabled}
           action={{ kind: "switch", value: row.value, onChange: row.onChange }}
           place={place}
@@ -240,34 +220,19 @@ function cards(row: FormRow): Card[] {
     case "check":
       return one((place) => (
         <ListRow
-          testID={row.testID}
-          headline={row.label}
+          {...itemOf(row)}
           supporting={row.note}
-          leading={row.leading ?? row.icon}
-          tint={row.tint}
           action={{ kind: "check", checked: row.checked, onPress: row.onPress }}
           place={place}
         />
       ));
     case "value":
-      return one((place) => (
-        <ListRow
-          testID={row.testID}
-          headline={row.label}
-          leading={row.leading ?? row.icon}
-          tint={row.tint}
-          value={row.value}
-          place={place}
-        />
-      ));
+      return one((place) => <ListRow {...itemOf(row)} value={row.value} place={place} />);
     case "link":
       return one((place) => (
         <ListRow
-          testID={row.testID}
-          headline={row.label}
+          {...itemOf(row)}
           supporting={row.note}
-          leading={row.leading ?? row.icon}
-          tint={row.tint}
           value={row.value}
           destructive={row.destructive}
           action={{ kind: "click", onPress: row.onPress }}

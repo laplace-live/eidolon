@@ -1,14 +1,19 @@
-import { type ChatEvent, displayOf, summarize } from "@eidolon/chat";
+import { displayOf, waitWhileTypingOf } from "@eidolon/chat";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect, useIsPreview, useLocalSearchParams, useRouter } from "expo-router";
-import { type ComponentRef, useCallback, useMemo, useRef, useState } from "react";
+import {
+  useFocusEffect,
+  useIsFocused,
+  useIsPreview,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
+import { type ComponentRef, useRef, useState } from "react";
 import { findNodeHandle, Platform, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { nextUp } from "@/features/chats/group";
 import { chatItems, displayedItems } from "@/features/chats/items";
-import { chatQuery, chatsQuery, useDeleteChat, useMarkRead } from "@/features/chats/queries";
+import { useMarkRead } from "@/features/chats/queries";
 import { callOn, liveRows } from "@/features/chats/stream";
 import { useChat } from "@/features/chats/use-chat";
 import { useChatTasks } from "@/features/tasks/use-chat-tasks";
@@ -23,15 +28,16 @@ import { EmptyState, LoadingState } from "~/components/ui/States";
 import { Text } from "~/components/ui/Text";
 import { Touchable } from "~/components/ui/Touchable";
 import { useAppActive } from "~/hooks/useAppActive";
+import { useAskToDeleteChat } from "~/hooks/useAskToDeleteChat";
+import { useChatSummary } from "~/hooks/useChatSummary";
 import { callStore, startCall } from "~/lib/call/call";
-import { confirm, inform } from "~/lib/confirm";
-import { usePersonas } from "~/lib/personas";
+import { inform } from "~/lib/confirm";
+import { chatTitle, usePersonas } from "~/lib/personas";
 import { dismissFor, setSeeing } from "~/lib/push/respond";
 import { useStore } from "~/lib/store";
 import { activeHostId } from "~/lib/subspace/hosts";
 import { attachScrollEdgeElements } from "../../../modules/eidolon-ui";
 
-const NO_EVENTS: readonly ChatEvent[] = [];
 const NO_TASKS: ReadonlySet<string> = new Set();
 
 export default function Chat() {
@@ -44,33 +50,24 @@ export default function Chat() {
   const log = useRef<ChatLogRef>(null);
   const box = useRef<ComponentRef<typeof View>>(null);
   // What the owner is reading needs no notification, and clears the ones it already has.
-  const [onScreen, setOnScreen] = useState(false);
+  const focused = useIsFocused();
   // A long press on the chat list shows this page as a preview: a look, not a visit.
   const preview = useIsPreview();
-  const watching = useAppActive() && onScreen && !preview;
-  useFocusEffect(
-    useCallback(() => {
-      setSeeing(id);
-      setOnScreen(true);
-      void dismissFor(activeHostId(), id);
-      return () => {
-        setSeeing(null);
-        setOnScreen(false);
-      };
-    }, [id]),
-  );
+  const watching = useAppActive() && focused && !preview;
+  useFocusEffect(() => {
+    setSeeing(id);
+    void dismissFor(activeHostId(), id);
+    return () => setSeeing(null);
+  });
   // UIKit's bar is drawn over the page: 44 points under the status bar.
   const headerHeight = useSafeAreaInsets().top + 44;
-  const chat = useQuery(chatQuery(id));
-  const chats = useQuery(chatsQuery);
-  const listed = chats.data?.find((entry) => entry.id === id);
+  const { chat, listed, events, summary, participants } = useChatSummary(id);
   const serverCall = chat.data === undefined ? null : callOn(chat.data);
   const inCall = serverCall !== null;
-  const events = chat.data?.events;
   // Only what the owner saw is read: the app keeps running behind others, where her next line
   // must still count as unread, or the computer sends no notification for it.
   useMarkRead(id, events, watching && !chat.isFetching && !chat.isError, listed?.unread ?? 0);
-  const tasks = useChatTasks(id, events ?? NO_EVENTS);
+  const tasks = useChatTasks(id, events);
   const turns = useChat(
     id,
     inCall,
@@ -79,27 +76,15 @@ export default function Chat() {
     listed?.active ?? false,
     listed?.lastSeq ?? 0,
   );
-  const display =
-    chat.data === undefined ? null : (displayOf(events ?? NO_EVENTS) ?? chat.data.defaultDisplay);
-  const items = useMemo(
-    () => displayedItems(chatItems(events ?? NO_EVENTS), display, NO_TASKS, "drop"),
-    [events, display],
-  );
-  const times = useMemo(
-    () => new Map((events ?? NO_EVENTS).map((event) => [event.seq, event.at])),
-    [events],
-  );
-  const header = chat.data?.header;
-  const summary = useMemo(
-    () => (header === undefined ? null : summarize(header, events ?? NO_EVENTS)),
-    [header, events],
-  );
-  const rows = useMemo(() => liveRows(turns.live, inCall, "drop"), [turns.live, inCall]);
-  const writer = turns.live.turn?.persona ?? nextUp(events ?? NO_EVENTS);
-  const typing = useCallback(() => {
+  const display = chat.data === undefined ? null : (displayOf(events) ?? chat.data.defaultDisplay);
+  const items = displayedItems(chatItems(events), display, NO_TASKS, "drop");
+  const times = new Map(events.map((event) => [event.seq, event.at]));
+  const rows = liveRows(turns.live, inCall, "drop");
+  const writer = turns.live.turn?.persona ?? nextUp(events);
+  const typing = () => {
     // A lost signal only lets the answer start sooner.
     signalTyping(id).catch(() => {});
-  }, [id]);
+  };
   // This phone's own call, in this chat or another: one call at a time.
   const onCall = useStore(
     callStore,
@@ -107,16 +92,16 @@ export default function Chat() {
   );
   const mine = useStore(callStore, (state) => state.target?.chat === id) && onCall;
 
-  const participants = summary?.participants ?? listed?.participants ?? [];
   const group = participants.length > 1;
   const [only] = participants;
-  const title =
-    summary?.title ??
-    listed?.title ??
-    participants.map((persona) => personas.name(persona)).join(", ");
+  const title = chatTitle(
+    { title: summary?.title ?? listed?.title ?? null, participants },
+    personas,
+  );
   const missing = chat.error instanceof ApiError && chat.error.status === 404;
   const openSettings = () => router.push({ pathname: "/chat/settings", params: { id } });
-  const remove = useDeleteChat(() => router.back());
+  const openPhoto = (uri: string) => router.push({ pathname: "/viewer", params: { uri } });
+  const askToDelete = useAskToDeleteChat(() => router.back());
   /** Why a call can't start from this chat, or null when it can. */
   const callBlock = (): string | null => {
     if (chat.data === undefined) return null;
@@ -153,7 +138,7 @@ export default function Chat() {
         {
           icon: "call",
           label: mine ? t`Return to Call` : t`Call`,
-          disabled: chat.data === undefined || (onCall && !mine) || (inCall && !mine),
+          disabled: chat.data === undefined || ((onCall || inCall) && !mine),
           onPress: () => {
             if (mine) {
               router.push("/call");
@@ -164,9 +149,8 @@ export default function Chat() {
               void inform(t`Can't Call Yet`, blocked);
               return;
             }
-            const host = only ?? participants[0];
-            if (host === undefined) return;
-            void startCall({ chat: id, persona: host, group, title });
+            if (only === undefined) return;
+            void startCall({ chat: id, persona: only, group, title });
             router.push("/call");
           },
         },
@@ -179,15 +163,7 @@ export default function Chat() {
               icon: "trash",
               label: t`Delete Chat`,
               destructive: true,
-              onPress: () =>
-                void confirm({
-                  title: t`Delete Chat`,
-                  message: title,
-                  confirmLabel: t`Delete`,
-                  destructive: true,
-                }).then((yes) => {
-                  if (yes) remove.mutate(id);
-                }),
+              onPress: () => askToDelete(id, title),
             },
           ],
         },
@@ -227,7 +203,7 @@ export default function Chat() {
               bottomInset={boxHeight}
               autoPlay={turns.autoPlay}
               onAutoPlayEnded={turns.autoPlayEnded}
-              onOpenPhoto={(uri) => router.push({ pathname: "/viewer", params: { uri } })}
+              onOpenPhoto={openPhoto}
             />
             {/* Over the log, which scrolls beneath it; a preview is only for reading. */}
             {preview ? null : (
@@ -258,7 +234,7 @@ export default function Chat() {
                   onSend={turns.send}
                   onSendVoice={chat.data.hearingRefusal === null ? turns.sendVoice : undefined}
                   onStop={turns.stop}
-                  onTyping={group ? typing : undefined}
+                  onTyping={group && waitWhileTypingOf(events) ? typing : undefined}
                 />
               </View>
             )}

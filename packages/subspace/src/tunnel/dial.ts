@@ -4,7 +4,6 @@ import {
   type E2eeAuthRequest,
   type E2eeAuthResponse,
   E2eeError,
-  type E2eeSession,
   isAllowedRelayUrl,
   isPairingExpired,
   MuxEndpoint,
@@ -30,7 +29,7 @@ import {
 } from "./socket.ts";
 
 const CONNECT_TIMEOUT_MS = 15_000;
-export const DIRECT_FALLBACK_TIMEOUT_MS = 2_500;
+const DIRECT_FALLBACK_TIMEOUT_MS = 2_500;
 
 export interface TunnelTarget {
   readonly mode: "direct" | "relay";
@@ -38,14 +37,12 @@ export interface TunnelTarget {
   readonly relay?: RelayEndpoint;
 }
 
-export type RelayCredential =
+type RelayCredential =
   | { readonly kind: "invite"; readonly relayTicket: string }
   | { readonly kind: "device"; readonly grantId: string; readonly relayToken: string };
 
 export interface Tunnel {
   readonly transport: "direct" | "relay";
-  readonly socket: TunnelSocket;
-  readonly session: E2eeSession;
   readonly mux: MuxEndpoint;
   /** Starts feeding the mux; `onDown` runs once, when the socket closes or a frame fails. */
   run(onDown: (reason: SocketClose) => void): void;
@@ -54,13 +51,7 @@ export interface Tunnel {
 
 export interface DialOptions {
   readonly createSocket: TunnelSocketFactory;
-  /** Turns a platform's connect failure into a clearer error, e.g. a blocked local network. */
-  readonly mapError?: (
-    close: SocketClose,
-    target: TunnelTarget,
-  ) => SubspaceConnectError | undefined;
   readonly log?: (message: string) => void;
-  readonly directFallbackTimeoutMs?: number;
   readonly signal?: AbortSignal;
 }
 
@@ -73,7 +64,7 @@ interface DialInput extends DialOptions {
   readonly handshakeTimeoutMs?: number;
 }
 
-export function tunnelUrl(target: TunnelTarget): string {
+function tunnelUrl(target: TunnelTarget): string {
   if (target.mode === "direct") {
     if (!target.endpoint) throw new Error("Direct Subspace server lacks endpoint");
     const { host, port, tls } = target.endpoint;
@@ -142,9 +133,6 @@ async function dialOne(
       return new SubspaceConnectError("subspace-unreachable", "Handshake timed out");
     }
     if (error instanceof SocketClosedError) {
-      const mapped =
-        error.close.error !== undefined ? input.mapError?.(error.close, target) : undefined;
-      if (mapped !== undefined) return mapped;
       if (error.close.error !== undefined && error.close.code === 1006) {
         input.log?.(`[subspace] WebSocket error: ${String(error.close.error)}`);
         return new SubspaceConnectError(
@@ -207,8 +195,6 @@ async function dialOne(
     let down = false;
     const tunnel: Tunnel = {
       transport: target.mode,
-      socket,
-      session,
       mux,
       run(onDown) {
         const goDown = (reason: SocketClose) => {
@@ -257,27 +243,14 @@ async function dial(
     return await dialOne({
       ...input,
       target: { mode: "direct", endpoint },
-      handshakeTimeoutMs: input.directFallbackTimeoutMs ?? DIRECT_FALLBACK_TIMEOUT_MS,
+      handshakeTimeoutMs: DIRECT_FALLBACK_TIMEOUT_MS,
     });
   } catch (directError) {
     if (input.signal?.aborted) throw directError;
     input.log?.(
       `[subspace] Direct connection to ${endpoint.host}:${endpoint.port} failed (${String(directError)}); falling back to Subspace Relay`,
     );
-    try {
-      return await dialOne({ ...input, target: { mode: "relay", relay } });
-    } catch (relayError) {
-      // A blocked local network says more than the Relay being unreachable too.
-      if (
-        directError instanceof SubspaceConnectError &&
-        directError.code === "local-network-blocked" &&
-        relayError instanceof SubspaceConnectError &&
-        relayError.code === "subspace-unreachable"
-      ) {
-        throw directError;
-      }
-      throw relayError;
-    }
+    return await dialOne({ ...input, target: { mode: "relay", relay } });
   }
 }
 

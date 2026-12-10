@@ -26,8 +26,8 @@ export interface HeaderProps {
   titleView?: ReactNode;
   /** iOS's large title, which shrinks into the bar as the content scrolls. */
   large?: boolean;
-  /** Shows the back button; a function replaces going back. Defaults to whether there is a page to go back to. */
-  back?: boolean | (() => void);
+  /** Shows the back button. Defaults to whether there is a page to go back to. */
+  back?: boolean;
   /** A sheet's way out, shown as a close button at the bar's start on iOS. */
   dismiss?: () => void;
   /** The page is a form sheet: iOS paints no page color, and the sheet's own glass shows. */

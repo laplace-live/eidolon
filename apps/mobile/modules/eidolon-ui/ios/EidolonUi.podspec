@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name           = 'EidolonUi'
   s.version        = '1.0.0'
   s.summary        = 'UIKit settings React Native has no prop for'
-  s.description    = 'Turns off the scroll edge effect of one scroll view'
+  s.description    = 'Lets a bar of the app shape the scroll edge effect under it, as UIKit bars do'
   s.license        = 'AGPL-3.0-only'
   s.author         = 'LAPLACE Live!'
   s.homepage       = 'https://github.com/laplace-live/eidolon'

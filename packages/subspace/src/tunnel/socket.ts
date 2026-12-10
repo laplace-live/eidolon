@@ -1,13 +1,11 @@
-// The standard WebSocket's subset that browsers, React Native, Node's global WebSocket and `ws`
-// sockets all have, and a reader that owns its messages from the first one.
+// The standard WebSocket's subset that browsers, React Native and Node's global WebSocket all have,
+// and a reader that owns its messages from the first one.
 
 export interface TunnelSocket {
   binaryType: string;
   readonly readyState: number;
   send(data: string | Uint8Array<ArrayBuffer>): void;
   close(code?: number, reason?: string): void;
-  /** `ws` only: drops the connection without the closing handshake. */
-  terminate?(): void;
   addEventListener(type: string, listener: (event: any) => void): void;
   removeEventListener(type: string, listener: (event: any) => void): void;
 }
@@ -60,8 +58,7 @@ export function isOpen(socket: TunnelSocket): boolean {
 
 export function dropSocket(socket: TunnelSocket, reason = "Closed"): void {
   try {
-    if (socket.terminate !== undefined) socket.terminate();
-    else socket.close(1000, reason.slice(0, 120));
+    socket.close(1000, reason.slice(0, 120));
   } catch {
     // Already closed.
   }
@@ -93,10 +90,6 @@ export class SocketReader {
     socket.addEventListener("error", this.#onError);
     socket.addEventListener("close", this.#onClose);
     if (isOpen(socket)) this.#opened = true;
-  }
-
-  get closed(): SocketClose | null {
-    return this.#closed;
   }
 
   opened(timeoutMs: number): Promise<void> {
@@ -214,7 +207,7 @@ export class SocketReader {
     dropSocket(this.#socket, reason);
   }
 
-  // React Native and `ws` both send `error` and then `close`; whichever comes last has the code.
+  // A failing socket fires `error` and then `close`, which alone has the code: the error waits for it.
   readonly #onError = (event: unknown): void => {
     this.#lastError = (event as { readonly error?: unknown } | null)?.error ?? event;
   };

@@ -33,9 +33,7 @@ const TONE = {
   muted: "text-on-surface-variant",
   primary: "text-primary",
   error: "text-error",
-  onPrimary: "text-on-primary",
   onBubble: "text-on-bubble",
-  onPrimaryContainer: "text-on-primary-container",
   onErrorContainer: "text-on-error-container",
   none: "",
 } as const;

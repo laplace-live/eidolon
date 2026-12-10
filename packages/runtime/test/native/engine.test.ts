@@ -169,18 +169,17 @@ describe("runNativeSafely", () => {
     asked.transport.leave();
     await running;
 
-    for (const mouthLevels of [undefined, false, "true", 1]) {
-      const s = setup();
-      const plain = runNativeSafely(
-        s.transport,
-        { ...admission(null), requestData: { audioQuality: "medium", mouthLevels } },
-        s.deps,
-      );
-      await until(() => s.transport.connected, 10_000);
-      expect(s.transport.mouth).toBeNull();
-      s.transport.leave();
-      await plain;
-    }
+    // offer.test.ts holds which values ask; one that doesn't is enough here.
+    const unasked = setup();
+    const plain = runNativeSafely(
+      unasked.transport,
+      { ...admission(null), requestData: { audioQuality: "medium" } },
+      unasked.deps,
+    );
+    await until(() => unasked.transport.connected, 10_000);
+    expect(unasked.transport.mouth).toBeNull();
+    unasked.transport.leave();
+    await plain;
   }, 15_000);
 
   test("a call that can't start logs `Bot session failed:` and disconnects, never rejecting", async () => {

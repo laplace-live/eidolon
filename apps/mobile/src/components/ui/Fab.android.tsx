@@ -6,8 +6,6 @@ import { haptics } from "~/lib/haptics";
 import type { FabProps } from "./Fab.types";
 import { Glyph } from "./Glyph";
 
-export type { FabProps };
-
 /**
  * Material 3's extended floating action button, 16 dp from the bottom end of the page it is drawn
  * in. A tab's page ends above the navigation bar, so no inset is added here.

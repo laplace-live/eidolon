@@ -1,7 +1,12 @@
 // One voice call: a native peer connection whose signalling goes through the Subspace tunnel, as
 // the web app's does through its page's fetch (packages/webrtc/src/signalling.ts answers both). Where
 // the phone can't reach the host's UDP ports, the call's packets ride the tunnel too.
-import { extractHostUdpCandidate, isDtlsAlert, rewriteSdpAnswer } from "@eidolon/subspace/tunnel";
+import {
+  DTLS_ALERT_CLOSE_DELAY_MS,
+  extractHostUdpCandidate,
+  isDtlsAlert,
+  rewriteSdpAnswer,
+} from "@eidolon/subspace/tunnel";
 import {
   type MediaStream,
   mediaDevices,
@@ -25,8 +30,10 @@ export interface CallHandlers {
   /** An RTVI message from the bot, by its type. */
   onMessage(type: string, data: unknown): void;
   /** The call is over: the bot hung up (`byBot`), or the connection went away. */
-  onClosed(reason: { readonly byBot: boolean; readonly detail: string }): void;
+  onClosed(byBot: boolean): void;
 }
+
+type IceServers = { urls: string | string[]; username?: string; credential?: string }[];
 
 export interface CallBridge {
   readonly mode: "direct" | "relay";
@@ -55,13 +62,13 @@ export class CallClient {
   #pc: RTCPeerConnection | null = null;
   #channel: ReturnType<RTCPeerConnection["createDataChannel"]> | null = null;
   #mic: MediaStream | null = null;
+  #ice: Promise<IceServers> | null = null;
   #pcId: string | null = null;
   #ping: ReturnType<typeof setInterval> | null = null;
   #trickle: ReturnType<typeof setTimeout> | null = null;
   #candidates: Candidate[] = [];
   #closeBridge: (() => void) | null = null;
   #closed = false;
-  #botLeft = false;
 
   constructor(handlers: CallHandlers) {
     this.#handlers = handlers;
@@ -69,17 +76,21 @@ export class CallClient {
 
   /** Opens the microphone: the system asks the owner the first time. */
   async openMic(): Promise<void> {
+    // A tunnel round trip that needn't wait for the owner's answer; `connect` reads it.
+    const ice = send("GET /api/ice-servers")
+      .then((response) => response.json() as Promise<{ iceServers?: IceServers }>)
+      .then((answer) => answer.iceServers ?? []);
+    ice.catch(() => {});
+    this.#ice = ice;
     this.#mic = await mediaDevices.getUserMedia({ audio: true, video: false });
   }
 
   async connect(requestData: CallRequestData, bridge: CallBridge): Promise<void> {
     const mic = this.#mic;
-    if (mic === null) throw new Error("The microphone isn't open");
-    const ice = (await (await send("GET /api/ice-servers")).json()) as {
-      iceServers?: { urls: string | string[]; username?: string; credential?: string }[];
-    };
+    if (mic === null || this.#ice === null) throw new Error("The microphone isn't open");
+    const iceServers = await this.#ice;
     if (this.#closed) return;
-    const pc = new RTCPeerConnection({ iceServers: ice.iceServers ?? [] });
+    const pc = new RTCPeerConnection({ iceServers });
     this.#pc = pc;
     for (const track of mic.getAudioTracks()) pc.addTrack(track, mic);
     const channel = pc.createDataChannel("chat", { ordered: true });
@@ -97,7 +108,7 @@ export class CallClient {
     });
     pc.addEventListener("connectionstatechange", () => {
       const state = pc.connectionState;
-      if (state === "failed" || state === "closed") this.#end(`connection ${state}`);
+      if (state === "failed" || state === "closed") this.#end(false);
       if (__DEV__ && state === "connected") void this.#logRoute(pc);
     });
 
@@ -153,11 +164,10 @@ export class CallClient {
     this.#closeBridge = null;
   }
 
-  #end(detail: string): void {
+  #end(byBot: boolean): void {
     if (this.#closed) return;
-    this.#closed = true;
-    this.#release();
-    this.#handlers.onClosed({ byBot: this.#botLeft, detail });
+    this.close();
+    this.#handlers.onClosed(byBot);
   }
 
   /** The offer waits a moment for candidates, so most go with it and none depends on a trickle. */
@@ -197,7 +207,7 @@ export class CallClient {
     socket.onDatagram((data) => {
       if (closed) return;
       channel.sendDatagram(data);
-      if (isDtlsAlert(data)) setTimeout(close, 200);
+      if (isDtlsAlert(data)) setTimeout(close, DTLS_ALERT_CLOSE_DELAY_MS);
     });
     channel.onDatagram((data) => {
       if (!closed) socket.send(data);
@@ -267,10 +277,7 @@ export class CallClient {
     }
     if (message.type === "signalling") {
       // The bot is ending the call; the connection closes right after.
-      if (message.message?.type === "peerLeft") {
-        this.#botLeft = true;
-        this.#end("the bot left");
-      }
+      if (message.message?.type === "peerLeft") this.#end(true);
       return;
     }
     if (message.label !== "rtvi-ai" || typeof message.type !== "string") return;

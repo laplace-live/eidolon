@@ -1,6 +1,6 @@
 import type { IconName } from "~/const/icons";
 
-export type ButtonVariant = "filled" | "tonal" | "outlined" | "text" | "danger";
+export type ButtonVariant = "filled" | "tonal" | "outlined" | "text";
 export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps {
@@ -18,7 +18,7 @@ export interface ButtonProps {
   testID?: string;
 }
 
-export type IconButtonVariant = "standard" | "filled" | "tonal" | "danger";
+export type IconButtonVariant = "standard" | "tonal";
 
 export interface IconButtonProps {
   icon: IconName;

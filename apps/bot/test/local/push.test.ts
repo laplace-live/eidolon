@@ -2,7 +2,7 @@
 // notifier tells it of her replies and tasks, sealed, by the rules the desktop app's watchers have.
 // A fake Relay takes the pushes; nothing reaches a network.
 import "../../../../packages/config/test/isolated-guard.ts";
-import { randomBytes, webcrypto } from "node:crypto";
+import { createDecipheriv, randomBytes, webcrypto } from "node:crypto";
 import { rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,7 +27,7 @@ import {
   PushNotifier,
   type PushNotifierOptions,
 } from "../../src/local/push/notifier.ts";
-import { openPush, sealPush } from "../../src/local/push/seal.ts";
+import { sealPush } from "../../src/local/push/seal.ts";
 import { TaskManager } from "../../src/local/tasks/manager.ts";
 import { ensureDataHome } from "../../src/local/write.ts";
 import { type Booted, bootFixture, cleanUpBoot } from "./harness.ts";
@@ -41,6 +41,19 @@ afterEach(async () => {
 const PERSONA = activePersona().id;
 const KEY_A = randomBytes(32);
 const KEY_B = randomBytes(32);
+
+/** The notice `sealed` holds; throws for another key's, or one changed since it was sealed. */
+function openPush(key: Uint8Array, sealed: string): unknown {
+  const bytes = Buffer.from(sealed, "base64");
+  const decipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
+  decipher.setAAD(Buffer.from("eidolon-push-v1", "utf8"));
+  decipher.setAuthTag(bytes.subarray(bytes.length - 16));
+  const text = Buffer.concat([
+    decipher.update(bytes.subarray(12, bytes.length - 16)),
+    decipher.final(),
+  ]);
+  return JSON.parse(text.toString("utf8"));
+}
 
 describe("a sealed push", () => {
   const notice: PushNotice = {
@@ -579,11 +592,11 @@ describe("/api/local/push", () => {
       handshake.tunnel,
     );
     cleanups.push(() => client.stop());
-    const call = (method: "PUT" | "DELETE", json?: unknown, headers: Record<string, string> = {}) =>
+    const call = (method: "PUT" | "DELETE", json?: unknown) =>
       client.proxyFetch(
         new Request("http://subspace.local/api/local/push", {
           method,
-          headers: { "content-type": "application/json", ...headers },
+          headers: { "content-type": "application/json" },
           ...(json === undefined ? {} : { body: JSON.stringify(json) }),
         }),
         "/api/local/push",
