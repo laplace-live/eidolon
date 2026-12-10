@@ -1,15 +1,18 @@
 import { MAX_PARTICIPANTS } from "@eidolon/chat";
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { personasQuery } from "@/components/settings-form/queries";
 import { useCreateChat } from "@/features/chats/queries";
 import { PersonaAvatar } from "~/components/PersonaAvatar";
 import { Button } from "~/components/ui/Button";
 import { Form, type FormRow } from "~/components/ui/Form";
 import { Screen } from "~/components/ui/Screen";
-import { LoadingState } from "~/components/ui/States";
+import { EmptyState, LoadingState } from "~/components/ui/States";
+import { errorText } from "~/lib/errors";
 import { haptics } from "~/lib/haptics";
 import { nameOf, usePersonas } from "~/lib/personas";
 
@@ -35,8 +38,11 @@ export default function NewChat() {
     );
   };
   const start = () => create.mutate([...chosen]);
+  // usePersonas' own query, for why her list didn't come.
+  const { error } = useQuery({ ...personasQuery, staleTime: 30_000 });
   const rows: FormRow[] = personas.list.map((persona) => ({
     kind: "check",
+    key: persona.id,
     testID: `persona-${persona.id}`,
     label: nameOf(persona),
     note: persona.name === nameOf(persona) ? undefined : persona.name,
@@ -67,7 +73,13 @@ export default function NewChat() {
       }
     >
       {personas.list.length === 0 ? (
-        <LoadingState />
+        error ? (
+          <View className="flex-1 justify-center">
+            <EmptyState icon="error" title={t(errorText(error))} />
+          </View>
+        ) : (
+          <LoadingState />
+        )
       ) : (
         <View className="flex-1">
           <Form

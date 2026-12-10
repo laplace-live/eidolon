@@ -6,7 +6,12 @@ const IPV4_LITERAL = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 /** 4 or 6 for an IP literal, 0 for anything else: node:net's isIP, for clients that have none. */
 function isIP(text: string): 0 | 4 | 6 {
   if (/^(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(text)) return 4;
-  return /^(?=.*:.*:)[0-9a-fA-F:.]+(?:%[\w.~-]+)?$/.test(text) ? 6 : 0;
+  // The zone apart and the colons counted here: a lookahead for two colons is quadratic on a
+  // long run of them.
+  const pct = text.indexOf("%");
+  const address = pct === -1 ? text : text.slice(0, pct);
+  if (pct !== -1 && !/^[\w.~-]+$/.test(text.slice(pct + 1))) return 0;
+  return /^[0-9a-fA-F:.]+$/.test(address) && address.split(":").length > 2 ? 6 : 0;
 }
 
 export interface HostUdpCandidate {

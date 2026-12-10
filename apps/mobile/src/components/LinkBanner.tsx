@@ -21,6 +21,7 @@ export function LinkBanner() {
     return (
       <Touchable
         testID="link-revoked"
+        accessibilityRole="button"
         onPress={() => router.push("/scan")}
         className="mx-edge my-2 flex-row items-center gap-3 rounded-2xl bg-error-container px-4 py-3"
       >

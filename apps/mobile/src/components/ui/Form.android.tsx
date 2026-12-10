@@ -186,12 +186,13 @@ function TextRow({ row, place }: { row: Extract<FormRow, { kind: "text" }>; plac
 
 /** A row as its cards: an inline picker is one card a choice. */
 function cards(row: FormRow): Card[] {
-  const one = (draw: Card["draw"]): Card[] => [{ key: row.label, draw }];
+  const key = row.key ?? row.label;
+  const one = (draw: Card["draw"]): Card[] => [{ key, draw }];
   switch (row.kind) {
     case "picker":
       if (!row.inline) return one((place) => <PickerRow row={row} place={place} />);
       return row.options.map((option) => ({
-        key: `${row.label}-${option.value}`,
+        key: `${key}-${option.value}`,
         draw: (place) => (
           <ListRow
             testID={row.testID ? `${row.testID}-${option.value}` : undefined}

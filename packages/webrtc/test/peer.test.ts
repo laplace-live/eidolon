@@ -45,7 +45,11 @@ class FakePeer {
   /** What receiveAudio was handed, while it receives. */
   onPcm: ((pcm: Int16Array) => void) | null = null;
   /** What playAudio was handed, while it plays. */
-  playing: { source: PcmSource; live: () => boolean } | null = null;
+  playing: {
+    source: PcmSource;
+    live: () => boolean;
+    onFrame: ((pcm: Int16Array) => void) | undefined;
+  } | null = null;
   plays = 0;
 
   on(event: string, listener: (...args: unknown[]) => void): void {
@@ -82,9 +86,13 @@ class FakePeer {
     };
   }
 
-  playAudio(source: PcmSource, live: () => boolean): () => void {
+  playAudio(
+    source: PcmSource,
+    live: () => boolean,
+    onFrame?: (pcm: Int16Array) => void,
+  ): () => void {
     this.plays++;
-    this.playing = { source, live };
+    this.playing = { source, live, onFrame };
     return () => {
       this.playing = null;
     };
@@ -282,6 +290,22 @@ describe("her audio's levels on a call's transport", () => {
     const { peer } = await played(false);
     expect(peer.sent).toEqual([]);
     expect(peer.sender.sent.length).toBeGreaterThanOrEqual(13 + MOUTH_HANGOVER_FRAMES + 5);
+  });
+
+  test("a batch held when ICE drops goes no further: the next connected starts a new run", async () => {
+    const peer = new FakePeer();
+    const transport = transportOn(peer);
+    transport.attachSpeaker(new ToneSource(24_000), (levels) => ({ type: "mouth", levels }));
+    await transport.connect();
+    const frame = (fill: number) => peer.playing?.onFrame?.(new Int16Array(480).fill(fill));
+    frame(8000);
+    frame(8000);
+    peer.fire("disconnected");
+    peer.fire("connected");
+    frame(1000);
+    frame(1000);
+    frame(1000);
+    expect(peer.sent).toEqual([{ type: "mouth", levels: [-30, -30, -30] }]);
   });
 });
 

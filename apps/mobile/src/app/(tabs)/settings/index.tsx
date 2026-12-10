@@ -55,6 +55,7 @@ export default function Settings() {
         ...hosts.map(
           (host): FormRow => ({
             kind: "link",
+            key: host.id,
             testID: `host-${host.name}`,
             label: host.name,
             note: host.id === activeId ? linkText : t`Not in use`,

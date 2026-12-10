@@ -95,7 +95,7 @@ async function run(): Promise<void> {
     // A computer hears it only while it is the one in use: until then, without its key here, what
     // it still sends opens to nothing.
     if (Object.keys(await readKeys()).length > 0) await writeKeys({});
-    if (connected) await unregister(host);
+    if (connected && activeHostId() === host) await unregister(host);
     return;
   }
   if (!connected) return;
@@ -117,6 +117,9 @@ async function run(): Promise<void> {
   const grant = hostsStore.get().hosts.find((item) => item.id === host)?.server.grantId;
   const print = JSON.stringify([grant, body]);
   if (told.get(host) === print) return;
+  // The request goes to the computer in use now: after a switch, the run its connection starts
+  // tells that one.
+  if (activeHostId() !== host) return;
   try {
     const answer = await call("PUT /api/local/push", { body });
     told.set(host, print);

@@ -89,9 +89,13 @@ function readNormalizedToken(name: string, raw: string): string {
   return readCleanEnvValue(name, raw, "must not be empty or contain whitespace or backslashes");
 }
 
-function isPrivateKey(pem: string, type: "ec" | "rsa"): boolean {
+function isPrivateKey(pem: string, type: "p256" | "rsa"): boolean {
   try {
-    return createPrivateKey(pem).asymmetricKeyType === type;
+    const key = createPrivateKey(pem);
+    // ES256, which signs the APNs provider token, is ECDSA on P-256 alone.
+    return type === "p256"
+      ? key.asymmetricKeyDetails?.namedCurve === "prime256v1"
+      : key.asymmetricKeyType === "rsa";
   } catch {
     return false;
   }
@@ -110,7 +114,7 @@ function readApnsConfig(): ApnsConfig | null {
   }
   // An env file holds one line a value, so the PEM's line breaks may come as \n.
   const keyPem = key.replaceAll("\\n", "\n");
-  if (!isPrivateKey(keyPem, "ec")) {
+  if (!isPrivateKey(keyPem, "p256")) {
     throw new Error("EIDOLON_RELAY_APNS_KEY must be the PEM of an APNs .p8 key");
   }
   return {
@@ -139,7 +143,9 @@ function readFcmServiceAccount(): FcmServiceAccount | null {
     : {};
   if (
     typeof project_id !== "string" ||
+    project_id.trim() === "" ||
     typeof client_email !== "string" ||
+    client_email.trim() === "" ||
     typeof private_key !== "string" ||
     !isPrivateKey(private_key, "rsa")
   ) {

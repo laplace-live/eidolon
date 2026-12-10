@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import { View } from "react-native";
-import { STATUS_LABELS } from "@/features/tasks/labels";
+import { type ReactNode, useState } from "react";
+import { Text as NativeText, View } from "react-native";
+import { MCP_HINT_TEXT, pathGrant, STATUS_LABELS, visibleCommand } from "@/features/tasks/labels";
 import {
   useAnswering,
   useApproveTask,
@@ -9,7 +10,9 @@ import {
   useStopTask,
 } from "@/features/tasks/queries";
 import { ended, offers, pauseKind, waitingFor } from "@/features/tasks/state";
-import type { TaskApproveRequest, TaskSnapshot } from "@/lib/api";
+import { callOf, scriptCodeOf } from "@/features/tasks/transcript";
+import { useTaskEvents } from "@/features/tasks/use-task-events";
+import type { TaskApproveRequest, TaskPending, TaskSnapshot } from "@/lib/api";
 import { Button } from "~/components/ui/Button";
 import { Icon, type IconName } from "~/components/ui/Icon";
 import { Spinner } from "~/components/ui/Spinner";
@@ -44,11 +47,113 @@ function statusIcon(task: TaskSnapshot): IconName {
   }
 }
 
+type McpPending = Extract<TaskPending, { readonly kind: "mcp" }>;
+type ScriptPending = Extract<TaskPending, { readonly kind: "script" }>;
+
+/** Worker-written text with each hidden character spelled out and marked, as the web's card has it. */
+function spelled(text: string, warning: string): ReactNode[] {
+  return visibleCommand(text).map((part) => (
+    <NativeText
+      key={part.at}
+      style={part.escaped ? { color: warning, backgroundColor: alpha(warning, 0.15) } : undefined}
+    >
+      {part.text}
+    </NativeText>
+  ));
+}
+
+/** Code, a path or an argument's value, whole and set apart in type that shows every character. */
+function Code({ text }: { text: string }) {
+  const colors = useColors();
+  return (
+    <View
+      className="self-start rounded-lg bg-surface-container-high px-2.5 py-1.5 dark:bg-surface-container-highest"
+      style={{ borderCurve: "continuous" }}
+    >
+      <Text variant="footnote" className="font-mono">
+        {spelled(text, colors.warning)}
+      </Text>
+    </View>
+  );
+}
+
+/** An argument's whole value: a string as it is, anything else as indented JSON. */
+function wholeText(value: unknown): string {
+  return typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? String(value));
+}
+
+/**
+ * A new question keys its whole-call view, which then starts closed and reads the transcript anew:
+ * some providers reuse call ids, and a card can go from one question to the next while mounted.
+ */
+const questionKey = (pending: { readonly call: string; readonly key: string }) =>
+  `${pending.call}:${pending.key}`;
+
+/** Show All where `cut`, and once pressed, the call `callId` whole, read from the task's transcript. */
+function useWholeCall(task: TaskSnapshot, callId: string, cut: boolean) {
+  const { t } = useLingui();
+  const [all, setAll] = useState(false);
+  // A task waiting on its card doesn't run, so this reads its transcript once, to its end.
+  const events = useTaskEvents(task.id, false, all);
+  const call = all ? callOf(events.view, callId) : null;
+  const toggle = cut ? (
+    <Button
+      label={all ? t`Show Less` : t`Show All`}
+      variant="text"
+      size="sm"
+      loading={all && call === null && !events.loaded}
+      onPress={() => setAll(!all)}
+    />
+  ) : null;
+  return { call, toggle };
+}
+
+/** A script's code: its head, and with Show All the whole code it would run. */
+function ScriptCode({ task, pending }: { task: TaskSnapshot; pending: ScriptPending }) {
+  const cut = pending.head.length < pending.chars;
+  const { call, toggle } = useWholeCall(task, pending.call, cut);
+  const whole = call === null ? null : scriptCodeOf(call);
+  return (
+    <>
+      <Code text={whole ?? `${pending.head}${cut ? "…" : ""}`} />
+      {toggle}
+    </>
+  );
+}
+
+/** Every argument a tool call sends, each by its name: its head, or with Show All its whole value. */
+function McpArguments({ task, pending }: { task: TaskSnapshot; pending: McpPending }) {
+  const colors = useColors();
+  const { call, toggle } = useWholeCall(
+    task,
+    pending.call,
+    pending.args.some((arg) => arg.head.length < arg.chars),
+  );
+  const whole = call?.arguments;
+  return (
+    <>
+      {pending.args.map((arg) => {
+        const full = whole !== undefined && Object.hasOwn(whole, arg.name);
+        const cut = !full && arg.head.length < arg.chars;
+        return (
+          <View key={arg.name} className="gap-1">
+            <Text variant="footnote" tone="muted" className="font-mono">
+              {spelled(arg.name, colors.warning)}
+            </Text>
+            <Code text={full ? wholeText(whole[arg.name]) : `${arg.head}${cut ? "…" : ""}`} />
+          </View>
+        );
+      })}
+      {toggle}
+    </>
+  );
+}
+
 /** What the task asks, and what it asks about, as the card says it. */
 function useQuestion(
   task: TaskSnapshot,
 ): { ask: string; about: string | null; caution: string | null } | null {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const waiting = waitingFor(task);
   if (waiting === null) return null;
   const pending = task.pending;
@@ -65,8 +170,9 @@ function useQuestion(
           waiting.access === "write"
             ? t`Let it write outside its folders?`
             : t`Let it read outside its folders?`,
-        about: waiting.folder ?? waiting.path,
-        caution: null,
+        about: waiting.path,
+        // What Allow Once grants: everything in its folder, or the path alone.
+        caution: i18n._(pathGrant(waiting).allow),
       };
     case "fetch":
       return { ask: t`Let it fetch from ${waiting.host}?`, about: null, caution: null };
@@ -76,17 +182,21 @@ function useQuestion(
         about: pending?.kind === "command" ? pending.command : null,
         caution: t`Commands run as you on your computer, with no sandbox.`,
       };
+    // The card shows a script's code and a tool call's arguments under the question.
     case "script":
       return {
         ask: t`Let it run this script?`,
-        about: pending?.kind === "script" ? pending.head : null,
+        about: null,
         caution: t`Scripts run as you on your computer, with no sandbox.`,
       };
     case "mcp":
       return {
         ask: t`Let it run ${waiting.tool} on ${waiting.server}?`,
         about: null,
-        caution: null,
+        caution:
+          pending?.kind === "mcp" && pending.hint !== undefined
+            ? i18n._(MCP_HINT_TEXT[pending.hint])
+            : null,
       };
     case "trust":
       return {
@@ -238,15 +348,13 @@ export function Card({ task, onOpenChat }: { task: TaskSnapshot; onOpenChat?: ()
           <Text variant="headline" testID="task-question">
             {question.ask}
           </Text>
-          {question.about ? (
-            <View
-              className="self-start rounded-lg bg-surface-container-high px-2.5 py-1.5 dark:bg-surface-container-highest"
-              style={{ borderCurve: "continuous" }}
-            >
-              <Text variant="footnote" className="font-mono" numberOfLines={8}>
-                {question.about}
-              </Text>
-            </View>
+          {/* Shown whole: Run Once runs all of it, not only what fits. */}
+          {question.about ? <Code text={question.about} /> : null}
+          {can.approve && pending?.kind === "script" ? (
+            <ScriptCode key={questionKey(pending)} task={task} pending={pending} />
+          ) : null}
+          {can.approve && pending?.kind === "mcp" ? (
+            <McpArguments key={questionKey(pending)} task={task} pending={pending} />
           ) : null}
           {question.caution ? (
             <Text variant="footnote" tone="muted">

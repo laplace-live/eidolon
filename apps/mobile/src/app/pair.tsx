@@ -29,15 +29,18 @@ export default function Pair() {
   const { t } = useLingui();
   const router = useRouter();
   const colors = useColors();
-  const params = useLocalSearchParams<{ code?: string }>();
-  const [input, setInput] = useState(params.code ?? "");
-  const [linked, setLinked] = useState(params.code);
+  const params = useLocalSearchParams<{ code?: string | string[] }>();
+  // A link repeating `code` brings a list, which reads as no pairing link.
+  const code = Array.isArray(params.code) ? params.code.join("&") : params.code;
+  const [input, setInput] = useState(code ?? "");
+  const [linked, setLinked] = useState(code);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // A second link opened over this page replaces the first one's code.
-  if (params.code !== linked) {
-    setLinked(params.code);
-    setInput(params.code ?? "");
+  // A second link opened over this page replaces the first one's code, once a pairing under way
+  // has ended: until then the page shows the computer it pairs with.
+  if (code !== linked && !busy) {
+    setLinked(code);
+    setInput(code ?? "");
     setError(null);
   }
 

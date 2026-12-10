@@ -15,6 +15,7 @@ import { EmptyState, LoadingState } from "~/components/ui/States";
 import { Text } from "~/components/ui/Text";
 import { useAskToDeleteChat } from "~/hooks/useAskToDeleteChat";
 import { useColors } from "~/hooks/useColors";
+import { errorText } from "~/lib/errors";
 import { chatTitle, type Personas, usePersonas } from "~/lib/personas";
 import { useStore } from "~/lib/store";
 import { linkStore } from "~/lib/subspace/hosts";
@@ -131,9 +132,12 @@ export default function Chats() {
         ListHeaderComponent={<LinkBanner />}
         ListEmptyComponent={
           chats.data === undefined ? (
-            connected ? (
+            !connected ? undefined : chats.error ? (
+              // Pulling the list down asks again.
+              <EmptyState icon="error" title={t(errorText(chats.error))} />
+            ) : (
               <LoadingState />
-            ) : undefined
+            )
           ) : sought.trim() !== "" ? (
             <EmptyState
               icon="search"

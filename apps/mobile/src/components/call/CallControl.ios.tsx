@@ -32,7 +32,14 @@ export function CallControl({ icon, label, active, danger, onPress, testID }: Ca
           <Icon name={icon} size={26} color={active && !danger ? "#000000" : "#ffffff"} />
         </Touchable>
       </Glass>
-      <Text variant="caption" tone="none" className="text-white" style={OVER_HER}>
+      {/* The button says its own name to VoiceOver. */}
+      <Text
+        variant="caption"
+        tone="none"
+        className="text-white"
+        style={OVER_HER}
+        accessible={false}
+      >
         {label}
       </Text>
     </View>

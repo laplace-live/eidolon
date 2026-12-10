@@ -25,6 +25,15 @@ test("reads a JPEG's size from its frame header, past the segments before it", (
   });
 });
 
+test("reads a JPEG's size past the fill bytes before its frame header", () => {
+  const app0 = [0xff, 0xe0, 0, 16, ...new Array(14).fill(0)];
+  const frame = [0xff, 0xc0, 0, 17, 8, 0x0b, 0xd0, 0x0b, 0xd0, 3, ...new Array(9).fill(0)];
+  expect(imageSize(bytes([0xff, 0xd8], app0, [0xff, 0xff], frame))).toEqual({
+    width: 3024,
+    height: 3024,
+  });
+});
+
 test("reads each kind of WebP", () => {
   const riff = (chunk: string, body: number[]) =>
     bytes("RIFF", le32(body.length + 12), "WEBP", chunk, le32(body.length), body);

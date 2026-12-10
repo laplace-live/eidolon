@@ -18,6 +18,11 @@ function jpegSize(bytes: Uint8Array): ImageSize | null {
   while (at + 9 <= bytes.length) {
     if (bytes[at] !== 0xff) return null;
     const marker = bytes[at + 1] ?? 0;
+    // Any number of 0xff fill bytes may come before a marker.
+    if (marker === 0xff) {
+      at += 1;
+      continue;
+    }
     // A frame header: every SOF but the three of that range that are tables.
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
       return { width: view.getUint16(at + 7), height: view.getUint16(at + 5) };

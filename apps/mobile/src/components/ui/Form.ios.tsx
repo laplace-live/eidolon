@@ -248,7 +248,7 @@ export function Form({ sections, title, sheet }: FormProps) {
           footer={section.footer ? <SwiftText>{section.footer}</SwiftText> : undefined}
         >
           {section.rows.map((row) => (
-            <Row key={row.label} row={row} />
+            <Row key={row.key ?? row.label} row={row} />
           ))}
         </Section>
       ))}

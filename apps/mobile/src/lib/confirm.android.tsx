@@ -1,5 +1,6 @@
 import { AlertDialog, Button, Host, Text, TextButton } from "@expo/ui/jetpack-compose";
 import { useLingui } from "@lingui/react/macro";
+import { useLocked } from "~/components/LockGate";
 import { useColorScheme, useColors } from "~/hooks/useColors";
 import { createStore, memoryStorage, useStore } from "~/lib/store";
 import type { ConfirmOptions } from "./confirm.types";
@@ -31,13 +32,17 @@ export function inform(title: string, message?: string): Promise<void> {
   return new Promise((resolve) => ask({ title, message, resolve: () => resolve() }));
 }
 
-/** Draws the open dialog with Compose's AlertDialog, in a window of its own over the app. */
+/**
+ * Draws the open dialog with Compose's AlertDialog, in a window of its own over the app. That
+ * window would stand over App Lock's cover too: under the lock the dialog waits, hidden.
+ */
 export function DialogHost() {
   const { t } = useLingui();
   const asked = useStore(dialogStore, (state) => state.asked);
+  const locked = useLocked();
   const scheme = useColorScheme();
   const colors = useColors();
-  if (!asked) return null;
+  if (!asked || locked) return null;
 
   const answer = (yes: boolean) => {
     if (dialogStore.get().asked !== asked) return;

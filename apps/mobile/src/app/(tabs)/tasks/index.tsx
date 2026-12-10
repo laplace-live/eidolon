@@ -3,26 +3,22 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { FlatList } from "react-native";
 import { tasksQuery } from "@/features/tasks/queries";
-import { listOrder, tasksPoll } from "@/features/tasks/state";
+import { listOrder } from "@/features/tasks/state";
 import { Card } from "~/components/chat/TaskCard";
 import { LinkBanner } from "~/components/LinkBanner";
 import { Screen } from "~/components/ui/Screen";
 import { EmptyState, LoadingState } from "~/components/ui/States";
+import { errorText } from "~/lib/errors";
 import { useStore } from "~/lib/store";
 import { linkStore } from "~/lib/subspace/hosts";
-
-/** While none is live, the list is asked for again this often. */
-const IDLE_POLL_MS = 30_000;
 
 /** Every task she started on this computer: the live ones first, each with its question. */
 export default function Tasks() {
   const { t } = useLingui();
   const router = useRouter();
   const connected = useStore(linkStore, (link) => link.status === "connected");
-  const tasks = useQuery({
-    ...tasksQuery,
-    refetchInterval: (query) => tasksPoll(query.state.data?.tasks, IDLE_POLL_MS),
-  });
+  // The tabs' layout polls the list for its badge.
+  const tasks = useQuery(tasksQuery);
   const list = tasks.data ? listOrder(tasks.data.tasks) : [];
   return (
     <Screen title={t`Tasks`} large back={false}>
@@ -47,9 +43,11 @@ export default function Tasks() {
         ListHeaderComponent={<LinkBanner />}
         ListEmptyComponent={
           tasks.data === undefined ? (
-            connected ? (
+            !connected ? undefined : tasks.error ? (
+              <EmptyState icon="error" title={t(errorText(tasks.error))} />
+            ) : (
               <LoadingState />
-            ) : undefined
+            )
           ) : (
             <EmptyState
               icon="tasks"
