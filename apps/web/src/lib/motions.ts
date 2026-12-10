@@ -2,11 +2,11 @@
 // the cache, and the bundled ones by the ids the server's BUILT_IN_MOTIONS names, their files from
 // bundled-motions.ts. The pools a model plays are in motion-pools.ts.
 
-import { type AvatarMotion, REACTIONS, STANCES } from "@laplace.live/eidolon-sdk/avatar";
+import type { AvatarMotion } from "@laplace.live/eidolon-sdk/avatar";
 import { type QueryClient, queryOptions, useQueries, useQuery } from "@tanstack/react-query";
 import { bundledMotionFile } from "@/lib/bundled-motions";
 import { type BuiltInMotion, bytes, type CharacterModel, type CharacterMotion, call } from "./api";
-import { type Pools, poolsOf } from "./motion-pools";
+import { COMPANION_CATEGORIES, type Pools, poolsOf } from "./motion-pools";
 
 export interface BundledMotion {
   /** Whose it is. */
@@ -112,7 +112,7 @@ export function useMotionFiles(
  * Her desktop companion's stances and reactions, which no call plays: on one model 15 of its 31
  * motions, 4.2 of 7.5 MB, that a call would otherwise read and parse as it starts.
  */
-const COMPANION_ONLY: ReadonlySet<string> = new Set([...STANCES, ...REACTIONS]);
+const COMPANION_ONLY: ReadonlySet<string> = new Set(COMPANION_CATEGORIES);
 
 /** What her stage plays on a call with `model`, read now; a motion that won't load is left out. */
 export async function loadCallMotions(

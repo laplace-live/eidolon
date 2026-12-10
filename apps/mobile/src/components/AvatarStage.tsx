@@ -20,8 +20,8 @@ const PAGE = require("../../assets/stage.html");
  */
 const ORIGIN = "https://stage.eidolon.invalid/";
 /**
- * A model crosses into the page in pieces read off its file, and her motions after it in the same
- * pieces: a 3D model runs past a hundred megabytes, which neither side should hold as one string.
+ * A model crosses into the page in pieces read off its file: a 3D one runs past a hundred
+ * megabytes, which neither side should hold as one string.
  */
 const CHUNK_BYTES = 384 * 1024;
 /** How many pieces may be on their way into the page at once. */
@@ -95,7 +95,7 @@ export function AvatarStage({
     [],
   );
 
-  // The model goes in once the page is up and its file is here, then her motions.
+  // The model goes in once the page is up and its file is here.
   const loaded = model.data;
   useEffect(() => {
     if (!ready || loaded === undefined) return;
@@ -104,9 +104,6 @@ export function AvatarStage({
       return;
     }
     let on = true;
-    // Loaded here, not in the model's query: its structural sharing can't compare bytes, so each
-    // refetch would make new data and send her model again.
-    const motions = loadCallMotions(queryClient, persona, loaded.meta);
     /** Sends a file's pieces as `read` gives them; false once a newer model took the page. */
     const send = async (size: number, read: (at: number) => Promise<Uint8Array>) => {
       for (let at = 0; at < size; at += CHUNK_BYTES) {
@@ -126,6 +123,10 @@ export function AvatarStage({
       return true;
     };
     void (async () => {
+      // Loaded here, not in the model's query: its structural sharing can't compare bytes, so each
+      // refetch would make new data and send her model again. Nor in the effect's own scope: its
+      // cleanup keeps that scope, and every file with it, until she hangs up.
+      const motions = loadCallMotions(queryClient, persona, loaded.meta);
       let handle: FileHandle | null = null;
       try {
         // Throws when the file has gone since the query found it: a cache the system cleared.

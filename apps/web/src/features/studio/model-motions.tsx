@@ -6,9 +6,7 @@ import {
   MAX_POOL_MOTIONS,
   MOOD_TAGS,
   type MotionCategory,
-  REACTIONS,
   type Reaction,
-  STANCES,
   type Stance,
 } from "@laplace.live/eidolon-sdk/avatar";
 import type { MessageDescriptor } from "@lingui/core";
@@ -32,6 +30,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import type { BuiltInMotion, CharacterMotion } from "@/lib/api";
 import { toastError } from "@/lib/feedback";
 import { cached } from "@/lib/format";
+import { COMPANION_CATEGORIES } from "@/lib/motion-pools";
 import { BUNDLED_MOTIONS, bundledMotion, characterMotionsQuery } from "@/lib/motions";
 import { useLang } from "@/locales/i18n";
 import { BUNDLED_MOTION_NAMES, MOTION_LABELS, motionCategoryLabel } from "./appearance-labels";
@@ -47,7 +46,7 @@ const GROUPS: readonly {
   readonly categories: readonly MotionCategory[];
 }[] = [
   { title: msg`All the Time`, categories: ["idle", "talk"] },
-  { title: msg`On the Desktop`, categories: [...STANCES, ...REACTIONS] },
+  { title: msg`On the Desktop`, categories: COMPANION_CATEGORIES },
   { title: msg`Gestures`, categories: ["nod", "shake"] },
   { title: msg`Moods`, categories: MOOD_TAGS },
 ];
