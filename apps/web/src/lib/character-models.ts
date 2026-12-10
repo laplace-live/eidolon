@@ -12,7 +12,7 @@ import {
 } from "@laplace.live/eidolon-sdk/avatar";
 import { queryOptions } from "@tanstack/react-query";
 import { bytes, type CharacterModel, call, type ModelInventory, type ModelOutfit } from "./api";
-import { poolsOf } from "./motions";
+import { poolsOf } from "./motion-pools";
 
 /** Her models, and which one her appearance.model makes active. */
 export function characterModelsQuery(persona: string) {
