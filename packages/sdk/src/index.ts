@@ -77,6 +77,7 @@ export {
   type MediaState,
   type MediaSupport,
   MessageTooLargeError,
+  type MouthServerMessage,
   type OfferRequestData,
   type Participant,
   type PipecatMetricsData,

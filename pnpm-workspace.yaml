@@ -1,6 +1,8 @@
 packages:
   - apps/*
   - packages/*
+  # The phone app installs by itself (apps/mobile/pnpm-workspace.yaml).
+  - "!apps/mobile"
 
 # `pnpm add`, and the shadcn CLI that runs it, write exact pins.
 saveExact: true

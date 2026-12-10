@@ -1,0 +1,1218 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-12-08 14:21-0800\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: zh-Hans\n"
+
+#. placeholder {0}: personas.name(item.persona)
+#: src/components/chat/ChatLog.tsx
+msgid "{0} couldn't answer."
+msgstr "{0}没能回答。"
+
+#: src/lib/errors.ts
+msgid "A call is going on. Try again once it ends."
+msgstr "正在通话中。等通话结束后再试。"
+
+#: src/app/chat/[id].tsx
+msgid "A call needs a key for each provider she uses. Add them in Settings on your computer."
+msgstr "通话需要她用到的每个服务商的密钥。请在电脑上的设置里添加。"
+
+#: src/lib/errors.ts
+msgid "A paired phone can't do that."
+msgstr "已配对的手机不能这样做。"
+
+#: src/lib/errors.ts
+msgid "A provider failed. Try again."
+msgstr "服务商出错了，请再试一次。"
+
+#: src/lib/errors.ts
+msgid "A provider key is missing. Add it in Settings on your computer."
+msgstr "缺少服务商密钥。请在电脑上的设置里添加。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "A review on the task's model lets routine actions through and asks you about the rest. Each review bills the task."
+msgstr "用任务自己的模型先审一遍：常规操作直接放行，其余的都会问你。每次审核都算在任务的花费里。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "A skill is instructions a task follows: trust a folder only if you trust its files."
+msgstr "技能是任务会照着做的指令：只有信任文件夹里的文件时，才信任这个文件夹。"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "About"
+msgstr "关于"
+
+#: src/hooks/useLinkText.ts
+msgid "Access revoked"
+msgstr "访问权限已撤销"
+
+#: src/components/chat/Composer.tsx
+msgid "Add Photos"
+msgstr "添加照片"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Allow Any Site"
+msgstr "允许任何网站"
+
+#: src/app/scan.tsx
+msgid "Allow Camera"
+msgstr "允许使用相机"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Allow microphone access for this page in your browser's site settings, then try again."
+msgstr "请在浏览器的网站设置中允许此页面使用麦克风，然后再试一次。"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Allow notifications for LAPLACE Eidolon in Settings."
+msgstr "请在系统设置中允许 LAPLACE Eidolon 发送通知。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Allow Once"
+msgstr "允许一次"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Allow Once lets this task read {path} alone until it ends; Deny tells it it can't."
+msgstr "「允许一次」让这个任务在结束前可以读取 {path}，仅限它本身；「拒绝」会告诉它不能使用。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Allow Once lets this task read and write {path} alone until it ends; Deny tells it it can't."
+msgstr "「允许一次」让这个任务在结束前可以读写 {path}，仅限它本身；「拒绝」会告诉它不能使用。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Allow Once lets this task read and write everything in {folder} until it ends; Deny tells it it can't."
+msgstr "「允许一次」让这个任务在结束前可以读写 {folder} 里的所有内容；「拒绝」会告诉它不能使用。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Allow Once lets this task read everything in {folder} until it ends; Deny tells it it can't."
+msgstr "「允许一次」让这个任务在结束前可以读取 {folder} 里的所有内容；「拒绝」会告诉它不能使用。"
+
+#: src/app/call.tsx
+msgid "Allow the microphone in Settings to call her."
+msgstr "请在系统设置中允许使用麦克风，才能和她通话。"
+
+#: src/components/chat/Composer.tsx
+msgid "Allow the microphone in Settings to send voice messages."
+msgstr "请在系统设置中允许使用麦克风，才能发送语音消息。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Also show a running task's steps"
+msgstr "还会实时显示在做的任务的每一步"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Always Allow This Folder"
+msgstr "始终允许这个文件夹"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Always Allow This Folder adds {folder} to Assistant Mode's folders: from then on every task may read and write in it, and tasks start there without asking."
+msgstr "选择「始终允许这个文件夹」会把 {folder} 加入助手模式的文件夹：之后每个任务都能在里面读写，在这里的任务也无需询问即可开始。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Always Allow This Tool"
+msgstr "始终允许这个工具"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Always in This Folder"
+msgstr "在这个文件夹里始终允许"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Another app is using your microphone. Close it, then try again."
+msgstr "另一个应用正在使用麦克风。关闭它后再试一次。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Any Site"
+msgstr "任何网站"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "App Lock"
+msgstr "应用锁"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Appearance"
+msgstr "外观"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Approve for Me"
+msgstr "自动审批"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: its review couldn't tell what this does."
+msgstr "自动审批要你来定：审核看不出这会做什么。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: its review didn't answer, so it lets nothing through."
+msgstr "自动审批要你来定：审核没有给出结果，所以不会自动放行。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this changes files outside the task's folder."
+msgstr "自动审批要你来定：这会改动任务文件夹以外的文件。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this changes system settings or other programs."
+msgstr "自动审批要你来定：这会改动系统设置或其他程序。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this could delete or overwrite files outside the task's folder."
+msgstr "自动审批要你来定：这可能会删除或覆盖任务文件夹以外的文件。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this could read keys, passwords or other private files."
+msgstr "自动审批要你来定：这可能会读取密钥、密码或其他私密文件。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this could send data off this computer."
+msgstr "自动审批要你来定：这可能会把数据发到这台电脑以外。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this could spend money."
+msgstr "自动审批要你来定：这可能会花钱。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this reaches beyond this computer, such as a push or a deploy."
+msgstr "自动审批要你来定：这会影响这台电脑以外的东西，比如推送或部署。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Approve for Me asks you: this runs code from the internet."
+msgstr "自动审批要你来定：这会运行从网上下载的代码。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Ask for Approval"
+msgstr "需要批准"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Ask for Each Site"
+msgstr "每个网站都询问"
+
+#: src/app/(tabs)/tasks/index.tsx
+msgid "Ask her in a chat to do something on your computer, and it shows here."
+msgstr "在聊天里让她在你的电脑上做点什么，任务就会显示在这里。"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Asks for Face ID, Touch ID or your passcode to open."
+msgstr "打开时需要面容 ID、触控 ID 或密码。"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Asks for your fingerprint or screen lock to open."
+msgstr "打开时需要指纹或屏幕锁。"
+
+#: src/lib/errors.ts
+msgid "Assistant Mode is off on your computer."
+msgstr "你的电脑上没有开启助手模式。"
+
+#: src/lib/errors.ts
+msgid "Assistant Mode isn't set up yet on your computer."
+msgstr "你的电脑上还没有设置好助手模式。"
+
+#: ../web/src/features/chats/labels.ts
+msgctxt "reply mode"
+msgid "Auto"
+msgstr "自动"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Awaiting Approval"
+msgstr "等待批准"
+
+#: src/components/ui/Header.android.tsx
+msgid "Back"
+msgstr "返回"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Browsers allow the microphone only on secure pages. Open Eidolon at http://localhost or http://127.0.0.1."
+msgstr "浏览器只允许安全页面使用麦克风。请通过 http://localhost 或 http://127.0.0.1 打开 Eidolon。"
+
+#: src/app/chat/[id].tsx
+msgid "Call"
+msgstr "通话"
+
+#: src/app/call.tsx
+#: src/components/chat/ChatLog.tsx
+msgid "Call ended"
+msgstr "通话已结束"
+
+#. placeholder {0}: formatDuration(item.durationMs / 1000)
+#: src/components/chat/ChatLog.tsx
+msgid "Call ended · {0}"
+msgstr "通话结束 · {0}"
+
+#: src/lib/call/call.ts
+msgid "Call in progress"
+msgstr "通话中"
+
+#: src/components/chat/ChatLog.tsx
+msgid "Call started"
+msgstr "通话开始"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Calling off a follow-up…"
+msgstr "正在取消约好的再聊…"
+
+#: src/app/call.tsx
+msgid "Calling…"
+msgstr "正在呼叫…"
+
+#: src/lib/call/call.ts
+msgid "Calls"
+msgstr "通话"
+
+#: src/app/chat/[id].tsx
+msgid "Can't Call Yet"
+msgstr "还不能通话"
+
+#: src/components/ui/Form.android.tsx
+#: src/lib/confirm.android.tsx
+#: src/lib/confirm.ios.ts
+msgid "Cancel"
+msgstr "取消"
+
+#: src/app/chat/[id].tsx
+#: src/app/chat/settings.tsx
+#: src/components/chat/ChatRowLink.android.tsx
+#: src/components/chat/ChatRowLink.ios.tsx
+msgid "Chat Settings"
+msgstr "聊天设置"
+
+#: src/app/(tabs)/_layout.tsx
+#: src/app/(tabs)/chats/index.tsx
+msgid "Chats"
+msgstr "聊天"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Check your microphone, then try again."
+msgstr "请检查麦克风，然后再试一次。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Checking on the task…"
+msgstr "正在查看任务…"
+
+#: src/components/ui/Header.android.tsx
+msgid "Clear"
+msgstr "清除"
+
+#: src/app/scan.tsx
+#: src/app/viewer.tsx
+#: src/components/ui/Header.ios.tsx
+msgid "Close"
+msgstr "关闭"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "task kind"
+msgid "Coding"
+msgstr "编程"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Commands run as you on your computer, with no sandbox."
+msgstr "命令在你的电脑上以你的身份运行，没有沙盒。"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Computers"
+msgstr "电脑"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Connect a microphone, then try again."
+msgstr "请连接麦克风，然后再试一次。"
+
+#: src/hooks/useLinkText.ts
+msgid "Connected directly"
+msgstr "已直接连接"
+
+#: src/hooks/useLinkText.ts
+msgid "Connected through the Relay"
+msgstr "已通过中继连接"
+
+#: src/components/LinkBanner.tsx
+msgid "Connecting to your computer…"
+msgstr "正在连接你的电脑…"
+
+#: src/hooks/useLinkText.ts
+msgid "Connecting…"
+msgstr "正在连接…"
+
+#: src/app/pair.tsx
+msgid "Connection"
+msgstr "连接"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Continue"
+msgstr "继续"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Dark"
+msgstr "深色"
+
+#: src/hooks/useAskToDeleteChat.ts
+msgid "Delete"
+msgstr "删除"
+
+#: src/app/chat/[id].tsx
+#: src/app/chat/settings.tsx
+#: src/components/chat/ChatRowLink.android.tsx
+#: src/components/chat/ChatRowLink.ios.tsx
+#: src/hooks/useAskToDeleteChat.ts
+msgid "Delete Chat"
+msgstr "删除聊天"
+
+#: src/components/chat/Composer.tsx
+msgid "Delete Recording"
+msgstr "删除录音"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Deny"
+msgstr "拒绝"
+
+#: src/app/pair.tsx
+msgid "Direct"
+msgstr "直连"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Direct Address"
+msgstr "直连地址"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Don't Trust"
+msgstr "不信任"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Done"
+msgstr "完成"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "task status"
+msgid "Done"
+msgstr "完成"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "tool call"
+msgid "Done"
+msgstr "完成"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Each task shows as one card that updates as it works. On a call, she tells you when a task starts, waits for you and ends."
+msgstr "每个任务显示为一张卡片，随着进展更新。通话中，任务开始、等你处理和结束时她会告诉你。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Eidolon stopped while this task ran."
+msgstr "任务运行时 Eidolon 停止了。"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Eidolon Version"
+msgstr "Eidolon 版本"
+
+#: src/app/welcome.tsx
+msgid "Enter Pairing Link"
+msgstr "输入配对链接"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Failed"
+msgstr "失败"
+
+#: ../web/src/features/chats/labels.ts
+msgctxt "chat display"
+msgid "Focus"
+msgstr "专注"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Focus is on for this chat"
+msgstr "这个聊天已切换到专注"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Forget"
+msgstr "忘记"
+
+#. placeholder {0}: host.name
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Forget {0}?"
+msgstr "忘记{0}？"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Forget This Computer"
+msgstr "忘记这台电脑"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Full Access"
+msgstr "完全权限"
+
+#: src/app/welcome.tsx
+msgid "Go to Settings, then Subspace"
+msgstr "进入「设置 → 亚空间」"
+
+#: src/app/call.tsx
+msgid "Hang Up"
+msgstr "挂断"
+
+#: src/app/call.tsx
+msgid "Hanging up…"
+msgstr "正在挂断…"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Her messages and tasks that need you, sent sealed through the Relay: only this phone can read them. With previews off, a notification says only that she wrote, never what."
+msgstr "她的消息和需要你处理的任务，会加密后经中继送达：只有这部手机能读到内容。关闭预览后，通知只说她发来了消息，不显示内容。"
+
+#: src/components/chat/ChatLog.tsx
+msgid "Her model refused to go on."
+msgstr "她的模型拒绝继续。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Her newest running task's card also shows its steps as they happen. On a call, she also tells you how far a task's plan has got as it goes, which costs a reply each time."
+msgstr "她最新在做的任务，卡片上还会实时显示每一步。通话中，她还会随时告诉你任务的计划做到哪了，每次都多花一次回复的费用。"
+
+#: src/components/chat/ChatLog.tsx
+msgid "Her reply was cut off at its length limit."
+msgstr "她的回复达到长度上限，被截断了。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Her tasks ask you before working outside your folders, visiting a site, running a command or using a tool."
+msgstr "她的任务在你的文件夹以外干活、访问网站、运行命令或使用工具之前，都会先问你。"
+
+#: src/app/chat/settings.tsx
+msgid "Her Tasks in This Chat"
+msgstr "她在这个聊天里的任务"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold."
+msgstr "她的任务能在你的文件夹以外干活、访问任何网站，并以你的身份运行任何命令，都不会问你。你的拒绝、花费暂停和不联网照样有效。"
+
+#: src/components/chat/ChatLog.tsx
+msgid "Her voice couldn't be made, so this stayed text."
+msgstr "没能生成她的语音，所以这条保持为文字。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Hide this chat's task cards"
+msgstr "隐藏这个聊天里的任务卡片"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Hold the microphone button while you talk, or click it to start and again to send."
+msgstr "说话时按住麦克风按钮，或者点一下开始、再点一下发送。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "In Progress"
+msgstr "进行中"
+
+#: ../web/src/features/tasks/labels.ts
+#: src/components/chat/ChatLog.tsx
+msgid "Interrupted"
+msgstr "已中断"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It asks you before it fetches from a site for the first time."
+msgstr "第一次从某个网站获取内容前，它会先问你。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It can't fetch anything from the web, and each call to an MCP server asks you first."
+msgstr "它不能从网上获取任何内容，每次调用 MCP 服务器也都会先问你。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It can't search or fetch from the web, and each call to an MCP server asks you first."
+msgstr "它不能搜索网页，也不能从网上获取内容，每次调用 MCP 服务器也都会先问你。"
+
+#. placeholder {0}: waiting.spentUsd.toFixed(2)
+#: src/components/chat/TaskCard.tsx
+msgid "It has spent ${0} and paused."
+msgstr "它已花费 ${0}，暂停了。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It may fetch from any public site without asking."
+msgstr "它可以不经询问从任何公开网站获取内容。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It may search the web and fetch from any public site without asking."
+msgstr "它可以不经询问搜索网页，并从任何公开网站获取内容。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It may search the web without asking, and asks you before it fetches from a site for the first time."
+msgstr "它可以不经询问搜索网页；第一次从某个网站获取内容前，它会先问你。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "It paused, and waits for you to let it go on."
+msgstr "它暂停了，等你让它继续。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It reached its spend pause."
+msgstr "达到了花费暂停金额。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It repeated the same steps three turns running."
+msgstr "它连续三轮重复了相同的步骤。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It waited for your answer."
+msgstr "它在等你答复。"
+
+#: src/app/chat/[id].tsx
+msgid "It was deleted on another device."
+msgstr "它已在另一台设备上被删除。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "It works in this folder on its own once you allow it."
+msgstr "你允许后，它会自行在这个文件夹里工作。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Its spend can't be priced, so its spend pause can't work."
+msgstr "它的花费无法计价，所以花费暂停不起作用。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Its spend couldn't be counted."
+msgstr "它的花费无法计算。"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Language"
+msgstr "语言"
+
+#: src/components/LockGate.tsx
+msgid "LAPLACE Eidolon Is Locked"
+msgstr "LAPLACE Eidolon 已锁定"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Latency"
+msgstr "延迟"
+
+#. placeholder {0}: waiting.host
+#: src/components/chat/TaskCard.tsx
+msgid "Let it fetch from {0}?"
+msgstr "允许它从 {0} 获取内容吗？"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Let it read outside its folders?"
+msgstr "让它读取文件夹以外的内容？"
+
+#. placeholder {0}: waiting.tool
+#. placeholder {1}: waiting.server
+#: src/components/chat/TaskCard.tsx
+msgid "Let it run {0} on {1}?"
+msgstr "允许它在 {1} 上运行 {0} 吗？"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Let it run this command?"
+msgstr "让它运行这条命令？"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Let it run this script?"
+msgstr "让它运行这段脚本？"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Let it write outside its folders?"
+msgstr "让它写入文件夹以外的位置？"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Light"
+msgstr "浅色"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Looking through the stream archive…"
+msgstr "正在翻看直播回放…"
+
+#. placeholder {0}: personas.name(only)
+#: src/app/chat/[id].tsx
+msgid "Message {0}"
+msgstr "给{0}发消息"
+
+#: src/app/chat/[id].tsx
+msgid "Message everyone"
+msgstr "给大家发消息"
+
+#: src/lib/push/task.ts
+msgid "Messages and Tasks"
+msgstr "消息和任务"
+
+#: src/app/chat/[id].tsx
+msgid "More"
+msgstr "更多"
+
+#: src/app/call.tsx
+msgid "Mute"
+msgstr "静音"
+
+#: src/app/chat/settings.tsx
+msgid "Name"
+msgstr "名字"
+
+#: src/app/(tabs)/chats/index.tsx
+#: src/app/chat/new.tsx
+msgid "New Chat"
+msgstr "新聊天"
+
+#. placeholder {0}: sought.trim()
+#: src/app/(tabs)/chats/index.tsx
+msgid "No chat matches \"{0}\"."
+msgstr "没有与「{0}」匹配的聊天。"
+
+#: src/app/(tabs)/chats/index.tsx
+msgid "No Chats Yet"
+msgstr "还没有聊天"
+
+#: ../web/src/features/chats/labels.ts
+msgid "No microphone found"
+msgstr "未找到麦克风"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "No result"
+msgstr "没有结果"
+
+#: src/app/(tabs)/chats/index.tsx
+msgid "No Results"
+msgstr "无结果"
+
+#: src/app/(tabs)/tasks/index.tsx
+msgid "No Tasks Yet"
+msgstr "还没有任务"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "No Web"
+msgstr "不联网"
+
+#: ../web/src/features/chats/labels.ts
+msgctxt "chat display"
+msgid "Normal"
+msgstr "普通"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Normal is on for this chat"
+msgstr "这个聊天已切换到普通"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+#: src/app/(tabs)/settings/index.tsx
+msgid "Not in use"
+msgstr "未使用"
+
+#: src/hooks/useLinkText.ts
+msgid "Not reachable"
+msgstr "无法连接"
+
+#: src/components/chat/ChatLog.tsx
+msgid "Not sent"
+msgstr "未发送"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Notifications"
+msgstr "通知"
+
+#: src/lib/confirm.android.tsx
+#: src/lib/confirm.ios.ts
+msgid "OK"
+msgstr "好"
+
+#: src/app/pair.tsx
+msgid "Once paired, this phone can do everything you can do in Eidolon on that computer: read your chats, answer her tasks' questions and change settings. Pair only with a computer of your own."
+msgstr "配对后，这部手机可以做你在那台电脑的 Eidolon 里能做的一切：阅读聊天、回答她任务里的问题、更改设置。只和你自己的电脑配对。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Open Chat"
+msgstr "打开聊天"
+
+#: src/app/welcome.tsx
+msgid "Open Eidolon on your computer"
+msgstr "在电脑上打开 Eidolon"
+
+#: src/app/scan.tsx
+msgid "Open Settings"
+msgstr "打开设置"
+
+#: src/app/pair.tsx
+msgid "Pair"
+msgstr "配对"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Pair a Computer"
+msgstr "配对电脑"
+
+#: src/app/pair.tsx
+msgid "Pair This Phone"
+msgstr "配对这部手机"
+
+#: src/app/welcome.tsx
+msgid "Pair with Your Computer"
+msgstr "和你的电脑配对"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Paired"
+msgstr "已配对"
+
+#: src/app/pair.tsx
+msgid "Pairing…"
+msgstr "正在配对…"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Passing it on to the task…"
+msgstr "正在转告任务…"
+
+#: src/app/pair.tsx
+msgid "Paste"
+msgstr "粘贴"
+
+#: src/app/pair.tsx
+msgid "Paste the pairing link from Settings, then Subspace on your computer. It starts with eidolon://pair."
+msgstr "粘贴电脑上「设置 → 亚空间」里的配对链接，它以 eidolon://pair 开头。"
+
+#: src/components/chat/VoiceBubble.tsx
+msgid "Pause"
+msgstr "暂停"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Paused"
+msgstr "已暂停"
+
+#: src/app/chat/new.tsx
+msgid "Pick more than one for a group chat, where they answer you and each other."
+msgstr "选择多位就是群聊，她们会回应你，也会互相接话。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Planning a follow-up…"
+msgstr "正在约好下次再聊…"
+
+#: src/components/chat/VoiceBubble.tsx
+msgid "Play Voice Message"
+msgstr "播放语音消息"
+
+#: src/app/scan.tsx
+msgid "Point the camera at the QR code in Settings, Subspace on your computer."
+msgstr "把相机对准电脑上「设置 → 亚空间」里的二维码。"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Privacy"
+msgstr "隐私"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "task kind"
+msgid "Quick"
+msgstr "快速"
+
+#: src/components/chat/Composer.tsx
+msgid "Record Voice Message"
+msgstr "录制语音消息"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Recording a voice message…"
+msgstr "正在录制语音消息…"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+#: src/app/pair.tsx
+msgid "Relay"
+msgstr "中继"
+
+#: src/components/chat/Composer.tsx
+msgid "Remove Photo"
+msgstr "移除照片"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Replies always come as text."
+msgstr "总是用文字回复。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Replies always come as voice messages."
+msgstr "总是用语音消息回复。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Replies come as voice messages when a line suits one, more often after one of yours, and as text otherwise."
+msgstr "适合的时候用语音消息回复，你发过语音后更常这样；其余时候用文字回复。"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "task kind"
+msgid "Research"
+msgstr "调研"
+
+#: src/app/chat/[id].tsx
+msgid "Return to Call"
+msgstr "回到通话"
+
+#: src/app/call.tsx
+msgid "Ringing…"
+msgstr "正在响铃…"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Run Once"
+msgstr "运行一次"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Running"
+msgstr "运行中"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "tool call"
+msgid "Running"
+msgstr "运行中"
+
+#: src/app/welcome.tsx
+msgid "Scan QR Code"
+msgstr "扫描二维码"
+
+#: src/app/welcome.tsx
+msgid "Scan the pairing code it shows"
+msgstr "扫描它显示的配对码"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Scripts run as you on your computer, with no sandbox."
+msgstr "脚本在你的电脑上以你的身份运行，没有沙盒。"
+
+#: src/app/(tabs)/chats/index.tsx
+#: src/components/ui/Header.android.tsx
+msgid "Search"
+msgstr "搜索"
+
+#: src/components/chat/Composer.tsx
+msgid "Send"
+msgstr "发送"
+
+#: src/components/chat/Composer.tsx
+msgid "Send Voice Message"
+msgstr "发送语音消息"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Set a passcode or screen lock on this phone first."
+msgstr "请先为这部手机设置密码或屏幕锁。"
+
+#: src/app/(tabs)/_layout.tsx
+#: src/app/(tabs)/settings/index.tsx
+msgid "Settings"
+msgstr "设置"
+
+#: src/app/welcome.tsx
+msgid "She lives on your computer. This phone is how you reach her from anywhere."
+msgstr "她住在你的电脑上。有了这部手机，你在哪里都能找到她。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "She's the only persona in this chat, so she answers every line."
+msgstr "这个聊天里只有她一个人设，所以每句话都由她回答。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Show All"
+msgstr "显示全部"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Show each task as one card"
+msgstr "每个任务显示为一张卡片"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Show Less"
+msgstr "收起"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Show Previews"
+msgstr "显示预览"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Sign this computer in to the Relay to get notifications from it."
+msgstr "让这台电脑登录中继，才能收到它的通知。"
+
+#: src/app/chat/[id].tsx
+msgid "Someone here talks through a realtime model or has speech turned off, so they can't all join one call."
+msgstr "有人通过实时语音模型说话，或关闭了语音，所以大家无法加入同一个通话。"
+
+#: src/lib/errors.ts
+msgid "Something went wrong. Try again."
+msgstr "出了点问题，请再试一次。"
+
+#: src/app/call.tsx
+msgid "Speaker"
+msgstr "扬声器"
+
+#: src/app/chat/new.tsx
+msgid "Start Chat"
+msgstr "开始聊天"
+
+#: src/app/(tabs)/chats/index.tsx
+msgid "Start one, and she'll say hello."
+msgstr "开始一个聊天，她会先打招呼。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Start this task?"
+msgstr "开始这个任务？"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Starting a task…"
+msgstr "正在开始任务…"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Status"
+msgstr "状态"
+
+#: src/components/chat/Composer.tsx
+#: src/components/chat/TaskCard.tsx
+msgid "Stop"
+msgstr "停止"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Stop a task in this chat"
+msgstr "停止这个聊天里的任务"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Stop this task?"
+msgstr "停止这个任务？"
+
+#: ../web/src/features/tasks/labels.ts
+msgctxt "task status"
+msgid "Stopped"
+msgstr "已停止"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Stopping the task…"
+msgstr "正在停止任务…"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "System"
+msgstr "跟随系统"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Takes the app's colors from your wallpaper."
+msgstr "应用的颜色跟随壁纸。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Taking a selfie…"
+msgstr "正在自拍…"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Task"
+msgstr "任务"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Task cards are hidden, but a task that waits for you still shows above the message box. On a call, she still tells you when a task starts, waits for you and ends."
+msgstr "任务卡片会隐藏，但任务等你处理时，消息框上方仍会提示。通话中，任务开始、等你处理和结束时她照样会告诉你。"
+
+#: src/app/(tabs)/_layout.tsx
+#: src/app/(tabs)/tasks/index.tsx
+msgid "Tasks"
+msgstr "任务"
+
+#: ../web/src/features/chats/labels.ts
+msgctxt "reply mode"
+msgid "Text"
+msgstr "文字"
+
+#: src/lib/errors.ts
+msgid "That file is too large."
+msgstr "这个文件太大了。"
+
+#: src/app/pair.tsx
+#: src/lib/errors.ts
+msgid "That isn't a pairing link from Eidolon."
+msgstr "这不是 Eidolon 的配对链接。"
+
+#: src/lib/errors.ts
+msgid "That kind of file can't be sent."
+msgstr "这种文件不能发送。"
+
+#: src/lib/errors.ts
+msgid "That was already answered."
+msgstr "这个已经回答过了。"
+
+#: src/app/call.tsx
+msgid "The call couldn't connect."
+msgstr "通话无法接通。"
+
+#: src/app/call.tsx
+msgid "The call dropped."
+msgstr "通话中断了。"
+
+#: src/app/call.tsx
+msgid "The call ended after a long silence."
+msgstr "长时间没有声音，通话已结束。"
+
+#: src/app/scan.tsx
+msgid "The camera reads the pairing QR code your computer shows."
+msgstr "相机用来读取电脑上显示的配对二维码。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "The director chose from how it scored the line."
+msgstr "调度器根据它对这句话的评分做出了选择。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "The director didn't answer in time, so simple rules chose: a mention, a name in the line, then the most talkative."
+msgstr "调度器没能及时回应，于是按简单规则选择：先看 @ 提及，再看话里提到的名字，最后选最健谈的。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "The line @-mentioned someone, and whoever a line mentions answers first."
+msgstr "这句话 @ 了某位人设，被 @ 的人设会先回答。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "The microphone isn't available here"
+msgstr "此处无法使用麦克风"
+
+#: src/components/chat/TaskCard.tsx
+msgid "The same steps came three turns running, so it paused."
+msgstr "它连续三轮重复了相同的步骤，所以暂停了。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "The server says this tool can change or delete things."
+msgstr "服务器说这个工具会修改或删除东西。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "The server says this tool only reads."
+msgstr "服务器说这个工具只读取。"
+
+#: src/lib/errors.ts
+msgid "The task is busy. Try again in a moment."
+msgstr "任务正忙，请稍后再试。"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Theme"
+msgstr "主题"
+
+#: src/app/chat/[id].tsx
+msgid "This Chat Is Gone"
+msgstr "这个聊天不在了"
+
+#: src/lib/errors.ts
+msgid "This chat is in a call."
+msgstr "这个聊天正在通话中。"
+
+#: src/lib/errors.ts
+msgid "This chat no longer exists."
+msgstr "这个聊天已不存在。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "This folder has skills of its own. Trust them?"
+msgstr "这个文件夹自带技能，要信任吗？"
+
+#: src/lib/errors.ts
+msgid "This pairing code has expired. Show a new one on your computer."
+msgstr "这个配对码已过期。请在电脑上显示新的配对码。"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "This phone couldn't sign up for notifications."
+msgstr "这部手机没能注册通知。"
+
+#: src/lib/errors.ts
+msgid "This phone isn't allowed on your local network. Allow Local Network for Eidolon in Settings."
+msgstr "这部手机未获准访问本地网络。请在系统设置中为 Eidolon 允许「本地网络」。"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "This phone will stop reaching it. To take this phone's access away, also remove it in Settings, Subspace on the computer."
+msgstr "这部手机将不再连接它。要收回这部手机的访问权限，还需在电脑上的「设置 → 亚空间」里移除它。"
+
+#: src/lib/errors.ts
+msgid "This task no longer exists."
+msgstr "这个任务已不存在。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "To Do"
+msgstr "待办"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Too short to send"
+msgstr "太短了，没有发送"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Trust"
+msgstr "信任"
+
+#: src/app/call.tsx
+msgid "Type"
+msgstr "打字"
+
+#: src/app/call.tsx
+msgid "Type a message"
+msgstr "发消息"
+
+#: src/components/LockGate.tsx
+msgid "Unlock"
+msgstr "解锁"
+
+#: src/components/LockGate.tsx
+msgid "Unlock LAPLACE Eidolon"
+msgstr "解锁 LAPLACE Eidolon"
+
+#: src/app/call.tsx
+msgid "Unmute"
+msgstr "取消静音"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Update Eidolon on this computer to get notifications from it."
+msgstr "更新这台电脑上的 Eidolon，才能收到它的通知。"
+
+#: src/app/(tabs)/settings/host/[id].tsx
+msgid "Use This Computer"
+msgstr "使用这台电脑"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Using a tool…"
+msgstr "正在使用工具…"
+
+#: ../web/src/features/chats/labels.ts
+msgctxt "chat display"
+msgid "Verbose"
+msgstr "详细"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Verbose is on for this chat"
+msgstr "这个聊天已切换到详细"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Version"
+msgstr "版本"
+
+#: ../web/src/features/chats/labels.ts
+msgctxt "reply mode"
+msgid "Voice"
+msgstr "语音"
+
+#: src/app/chat/[id].tsx
+msgid "Voice calls are turned off for everyone in this chat."
+msgstr "这个聊天里的所有人都已关闭语音通话。"
+
+#: src/app/chat/[id].tsx
+msgid "Voice calls are turned off in her settings."
+msgstr "她的设置中关闭了语音通话。"
+
+#: src/components/chat/ChatLog.tsx
+msgid "Voice message"
+msgstr "语音消息"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Waiting"
+msgstr "等待中"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Waiting for your OK to read {path}"
+msgstr "等你同意它读取 {path}"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Waiting for your OK to read and write {path}"
+msgstr "等你同意它读写 {path}"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Waiting for your OK to read and write everything in {folder}"
+msgstr "等你同意它读写 {folder} 里的所有内容"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "Waiting for your OK to read everything in {folder}"
+msgstr "等你同意它读取 {folder} 里的所有内容"
+
+#: src/app/(tabs)/settings/index.tsx
+msgid "Wallpaper Colors"
+msgstr "动态取色"
+
+#: src/app/chat/new.tsx
+#: src/app/chat/settings.tsx
+msgid "Who's in It"
+msgstr "参与者"
+
+#: src/app/(tabs)/chats/index.tsx
+msgid "Writing…"
+msgstr "正在输入…"
+
+#: src/lib/errors.ts
+msgid "Your computer can't be reached. Check that Eidolon is running there."
+msgstr "无法连接你的电脑。请确认 Eidolon 正在那里运行。"
+
+#: src/components/LinkBanner.tsx
+msgid "Your computer can't be reached. Trying again…"
+msgstr "无法连接你的电脑，正在重试…"
+
+#: src/components/LinkBanner.tsx
+msgid "Your computer no longer accepts this phone. Tap to pair again."
+msgstr "你的电脑不再接受这部手机。轻点重新配对。"
+
+#: src/lib/errors.ts
+msgid "Your computer refused this phone. Show a new pairing code and try again."
+msgstr "你的电脑拒绝了这部手机。请显示新的配对码后再试。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Your microphone didn't start"
+msgstr "麦克风未能启动"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Your microphone is blocked"
+msgstr "麦克风被禁用"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Your microphone is in use"
+msgstr "麦克风正被占用"

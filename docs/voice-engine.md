@@ -487,7 +487,7 @@ left out; `id` appears only on `bot-ready` and `error-response`.
 | `bot-tts-started` / `-stopped` | stopped now always comes, per reply and on a barge-in (D4) |
 | `bot-started-speaking` / `-stopped-speaking` | stopped comes at the audio's end, not seconds late (D5) |
 | `bot-output`, `bot-tts-text` | the same shape; `segment_id` counts from 1 in each call |
-| `server-message` | the same for selfies; a group call's also name her `persona`, and its `speaker` messages are new |
+| `server-message` | the same for selfies; a group call's also name her `persona`, and its `speaker` messages are new, as are the `mouth` messages of a call that asks for them ([The transport](#the-transport)) |
 | `error {fatal: false}` | the same texts |
 | `llm-function-call-started` / `-in-progress` / `-stopped` | the same |
 | `metrics` | never sent (D3) |
@@ -539,6 +539,18 @@ what pipedog's transport showed it:
   so a stall catches up instead of drifting, and sent as 20 ms Opus at 24 kHz at the offer's
   bitrate (libopus's `voip`), RTP sequence +1 and timestamp +960 from random starts, every packet
   marked. Silence goes out while she says nothing, so the browser's track never mutes.
+- **Her audio's levels** (`levels.ts`): an offer whose request data sets `mouthLevels: true` also
+  gets `server-message {type: "mouth", levels, persona?}`, for an avatar that can't read the
+  call's audio track (a WebView beside native WebRTC). `levels` is each 20 ms packet's RMS as
+  sent, before Opus, in whole dBFS from -100 to 0, three packets a message
+  (`MOUTH_BATCH_FRAMES`). A run starts at the first packet over -70 dBFS and carries every packet
+  after it, one at or under -70 as -100, so a client plays them 20 ms apart; 200 ms of silence
+  ends it, its last batch sent short, and nothing goes out for the silence between her turns. On
+  a group call `persona` names whoever's audio the Speaker's cursor last reached, the id her
+  `speaker` message carries. The call only hands the transport what makes each message
+  (`attachSpeaker`'s `mouth`), so the levels pass neither the mailbox nor a binding's
+  `onServerMessage`. A run goes on across `restart_pc`; one the call's end cuts gets no last
+  batch.
 
 **The call's transport** (`peerCallTransport`), which the loop reads as its `CallTransport`:
 - **On `connected`:** the caller's audio and hers start on the current werift peer.
@@ -594,8 +606,8 @@ A realtime call's differences, each a fix of pipedog's realtime path:
 | Where | What |
 | --- | --- |
 | `packages/voice/test/` | each leaf on its own, with the upstream tests ported with it; the Floor row by row on a fake engine and clock, row 31 and what a plan's `extras` add to each kind of reply included; the real `runTurn` with a scripted mind; whole calls on a fake transport with the real hearing models, results from outside included; a realtime call on a scripted session, with the real `prepareTurn` and `runTool`, ignoring an outside result; a group call's floor on the real `runChat` with a scripted director (`group.test.ts`); the ORT pin and its telemetry off (`input/onnx.test.ts`) |
-| `packages/runtime/test/native/` | the server's peers, a call's start, a call inside a chat reporting its lines, photos and end (once over `@eidolon/webrtc`), a bound call's `extras` and `outside` reaching its replies and its context blocks reaching `onContext`, a realtime or group call taking neither, and a group call's binding (`group.test.ts`) |
-| `packages/webrtc/test/` | pipedog's transport tests, ported (`rtc_media`, `test_smallwebrtc_request_handler`); the caller's audio and hers against libopus; a call's transport on a fake peer, and against a real werift client: both ways, liveness, a hang-up from either side, `restart_pc`; the signalling server with its peers' negotiation stood in for (`signalling`) and with a real werift client over this machine's interfaces (`loopback`), the werift patches loading once (`werift`), and the Opus bitrate (`opus`) |
+| `packages/runtime/test/native/` | the server's peers, a call's start, a call inside a chat reporting its lines, photos and end (once over `@eidolon/webrtc`), a bound call's `extras` and `outside` reaching its replies and its context blocks reaching `onContext`, a realtime or group call taking neither, an offer's `mouthLevels` reaching the transport, and a group call's binding (`group.test.ts`) |
+| `packages/webrtc/test/` | pipedog's transport tests, ported (`rtc_media`, `test_smallwebrtc_request_handler`); the caller's audio and hers against libopus; her audio's levels and their runs (`levels`); a call's transport on a fake peer, her levels going out as her audio plays, and against a real werift client: both ways, liveness, a hang-up from either side, `restart_pc`; the signalling server with its peers' negotiation stood in for (`signalling`) and with a real werift client over this machine's interfaces (`loopback`), the werift patches loading once (`werift`), and the Opus bitrate (`opus`) |
 | `apps/bot/test/{chat,local}/native_call.test.ts` | production's `bindChatCall` and the local runner's binding on a call, her tasks' starts on it and the ends she told there included |
 | `apps/bot/test/chat/call.test.ts` | production's binding, which hands her replies nothing and the call nothing from outside it |
 | `apps/bot/test/local/group_call.test.ts` | the local offer route's group checks, and the runner storing a group call's lines and decisions |

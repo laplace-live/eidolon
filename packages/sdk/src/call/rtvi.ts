@@ -1,54 +1,20 @@
 import type { BotReadyData, RTVIMessage } from "@pipecat-ai/client-js";
 import { RTVIError } from "@pipecat-ai/client-js";
-import { chatLineEventOf, isJsonObject } from "../chat/parse.ts";
+import { isJsonObject } from "../chat/parse.ts";
 import type {
-  CallSpeaker,
   DeviceErrorReason,
   DeviceErrorType,
   EidolonBotAbout,
   EidolonBotReadyData,
   EidolonErrorMessage,
-  EidolonServerMessage,
 } from "./types.ts";
 
-// Only root-relative `/api/selfie/<id>` paths are accepted, so an arbitrary URL in a server
-// message can never load an external image.
-const SELFIE_PATH = /^\/api\/selfie\/[\w-]{1,64}(?:\.[A-Za-z0-9]{1,8})?$/;
-
-/** Verified `/api/selfie/<id>` paths in a server message; empty when it isn't a selfie. */
-export function selfiePaths(data: unknown): string[] {
-  if (!isJsonObject(data) || data.type !== "selfie" || !Array.isArray(data.urls)) return [];
-  return data.urls.filter((url): url is string => typeof url === "string" && SELFIE_PATH.test(url));
-}
-
-/** Whose photo a selfie server message says it is, as on a group call; null when absent. */
-export function selfiePersona(data: unknown): string | null {
-  if (!isJsonObject(data)) return null;
-  return typeof data.persona === "string" && data.persona !== "" ? data.persona : null;
-}
-
-/** Who a group call's `{ type: "speaker" }` server message names; null for any other message. */
-export function speakerOf(data: unknown): CallSpeaker | null {
-  if (!isJsonObject(data) || data.type !== "speaker") return null;
-  const source = isJsonObject(data.speaker) ? data.speaker : data;
-  if (typeof source.persona !== "string" || source.persona === "") return null;
-  const name =
-    typeof source.name === "string" && source.name.trim() !== "" ? source.name : source.persona;
-  return { persona: source.persona, name };
-}
-
-export function parseServerMessage(raw: unknown): EidolonServerMessage {
-  if (isJsonObject(raw)) {
-    if (raw.type === "selfie") {
-      return { type: "selfie", urls: selfiePaths(raw), persona: selfiePersona(raw) };
-    }
-    const line = chatLineEventOf(raw);
-    if (line !== null) return { type: "chat-line", event: line };
-    const speaker = speakerOf(raw);
-    if (speaker !== null) return { type: "speaker", speaker };
-  }
-  return { type: "unknown", raw };
-}
+export {
+  parseServerMessage,
+  selfiePaths,
+  selfiePersona,
+  speakerOf,
+} from "./server-message.ts";
 
 function parseBotAbout(raw: unknown): EidolonBotAbout | null {
   if (!isJsonObject(raw)) return null;

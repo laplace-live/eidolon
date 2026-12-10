@@ -1,0 +1,80 @@
+name: Mobile
+
+# The phone app (apps/mobile): its avatar stage page built, its types checked, its tests run and
+# its code linted. No native build, and no secret.
+
+on:
+  push:
+    branches:
+      - "master"
+    # Beside the app itself: the source Metro and the stage build bundle from the workspace, the
+    # local API's types and the push seal its code and tests read, and the root lockfile, where the
+    # stage page's three and three-vrm come from.
+    paths:
+      - "apps/mobile/**"
+      - "apps/web/src/**"
+      - "packages/chat/src/**"
+      - "packages/sdk/src/**"
+      - "packages/subspace/src/**"
+      - "apps/bot/src/local/api.ts"
+      - "apps/bot/src/local/push/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/mobile.yml"
+  pull_request:
+    branches:
+      - "master"
+    paths:
+      - "apps/mobile/**"
+      - "apps/web/src/**"
+      - "packages/chat/src/**"
+      - "packages/sdk/src/**"
+      - "packages/subspace/src/**"
+      - "apps/bot/src/local/api.ts"
+      - "apps/bot/src/local/push/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # The root workspace, for the packages the shared source imports and for Biome; then the
+      # app, which is no member of it and installs from its own lockfile.
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: apps/mobile
+
+      - run: pnpm build:stage
+        working-directory: apps/mobile
+
+      # The typed routes are gitignored: `expo start` writes them on a developer's computer, and
+      # without them every route name passes as a plain string.
+      - run: pnpm exec expo customize tsconfig.json
+        working-directory: apps/mobile
+
+      - run: pnpm typecheck
+        working-directory: apps/mobile
+
+      - run: pnpm test
+        working-directory: apps/mobile
+
+      - run: pnpm exec biome check apps/mobile

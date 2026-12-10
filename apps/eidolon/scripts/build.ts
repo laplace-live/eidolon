@@ -26,6 +26,7 @@ import {
 } from "@eidolon/config";
 import { spawnSync as crossSpawnSync } from "cross-spawn";
 import { type Plugin, build as viteBuild } from "vite";
+import { workspaceMembers } from "../../../scripts/workspaces.ts";
 import { ENTRIES, NODE_MAJOR, PLATFORMS } from "../src/launcher.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
@@ -95,22 +96,17 @@ function owningPackage(path: string): { name: string; dir: string } | null {
 /** Every exact version the workspaces pin in `dependencies`, which must agree. */
 function workspacePins(): Map<string, string> {
   const pins = new Map<string, string>();
-  for (const group of ["apps", "packages"]) {
-    for (const name of readdirSync(join(ROOT, group))) {
-      let manifest: { dependencies?: Record<string, string> };
-      try {
-        manifest = readJson(join(ROOT, group, name, "package.json"));
-      } catch {
-        continue;
+  for (const dir of workspaceMembers(ROOT)) {
+    const manifest = readJson<{ dependencies?: Record<string, string> }>(
+      join(ROOT, dir, "package.json"),
+    );
+    for (const [dependency, version] of Object.entries(manifest.dependencies ?? {})) {
+      if (version.startsWith("workspace:")) continue;
+      const pinned = pins.get(dependency);
+      if (pinned !== undefined && pinned !== version) {
+        throw new Error(`${dependency} is pinned to both ${pinned} and ${version}`);
       }
-      for (const [dependency, version] of Object.entries(manifest.dependencies ?? {})) {
-        if (version.startsWith("workspace:")) continue;
-        const pinned = pins.get(dependency);
-        if (pinned !== undefined && pinned !== version) {
-          throw new Error(`${dependency} is pinned to both ${pinned} and ${version}`);
-        }
-        pins.set(dependency, version);
-      }
+      pins.set(dependency, version);
     }
   }
   return pins;

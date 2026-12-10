@@ -414,6 +414,8 @@ export class FakeTransport implements CallTransport {
   readonly messages = new AsyncQueue<unknown>();
   readonly sent: Readonly<Record<string, unknown>>[] = [];
   source: PcmSource | null = null;
+  /** What the call makes of a batch of her audio's levels, when its plan asks for them. */
+  mouth: ((levels: readonly number[]) => Readonly<Record<string, unknown>>) | null = null;
   connected = false;
   disconnects = 0;
   readonly closed: Promise<"client">;
@@ -425,8 +427,9 @@ export class FakeTransport implements CallTransport {
     });
   }
 
-  attachSpeaker(source: PcmSource): void {
+  attachSpeaker(source: PcmSource, mouth?: FakeTransport["mouth"]): void {
     this.source = source;
+    this.mouth = mouth ?? null;
   }
 
   send(message: Readonly<Record<string, unknown>>): void {

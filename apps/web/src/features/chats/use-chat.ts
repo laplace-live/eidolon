@@ -6,10 +6,10 @@
 import type { Attachment, ChatEvent, ChatStreamLine } from "@eidolon/chat";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { focused, shown } from "@/features/chats/presence";
 import { saidFacts, tellCompanion } from "@/features/companion/chat-facts";
 import { asApiError } from "@/lib/api";
 import { followLive, sendMessage, sendVoice, stopChat } from "@/lib/chats";
-import { desktop } from "@/lib/desktop";
 import { toastError } from "@/lib/feedback";
 import { chatQuery, chatsQuery } from "./queries";
 import { reread } from "./reread";
@@ -145,7 +145,7 @@ export function useChat(
             const own = key === null || superseded ? [] : voiceReplies(line.events);
             const asked = askedToPlay(line.events).map((event) => event.seq);
             if (own.length > 0 || asked.length > 0) {
-              const state = { focused: document.hasFocus(), quiet: quietRef.current };
+              const state = { focused: focused(), quiet: quietRef.current };
               // One that asked to play plays here only while this tab would play it now; else the
               // app's own player takes it (VoiceAutoPlay). `own`, when it has any, holds every one.
               const taken =
@@ -325,10 +325,7 @@ export function useChat(
   );
 
   const autoPlayEnded = useCallback((next: boolean) => {
-    const state = {
-      focused: document.hasFocus(),
-      shown: desktop() !== null || document.visibilityState === "visible",
-    };
+    const state = { focused: focused(), shown: shown() };
     setToPlay((waiting) => afterAutoPlay(waiting, next, state, askedRef.current));
   }, []);
 

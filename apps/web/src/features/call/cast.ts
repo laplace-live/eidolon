@@ -14,7 +14,8 @@ import {
   outfitOf,
   setupOf,
 } from "@/lib/character-models";
-import { loadPoolMotions, poolsOf } from "@/lib/motions";
+import { poolsOf } from "@/lib/motion-pools";
+import { loadPoolMotions } from "@/lib/motions";
 import type { CastMember } from "./target";
 
 export interface LoadedModel {

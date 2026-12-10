@@ -10,6 +10,8 @@ on:
     paths-ignore:
       - "docs/**"
       - "**/*.md"
+      # The phone app: no workspace member, so none of it is in the payload.
+      - "apps/mobile/**"
   # Pushed by release.yml (changesets) with the release bot's token, so this trigger fires.
   push:
     tags:

@@ -2,6 +2,7 @@ import { networkInterfaces } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AllowedOffer } from "@eidolon/access";
 import { consoleSink, type LogLevel, type LogRecord, logger, setLogLevel } from "@eidolon/config";
+import type { MediaStreamTrack, RtpPacket } from "werift";
 import type { PcmSource } from "../src/audio_out.ts";
 
 /** werift offers no loopback host candidate, so a peer on this machine needs another interface. */
@@ -87,6 +88,18 @@ export class ToneSource implements PcmSource {
     return Int16Array.from({ length: samples }, () =>
       Math.round(8000 * Math.sin((2 * Math.PI * 440 * this.#n++) / this.rate)),
     );
+  }
+}
+
+/** A werift sender's stand-in: the RTP its track is written. */
+export class FakeSender {
+  readonly codec = { payloadType: 111 };
+  readonly sent: { readonly at: number; readonly rtp: RtpPacket }[] = [];
+  replaced = 0;
+
+  async replaceTrack(track: MediaStreamTrack): Promise<void> {
+    this.replaced++;
+    track.onReceiveRtp.subscribe((rtp) => this.sent.push({ at: performance.now(), rtp }));
   }
 }
 

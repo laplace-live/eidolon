@@ -2,6 +2,7 @@ import { logger, withoutTrailingSlashes } from "@eidolon/config";
 import { serve } from "srvx";
 import { loadRelayConfig, type RelayConfig } from "./config.ts";
 import { createRelayTokenVerifier, type RelayTokenVerifier } from "./jwks-verifier.ts";
+import { createPushSenders, type PushSenders } from "./push.ts";
 import { RelayHub } from "./relay.ts";
 import { openRelayDatabase, RelayStore } from "./relay-db.ts";
 
@@ -19,14 +20,28 @@ export async function startRelayServer(
     readonly fetch?: typeof fetch;
     readonly heartbeatMs?: number;
     readonly syncTimeoutMs?: number;
+    /** Tests' senders, in place of the ones `push`'s credentials make. */
+    readonly pushSenders?: PushSenders;
+    readonly now?: () => number;
   } = {},
 ): Promise<RelayServerHandle> {
-  const { fetch: fetchImpl, heartbeatMs, syncTimeoutMs, ...configOverrides } = overrides;
+  const {
+    fetch: fetchImpl,
+    heartbeatMs,
+    syncTimeoutMs,
+    pushSenders,
+    now,
+    ...configOverrides
+  } = overrides;
   const config: RelayConfig = { ...loadRelayConfig(), ...configOverrides };
+  const push = pushSenders ?? createPushSenders(config.push);
   const db = openRelayDatabase(config.dbPath);
   const store = new RelayStore(db);
   const verifyToken = createRelayTokenVerifier(config, { fetch: fetchImpl });
-  const hub = new RelayHub(verifyToken, store, { heartbeatMs, syncTimeoutMs });
+  const hub = new RelayHub(verifyToken, store, { heartbeatMs, syncTimeoutMs, push, now });
+  const closePush = () => {
+    for (const sender of Object.values(push)) sender.close();
+  };
 
   const srvx = serve({
     hostname: config.host,
@@ -45,6 +60,7 @@ export async function startRelayServer(
             issuer: config.authIssuer,
             audience: config.authAudience,
           },
+          push: { ios: push.ios !== undefined, android: push.android !== undefined },
         });
       }
       return Response.json({ error: { code: "not-found", message: "Not Found" } }, { status: 404 });
@@ -63,6 +79,7 @@ export async function startRelayServer(
   } catch (error) {
     await srvx.close(true).catch(() => {});
     await hub.close().catch(() => {});
+    closePush();
     try {
       db.close();
     } catch {
@@ -77,6 +94,7 @@ export async function startRelayServer(
   if (nodeServer === undefined || port === undefined || url === undefined) {
     await srvx.close(true);
     await hub.close();
+    closePush();
     db.close();
     throw new Error(`Eidolon Relay failed to listen on ${config.host}:${config.port}`);
   }
@@ -96,6 +114,7 @@ export async function startRelayServer(
     verifyToken,
     async stop() {
       await hub.close();
+      closePush();
       await srvx.close(true);
       db.close();
     },

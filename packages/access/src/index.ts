@@ -40,6 +40,7 @@ export {
   audioQualityFrom,
   type JsonObject,
   loginSyncTokenFrom,
+  mouthLevelsFrom,
   OFFER_PATH,
   type OfferAdmission,
   type OfferGuardDeps,

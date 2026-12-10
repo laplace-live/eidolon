@@ -1,64 +1,32 @@
-// Her VRM models' motions as the pages read them: her own through the cache, the ones the app
-// bundles by the ids the server's BUILT_IN_MOTIONS names, and the pools a model plays, the owner's
-// and the bundled defaults for each category left out. NOTICE credits the bundled ones.
+// Her VRM models' motions as the pages read them: her own through the cache, and the ones the app
+// bundles by the ids the server's BUILT_IN_MOTIONS names; the pools a model plays are in
+// motion-pools.ts. NOTICE credits the bundled ones.
 
-import type { AvatarMotion, MotionCategory } from "@laplace.live/eidolon-sdk/avatar";
+import type { AvatarMotion } from "@laplace.live/eidolon-sdk/avatar";
 import { type QueryClient, queryOptions, useQueries, useQuery } from "@tanstack/react-query";
 import chatvrmIdle from "@/assets/motions/chatvrm-idle.vrma?url";
 import staystillIdle06 from "@/assets/motions/staystill-idle-06.vrma?url";
 import staystillIdle21 from "@/assets/motions/staystill-idle-21.vrma?url";
-import { type BuiltInMotion, bytes, type CharacterModel, type CharacterMotion, call } from "./api";
+import { type BuiltInMotion, bytes, type CharacterMotion, call } from "./api";
+import type { Pools } from "./motion-pools";
 
 export interface BundledMotion {
   readonly url: string;
   /** Whose it is. */
   readonly credit: string;
-  /** The pools it plays in where the owner chose none. */
-  readonly categories: readonly MotionCategory[];
 }
 
 /** In BUILT_IN_MOTIONS' order; Studio's BUNDLED_MOTION_NAMES names them. */
 export const BUNDLED_MOTIONS: Readonly<Record<BuiltInMotion, BundledMotion>> = {
-  "chatvrm-idle": {
-    url: chatvrmIdle,
-    credit: "pixiv ChatVRM",
-    categories: ["idle"],
-  },
-  "staystill-idle-21": {
-    url: staystillIdle21,
-    credit: "StayStill",
-    categories: ["idle"],
-  },
-  "staystill-idle-06": {
-    url: staystillIdle06,
-    credit: "StayStill",
-    categories: ["idle"],
-  },
+  "chatvrm-idle": { url: chatvrmIdle, credit: "pixiv ChatVRM" },
+  "staystill-idle-21": { url: staystillIdle21, credit: "StayStill" },
+  "staystill-idle-06": { url: staystillIdle06, credit: "StayStill" },
 };
 
 /** The bundled motion `id`; null for none. */
 export function bundledMotion(id: string): BundledMotion | null {
   const bundled: Readonly<Record<string, BundledMotion>> = BUNDLED_MOTIONS;
   return Object.hasOwn(bundled, id) ? (bundled[id] ?? null) : null;
-}
-
-/** Category → the bundled motions its pool plays while the owner chose none. */
-export const DEFAULT_POOLS: Readonly<Record<string, readonly string[]>> = (() => {
-  const pools: Record<string, string[]> = {};
-  for (const [id, { categories }] of Object.entries(BUNDLED_MOTIONS) as [string, BundledMotion][]) {
-    for (const category of categories) pools[category] = [...(pools[category] ?? []), id];
-  }
-  return pools;
-})();
-
-type Pools = Readonly<Record<string, readonly string[]>>;
-
-/**
- * The pools a VRM model plays: the owner's, and the bundled defaults for each category left out;
- * none for a model of another kind.
- */
-export function poolsOf(model: Pick<CharacterModel, "kind" | "motions">): Pools {
-  return model.kind === "vrm" ? { ...DEFAULT_POOLS, ...model.motions } : {};
 }
 
 /** Her motions, which her VRM models' pools draw on beside the bundled ones. */
