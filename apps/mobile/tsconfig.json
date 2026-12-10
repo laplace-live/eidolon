@@ -9,11 +9,13 @@
     "paths": {
       "~/*": ["./src/*"],
       "@/lib/feedback": ["./src/web/feedback.ts"],
+      "@/lib/bundled-motions": ["./src/web/bundled-motions.ts"],
       "@/features/chats/presence": ["./src/web/presence.ts"],
       "@/features/companion/chat-facts": ["./src/web/chat-facts.ts"],
       "@/*": ["../web/src/*"],
       "@eidolon/chat": ["../../packages/chat/src/index.ts"],
       "@laplace.live/eidolon-sdk": ["./src/web/sdk.ts"],
+      "@laplace.live/eidolon-sdk/avatar": ["./src/web/avatar.ts"],
       "@eidolon/subspace/protocol": ["../../packages/subspace/src/protocol/index.ts"],
       "@eidolon/subspace/tunnel": ["../../packages/subspace/src/tunnel/index.ts"],
       "@eidolon/subspace/relay-contract": ["../../packages/subspace/src/relay-contract.ts"],

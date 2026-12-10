@@ -1,8 +1,9 @@
-// Builds assets/stage.html: the avatar stage page (stage/main.ts) with its worker, the PSD2Live
-// runtime and the VRM code all inside one file, since a WebView loading it from the app's files
-// can fetch nothing beside it. Run `pnpm build:stage` after the SDK's avatar code changes; the
-// root workspace must be installed, for three and three-vrm.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// Builds the call stage's assets: assets/stage.html, the avatar stage page (stage/main.ts) with
+// its worker, the PSD2Live runtime and the VRM code all inside one file, since a WebView loading it
+// from the app's files can fetch nothing beside it; and assets/motions/, the web app's bundled
+// motions, which the app reads as its own. Run `pnpm build:stage` after the SDK's avatar code
+// changes; the root workspace must be installed, for three and three-vrm.
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Plugin, rolldown } from "rolldown";
 
@@ -10,6 +11,7 @@ const HERE = resolve(import.meta.dirname, "..");
 const ROOT = resolve(HERE, "../..");
 const AVATAR = join(ROOT, "packages/sdk/src/avatar");
 const OUT = join(HERE, "assets/stage.html");
+const MOTIONS = join(HERE, "assets/motions");
 
 const wasm = readFileSync(join(AVATAR, "psd2live/wasm/p2l_runtime.wasm")).toString("base64");
 
@@ -125,6 +127,9 @@ const html = `<!doctype html>
 
 mkdirSync(join(HERE, "assets"), { recursive: true });
 writeFileSync(OUT, html);
+// Copied afresh: a file the web app renames then fails the app's bundle instead of shipping stale.
+rmSync(MOTIONS, { recursive: true, force: true });
+cpSync(join(ROOT, "apps/web/src/assets/motions"), MOTIONS, { recursive: true });
 console.log(
   `${OUT}: ${(html.length / 1024).toFixed(0)} KiB (worker ${(worker.length / 1024).toFixed(0)}, page ${(page.length / 1024).toFixed(0)})`,
 );

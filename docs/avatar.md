@@ -40,7 +40,9 @@ apps/bot/src/local/vrm.ts                the .vrm upload check: pure GLB 2.0 + V
 apps/bot/src/local/vrma.ts               the .vrma upload check: GLB 2.0 + VRMC_vrm_animation
 apps/bot/src/local/appearance.ts         her models on disk, which routes/appearance.ts serves
 apps/bot/src/local/motions.ts            her motions on disk, which routes/appearance.ts serves too
-apps/web/src/lib/motions.ts              the bundled motions and motion files
+apps/web/src/lib/motions.ts              motion files and the bundled motions' credits; loadCallMotions,
+                                         what a call reads on the computer and the phone
+apps/web/src/lib/bundled-motions.ts      the bundled motions' files: the phone app swaps in its own copies
 apps/web/src/lib/motion-pools.ts         a model's pools, with no asset: the phone's avatar page bundles it
 apps/web/src/assets/motions/             the bundled idle motions (.vrma), credited in NOTICE
 apps/web/src/features/studio/            the studio's Appearance section
@@ -493,8 +495,9 @@ one of its pool's at random each time. A PSD2Live model plays its own clips alon
   `lib/motion-pools.ts`), which only `idle` has; one they emptied plays none.
 - **The bundled motions** are three MIT idles picked in the Motion Viewer: pixiv ChatVRM's
   `idle_loop.vrma` (Relaxed) and StayStill's idles 21 and 06 (Standing Still and At Ease). Their
-  files are in `apps/web/src/assets/motions/`, which the build fingerprints, their ids are the
-  server's `BUILT_IN_MOTIONS`, and `NOTICE` credits them. Nothing else ships: for the rest the
+  files are in `apps/web/src/assets/motions/`, which the build fingerprints and the phone app
+  copies into its own assets ([mobile.md](mobile.md#her-avatar)), their ids are the server's
+  `BUILT_IN_MOTIONS`, and `NOTICE` credits them. Nothing else ships: for the rest the
   owner imports motions they may use, which stay in their data home.
 - **What the stage plays** (`stage.ts`), on a VRM model and never under reduced motion, once a page
   hands it the files (`stage.motions(list)`): on the idle layer, the stance a page holds her in
@@ -608,10 +611,11 @@ call is the app shell's (`features/call/call-provider.tsx`), and so are her stag
 - **When it shows.** A call opens as video when someone on it had an active model as it was
   placed: the persona called, or anyone on a group call (`opensVideo`, `features/call/target.ts`),
   as the summaries the page holds say. The model itself is read fresh as the call is placed
-  (`loadCastModel`, `cast.ts`) for each member whose summary names one, with the files of a VRM
-  model's pools (`loadPoolMotions`, any that won't load left out): the model active then is the one
-  drawn, and a member whose model is gone shows her picture. A member whose summary names
-  none gets no stage.
+  (`loadCastModel`, `cast.ts`) for each member whose summary names one, with the files of the
+  motions a call plays from a VRM model's pools (`loadCallMotions`, which the phone's call uses
+  too): every pool's but her stances' and reactions', which only her desktop companion plays, and
+  none that won't load. The model active then is the one drawn, and a member whose model is gone
+  shows her picture. A member whose summary names none gets no stage.
 - **A snapshot.** The call keeps the models it opened with. Studio's changes during a call, a
   model made active, edited or removed, show from her next call, which Appearance says while one is
   up.
@@ -941,12 +945,14 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
   losing one she deletes. `static.test.ts` pins the CSP, its `'wasm-unsafe-eval'` included, and the
   wasm's type.
 - **The app's call** (`pnpm test apps/web`), on Node with no browser: `target.test.ts` holds
-  whom a call is with and how each page shows it, `signals.test.ts` what moves her and the tick,
-  `stages.test.ts` her stages on fake parts, through a call's end into the next call and a group
-  call's routing, `captions.test.ts` the caption, `call-tiles.test.ts` and `video-call.test.ts`
-  the tiles' and the screen's markup, `call-bar.test.ts` when the bar shows, hides and keeps an
-  ending until Close, and `call-dock.test.ts` the dock's Expand, its focusable region, and a chat's
-  Call waiting while the tab's call is elsewhere.
+  whom a call is with and how each page shows it, `motions.test.ts` what a call reads of a model's
+  pools (her idle, talk and mood motions, none of her companion's, and nothing for a PSD2Live
+  model), `signals.test.ts` what moves her and the tick, `stages.test.ts` her stages on fake
+  parts, through a call's end into the next call and a group call's routing, `captions.test.ts`
+  the caption, `call-tiles.test.ts` and `video-call.test.ts` the tiles' and the screen's markup,
+  `call-bar.test.ts` when the bar shows, hides and keeps an ending until Close, and
+  `call-dock.test.ts` the dock's Expand, its focusable region, and a chat's Call waiting while the
+  tab's call is elsewhere.
 - **Studio's Appearance** (`pnpm test apps/web`): `model-draft.test.ts` holds the draft Save
   sends, its look, mood parameters and motion pools included, and what of it a new file keeps,
   `character-models.test.ts` the setup a model's settings resolve to and a VRM companion's room,

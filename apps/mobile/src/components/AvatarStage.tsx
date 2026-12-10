@@ -1,10 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Asset } from "expo-asset";
 import { File, type FileHandle, FileMode } from "expo-file-system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type StyleProp, View, type ViewStyle } from "react-native";
 import { WebView } from "react-native-webview";
 import { call, stream } from "@/lib/api";
+import { loadCallMotions } from "@/lib/motions";
 import { base64Of } from "~/lib/base64";
 import { onStageMessage } from "~/lib/call/stage-bus";
 import { cachedStream } from "~/lib/files";
@@ -19,8 +20,8 @@ const PAGE = require("../../assets/stage.html");
  */
 const ORIGIN = "https://stage.eidolon.invalid/";
 /**
- * A model crosses into the page in pieces read off its file: a 3D one runs past a hundred
- * megabytes, which neither side should hold as one string.
+ * A model crosses into the page in pieces read off its file, and her motions after it in the same
+ * pieces: a 3D model runs past a hundred megabytes, which neither side should hold as one string.
  */
 const CHUNK_BYTES = 384 * 1024;
 /** How many pieces may be on their way into the page at once. */
@@ -66,6 +67,7 @@ export function AvatarStage({
   const [page, setPage] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const model = useModel(persona);
+  const queryClient = useQueryClient();
   const flight = useRef<{ sent: number; got: number; wake: (() => void) | null }>({
     sent: 0,
     got: 0,
@@ -93,7 +95,7 @@ export function AvatarStage({
     [],
   );
 
-  // The model goes in once the page is up and its file is here.
+  // The model goes in once the page is up and its file is here, then her motions.
   const loaded = model.data;
   useEffect(() => {
     if (!ready || loaded === undefined) return;
@@ -102,31 +104,48 @@ export function AvatarStage({
       return;
     }
     let on = true;
+    // Loaded here, not in the model's query: its structural sharing can't compare bytes, so each
+    // refetch would make new data and send her model again.
+    const motions = loadCallMotions(queryClient, persona, loaded.meta);
+    /** Sends a file's pieces as `read` gives them; false once a newer model took the page. */
+    const send = async (size: number, read: (at: number) => Promise<Uint8Array>) => {
+      for (let at = 0; at < size; at += CHUNK_BYTES) {
+        // The page says as each piece lands: pieces sent faster than it reads them would pile
+        // up in the WebView, a hundred megabytes of them at twice their size.
+        if (flight.current.sent - flight.current.got >= IN_FLIGHT) {
+          await new Promise<void>((resolve) => {
+            flight.current.wake = resolve;
+          });
+        }
+        const data = base64Of(await read(at));
+        // A newer model may have taken the page meanwhile: this piece would land in its bytes.
+        if (!on) return false;
+        flight.current.sent += 1;
+        post({ t: "chunk", at, data });
+      }
+      return true;
+    };
     void (async () => {
       let handle: FileHandle | null = null;
       try {
         // Throws when the file has gone since the query found it: a cache the system cleared.
-        handle = new File(loaded.uri).open(FileMode.ReadOnly);
+        const file = new File(loaded.uri).open(FileMode.ReadOnly);
+        handle = file;
         flight.current = { sent: 0, got: 0, wake: null };
         post({ t: "model", meta: loaded.meta });
-        for (let at = 0; at < loaded.meta.size; at += CHUNK_BYTES) {
-          // The page says as each piece lands: pieces sent faster than it reads them would pile
-          // up in the WebView, a hundred megabytes of them at twice their size.
-          if (flight.current.sent - flight.current.got >= IN_FLIGHT) {
-            await new Promise<void>((resolve) => {
-              flight.current.wake = resolve;
-            });
-          }
-          const data = base64Of(await handle.readBytes(CHUNK_BYTES));
-          // A newer model may have taken the page meanwhile: this piece would land in its bytes.
-          if (!on) return;
-          flight.current.sent += 1;
-          post({ t: "chunk", at, data });
-        }
+        if (!(await send(loaded.meta.size, () => file.readBytes(CHUNK_BYTES)))) return;
       } catch (error) {
         told.current?.("failed", String(error));
+        return;
       } finally {
         handle?.close();
+      }
+      // After her model, so a motion slow to load never holds her up.
+      const list = await motions;
+      if (!on) return;
+      post({ t: "motions", motions: list.map(({ id, bytes }) => ({ id, size: bytes.length })) });
+      for (const { bytes } of list) {
+        if (!(await send(bytes.length, async (at) => bytes.subarray(at, at + CHUNK_BYTES)))) return;
       }
     })();
     return () => {
@@ -134,7 +153,7 @@ export function AvatarStage({
       // A send waiting on the page ends here, and closes the file.
       flight.current.wake?.();
     };
-  }, [ready, loaded, post]);
+  }, [ready, loaded, post, queryClient, persona]);
 
   useEffect(() => {
     if (!ready) return;
