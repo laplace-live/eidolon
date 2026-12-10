@@ -426,7 +426,7 @@ class PeerCallTransport implements PeerCall {
   readonly #left = Promise.withResolvers<"client">();
   readonly closed = this.#left.promise;
   #speaker: PcmSource | null = null;
-  #levels: MouthLevels | null = null;
+  #mouth: MouthMessage | null = null;
   #stopIn: (() => void) | null = null;
   #stopOut: (() => void) | null = null;
   /** We disconnected: the peer's close that follows isn't the client leaving. */
@@ -451,8 +451,7 @@ class PeerCallTransport implements PeerCall {
 
   attachSpeaker(source: PcmSource, mouth?: MouthMessage): void {
     this.#speaker = source;
-    this.#levels =
-      mouth === undefined ? null : new MouthLevels((levels) => this.send(mouth(levels)));
+    this.#mouth = mouth ?? null;
   }
 
   send(message: Readonly<Record<string, unknown>>): void {
@@ -480,7 +479,10 @@ class PeerCallTransport implements PeerCall {
     const speaker = this.#speaker;
     // While the client sends no ping, her audio waits instead of playing to no one (D10).
     if (speaker !== null) {
-      const levels = this.#levels;
+      const mouth = this.#mouth;
+      // Levels start afresh with each play: frames held when the last one stopped would go out
+      // after the gap, ahead of the resumed audio's.
+      const levels = mouth === null ? null : new MouthLevels((batch) => this.send(mouth(batch)));
       this.#stopOut = this.#peer.playAudio(
         speaker,
         () => this.#peer.isConnected(),

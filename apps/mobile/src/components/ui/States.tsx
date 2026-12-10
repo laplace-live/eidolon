@@ -34,7 +34,7 @@ export function EmptyState({
 
 export function LoadingState() {
   return (
-    <View className="items-center justify-center py-12">
+    <View className="flex-1 items-center justify-center py-12">
       <Spinner />
     </View>
   );

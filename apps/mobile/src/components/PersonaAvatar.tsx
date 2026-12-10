@@ -15,7 +15,8 @@ import { activeHostId } from "~/lib/subspace/hosts";
 function tint(id: string): string {
   let hash = 0;
   for (const char of id) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 360;
-  return `linear-gradient(135deg, hsl(${hash} 62% 62%), hsl(${(hash + 32) % 360} 68% 46%))`;
+  // White over the middle is 3.3:1 or more at every hue; 62% and 46% gave yellow 1.8:1.
+  return `linear-gradient(135deg, hsl(${hash} 62% 40%), hsl(${(hash + 32) % 360} 68% 32%))`;
 }
 
 /** Her picture, or the first letter of her name where she has none. */
@@ -32,7 +33,8 @@ export function PersonaAvatar({ id, size = 40 }: { id: ParticipantId; size?: num
     staleTime: 10 * 60_000,
   });
   const radius = size / 2;
-  if (picture.data) {
+  // A disabled query keeps its last picture: one taken away on the computer must go here too.
+  if (persona?.avatar === true && picture.data) {
     return (
       <Image
         source={{ uri: picture.data }}

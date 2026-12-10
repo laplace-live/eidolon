@@ -1,6 +1,7 @@
 // One voice call: a native peer connection whose signalling goes through the Subspace tunnel, as
 // the web app's does through its page's fetch (packages/webrtc/src/signalling.ts answers both). Where
 // the phone can't reach the host's UDP ports, the call's packets ride the tunnel too.
+import type { MuxCallChannelHandle } from "@eidolon/subspace/protocol";
 import {
   DTLS_ALERT_CLOSE_DELAY_MS,
   extractHostUdpCandidate,
@@ -88,6 +89,8 @@ export class CallClient {
     this.#mic = await withSystemScreen(() =>
       mediaDevices.getUserMedia({ audio: true, video: false }),
     );
+    // Hung up while it opened: that hang-up had no microphone to stop.
+    if (this.#closed) this.#release();
   }
 
   async connect(requestData: CallRequestData, bridge: CallBridge): Promise<void> {
@@ -122,14 +125,15 @@ export class CallClient {
     await this.#gathered(pc);
     if (this.#closed) return;
     const local = pc.localDescription;
+    // The candidates gathered so far are in the offer; those found while it is answered trickle.
+    this.#candidates = [];
     const response = await send("POST /api/offer", {
       body: { sdp: local?.sdp, type: "offer", pc_id: null, restart_pc: false, requestData },
     });
     const answer = (await response.json()) as { sdp: string; type: string; pc_id: string };
     if (this.#closed) return;
-    // Candidates the answer's wait gathered went with the offer; later ones trickle.
-    this.#candidates = [];
     this.#pcId = answer.pc_id;
+    if (this.#candidates.length > 0) this.#scheduleTrickle();
     const sdp = await this.#bridged(answer.sdp, bridge);
     if (this.#closed) return;
     await pc.setRemoteDescription(new RTCSessionDescription({ type: "answer", sdp }));
@@ -205,7 +209,13 @@ export class CallClient {
     const target = extractHostUdpCandidate(sdp);
     if (target === null) return sdp;
     const socket = await openUdpSocket();
-    const channel = await tunnel().openCallChannel(target.port, target.address);
+    let channel: MuxCallChannelHandle;
+    try {
+      channel = await tunnel().openCallChannel(target.port, target.address);
+    } catch (error) {
+      socket.close();
+      throw error;
+    }
     let closed = false;
     const close = () => {
       if (closed) return;
@@ -222,7 +232,9 @@ export class CallClient {
       if (!closed) socket.send(data);
     });
     channel.onClose(close);
-    this.#closeBridge = close;
+    // A hang-up while these opened found no bridge to close.
+    if (this.#closed) close();
+    else this.#closeBridge = close;
     if (__DEV__) console.log(`[call] tunnel bridge on 127.0.0.1:${socket.port} (${bridge.mode})`);
     return rewriteSdpAnswer(sdp, {
       localPort: socket.port,

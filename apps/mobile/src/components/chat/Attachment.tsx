@@ -4,6 +4,7 @@ import { Image } from "expo-image";
 import { View } from "react-native";
 import { bytes } from "@/lib/api";
 import { Icon } from "~/components/ui/Icon";
+import { Spinner } from "~/components/ui/Spinner";
 import { Text } from "~/components/ui/Text";
 import { Touchable } from "~/components/ui/Touchable";
 import { useColors } from "~/hooks/useColors";
@@ -34,12 +35,14 @@ function Photo({
   size: number;
   onOpen(uri: string): void;
 }) {
+  const colors = useColors();
   const picture = useChatFile(chat, file.name);
   return (
     <Touchable
-      disabled={!picture.data}
-      onPress={() => picture.data && onOpen(picture.data)}
-      className="overflow-hidden rounded-2xl bg-surface-container-high"
+      // One that failed asks the computer again when tapped.
+      disabled={!picture.data && !picture.isError}
+      onPress={() => (picture.data ? onOpen(picture.data) : void picture.refetch())}
+      className="items-center justify-center overflow-hidden rounded-2xl bg-surface-container-high"
       style={{ width: size, height: size }}
     >
       {picture.data ? (
@@ -49,7 +52,11 @@ function Photo({
           contentFit="cover"
           transition={150}
         />
-      ) : null}
+      ) : picture.isError && !picture.isFetching ? (
+        <Icon name="error" size={24} color={colors.onSurfaceVariant} />
+      ) : (
+        <Spinner size="small" />
+      )}
     </Touchable>
   );
 }

@@ -49,6 +49,8 @@ const TOKEN_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };
 const tokenKey = (hostId: string) => `eidolon.host-token.${hostId}`;
+/** How soon a token whose read failed is asked for again. */
+const TOKEN_RETRY_MS = 5_000;
 
 const createSocket = (url: string): TunnelSocket => new WebSocket(url);
 const log = (message: string) => {
@@ -118,8 +120,18 @@ export async function connectActive(): Promise<void> {
     return;
   }
   drop();
-  const deviceToken = await SecureStore.getItemAsync(tokenKey(host.id), TOKEN_OPTIONS);
-  if (hostsStore.get().activeId !== host.id) return;
+  let deviceToken: string | null;
+  try {
+    deviceToken = await SecureStore.getItemAsync(tokenKey(host.id), TOKEN_OPTIONS);
+  } catch {
+    // A Keystore or keychain read can fail: the link waits and asks again, as for a computer away.
+    if (hostsStore.get().activeId !== host.id || client !== null) return;
+    linkStore.set({ ...IDLE, hostId: host.id, status: "waiting" });
+    setTimeout(() => void connectActive(), TOKEN_RETRY_MS);
+    return;
+  }
+  // Pairing again, or that retry, may have opened the tunnel while this one read the token.
+  if (hostsStore.get().activeId !== host.id || client !== null) return;
   if (deviceToken === null) {
     // The keychain lost it (a restore to another phone leaves it behind): only pairing again helps.
     linkStore.set({ ...IDLE, hostId: host.id, revoked: true });

@@ -74,9 +74,9 @@ export default function RootLayout() {
             <NavigationTheme>
               <LockGate>
                 <RootStack />
+                <DialogHost />
               </LockGate>
               <ToastHost />
-              <DialogHost />
             </NavigationTheme>
           </QueryClientProvider>
         </I18nProvider>

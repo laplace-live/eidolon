@@ -4,10 +4,13 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { Platform } from "react-native";
 import { chatsQuery } from "@/features/chats/queries";
 import { tasksQuery } from "@/features/tasks/queries";
-import { waitingCount } from "@/features/tasks/state";
+import { tasksPoll, waitingCount } from "@/features/tasks/state";
 import { alpha } from "~/const/colors";
 import { ICONS } from "~/const/icons";
 import { useColors } from "~/hooks/useColors";
+
+/** While none is live, the tasks are asked for again this often. */
+const IDLE_POLL_MS = 30_000;
 
 /** The system's tab bar on iOS, Material 3's navigation bar on Android. */
 export default function TabsLayout() {
@@ -15,7 +18,12 @@ export default function TabsLayout() {
   const colors = useColors();
   // What waits on the owner, on each tab's badge: chats with something unread, tasks with a question.
   const chats = useQuery(chatsQuery);
-  const tasks = useQuery(tasksQuery);
+  // Polled here, under every tab, for the badge and the Tasks list alike: a task can start waiting
+  // while the owner is elsewhere. A list that failed to come is asked for again too.
+  const tasks = useQuery({
+    ...tasksQuery,
+    refetchInterval: (query) => tasksPoll(query.state.data?.tasks ?? [], IDLE_POLL_MS),
+  });
   const unread = (chats.data ?? []).filter((chat) => chat.unread > 0).length;
   const asking = waitingCount(tasks.data?.tasks ?? []);
   return (

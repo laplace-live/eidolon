@@ -1330,9 +1330,13 @@ export class SubspaceHost {
       case "device_revoked":
         this.#deps.store.ackRevokedRelayGrants([parsed.grantId]);
         return;
-      case "push_result":
-        this.#pushWaiters.get(parsed.id)?.(parsed.ok ? "sent" : (parsed.reason ?? "failed"));
+      case "push_result": {
+        const waiter = this.#pushWaiters.get(parsed.id);
+        // Not `?.()`: typeof is the check CodeQL's js/unvalidated-dynamic-method-call takes for a
+        // callee looked up by an id the Relay sent.
+        if (typeof waiter === "function") waiter(parsed.ok ? "sent" : (parsed.reason ?? "failed"));
         return;
+      }
     }
   }
 

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Asset } from "expo-asset";
-import { File, FileMode } from "expo-file-system";
+import { File, type FileHandle, FileMode } from "expo-file-system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type StyleProp, View, type ViewStyle } from "react-native";
 import { WebView } from "react-native-webview";
@@ -103,11 +103,13 @@ export function AvatarStage({
     }
     let on = true;
     void (async () => {
-      const handle = new File(loaded.uri).open(FileMode.ReadOnly);
+      let handle: FileHandle | null = null;
       try {
+        // Throws when the file has gone since the query found it: a cache the system cleared.
+        handle = new File(loaded.uri).open(FileMode.ReadOnly);
         flight.current = { sent: 0, got: 0, wake: null };
         post({ t: "model", meta: loaded.meta });
-        for (let at = 0; at < loaded.meta.size && on; at += CHUNK_BYTES) {
+        for (let at = 0; at < loaded.meta.size; at += CHUNK_BYTES) {
           // The page says as each piece lands: pieces sent faster than it reads them would pile
           // up in the WebView, a hundred megabytes of them at twice their size.
           if (flight.current.sent - flight.current.got >= IN_FLIGHT) {
@@ -115,13 +117,16 @@ export function AvatarStage({
               flight.current.wake = resolve;
             });
           }
+          const data = base64Of(await handle.readBytes(CHUNK_BYTES));
+          // A newer model may have taken the page meanwhile: this piece would land in its bytes.
+          if (!on) return;
           flight.current.sent += 1;
-          post({ t: "chunk", at, data: base64Of(await handle.readBytes(CHUNK_BYTES)) });
+          post({ t: "chunk", at, data });
         }
       } catch (error) {
         told.current?.("failed", String(error));
       } finally {
-        handle.close();
+        handle?.close();
       }
     })();
     return () => {

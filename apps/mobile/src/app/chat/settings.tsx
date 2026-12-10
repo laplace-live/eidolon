@@ -57,6 +57,7 @@ export default function ChatSettings() {
       title: t`Who's in It`,
       rows: participants.map((persona) => ({
         kind: "value",
+        key: persona,
         label: personas.name(persona),
         value: "",
         leading: <PersonaAvatar id={persona} size={36} />,
@@ -80,8 +81,11 @@ export default function ChatSettings() {
                   label: t(PERMISSION_LABELS[each]),
                 })),
                 selected: level,
+                // Picking the level the chat follows from Settings makes it the chat's own.
                 onSelect: (each: string) => {
-                  if (each !== level) allow.mutate({ id, permissions: each as PermissionLevel });
+                  if (each !== permissionsOf(events)) {
+                    allow.mutate({ id, permissions: each as PermissionLevel });
+                  }
                 },
               },
             ],

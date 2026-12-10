@@ -2003,12 +2003,27 @@ describe("the Relay's push gateway", () => {
       delete process.env.EIDOLON_RELAY_APNS_KEY_ID;
       expect(() => loadRelayConfig()).toThrow("EIDOLON_RELAY_APNS_KEY_ID");
       process.env.EIDOLON_RELAY_APNS_KEY_ID = "KEY1234567";
-      // Neither refusal quotes the key it was given.
-      process.env.EIDOLON_RELAY_APNS_KEY = rsa;
-      expect(() => loadRelayConfig()).toThrow(/^EIDOLON_RELAY_APNS_KEY must be the PEM/);
+      // Neither refusal quotes the key it was given. ES256 signs with P-256 alone.
+      const p384 = generateKeyPairSync("ec", { namedCurve: "P-384" }).privateKey.export({
+        type: "pkcs8",
+        format: "pem",
+      }) as string;
+      for (const key of [rsa, p384]) {
+        process.env.EIDOLON_RELAY_APNS_KEY = key;
+        expect(() => loadRelayConfig()).toThrow(/^EIDOLON_RELAY_APNS_KEY must be the PEM/);
+      }
       process.env.EIDOLON_RELAY_APNS_KEY = p8;
-      process.env.EIDOLON_RELAY_FCM_SERVICE_ACCOUNT = JSON.stringify({ private_key: rsa });
-      expect(() => loadRelayConfig()).toThrow(/^EIDOLON_RELAY_FCM_SERVICE_ACCOUNT must be/);
+      for (const account of [
+        { private_key: rsa },
+        {
+          project_id: " ",
+          client_email: "push@eidolon-test.iam.gserviceaccount.com",
+          private_key: rsa,
+        },
+      ]) {
+        process.env.EIDOLON_RELAY_FCM_SERVICE_ACCOUNT = JSON.stringify(account);
+        expect(() => loadRelayConfig()).toThrow(/^EIDOLON_RELAY_FCM_SERVICE_ACCOUNT must be/);
+      }
     } finally {
       clear();
       for (const name of names) {

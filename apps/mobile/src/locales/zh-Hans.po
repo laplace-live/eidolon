@@ -873,9 +873,17 @@ msgstr "她住在你的电脑上。有了这部手机，你在哪里都能找到
 msgid "She's the only persona in this chat, so she answers every line."
 msgstr "这个聊天里只有她一个人设，所以每句话都由她回答。"
 
+#: src/components/chat/TaskCard.tsx
+msgid "Show All"
+msgstr "显示全部"
+
 #: ../web/src/features/chats/labels.ts
 msgid "Show each task as one card"
 msgstr "每个任务显示为一张卡片"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Show Less"
+msgstr "收起"
 
 #: src/app/(tabs)/settings/index.tsx
 msgid "Show Previews"
@@ -884,6 +892,10 @@ msgstr "显示预览"
 #: src/app/(tabs)/settings/index.tsx
 msgid "Sign this computer in to the Relay to get notifications from it."
 msgstr "让这台电脑登录中继，才能收到它的通知。"
+
+#: src/app/chat/[id].tsx
+msgid "Someone here talks through a realtime model or has speech turned off, so they can't all join one call."
+msgstr "有人通过实时语音模型说话，或关闭了语音，所以大家无法加入同一个通话。"
 
 #: src/lib/errors.ts
 msgid "Something went wrong. Try again."

@@ -72,7 +72,12 @@ function tunnelUrl(target: TunnelTarget): string {
     return `${tls ? "wss" : "ws"}://${bracketed}:${port}/v1/subspace`;
   }
   if (!target.relay) throw new Error("Relay Subspace server lacks relay details");
-  const base = target.relay.url.trim().replace(/\/+$/, "");
+  // Cut by hand, as @eidolon/config's withoutTrailingSlashes does, which the phone can't import:
+  // /\/+$/ is quadratic on a long run of slashes.
+  const url = target.relay.url.trim();
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") end--;
+  const base = url.slice(0, end);
   if (!isAllowedRelayUrl(base)) {
     throw new Error(`Subspace Relay URL must use https/wss or loopback http/ws: ${base}`);
   }

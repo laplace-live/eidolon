@@ -5,6 +5,7 @@ import { View } from "react-native";
 import type { AudioAttachment } from "@/features/chats/items";
 import { claimPlayback, releasePlayback } from "@/features/chats/voice";
 import { formatDuration } from "@/lib/format";
+import { useLocked } from "~/components/LockGate";
 import { Icon } from "~/components/ui/Icon";
 import { Spinner } from "~/components/ui/Spinner";
 import { Text } from "~/components/ui/Text";
@@ -40,11 +41,8 @@ export function VoiceBubble({
   const file = useChatFile(chat, voice.name);
   const player = useAudioPlayer(file.data ?? null);
   const status = useAudioPlayerStatus(player);
+  const locked = useLocked();
   const handle = useRef({ pause: () => player.pause() });
-  // The source's arrival makes a new player, which a pause from another message must reach.
-  useEffect(() => {
-    handle.current.pause = () => player.pause();
-  }, [player]);
   const auto = useRef({ started: false, told: false });
   /** Tells the chat once that the message it played on its own is done. */
   const tellEnded = useCallback(
@@ -55,6 +53,14 @@ export function VoiceBubble({
     },
     [onAutoPlayEnded],
   );
+  // The source's arrival makes a new player, which a pause from another message must reach. Such a
+  // pause ends what played on its own as a pause by hand does, or the chat would wait on it.
+  useEffect(() => {
+    handle.current.pause = () => {
+      player.pause();
+      tellEnded(false);
+    };
+  }, [player, tellEnded]);
 
   const play = () => {
     if (status.didJustFinish || (status.duration > 0 && status.currentTime >= status.duration)) {
@@ -70,6 +76,19 @@ export function VoiceBubble({
     claimPlayback(handle.current);
     player.play();
   }, [autoPlay, file.data, status.isLoaded, player]);
+
+  // A file the computer can't give or a clip that can't play is passed over, as one played through.
+  useEffect(() => {
+    if (!autoPlay || (!file.isError && !status.error)) return;
+    auto.current.started = true;
+    tellEnded(true);
+  }, [autoPlay, file.isError, status.error, tellEnded]);
+
+  // The system resumes on return what it paused when the app went behind: under App Lock's cover,
+  // her voice waits.
+  useEffect(() => {
+    if (locked && status.playing) player.pause();
+  }, [locked, status.playing, player]);
 
   useEffect(() => {
     if (!status.didJustFinish) return;

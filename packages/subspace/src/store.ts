@@ -255,7 +255,12 @@ export class SubspaceStore {
         ? [...revokedRelayGrantIds, id]
         : revokedRelayGrantIds;
     this.#writeGrantsFile(nextGrants, nextRevoked);
-    this.removePushRegistration(id);
+    try {
+      this.removePushRegistration(id);
+    } catch {
+      // The grant is gone: a failed write here must not stop revokeGrant before it closes the
+      // device's sessions and tells the Relay, and a retry finds no grant to finish with.
+    }
     return true;
   }
 

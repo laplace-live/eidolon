@@ -227,6 +227,8 @@ export async function startCall(target: CallTarget): Promise<void> {
     return;
   }
   if (client !== call) return;
+  // A mute tapped while the microphone opened had no track to silence yet.
+  call.setMuted(callStore.get().muted);
   // Once the microphone is allowed: Android refuses a microphone service without it.
   beginCall(target.title, i18n._(msg`Call in progress`), i18n._(msg`Calls`));
   phase({ type: "dial" });

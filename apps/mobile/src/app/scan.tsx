@@ -2,11 +2,12 @@ import { parsePairingInput } from "@eidolon/subspace/protocol";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useRouter } from "expo-router";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Linking, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, IconButton } from "~/components/ui/Button";
 import { Text } from "~/components/ui/Text";
+import { useAppActive } from "~/hooks/useAppActive";
 import { haptics } from "~/lib/haptics";
 import { withSystemScreen } from "~/lib/system-screen";
 
@@ -14,8 +15,14 @@ export default function Scan() {
   const { t } = useLingui();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [permission, request] = useCameraPermissions();
+  const [permission, request, recheck] = useCameraPermissions();
   const found = useRef(false);
+  // Android keeps the app running while the camera is allowed in Settings, and the hook reads the
+  // permission only as it mounts.
+  const active = useAppActive();
+  useEffect(() => {
+    if (active) void recheck();
+  }, [active, recheck]);
 
   return (
     <View className="flex-1 bg-black">

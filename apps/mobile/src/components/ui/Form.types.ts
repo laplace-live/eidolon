@@ -2,6 +2,8 @@ import type { ReactElement } from "react";
 import type { IconName } from "~/const/icons";
 
 interface RowBase {
+  /** Tells apart rows whose labels can match, such as two computers of one name; else the label. */
+  key?: string;
   label: string;
   icon?: IconName;
   /** The color of the icon's tile on iOS, as the system's Settings gives each row its own. */

@@ -62,20 +62,30 @@ export default function Chat() {
   const { chat, listed, events, summary, participants } = useChatSummary(id);
   const serverCall = chat.data === undefined ? null : callOn(chat.data);
   const inCall = serverCall !== null;
+  // This phone's own call, in this chat or another: one call at a time.
+  const onCall = useStore(
+    callStore,
+    (state) => state.phase.name !== "idle" && state.phase.name !== "ended",
+  );
+  const mine = useStore(callStore, (state) => state.target?.chat === id) && onCall;
   // Only what the owner saw is read: the app keeps running behind others, where her next line
   // must still count as unread, or the computer sends no notification for it.
   useMarkRead(id, events, watching && !chat.isFetching && !chat.isError, listed?.unread ?? 0);
   const tasks = useChatTasks(id, events);
+  // Her voice messages keep quiet during a call, this phone's in any chat or one in this chat, and
+  // under App Lock's cover.
   const turns = useChat(
     id,
     inCall,
     tasks.awaitingReport,
-    inCall,
+    inCall || onCall || locked,
     listed?.active ?? false,
     listed?.lastSeq ?? 0,
   );
   const display = chat.data === undefined ? null : (displayOf(events) ?? chat.data.defaultDisplay);
-  const items = displayedItems(chatItems(events), display, NO_TASKS, "drop");
+  // Focus hides her task cards but the one waiting on the owner, which a notification leads here.
+  const waiting = tasks.bar === null ? NO_TASKS : new Set([tasks.bar.task.id]);
+  const items = displayedItems(chatItems(events), display, waiting, "drop");
   const times = new Map(events.map((event) => [event.seq, event.at]));
   const rows = liveRows(turns.live, inCall, "drop");
   const writer = turns.live.turn?.persona ?? nextUp(events);
@@ -83,15 +93,12 @@ export default function Chat() {
     // A lost signal only lets the answer start sooner.
     signalTyping(id).catch(() => {});
   };
-  // This phone's own call, in this chat or another: one call at a time.
-  const onCall = useStore(
-    callStore,
-    (state) => state.phase.name !== "idle" && state.phase.name !== "ended",
-  );
-  const mine = useStore(callStore, (state) => state.target?.chat === id) && onCall;
 
   const group = participants.length > 1;
   const [only] = participants;
+  // A group call's host, who hears the owner: the first whose calls are on, as the server asks.
+  const host =
+    participants.find((persona) => !chat.data?.disabledCallPersonas?.includes(persona)) ?? only;
   const title = chatTitle(
     { title: summary?.title ?? listed?.title ?? null, participants },
     personas,
@@ -110,6 +117,10 @@ export default function Chat() {
     }
     if (chat.data.missingCallKeys.length > 0) {
       return t`A call needs a key for each provider she uses. Add them in Settings on your computer.`;
+    }
+    // This phone calls a group all at once, which the server refuses for these.
+    if (group && !chat.data.groupCall) {
+      return t`Someone here talks through a realtime model or has speech turned off, so they can't all join one call.`;
     }
     return null;
   };
@@ -147,8 +158,8 @@ export default function Chat() {
               void inform(t`Can't Call Yet`, blocked);
               return;
             }
-            if (only === undefined) return;
-            void startCall({ chat: id, persona: only, group, title });
+            if (host === undefined) return;
+            void startCall({ chat: id, persona: host, group, title });
             router.push("/call");
           },
         },
