@@ -12,7 +12,7 @@ UI on each platform.
 apps/mobile/
   index.ts              the entry: polyfills, the push task, then the router
   app.config.ts         native settings; android/ and ios/ come from `expo prebuild` (gitignored)
-  metro.config.js       bundles shared source in place, swaps four web modules for phone ports
+  metro.config.js       bundles shared source in place, swaps five web modules for phone ports
   src/app/              screens (Expo Router): welcome, scan, pair, (tabs)/chats|tasks|settings,
                         chat/[id], chat/new, chat/settings, viewer, call
   src/components/       ui/ (the kit, .ios.tsx and .android.tsx), chat/, AvatarStage, LockGate
@@ -73,16 +73,20 @@ it with the root config; `.github/workflows/mobile.yml` runs its typecheck and t
 The app still shares source with the rest of the repo, bundled by Metro from where it stands:
 
 - **`metro.config.js`'s `SHARED` map** resolves `@eidolon/subspace/{protocol,tunnel,relay-contract}`,
-  `@eidolon/chat` and the markup half of `@laplace.live/eidolon-sdk` to their source files. A shared
-  file's npm imports resolve from the app's `node_modules`, so the versions of what both sides import
-  (`zod`, `@tanstack/react-query`) are held equal by `apps/cli/test/phone_versions.test.ts`.
+  `@eidolon/chat`, the markup half of `@laplace.live/eidolon-sdk` and the motion pools of its
+  avatar entry to their source files. A shared file's npm imports resolve from the app's
+  `node_modules`, so the versions of what both sides import (`zod`, `@tanstack/react-query`) are
+  held equal by `apps/cli/test/phone_versions.test.ts`.
 - **The web app's data layer runs here unchanged.** `@/…` is `apps/web/src`, as in the web app (the
   app's own alias is `~/`). The chat and task queries, the reply stream, the call's phase and
-  transcript reducers and the labels are the web app's files; Metro swaps four of them by resolved
+  transcript reducers and the labels are the web app's files; Metro swaps five of them by resolved
   path for the ports in `src/web/`: `lib/api.ts` (the same calls over the tunnel, with `Bytes`
-  standing for an upload's Blob), `lib/feedback.ts`, `features/chats/presence.ts` and
-  `features/companion/chat-facts.ts`. `apps/web/src/phone.test.ts` fails when a web change pulls a
-  browser-only import into what the phone bundles.
+  standing for an upload's Blob), `lib/feedback.ts`, `lib/bundled-motions.ts` (the bundled motions
+  from the app's own assets), `features/chats/presence.ts` and `features/companion/chat-facts.ts`.
+  The typecheck follows the swaps through `tsconfig.json`'s `@/` paths (all but `lib/api.ts`,
+  whose types the port shares), so a web file imports a swapped module by its `@/` path.
+  `apps/web/src/phone.test.ts` fails when a web change pulls a browser-only import into what the
+  phone bundles.
 - **`packages/subspace/src/tunnel/`** is the Subspace client on the standard WebSocket with no
   `node:*` import, which the phone pairs and connects with.
 
@@ -177,6 +181,13 @@ WebView (`src/components/AvatarStage.tsx`); a group call pictures whoever speaks
   opaque origin's worker read no Blob, so every texture fails to decode.
 - **The model** is streamed to a file on the phone once, named by its hash, and read into the page
   in 384 KiB base64 pieces, eight in flight at most, which the page acknowledges.
+- **Her motions,** a VRM model's, are the ones the computer's call plays (`loadCallMotions`, the
+  web app's `lib/motions.ts`, [avatar.md](avatar.md#the-call-screen)): hers through the tunnel, and
+  the bundled idles from the app's own assets, which `pnpm build:stage` copies from the web app
+  into `assets/motions/`. They follow the model into the page in the same pieces, so a slow one
+  never holds her up, and the page hands them to the stage once the last is in.
+- **Reduced motion** is `prefers-reduced-motion` as the WebView reports it when the page opens: no
+  clip and no motion, as on the computer's call.
 - **A 3D model's textures are decoded at 1024 px on the longer side** (`stage/textures.ts`, wired
   into the SDK's loader by the build). One 110 MB VRM carries 52 textures of 3024 px, 1.9 GB
   decoded, and Android's low-memory killer took the WebView at 2.2 GB; at 1024 px the same model

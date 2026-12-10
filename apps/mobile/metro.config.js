@@ -18,6 +18,9 @@ const SHARED = {
   "@eidolon/chat": path.join(packages, "chat/src/index.ts"),
   // The SDK's root brings a browser WebRTC transport; the web app's files need its markup alone.
   "@laplace.live/eidolon-sdk": own("web/sdk.ts"),
+  // Its avatar entry brings the stage, which this app draws in a WebView: the web app's files need
+  // its motion pools alone.
+  "@laplace.live/eidolon-sdk/avatar": own("web/avatar.ts"),
 };
 
 // The web app's modules this app replaces with its own, whichever way they are imported.
@@ -26,6 +29,7 @@ const SWAPS = new Map([
   [path.join(web, "lib/feedback.ts"), own("web/feedback.ts")],
   [path.join(web, "features/chats/presence.ts"), own("web/presence.ts")],
   [path.join(web, "features/companion/chat-facts.ts"), own("web/chat-facts.ts")],
+  [path.join(web, "lib/bundled-motions.ts"), own("web/bundled-motions.ts")],
 ]);
 
 const config = getDefaultConfig(projectRoot);
@@ -38,8 +42,9 @@ config.watchFolders = [
   web,
 ];
 config.resolver.sourceExts = [...config.resolver.sourceExts, "po"];
-// assets/stage.html, the avatar stage page a WebView loads (scripts/build-stage.mts).
-config.resolver.assetExts = [...config.resolver.assetExts, "html"];
+// assets/stage.html, the avatar stage page a WebView loads, and the bundled motions in
+// assets/motions/ (scripts/build-stage.mts).
+config.resolver.assetExts = [...config.resolver.assetExts, "html", "vrma"];
 config.transformer.babelTransformerPath = require.resolve("@lingui/metro-transformer/expo");
 
 const fromProject = path.join(projectRoot, "package.json");
