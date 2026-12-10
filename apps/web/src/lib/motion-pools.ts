@@ -1,5 +1,6 @@
-// The pools her VRM models play, by motion id, apart from the bundled motions' files (motions.ts):
-// the phone's avatar page sets a model up from this, and bundles none of the web app's assets.
+// The pools her VRM models play, by motion id, apart from the bundled motions' files
+// (bundled-motions.ts): the phone's avatar page sets a model up from this, and bundles none of the
+// web app's assets.
 import type { MotionCategory } from "@laplace.live/eidolon-sdk/avatar";
 import type { BuiltInMotion, CharacterModel } from "./api";
 
