@@ -88,8 +88,7 @@ function PickerRow({ row, place }: { row: Picker; place: Place }) {
                         selected,
                         () => {
                           setOpen(false);
-                          if (selected) return;
-                          haptics.select();
+                          if (!selected) haptics.select();
                           row.onSelect(option.value);
                         },
                         "radioButton",

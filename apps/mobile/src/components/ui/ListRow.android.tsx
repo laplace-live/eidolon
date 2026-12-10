@@ -171,9 +171,9 @@ export function ListRow({
           : action.kind === "radio"
             ? selectable(
                 action.selected,
+                // The chosen option reports its tap too: a chat pins the level it only inherited.
                 () => {
-                  if (action.selected) return;
-                  haptics.select();
+                  if (!action.selected) haptics.select();
                   action.onSelect();
                 },
                 "radioButton",
