@@ -41,6 +41,9 @@ export interface TunnelRequest {
 
 const encoder = new TextEncoder();
 
+const sameRelay = (a?: RelayEndpoint, b?: RelayEndpoint) =>
+  a?.url === b?.url && a?.relayHostId === b?.relayHostId;
+
 function bodyStream(body: TunnelRequest["body"]): ReadableStream<Uint8Array> | null {
   if (body === undefined || body === null) return null;
   if (typeof body !== "string" && !(body instanceof Uint8Array)) return body;
@@ -149,9 +152,7 @@ export class TunnelClient {
     const moved =
       server.endpoint?.host !== this.#server.endpoint?.host ||
       server.endpoint?.port !== this.#server.endpoint?.port ||
-      (this.#tunnel?.transport !== "direct" &&
-        (server.relay?.url !== this.#server.relay?.url ||
-          server.relay?.relayHostId !== this.#server.relay?.relayHostId));
+      (this.#tunnel?.transport !== "direct" && !sameRelay(server.relay, this.#server.relay));
     this.#server = server;
     if (!moved || !this.#wanted || this.#state.revoked) return;
     this.#cancelConnecting();
@@ -203,7 +204,14 @@ export class TunnelClient {
   }
 
   async #open(signal: AbortSignal): Promise<Tunnel> {
-    this.#set({ status: "connecting", error: null, errorCode: null });
+    // A server move drops a live tunnel straight into a dial, past `#lost`, which clears these.
+    this.#set({
+      status: "connecting",
+      transport: null,
+      error: null,
+      errorCode: null,
+      latencyMs: null,
+    });
     const current = () => !signal.aborted && this.#wanted;
     try {
       const relayToken = await deriveRelayDeviceToken(this.#server.deviceToken);
@@ -221,7 +229,10 @@ export class TunnelClient {
       }
       this.#backoffMs = BACKOFF_START_MS;
       this.#attach(tunnel, authRes.serverVersion);
-      if (authRes.relay !== undefined) this.#options.onRelay?.(authRes.relay);
+      // The host names its Relay in every reply; `onRelay` hears only of a change.
+      if (authRes.relay !== undefined && !sameRelay(authRes.relay, this.#server.relay)) {
+        this.#options.onRelay?.(authRes.relay);
+      }
       return tunnel;
     } catch (error) {
       if (!current()) throw error;

@@ -18,7 +18,6 @@ export {
   isMacLocalNetworkBlocked,
   performPairingHandshake,
   SubspaceClient,
-  type SubspaceClientConnectedInfo,
   type SubspaceClientEvents,
   type SubspaceClientOptions,
   type SubspaceConnectionState,

@@ -126,13 +126,8 @@ export async function performPairingHandshake(
   };
 }
 
-export interface SubspaceClientConnectedInfo {
-  readonly version: string;
-  readonly transport: "direct" | "relay";
-}
-
 export interface SubspaceClientEvents {
-  readonly onConnected?: (info: SubspaceClientConnectedInfo) => void;
+  readonly onConnected?: (version: string) => void;
   readonly onRelayUpdated?: (relay: RelayEndpoint) => void;
 }
 
@@ -142,7 +137,10 @@ export interface SubspaceClientOptions {
   readonly directFallbackTimeoutMs?: number;
 }
 
-/** Persistent E2EE WebSocket + Mux client for a paired remote Eidolon instance. */
+/**
+ * A paired remote Eidolon's `TunnelClient`, plus what only a computer does with it: the local
+ * proxy, the UDP call bridges, and the probe that follows a Direct call through a tunnel drop.
+ */
 export class SubspaceClient {
   #server: SubspaceSavedServer;
   readonly #events: SubspaceClientEvents;
@@ -152,7 +150,6 @@ export class SubspaceClient {
   readonly #link: TunnelClient;
 
   #status: TunnelClientState["status"] = "stopped";
-  #transport: TunnelClientState["transport"] = null;
   #manuallyDisconnected = false;
   #pendingOffers = 0;
   #callProbeTimer: ReturnType<typeof setInterval> | null = null;
@@ -206,7 +203,7 @@ export class SubspaceClient {
   }
 
   get activeTransport(): "direct" | "relay" | null {
-    return this.#link.tunnel?.transport ?? null;
+    return this.#link.state.transport;
   }
 
   get state(): SubspaceConnectionState {
@@ -224,7 +221,7 @@ export class SubspaceClient {
   }
 
   get latencyMs(): number | null {
-    return this.#link.tunnel === null ? null : this.#link.state.latencyMs;
+    return this.#link.state.latencyMs;
   }
 
   get manuallyDisconnected(): boolean {
@@ -246,11 +243,8 @@ export class SubspaceClient {
     if (directPcIds.length === 0) {
       return this.activeCallCount;
     }
-    const stopped = () => this.#link.state.status === "stopped";
-    if (stopped()) {
-      this.#activePcIds.clear();
-      this.#bridges.closeAll();
-      this.#stopCallProbeTimer();
+    if (this.#link.state.status === "stopped") {
+      this.#forgetCalls();
       return this.activeCallCount;
     }
     const tunnel = this.#link.tunnel;
@@ -265,14 +259,8 @@ export class SubspaceClient {
     }
     const task = (async () => {
       for (const pcId of directPcIds) {
-        if (stopped()) {
-          this.#activePcIds.clear();
-          this.#bridges.closeAll();
-          break;
-        }
-        if (this.#link.tunnel !== tunnel || tunnel.closed) {
-          break;
-        }
+        // A stop or a revoke drops the tunnel too; `#onState` has forgotten the calls by then.
+        if (this.#link.tunnel !== tunnel || tunnel.closed) break;
         try {
           const res = await tunnel.mux.request({
             method: "PATCH",
@@ -286,14 +274,7 @@ export class SubspaceClient {
             this.#bridges.closeBridge(pcId);
           }
         } catch {
-          if (stopped()) {
-            this.#activePcIds.clear();
-            this.#bridges.closeAll();
-            break;
-          }
-          if (this.#link.tunnel !== tunnel || tunnel.closed) {
-            break;
-          }
+          // No answer, as when the tunnel drops mid-probe: the call stays for a later probe.
         }
       }
     })().finally(() => {
@@ -317,11 +298,6 @@ export class SubspaceClient {
 
   stop(): void {
     this.#link.stop();
-    // `#onState` clears calls only on leaving "connected"; a Direct call kept through a drop isn't.
-    this.#activePcIds.clear();
-    this.#bridges.closeAll();
-    this.#stopCallProbeTimer();
-    this.#callProbeTask = null;
   }
 
   disconnectManually(): void {
@@ -421,9 +397,7 @@ export class SubspaceClient {
 
   #onState(state: TunnelClientState): void {
     const was = this.#status;
-    const transport = this.#transport;
     this.#status = state.status;
-    this.#transport = state.transport;
     if (state.status === "connected") {
       if (was === "connected") return;
       if (this.#hasDirectActiveCalls()) {
@@ -431,22 +405,22 @@ export class SubspaceClient {
         void this.refreshActiveCallCount();
       }
       // Only a dial reports a connect: the tunnel pairing ran on comes in from "stopped".
-      if (was === "connecting") {
-        this.#events.onConnected?.({ version: state.serverVersion!, transport: state.transport! });
-      }
-      return;
+      if (was === "connecting") this.#events.onConnected?.(state.serverVersion!);
+    } else if (state.status === "stopped") {
+      this.#forgetCalls();
+    } else if (was === "connected") {
+      // Relay calls end with their bridges (`onBridgeClosed`); Direct ones outlive the drop.
+      this.#stopCallProbeTimer();
+      this.#callProbeTask = null;
+      this.#bridges.closeAll();
     }
-    if (was !== "connected") return;
+  }
+
+  #forgetCalls(): void {
+    this.#activePcIds.clear();
+    this.#bridges.closeAll();
     this.#stopCallProbeTimer();
     this.#callProbeTask = null;
-    if (state.status === "stopped") {
-      this.#activePcIds.clear();
-    } else if (transport === "relay") {
-      for (const [pcId, callTransport] of this.#activePcIds) {
-        if (callTransport === "relay") this.#activePcIds.delete(pcId);
-      }
-    }
-    this.#bridges.closeAll();
   }
 
   #ensureCallProbeTimer(): void {
