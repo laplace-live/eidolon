@@ -6,6 +6,7 @@ import type { BrowserWindowConstructorOptions } from "electron";
 import {
   COMPANION_SWITCH,
   type CompanionDrawn,
+  type CompanionPlace,
   type CompanionShape,
   type CompanionSize,
   isCompanionSize,
@@ -15,7 +16,7 @@ import type { Rectangle } from "./window-options.ts";
 
 /** In userData, beside window-bounds.json. */
 export const COMPANION_FILE = "companion.json";
-/** Her window's height, in DIP, by size; her picture's side. */
+/** Her standing figure's height, framing included, in DIP, by size; her picture's side. */
 export const MODEL_HEIGHTS: Readonly<Record<CompanionSize, number>> = {
   small: 360,
   medium: 480,
@@ -28,14 +29,16 @@ export const PICTURE_SIDES: Readonly<Record<CompanionSize, number>> = {
 };
 /** Her framing's width over its height until her page says: a full-length figure's. */
 export const DEFAULT_ASPECT = 0.42;
-/** Her first place: this far in from the primary work area's right edge, on its bottom. */
+/** Her first place: her figure's right edge this far in from the primary work area's, on its bottom. */
 export const EDGE_DIP = 24;
-/** A drop with her feet this near a work area's bottom stands her on it. */
+/** A drop with her feet this near a work area's bottom stands her on it; one farther below sits her on it. */
 export const SNAP_DIP = 24;
+/** A drop with this much of her past a display's left or right side, onto no display, peeks in from there. */
+export const PEEK_SHARE = 0.4;
 /** The most of a work area her window takes, each way. */
 export const MAX_SHARE = 0.9;
 /**
- * The least of her window, each way, a drag may leave on a display: she may stand partly off it,
+ * The least of her figure, each way, a drag may leave on a display: she may stand partly off it,
  * but never so far that nothing of her is left to take hold of.
  */
 export const MIN_SHOWN = 0.25;
@@ -58,8 +61,10 @@ export interface CompanionSettings {
   readonly showAtLogin: boolean;
   readonly alwaysOnTop: boolean;
   readonly size: CompanionSize;
-  /** Where her feet were left: her window's bottom centre, in screen DIPs; null for her first place. */
+  /** Where her feet were left: her standing figure's bottom centre, in screen DIPs; null for her first place. */
   readonly feet: Point | null;
+  /** She was put down to sit on the edge her feet are on. */
+  readonly sitting: boolean;
 }
 
 export const DEFAULT_COMPANION: CompanionSettings = {
@@ -68,6 +73,7 @@ export const DEFAULT_COMPANION: CompanionSettings = {
   alwaysOnTop: true,
   size: "medium",
   feet: null,
+  sitting: false,
 };
 
 const isNumber = (value: unknown): value is number =>
@@ -82,7 +88,9 @@ export function readCompanion(file: string): CompanionSettings {
     return DEFAULT_COMPANION;
   }
   if (typeof saved !== "object" || saved === null || Array.isArray(saved)) return DEFAULT_COMPANION;
-  const { on, showAtLogin, alwaysOnTop, size, feet } = saved as Partial<Record<string, unknown>>;
+  const { on, showAtLogin, alwaysOnTop, size, feet, sitting } = saved as Partial<
+    Record<string, unknown>
+  >;
   const { x, y } = (typeof feet === "object" && feet !== null ? feet : {}) as Partial<
     Record<string, unknown>
   >;
@@ -92,6 +100,7 @@ export function readCompanion(file: string): CompanionSettings {
     alwaysOnTop: typeof alwaysOnTop === "boolean" ? alwaysOnTop : DEFAULT_COMPANION.alwaysOnTop,
     size: isCompanionSize(size) ? size : DEFAULT_COMPANION.size,
     feet: isNumber(x) && isNumber(y) ? { x, y } : null,
+    sitting: sitting === true,
   };
 }
 
@@ -99,24 +108,65 @@ export function readCompanion(file: string): CompanionSettings {
 export function writeCompanion(file: string, settings: CompanionSettings): void {
   mkdirSync(dirname(file), { recursive: true });
   const temporary = `${file}.tmp`;
-  const { on, showAtLogin, alwaysOnTop, size, feet } = settings;
-  const kept = { on, showAtLogin, alwaysOnTop, size, feet: feet && { x: feet.x, y: feet.y } };
+  const { on, showAtLogin, alwaysOnTop, size, feet, sitting } = settings;
+  const kept = {
+    on,
+    showAtLogin,
+    alwaysOnTop,
+    size,
+    feet: feet && { x: feet.x, y: feet.y },
+    sitting,
+  };
   writeFileSync(temporary, `${JSON.stringify(kept)}\n`);
   renameSync(temporary, file);
 }
 
-/** Her window's size for `size` and `shape`, at most MAX_SHARE of `area` each way, scaled as one. */
+/**
+ * Her window's room above and below her standing figure and past each side of it, as shares of the
+ * figure's height.
+ */
+export interface Room {
+  readonly above: number;
+  readonly below: number;
+  readonly side: number;
+}
+
+export const NO_ROOM: Room = { above: 0, below: 0, side: 0 };
+
+/** What her shape leaves room for: her model's motions; none for her picture. */
+export function roomOf(shape: CompanionShape): Room {
+  return shape.kind === "model" ? shape : NO_ROOM;
+}
+
+/**
+ * Her window's size for `size` and `shape`: her figure at most MAX_SHARE of `area` each way, scaled
+ * as one, with her shape's room; the room may reach past the area, as it shows nothing but her.
+ */
 export function companionSize(
   size: CompanionSize,
   shape: CompanionShape,
   area: Rectangle,
 ): WindowSize {
-  const height = shape.kind === "model" ? MODEL_HEIGHTS[size] : PICTURE_SIDES[size];
-  const width = shape.kind === "model" ? height * shape.aspect : height;
-  const scale = Math.min(1, (MAX_SHARE * area.height) / height, (MAX_SHARE * area.width) / width);
+  const figure = shape.kind === "model" ? MODEL_HEIGHTS[size] : PICTURE_SIDES[size];
+  const { above, below, side } = roomOf(shape);
+  const height = figure * (1 + above + below);
+  const across = shape.kind === "model" ? height * shape.aspect : figure;
+  const scale = Math.min(1, (MAX_SHARE * area.height) / figure, (MAX_SHARE * area.width) / across);
   return {
-    width: Math.max(1, Math.round(width * scale)),
+    width: Math.max(1, Math.round((across + 2 * side * figure) * scale)),
     height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+/** The part of her window `rect` her standing figure takes: all of it but the room. */
+export function figureIn(rect: Rectangle, room: Room): Rectangle {
+  const height = rect.height / (1 + room.above + room.below);
+  const side = height * room.side;
+  return {
+    x: rect.x + side,
+    y: rect.y + height * room.above,
+    width: rect.width - 2 * side,
+    height,
   };
 }
 
@@ -146,10 +196,11 @@ export function areaAt(point: Point, areas: readonly Rectangle[]): Rectangle {
 }
 
 /** Her window of `size` standing on `feet`. */
-function windowAt(feet: Point, size: WindowSize): Rectangle {
+function windowAt(feet: Point, size: WindowSize, room: Room): Rectangle {
+  const figure = size.height / (1 + room.above + room.below);
   return {
     x: Math.round(feet.x - size.width / 2),
-    y: Math.round(feet.y - size.height),
+    y: Math.round(feet.y - figure * (1 + room.above)),
     width: size.width,
     height: size.height,
   };
@@ -172,17 +223,19 @@ export function reachable(rect: Rectangle, displays: readonly Rectangle[]): bool
   });
 }
 
-/** Where her window of `size` stands her: on `feet` while enough of it shows, else at her first place. */
+/** Where her window of `size` stands her: on `feet` while enough of her shows, else at her first place. */
 export function standing(
   feet: Point | null,
   size: WindowSize,
+  room: Room,
   areas: readonly Rectangle[],
   displays: readonly Rectangle[],
 ): Point {
-  if (feet !== null && reachable(windowAt(feet, size), displays)) return feet;
+  if (feet !== null && reachable(figureIn(windowAt(feet, size, room), room), displays)) return feet;
   const [primary] = areas;
+  const { width } = figureIn({ x: 0, y: 0, ...size }, room);
   return {
-    x: primary.x + primary.width - EDGE_DIP - size.width / 2,
+    x: primary.x + primary.width - EDGE_DIP - width / 2,
     y: primary.y + primary.height,
   };
 }
@@ -191,10 +244,11 @@ export function standing(
 export function placement(
   feet: Point | null,
   size: WindowSize,
+  room: Room,
   areas: readonly Rectangle[],
   displays: readonly Rectangle[],
 ): Rectangle {
-  return windowAt(standing(feet, size, areas, displays), size);
+  return windowAt(standing(feet, size, room, areas, displays), size, room);
 }
 
 const clamp = (value: number, low: number, high: number): number =>
@@ -215,20 +269,26 @@ function displayOf(rect: Rectangle, displays: readonly Rectangle[]): Rectangle {
 }
 
 /**
- * `rect` as it is while MIN_SHOWN of it, each way, shows on a display; else moved, never resized,
- * the least way that leaves that much of it on `home`, by default the display showing the most of it.
+ * Her window `rect` as it is while MIN_SHOWN of her figure, each way, shows on a display; else moved,
+ * never resized, the least way that leaves that much of her on `home`, by default the display
+ * showing the most of her.
  */
 export function keepShown(
   rect: Rectangle,
+  room: Room,
   displays: readonly Rectangle[],
-  home: Rectangle = displayOf(rect, displays),
+  home?: Rectangle,
 ): Rectangle {
-  if (reachable(rect, displays)) return rect;
-  const across = Math.ceil(rect.width * MIN_SHOWN);
-  const down = Math.ceil(rect.height * MIN_SHOWN);
+  const figure = figureIn(rect, room);
+  if (reachable(figure, displays)) return rect;
+  const on = home ?? displayOf(figure, displays);
+  const across = Math.ceil(figure.width * MIN_SHOWN);
+  const down = Math.ceil(figure.height * MIN_SHOWN);
+  const x = clamp(figure.x, on.x - figure.width + across, on.x + on.width - across);
+  const y = clamp(figure.y, on.y - figure.height + down, on.y + on.height - down);
   return {
-    x: clamp(rect.x, home.x - rect.width + across, home.x + home.width - across),
-    y: clamp(rect.y, home.y - rect.height + down, home.y + home.height - down),
+    x: Math.round(rect.x + x - figure.x),
+    y: Math.round(rect.y + y - figure.y),
     width: rect.width,
     height: rect.height,
   };
@@ -241,6 +301,7 @@ export function keepShown(
 export function dragged(
   start: { readonly window: Rectangle; readonly pointer: Point },
   pointer: Point,
+  room: Room,
   displays: readonly Rectangle[],
 ): Rectangle {
   return keepShown(
@@ -249,25 +310,58 @@ export function dragged(
       x: Math.round(start.window.x + pointer.x - start.pointer.x),
       y: Math.round(start.window.y + pointer.y - start.pointer.y),
     },
+    room,
     displays,
     areaAt(pointer, displays),
   );
 }
 
-/** A drop: within SNAP_DIP of the work area's bottom, her feet on it; then kept shown. */
-export function settled(
-  rect: Rectangle,
-  areas: readonly Rectangle[],
-  displays: readonly Rectangle[],
-): Rectangle {
-  const area = areaAt({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }, areas);
-  const bottom = area.y + area.height;
-  const near = Math.abs(bottom - (rect.y + rect.height)) <= SNAP_DIP;
-  return keepShown(near ? { ...rect, y: bottom - rect.height } : rect, displays);
+/**
+ * Where her figure peeks in from: PEEK_SHARE of it past the left or right side of the display
+ * showing the most of her, onto no display; else she stands.
+ */
+export function peekOf(figure: Rectangle, displays: readonly Rectangle[]): CompanionPlace {
+  const display = displayOf(figure, displays);
+  const middle = figure.y + figure.height / 2;
+  const open = (x: number) => !displays.some((each) => holds(each, { x, y: middle }));
+  const left = (display.x - figure.x) / figure.width;
+  const right = (figure.x + figure.width - (display.x + display.width)) / figure.width;
+  if (left >= PEEK_SHARE && open(display.x - 1)) return "peek-left";
+  if (right >= PEEK_SHARE && open(display.x + display.width + 1)) return "peek-right";
+  return "stand";
 }
 
-export function feetOf(rect: Rectangle): Point {
-  return { x: rect.x + rect.width / 2, y: rect.y + rect.height };
+/**
+ * A drop, and where it leaves her: her feet within SNAP_DIP of the bottom of the work area over them
+ * stand on it, and farther below it, onto no work area, sit on it; then she is kept shown, and peeks
+ * in instead if she is far enough past a side, rather than sit on an edge with most of her off it.
+ */
+export function settled(
+  rect: Rectangle,
+  room: Room,
+  areas: readonly Rectangle[],
+  displays: readonly Rectangle[],
+): { readonly rect: Rectangle; readonly place: CompanionPlace } {
+  const figure = figureIn(rect, room);
+  const feet = feetOf(rect, room);
+  const under = areas.filter((each) => feet.x >= each.x && feet.x <= each.x + each.width);
+  const area = areaAt(
+    { x: feet.x, y: figure.y + figure.height / 2 },
+    under.length > 0 ? under : areas,
+  );
+  const bottom = area.y + area.height;
+  const near = Math.abs(bottom - feet.y) <= SNAP_DIP;
+  const low = feet.y - bottom > SNAP_DIP && !areas.some((each) => holds(each, feet));
+  const dropped = near || low ? { ...rect, y: Math.round(rect.y + bottom - feet.y) } : rect;
+  const kept = keepShown(dropped, room, displays);
+  const place = peekOf(figureIn(kept, room), displays);
+  return { rect: kept, place: low && kept === dropped && place === "stand" ? "sit" : place };
+}
+
+/** Her standing figure's bottom centre in her window `rect`. */
+export function feetOf(rect: Rectangle, room: Room): Point {
+  const figure = figureIn(rect, room);
+  return { x: figure.x + figure.width / 2, y: figure.y + figure.height };
 }
 
 /** Her window's options and what main sets on it after, outside background mode only. */
@@ -298,8 +392,11 @@ export function companionWindowSetup(
       focusable: false,
       backgroundColor: "#00000000",
       // A window never made active takes each click as a first click, which macOS keeps from the
-      // page unless this is on.
-      ...(platform === "darwin" ? { acceptFirstMouse: true, hiddenInMissionControl: true } : {}),
+      // page unless this is on. The room her motions take can reach past a display, which macOS
+      // keeps a window from but for this.
+      ...(platform === "darwin"
+        ? { acceptFirstMouse: true, hiddenInMissionControl: true, enableLargerThanScreen: true }
+        : {}),
       webPreferences: {
         contextIsolation: true,
         sandbox: true,

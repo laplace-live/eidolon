@@ -6,14 +6,19 @@ import type {
   ModelInventory,
   ModelOutfitLike,
   ParameterHold,
+  PlayOptions,
   ViewportSize,
 } from "./model.ts";
 
-export interface StagePlayCommand {
+export interface StagePlayCommand extends PlayOptions {
   readonly clip: string | null;
   readonly layer: 0 | 1 | 2;
-  readonly loop?: boolean;
-  readonly priority?: number;
+}
+
+/** A motion the worker's model knows: its bytes when they are new to the worker, else none. */
+export interface StageMotion {
+  readonly id: string;
+  readonly bytes?: Uint8Array;
 }
 
 export type StageTimelineOp =
@@ -50,6 +55,8 @@ export type MainToStageWorker =
       readonly outfit?: { readonly value: ModelOutfitLike | null };
       readonly holds?: readonly ParameterHold[];
       readonly lookStrength?: { readonly strength: number; readonly sway?: number };
+      /** Her lean, z and x, and her flinch, when they changed. */
+      readonly lean?: readonly [number, number, number];
       readonly mouth: number;
       readonly lookAt: readonly [number, number];
       readonly ops?: readonly StageTimelineOp[];
@@ -66,6 +73,11 @@ export type MainToStageWorker =
       readonly x: number;
       readonly y: number;
       readonly viewport: ViewportSize;
+    }
+  | {
+      /** The motions the model plays from now, in place of those before. */
+      readonly type: "motions";
+      readonly motions: readonly StageMotion[];
     }
   | { readonly type: "disposeModel" }
   | { readonly type: "dispose" };

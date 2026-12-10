@@ -37,6 +37,7 @@ function populateLegacy(legacy: string): void {
     alwaysOnTop: false,
     size: "large",
     feet: { x: 800, y: 900 },
+    sitting: false,
   });
   writeFileSync(join(legacy, TRAY_NOTICE_MARKER), "");
   mkdirSync(join(legacy, "Local Storage", "leveldb"), { recursive: true });
@@ -77,6 +78,7 @@ describe("migrateLegacyProfile", () => {
       alwaysOnTop: false,
       size: "large",
       feet: { x: 800, y: 900 },
+      sitting: false,
     });
     expect(existsSync(join(userData, TRAY_NOTICE_MARKER))).toBe(true);
     expect(readFileSync(join(userData, "Local Storage", "leveldb", "000003.log"), "utf8")).toBe(
@@ -96,6 +98,7 @@ describe("migrateLegacyProfile", () => {
       alwaysOnTop: true,
       size: "small",
       feet: null,
+      sitting: false,
     });
 
     migrateLegacyProfile(appData, userData);

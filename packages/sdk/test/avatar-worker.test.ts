@@ -717,6 +717,43 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
     terminateCanvasWorker(swappedCanvas as unknown as HTMLCanvasElement);
   });
 
+  test("carries her lean and flinch to the worker as they change, the latest of frames held back", async () => {
+    const clock = new FakeClock();
+    const canvas = new FakeDomCanvas();
+    const model = await loadAvatarModel(canvas as unknown as HTMLCanvasElement, PSD2LIVE_FIXTURE, {
+      runtime: wasmModule,
+      seed: 8,
+    });
+    const worker = FakeWorker.instances.at(-1)!;
+    const frames = () =>
+      worker.sent.filter(
+        (m): m is Extract<MainToStageWorker, { type: "frame" }> => m.type === "frame",
+      );
+    const stage = new AvatarStage(canvas as unknown as HTMLCanvasElement, { clock });
+    stage.show(model, resolveSetup(model.inventory));
+    // The stage leans a VRM model alone; a frame carries what its model is given, as it changes.
+    model.lean?.(0.1, 0.02, 0.05);
+    clock.frame(0);
+    await settle(6);
+    expect(frames().at(-1)?.lean).toEqual([0.1, 0.02, 0.05]);
+    clock.frame(16);
+    await settle(6);
+    expect(frames().at(-1)?.lean).toBeUndefined();
+    // Changed twice while frames wait on the worker, she goes upright with the next frame sent.
+    worker.holdFrames = true;
+    clock.frame(32);
+    await settle(6);
+    model.lean?.(0.2, 0, 0);
+    clock.frame(48);
+    model.lean?.(0, 0, 0);
+    clock.frame(64);
+    await settle(6);
+    worker.releaseFrames();
+    await settle(6);
+    expect(frames().at(-1)?.lean).toEqual([0, 0, 0]);
+    stage.dispose();
+  });
+
   test("answers a frame before its alpha reads come back, so the next frame needn't wait", async () => {
     const clock = new FakeClock();
     const canvas = new FakeDomCanvas();

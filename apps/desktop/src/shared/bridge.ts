@@ -207,6 +207,8 @@ export const BRIDGE = {
   companionMenu: "eidolon:companion-menu",
   /** Main → companion page: a CompanionCursor. */
   companionCursor: "eidolon:companion-cursor",
+  /** Main → companion page: her CompanionPlace, at each shape and each change. */
+  companionPlace: "eidolon:companion-place",
 } as const;
 
 /**
@@ -433,9 +435,19 @@ export function isModelRef(value: unknown): value is ModelRef {
   );
 }
 
-/** What her window holds: her model, its framing `aspect` wide for its height, or her picture. */
+/**
+ * What her window holds: her model, its framing `aspect` wide for its height, with the room its
+ * motions take `above` and `below` her standing figure and past each `side` of her framing, as
+ * shares of the figure's height; or her picture.
+ */
 export type CompanionShape =
-  | { readonly kind: "model"; readonly aspect: number }
+  | {
+      readonly kind: "model";
+      readonly aspect: number;
+      readonly above: number;
+      readonly below: number;
+      readonly side: number;
+    }
   | { readonly kind: "picture" };
 
 export type CompanionDrawn = CompanionShape["kind"];
@@ -450,6 +462,18 @@ export interface CompanionDrag {
   readonly phase: "start" | "move" | "end";
   readonly x: number;
   readonly y: number;
+}
+
+/**
+ * Where she was put down: standing; sitting on a work area's bottom edge, put down below it; or
+ * peeking in from past a display's left or right side.
+ */
+export const COMPANION_PLACES = ["stand", "sit", "peek-left", "peek-right"] as const;
+
+export type CompanionPlace = (typeof COMPANION_PLACES)[number];
+
+export function isCompanionPlace(value: unknown): value is CompanionPlace {
+  return (COMPANION_PLACES as readonly unknown[]).includes(value);
 }
 
 /** The cursor, relative to her window's top left, in DIPs; outside her window too. */
@@ -501,6 +525,8 @@ const PLAIN_PICKS: readonly unknown[] = [
 
 /** The narrowest and widest framing her window takes. */
 const ASPECTS = { min: 0.1, max: 4 } as const;
+/** The most room her model's motions take on each side of her figure, as a share of its height. */
+const MAX_ROOM = 1;
 /** Farther than any display: a point past it is no pointer's. */
 const COORDINATE_LIMIT = 1e6;
 /** A window's side past any display's. */
@@ -543,16 +569,24 @@ export function isCompanionChange(value: unknown): value is CompanionChange {
   );
 }
 
-/** Her shape: her picture, or her model with an aspect her window takes; null for anything else. */
+const within = (value: unknown, min: number, max: number): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
+
+/** Room within MAX_ROOM; none from a page of a server older than room. */
+const roomFrom = (value: unknown): number | null =>
+  value === undefined ? 0 : within(value, 0, MAX_ROOM) ? value : null;
+
+/** Her shape: her picture, or her model with an aspect and room her window takes; null for anything else. */
 export function companionShapeOf(value: unknown): CompanionShape | null {
-  const { kind, aspect } = fields(value);
+  const { kind, aspect, above, below, side } = fields(value);
   if (kind === "picture") return { kind };
-  const fits =
-    typeof aspect === "number" &&
-    Number.isFinite(aspect) &&
-    aspect >= ASPECTS.min &&
-    aspect <= ASPECTS.max;
-  return kind === "model" && fits ? { kind, aspect } : null;
+  const up = roomFrom(above);
+  const down = roomFrom(below);
+  const across = roomFrom(side);
+  if (kind !== "model" || !within(aspect, ASPECTS.min, ASPECTS.max)) return null;
+  return up === null || down === null || across === null
+    ? null
+    : { kind, aspect, above: up, below: down, side: across };
 }
 
 export function isCompanionDrawn(value: unknown): value is CompanionDrawn | null {
@@ -925,5 +959,6 @@ export interface EidolonCompanion {
   readonly drawn: (drawn: CompanionDrawn | null) => void;
   readonly follow: (on: boolean) => void;
   readonly onCursor: (callback: (cursor: CompanionCursor) => void) => void;
+  readonly onPlace: (callback: (place: CompanionPlace) => void) => void;
   readonly menu: (state: CompanionMenuState) => Promise<CompanionPick | null>;
 }

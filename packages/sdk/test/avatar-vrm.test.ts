@@ -34,6 +34,7 @@ import {
   type VrmSurface,
   viewFor,
 } from "../src/avatar/index.ts";
+import { motionClip } from "../src/avatar/model.ts";
 import {
   adoptSceneTextures,
   closeBitmapOnce,
@@ -51,6 +52,8 @@ import {
   uploadStrips,
 } from "../src/avatar/vrm/gpu-textures.ts";
 import { disposeVrmScene, loadVrmScene } from "../src/avatar/vrm/loader.ts";
+import { torsoAreaAt } from "../src/avatar/vrm/regions.ts";
+import { readGlb, writeVrma } from "../src/avatar/vrma/file.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const TEST_VRM = new Uint8Array(
@@ -322,6 +325,8 @@ describe("inspectVrm", () => {
       expressions: [{ id: "happy", name: "happy" }],
       hitAreas: [
         { id: "HitAreaHead", name: "Head" },
+        { id: "HitAreaChest", name: "Chest" },
+        { id: "HitAreaHips", name: "Hips" },
         { id: "HitAreaBody", name: "Body" },
       ],
       poseGroups: [],
@@ -556,6 +561,108 @@ describe("VrmModel", () => {
     model.dispose();
     expect(surface.disposed).toBe(true);
     expect(model.bounds()).toBeNull();
+  });
+
+  test("leans her whole body from her hips, a positive z turning her counterclockwise on screen, and flinches her upper body alone", async () => {
+    for (const [file, seed] of [
+      [TEST_VRM, 3],
+      [syntheticVrm0(), 4],
+    ] as const) {
+      const model = await loadVrmModel(fakeCanvas(300, 400), file, {
+        seed,
+        surface: fakeSurface(),
+      });
+      model.lookStrength(0);
+      model.update(0);
+      const upright = model.bounds("HitAreaHead")!;
+      model.lean(0.3, 0, 0);
+      model.update(1 / 60);
+      // Her head, above her hips, goes left.
+      const leaned = upright.x0 - model.bounds("HitAreaHead")!.x0;
+      expect(leaned).toBeGreaterThan(2);
+      // A flinch turns her from her waist, above her hips: her head goes left, less far.
+      model.lean(0, 0, 0.3);
+      model.update(1 / 60);
+      const flinched = upright.x0 - model.bounds("HitAreaHead")!.x0;
+      expect(flinched).toBeGreaterThan(2);
+      expect(flinched).toBeLessThan(leaned - 2);
+      model.lean(0, 0, 0);
+      model.update(1 / 60);
+      expect(Math.abs(model.bounds("HitAreaHead")!.x0 - upright.x0)).toBeLessThan(2);
+      model.dispose();
+    }
+  });
+
+  test("plants her feet while she stands: raised out of a motion that sinks them, a hop left be", async () => {
+    // Both its meshes hung on her left foot, so the bottom of all of her is where that foot is.
+    const { json, bin } = readGlb(syntheticVrm0());
+    const nodes = json.nodes as { children?: number[] }[];
+    nodes[5] = { ...nodes[5], children: [15, 16] };
+    nodes[17] = { ...nodes[17], children: [] };
+    (json as unknown as { scenes: { nodes: number[] }[] }).scenes[0]!.nodes = [0, 17];
+    const model = await loadVrmModel(
+      fakeCanvas(300, 400),
+      buildGlb(json as unknown as Record<string, unknown>, bin ?? undefined),
+      { seed: 9, surface: fakeSurface() },
+    );
+    model.update(0);
+    const rest = model.bounds()!.y1;
+    // Her hips 0.1 m under their rest on straight legs, and 0.1 m over: a hop.
+    const hipsAt = (y: number) =>
+      writeVrma({
+        fps: 30,
+        frames: 31,
+        rest: { hips: [0, 0.9, 0] },
+        rotations: { hips: new Float32Array(31 * 4).map((_, i) => (i % 4 === 3 ? 1 : 0)) },
+        hips: new Float32Array(31 * 3).map((_, i) => (i % 3 === 1 ? y : 0)),
+        generator: "test",
+      });
+    model.motions?.([
+      { id: "sink", bytes: hipsAt(0.8) },
+      { id: "hop", bytes: hipsAt(1) },
+    ]);
+    model.play(motionClip("sink"), 0, { loop: true, fade: 0 });
+    model.update(0.1);
+    expect(model.bounds()!.y1).toBeGreaterThan(rest + 2);
+    model.play(motionClip("sink"), 0, { loop: true, fade: 0, plant: true });
+    model.update(0.1);
+    expect(model.bounds()!.y1).toBeCloseTo(rest, 0);
+    model.play(motionClip("hop"), 0, { loop: true, fade: 0, plant: true });
+    model.update(0.1);
+    expect(model.bounds()!.y1).toBeLessThan(rest - 2);
+    model.dispose();
+  });
+
+  test("bounds her chest and her hips by their circles, her chest above her hips", async () => {
+    for (const [file, seed] of [
+      [TEST_VRM, 5],
+      [syntheticVrm0(), 6],
+    ] as const) {
+      const model = await loadVrmModel(fakeCanvas(300, 400), file, {
+        seed,
+        surface: fakeSurface(),
+      });
+      model.update(0);
+      const chest = model.bounds("HitAreaChest")!;
+      const hips = model.bounds("HitAreaHips")!;
+      for (const box of [chest, hips]) {
+        expect(box.x1 - box.x0).toBeGreaterThan(1);
+        expect(box.y1 - box.y0).toBeGreaterThan(1);
+        expect(box).not.toEqual(model.bounds());
+      }
+      expect(chest.y0 + chest.y1).toBeLessThan(hips.y0 + hips.y1);
+      // An outfit hiding every mesh leaves nothing drawn, and no chest or hips to box.
+      model.wear({
+        poses: [],
+        parameters: [],
+        hiddenParts: model.inventory.parts.map(({ id }) => id),
+      });
+      model.update(0);
+      expect(model.bounds()).toBeNull();
+      expect(model.bounds("HitAreaChest")).toBeNull();
+      expect(model.bounds("HitAreaHips")).toBeNull();
+      model.dispose();
+    }
   });
 
   test("loads VRM 0.x with LAPLACE_outfit, plays Idle clip, wears outfits, and nods on AvatarStage", async () => {
@@ -2757,5 +2864,31 @@ describe("gpu-textures", () => {
     geom.dispose();
     mat1.dispose();
     mat2.dispose();
+  });
+});
+
+describe("where a hit lands on her torso", () => {
+  const bones = { hips: { x: 0, y: 0.9 }, chest: { x: 0, y: 1.15 }, neck: { x: 0, y: 1.4 } };
+
+  test("her hips around and just below her hips bone, her chest up to her neck, else her body", () => {
+    expect(torsoAreaAt({ x: 0, y: 0.82 }, bones, 1.6)).toBe("HitAreaHips");
+    expect(torsoAreaAt({ x: 0.1, y: 0.86 }, bones, 1.6)).toBe("HitAreaHips");
+    expect(torsoAreaAt({ x: 0, y: 1.27 }, bones, 1.6)).toBe("HitAreaChest");
+    // Her arm beside her chest, and her thigh.
+    expect(torsoAreaAt({ x: 0.2, y: 1.2 }, bones, 1.6)).toBeNull();
+    expect(torsoAreaAt({ x: 0.05, y: 0.62 }, bones, 1.6)).toBeNull();
+    // A model without a chest bone has no chest to hit.
+    expect(torsoAreaAt({ x: 0, y: 1.27 }, { ...bones, chest: null }, 1.6)).toBeNull();
+    // A figure twice as tall has circles twice as large.
+    const tall = { hips: { x: 0, y: 1.8 }, chest: { x: 0, y: 2.3 }, neck: { x: 0, y: 2.8 } };
+    expect(torsoAreaAt({ x: 0.2, y: 1.64 }, tall, 3.2)).toBe("HitAreaHips");
+  });
+
+  test("her chest between her bones as a motion turns her, and on her chest bone without a neck", () => {
+    // Turned sideways, her neck to one side of her chest: their midpoint is her chest.
+    const turned = { ...bones, chest: { x: 0, y: 1.15 }, neck: { x: 0.25, y: 1.2 } };
+    expect(torsoAreaAt({ x: 0.125, y: 1.175 }, turned, 1.6)).toBe("HitAreaChest");
+    // VRM 1.0 leaves the neck optional.
+    expect(torsoAreaAt({ x: 0, y: 1.2 }, { ...bones, neck: null }, 1.6)).toBe("HitAreaChest");
   });
 });

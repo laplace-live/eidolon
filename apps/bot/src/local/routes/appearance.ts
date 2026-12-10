@@ -1,11 +1,14 @@
 // /api/local/personas/:id/models: her character models, each a .p2lrt or .vrm validated before it
 // was kept. Importing one never makes it hers to show: PUT settings' appearance.model does.
+// /api/local/personas/:id/motions: her motions, each a .vrma her VRM models' pools may name.
 import { readSettingsLayers } from "@eidolon/config";
 import { readBytes } from "../../responses.ts";
 import {
   type CharacterModel,
   type CharacterModelKind,
+  type CharacterMotion,
   MAX_MODEL_BYTES,
+  MAX_MOTION_BYTES,
   type ModelInventory,
 } from "../api.ts";
 import {
@@ -21,6 +24,15 @@ import {
   replaceRig,
 } from "../appearance.ts";
 import {
+  deleteMotion,
+  importMotion,
+  isMotionId,
+  listMotions,
+  motionFilePath,
+  poolMotionIds,
+  readMotion,
+} from "../motions.ts";
+import {
   editPersonaYaml,
   personaRefusal,
   personaSetting,
@@ -33,6 +45,7 @@ import { imageHeaders, localError, localJson, readJson } from "../responses.ts";
 import { reinstallSettings } from "../restart.ts";
 import type { LocalApp, LocalRequestContext, LocalRouteSpec } from "../router.ts";
 import { checkVrm, isVrmFile } from "../vrm.ts";
+import { checkVrma } from "../vrma.ts";
 
 // A model is named by its file's hash: a URL never changes what it serves.
 const IMMUTABLE = "private, max-age=31536000, immutable";
@@ -61,6 +74,18 @@ function forModel(handler: Handler<CharacterModel>): LocalRouteSpec["handler"] {
     if (!isModelId(raw)) return localError(400, "bad-request", "A model id is a lowercase slug");
     const model = readModel(id, raw);
     return model === null ? unknownModel() : handler(request, context, id, model);
+  });
+}
+
+/** A route on her motion `:motion`, run only for one of hers. */
+function forMotion(handler: Handler<CharacterMotion>): LocalRouteSpec["handler"] {
+  return forPersona((request, context, id) => {
+    const raw = context.params.motion as string;
+    if (!isMotionId(raw)) return localError(400, "bad-request", "A motion id is a lowercase slug");
+    const motion = readMotion(id, raw);
+    return motion === null
+      ? localError(404, "unknown-motion", "She has no motion by that id")
+      : handler(request, context, id, motion);
   });
 }
 
@@ -156,7 +181,7 @@ export function appearanceRoutes(app: LocalApp): LocalRouteSpec[] {
         if (!body.ok) return body.response;
         const current = readModel(id, model.id);
         if (current === null) return unknownModel();
-        const patch = checkPatch(current, body.value);
+        const patch = checkPatch(current, body.value, poolMotionIds(id));
         if (typeof patch === "string") return localError(400, "bad-request", patch);
         if (Object.keys(patch).length === 0) return localJson(200, current);
         try {
@@ -196,6 +221,62 @@ export function appearanceRoutes(app: LocalApp): LocalRouteSpec[] {
           request,
           modelFilePath(id, model),
           imageHeaders(model.kind === "vrm" ? "model/gltf-binary" : "application/octet-stream"),
+        );
+      }),
+    },
+    {
+      route: "GET /api/local/personas/:id/motions",
+      handler: forPersona((_request, _context, id) => localJson(200, listMotions(id))),
+    },
+    {
+      route: "POST /api/local/personas/:id/motions",
+      handler: forPersona(async (request, { url }, id) => {
+        const bytes = await readBytes(request, MAX_MOTION_BYTES);
+        if (bytes === null)
+          return localError(413, "payload-too-large", "A motion is 32 MiB at most");
+        if (bytes.byteLength === 0) return localError(400, "bad-request", "The file is empty");
+        const checked = checkVrma(bytes);
+        if (!checked.ok) {
+          return localError(
+            checked.code === "invalid-motion" ? 400 : 415,
+            checked.code,
+            checked.message,
+          );
+        }
+        try {
+          return localJson(
+            201,
+            importMotion(id, url.searchParams.get("filename"), bytes, checked.duration),
+          );
+        } catch (error) {
+          return writeFailure(error);
+        }
+      }),
+    },
+    {
+      route: "DELETE /api/local/personas/:id/motions/:motion",
+      handler: forMotion((_request, _context, id, motion) => {
+        try {
+          if (!deleteMotion(id, motion.id)) {
+            return localError(403, "forbidden", "Eidolon deletes only in its data home");
+          }
+        } catch (error) {
+          return writeFailure(error);
+        }
+        return localJson(200, { ok: true });
+      }),
+    },
+    {
+      route: "GET /api/local/personas/:id/motions/:motion/file",
+      cache: IMMUTABLE,
+      handler: forMotion((request, { url }, id, motion) => {
+        const sha256 = url.searchParams.get("sha256");
+        if (sha256 === null) return localError(400, "bad-request", "Name the file by its sha256");
+        if (sha256 !== motion.sha256) return localError(404, "not-found", "No such file");
+        return fileResponse(
+          request,
+          motionFilePath(id, motion.id),
+          imageHeaders("model/gltf-binary"),
         );
       }),
     },

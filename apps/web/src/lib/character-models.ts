@@ -6,11 +6,13 @@ import {
   type Box,
   bustBox,
   companionBox,
+  MOTION_ROOM,
   type ResolvedSetup,
   resolveSetup,
 } from "@laplace.live/eidolon-sdk/avatar";
 import { queryOptions } from "@tanstack/react-query";
 import { bytes, type CharacterModel, call, type ModelInventory, type ModelOutfit } from "./api";
+import { poolsOf } from "./motions";
 
 /** Her models, and which one her appearance.model makes active. */
 export function characterModelsQuery(persona: string) {
@@ -59,9 +61,35 @@ export function defaultCallBox(model: Pick<AvatarModel, "inventory" | "bounds">)
   return bustBox(head === null ? null : model.bounds(head), character);
 }
 
-/** What her desktop companion frames of a loaded model while the owner framed none: all of her, at its last update's pose. */
-export function defaultCompanionBox(model: Pick<AvatarModel, "inventory" | "bounds">): Box {
-  return companionBox(characterOf(model));
+/**
+ * What her desktop companion frames of a loaded model while the owner framed none: all of her, at
+ * its last update's pose, and for a VRM model the room its motions take.
+ */
+export function defaultCompanionBox(
+  model: Pick<AvatarModel, "kind" | "inventory" | "bounds">,
+): Box {
+  return companionBox(characterOf(model), model.kind === "vrm" ? MOTION_ROOM : undefined);
+}
+
+/**
+ * How far a VRM model's motions reach from her middle on each side, as a share of her height: lying
+ * down for a doze or along an edge, her crown and her toes about half her height from her hips. A
+ * sleeping clip that lays her flat measured 0.57 out on one side.
+ */
+export const MOTION_REACH = 0.65;
+
+/** How far her desktop companion's window reaches from her middle on each side: none for a PSD2Live model. */
+export function companionReach(model: Pick<AvatarModel, "kind">): number {
+  return model.kind === "vrm" ? MOTION_REACH : 0;
+}
+
+/**
+ * All of her as she stands, at its last update's pose, and nothing more: her feet on its bottom,
+ * so her companion's window stands them on the edge below her.
+ */
+export function standingBox(model: Pick<AvatarModel, "inventory" | "bounds">): Box {
+  const { x0, y0, x1, y1 } = characterOf(model);
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
 /** Every mesh drawn at the last update; with none, the whole canvas stands for her. */
@@ -78,11 +106,20 @@ export function outfitOf(model: Pick<CharacterModel, "outfits" | "outfit">): Mod
 
 /**
  * Each mood's expressions and each gesture's clip, the owner's choices, then the defaults; the
- * parameters each mood holds; and how far her gaze turns her.
+ * parameters each mood holds; how far her gaze turns her; and a VRM model's motion pools.
  */
 export function setupOf(
-  model: Pick<CharacterModel, "inventory" | "moods" | "moodParameters" | "gestures" | "look">,
+  model: Pick<
+    CharacterModel,
+    "kind" | "inventory" | "moods" | "moodParameters" | "gestures" | "look" | "motions"
+  >,
 ): ResolvedSetup {
   const { inventory, moods, moodParameters, gestures, look } = model;
-  return resolveSetup(inventory, { moods, moodParameters, gestures, look });
+  return resolveSetup(inventory, {
+    moods,
+    moodParameters,
+    gestures,
+    look,
+    motions: poolsOf(model),
+  });
 }

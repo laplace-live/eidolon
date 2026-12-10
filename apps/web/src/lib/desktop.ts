@@ -48,9 +48,19 @@ export interface CompanionChange {
   readonly showAtLogin?: boolean;
 }
 
-/** What her window holds: her model, its framing `aspect` wide for its height, or her picture. */
+/**
+ * What her window holds: her model, its framing `aspect` wide for its height, with the room its
+ * motions take `above` and `below` her standing figure and past each `side` of her framing, as
+ * shares of the figure's height; or her picture.
+ */
 export type CompanionShape =
-  | { readonly kind: "model"; readonly aspect: number }
+  | {
+      readonly kind: "model";
+      readonly aspect: number;
+      readonly above: number;
+      readonly below: number;
+      readonly side: number;
+    }
   | { readonly kind: "picture" };
 export type CompanionDrawn = CompanionShape["kind"];
 
@@ -65,6 +75,12 @@ export interface CompanionDrag {
   readonly x: number;
   readonly y: number;
 }
+
+/**
+ * Where she was put down: standing; sitting on a work area's bottom edge, put down below it; or
+ * peeking in from past a display's left or right side.
+ */
+export type CompanionPlace = "stand" | "sit" | "peek-left" | "peek-right";
 
 /** The cursor, relative to her window's top left, in DIPs; outside her window too. */
 export interface CompanionCursor {
@@ -287,6 +303,8 @@ export interface EidolonCompanion {
   readonly drawn: (drawn: CompanionDrawn | null) => void;
   readonly follow: (on: boolean) => void;
   readonly onCursor: (callback: (cursor: CompanionCursor) => void) => void;
+  /** Hands `callback` where main put her down, at each shape and each change. */
+  readonly onPlace?: (callback: (place: CompanionPlace) => void) => void;
   readonly menu: (state: CompanionMenuState) => Promise<CompanionPick | null>;
 }
 

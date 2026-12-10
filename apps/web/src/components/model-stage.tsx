@@ -2,6 +2,7 @@
 // mounts twice, and a GL context outlives a canvas React keeps), a spinner while it loads, her
 // picture if it fails, and the box's data-state for whatever waits on it.
 import {
+  type AvatarMotion,
   AvatarStage,
   type Box,
   loadAvatarModel,
@@ -14,17 +15,25 @@ import { PersonaAvatar, type PersonaAvatarProps } from "@/components/avatar";
 import { Spinner } from "@/components/ui/spinner";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import type { CharacterModel, ModelBox } from "@/lib/api";
-import { characterModelFileQuery, defaultCallBox } from "@/lib/character-models";
+import {
+  characterModelFileQuery,
+  defaultCallBox,
+  defaultCompanionBox,
+} from "@/lib/character-models";
 import { subscribeWindowShows, windowShows } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 
 export type StageState = "loading" | "ready" | "failed";
+
+const NO_MOTIONS: readonly AvatarMotion[] = [];
 
 /** A stage showing her model, for controls that drive it. */
 export interface StageReady {
   readonly stage: AvatarStage;
   /** What a call frames while the owner framed nothing, read at her rest pose. */
   readonly rest: Box;
+  /** What her desktop companion frames while the owner framed nothing: all of her, with room for her motions. */
+  readonly whole: Box;
 }
 
 export interface ModelStageProps {
@@ -36,6 +45,8 @@ export interface ModelStageProps {
   /** The part of her canvas shown; null shows what a call frames by default. */
   readonly box: ModelBox | null;
   readonly outfit: ModelOutfitLike | null;
+  /** The files of the motions her setup's pools name, as they load. */
+  readonly motions?: readonly AvatarMotion[];
   /** Called with the stage once her model shows, and with null when it stops showing. */
   readonly onReady?: (ready: StageReady | null) => void;
   /** Called when her model can't show, with why. */
@@ -51,6 +62,7 @@ export function ModelStage({
   setup,
   box,
   outfit,
+  motions = NO_MOTIONS,
   onReady,
   onFailure,
   className,
@@ -61,11 +73,11 @@ export function ModelStage({
   const file = useQuery(characterModelFileQuery(persona.id, model.id, model.sha256));
   const [ready, setReady] = useState<StageReady | null>(null);
   const [failed, setFailed] = useState(false);
-  const latest = useRef({ setup, box, outfit, onReady, onFailure });
+  const latest = useRef({ setup, box, outfit, motions, onReady, onFailure });
   // The setup the stage shows, so a new one alone shows again.
   const shown = useRef<ResolvedSetup | null>(null);
   useEffect(() => {
-    latest.current = { setup, box, outfit, onReady, onFailure };
+    latest.current = { setup, box, outfit, motions, onReady, onFailure };
   });
 
   const bytes = file.data;
@@ -94,12 +106,14 @@ export function ModelStage({
         loaded.dispose();
         return;
       }
-      const { setup, box, outfit } = latest.current;
+      const { setup, box, outfit, motions } = latest.current;
       let rest: Box;
+      let whole: Box;
       try {
         // Bounds are read at the pose of the last update, which is none until the first.
         loaded.update(0);
         rest = defaultCallBox(loaded);
+        whole = defaultCompanionBox(loaded);
       } catch (error) {
         loaded.dispose();
         fail(error);
@@ -107,9 +121,10 @@ export function ModelStage({
       }
       stage.show(loaded, setup);
       shown.current = setup;
+      stage.motions(motions);
       stage.frame(box ?? rest);
       stage.wear(outfit);
-      setReady({ stage, rest });
+      setReady({ stage, rest, whole });
     }, fail);
     return () => {
       live = false;
@@ -137,6 +152,9 @@ export function ModelStage({
   useEffect(() => {
     ready?.stage.wear(outfit);
   }, [ready, outfit]);
+  useEffect(() => {
+    ready?.stage.motions(motions);
+  }, [ready, motions]);
   // A desktop app's window hidden while it feeds the desktop companion still runs its page.
   const windowShown = useSyncExternalStore(subscribeWindowShows, windowShows);
   useEffect(() => {

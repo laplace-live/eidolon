@@ -18,6 +18,7 @@ import {
   isCompanionCallPick,
   isCompanionChange,
   isCompanionDrawn,
+  isCompanionPlace,
   isLanguage,
   isLocalNetworkTestRequest,
   isModelRef,
@@ -171,7 +172,8 @@ export function companionBridge(ipc: PreloadIpc, platform: string): EidolonCompa
     },
     shape: async (value) => {
       const shape = companionShapeOf(value);
-      if (shape === null) throw new Error("her shape is her picture, or her model's aspect");
+      if (shape === null)
+        throw new Error("her shape is her picture, or her model's aspect and room");
       const size = windowSizeOf(await ipc.invoke(BRIDGE.companionShape, shape));
       if (size === null) throw new Error("main answered no size for her window");
       return size;
@@ -184,6 +186,11 @@ export function companionBridge(ipc: PreloadIpc, platform: string): EidolonCompa
       ipc.on(BRIDGE.companionCursor, (_event, value) => {
         const cursor = companionCursorOf(value);
         if (cursor !== null) callback(cursor);
+      });
+    },
+    onPlace: (callback) => {
+      ipc.on(BRIDGE.companionPlace, (_event, value) => {
+        if (isCompanionPlace(value)) callback(value);
       });
     },
     menu: async (value) => {

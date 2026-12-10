@@ -35,7 +35,7 @@ const AWAY_X_RANGE: readonly [number, number] = [0.28, 0.42];
 const AWAY_Y_RANGE: readonly [number, number] = [0.36, 0.52];
 const REACTION_SPAN = 0.24;
 
-function shuffle<T>(items: T[], random: () => number): T[] {
+export function shuffle<T>(items: T[], random: () => number): T[] {
   for (let i = items.length - 1; i > 0; i--) {
     const j = Math.min(Math.floor(random() * (i + 1)), i);
     const picked = items[j];

@@ -131,9 +131,10 @@ const REQUIRED_HUMANOID_BONES = [
 ] as const;
 
 class Oversized extends Error {}
-class Refusal extends Error {}
+/** Why a file is refused, in words the owner reads. */
+export class Refusal extends Error {}
 
-function cleanText(value: unknown): string {
+export function cleanText(value: unknown): string {
   return typeof value === "string" ? value.replace(/\p{Cc}/gu, "").trim() : "";
 }
 
@@ -235,10 +236,7 @@ function embeddedImageMime(bytes: Uint8Array): "image/png" | "image/jpeg" | "ima
 }
 
 function refused(message: string): RigCheck {
-  const reason = message
-    .replace(/\p{Cc}/gu, "")
-    .trim()
-    .slice(0, 200);
+  const reason = cleanText(message).slice(0, 200);
   return {
     ok: false,
     code: "invalid-model",
@@ -246,7 +244,7 @@ function refused(message: string): RigCheck {
   };
 }
 
-function fail(message: string): never {
+export function fail(message: string): never {
   throw new Refusal(message);
 }
 
@@ -341,7 +339,11 @@ export function isVrmFile(bytes: Uint8Array): boolean {
   return view.getUint32(0, true) === GLB_MAGIC && view.getUint32(4, true) === GLB_VERSION;
 }
 
-function parseGlb(bytes: Uint8Array): { json: Record<string, unknown>; bin: Uint8Array | null } {
+/** A GLB 2.0 file's JSON and binary chunks; throws a Refusal for a malformed one. */
+export function parseGlb(bytes: Uint8Array): {
+  json: Record<string, unknown>;
+  bin: Uint8Array | null;
+} {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const totalLength = view.getUint32(8, true);
   if (totalLength < 20 || totalLength !== bytes.byteLength) {
@@ -828,6 +830,8 @@ export function checkVrm(bytes: Uint8Array): RigCheck {
     }));
     const hitAreas: ModelNamed[] = [
       spendEntry({ id: spendText("HitAreaHead"), name: spendText("Head") }),
+      spendEntry({ id: spendText("HitAreaChest"), name: spendText("Chest") }),
+      spendEntry({ id: spendText("HitAreaHips"), name: spendText("Hips") }),
       spendEntry({ id: spendText("HitAreaBody"), name: spendText("Body") }),
     ];
 

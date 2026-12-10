@@ -9,6 +9,7 @@ import {
   type CompanionDrawn,
   type CompanionMenuState,
   type CompanionPick,
+  type CompanionPlace,
   type CompanionShape,
   type CompanionState,
   type DesktopCommand,
@@ -25,11 +26,15 @@ import {
   DRAW_TIMEOUT_MS,
   dragged,
   feetOf,
+  figureIn,
   MENU_SETTLE_MS,
+  NO_ROOM,
   POP_TIMEOUT_MS,
   type Point,
+  peekOf,
   placement,
   RETRY_MS,
+  roomOf,
   settled,
   standing,
 } from "./companion.ts";
@@ -54,6 +59,8 @@ export interface CompanionIo {
   passClicks(pass: boolean): void;
   /** The cursor poll that feeds her eyes. Never on in background mode. */
   cursor(on: boolean): void;
+  /** Tells her page where she was put down (BRIDGE.companionPlace), when she has a window. */
+  place(place: CompanionPlace): void;
   /** The main window's setBackgroundThrottling(allowed). */
   throttle(allowed: boolean): void;
   /** The displays' work areas, the primary's first (window-options.ts's workAreas). */
@@ -95,12 +102,16 @@ export class Companion {
   /** The main window shows the app's page. */
   #app = false;
   #page: "none" | "loading" | "drawn" = "none";
-  #shape: CompanionShape = { kind: "model", aspect: DEFAULT_ASPECT };
+  #shape: CompanionShape = { kind: "model", aspect: DEFAULT_ASPECT, ...NO_ROOM };
   /**
    * Where she stands while her window is there, unrounded: read back from a window's whole-DIP
    * bounds, her feet would move half a DIP at each reshape between an odd and an even width.
    */
   #feet: Point | null = null;
+  /** She sits on the edge her feet are on, as a drop left her; her first place stands her. */
+  #sitting: boolean;
+  /** What her page was last told of her place. */
+  #place: CompanionPlace | null = null;
   /**
    * A new window stood her at her first place, measured for a shape her page hadn't said yet: until
    * she is drawn, each shape it says stands her there afresh.
@@ -135,6 +146,7 @@ export class Companion {
   constructor(io: CompanionIo, options: CompanionFlowOptions) {
     this.#io = io;
     this.#settings = options.settings;
+    this.#sitting = options.settings.sitting;
     this.#background = options.background;
     this.#atLogin = options.atLogin;
     this.#strings = options.strings;
@@ -211,8 +223,11 @@ export class Companion {
   shape(shape: CompanionShape): WindowSize {
     this.#shape = shape;
     if (this.#firstPlace) this.#feet = null;
-    const { size, bounds } = this.#placed();
+    const { size, bounds, place } = this.#placed();
     this.#setBounds(bounds);
+    // A page that says its shape may be new, and know nothing of her place.
+    this.#place = null;
+    this.#tell(place);
     this.#sync();
     return size;
   }
@@ -227,20 +242,26 @@ export class Companion {
       const window = this.#io.bounds();
       if (window !== null) this.#dragStart = { window, pointer };
       this.#dragAt = pointer;
+      // Her page stands her as it picks her up, so a drop back on her place tells it again.
+      this.#place = "stand";
     } else if (this.#dragStart !== null) {
       this.#dragAt = pointer;
       const displays = this.#io.displays();
-      const moved = dragged(this.#dragStart, pointer, displays);
+      const room = roomOf(this.#shape);
+      const moved = dragged(this.#dragStart, pointer, room, displays);
       if (drag.phase === "move") {
         this.#io.setBounds(moved);
         // She stands where the drag has her, should she be reshaped before the drop.
-        this.#feet = feetOf(moved);
+        this.#feet = feetOf(moved, room);
+        this.#sitting = false;
       } else {
-        const dropped = settled(moved, this.#io.areas(), displays);
-        this.#io.setBounds(dropped);
+        const dropped = settled(moved, room, this.#io.areas(), displays);
+        this.#io.setBounds(dropped.rect);
         this.#dragStart = null;
-        this.#feet = feetOf(dropped);
-        this.#save({ feet: this.#feet });
+        this.#feet = feetOf(dropped.rect, room);
+        this.#sitting = dropped.place === "sit";
+        this.#save({ feet: this.#feet, sitting: this.#sitting });
+        this.#tell(dropped.place);
       }
     }
     this.#sync();
@@ -299,19 +320,27 @@ export class Companion {
   displaysChanged(): void {
     const before = this.#io.bounds();
     if (before === null) return;
-    const { bounds } = this.#placed();
+    const { bounds, place } = this.#placed();
     this.#setBounds(bounds);
     // A display that went from under her sent her to her first place: she stands there now.
-    if (bounds.x !== before.x || bounds.y !== before.y) this.#feet = feetOf(bounds);
+    if (bounds.x !== before.x || bounds.y !== before.y) {
+      this.#feet = feetOf(bounds, roomOf(this.#shape));
+    }
+    this.#tell(place);
   }
 
   /** Settings' Reset Position: her first place, saved, and her window moved there if she has one. */
   resetPlace(): CompanionState {
     this.#feet = null;
+    this.#sitting = false;
     // Before she is drawn, the shape her page then says stands her there afresh.
     this.#firstPlace = this.#page !== "drawn";
-    this.#save({ feet: null });
-    if (this.#io.bounds() !== null) this.#setBounds(this.#placed().bounds);
+    this.#save({ feet: null, sitting: false });
+    if (this.#io.bounds() !== null) {
+      const { bounds, place } = this.#placed();
+      this.#setBounds(bounds);
+      this.#tell(place);
+    }
     this.#io.log.info(COMPANION_LINES.placeReset);
     this.#sync();
     return this.state();
@@ -399,21 +428,36 @@ export class Companion {
   }
 
   /**
-   * Her window's size and bounds as her settings and shape have them, standing where she stood, and
-   * whether that was her first place, too little of her showing where she stood.
+   * Her window's size and bounds as her settings and shape have them, standing where she stood;
+   * whether that was her first place, too little of her showing where she stood; and her place there.
    */
-  #placed(): { readonly size: WindowSize; readonly bounds: Rectangle; readonly first: boolean } {
+  #placed(): {
+    readonly size: WindowSize;
+    readonly bounds: Rectangle;
+    readonly first: boolean;
+    readonly place: CompanionPlace;
+  } {
     const areas = this.#io.areas();
     const displays = this.#io.displays();
     const feet = this.#feet ?? this.#settings.feet;
     const area = feet === null ? areas[0] : areaAt(feet, areas);
+    const room = roomOf(this.#shape);
     const size = companionSize(this.#settings.size, this.#shape, area);
-    this.#feet = standing(feet, size, areas, displays);
-    return {
-      size,
-      bounds: placement(this.#feet, size, areas, displays),
-      first: this.#feet !== feet,
-    };
+    this.#feet = standing(feet, size, room, areas, displays);
+    const first = this.#feet !== feet;
+    if (first) this.#sitting = false;
+    const bounds = placement(this.#feet, size, room, areas, displays);
+    // As at a drop, enough of her past a side peeks rather than sits: a new size can put her there.
+    const peek = peekOf(figureIn(bounds, room), displays);
+    const place = this.#sitting && peek === "stand" ? "sit" : peek;
+    return { size, bounds, first, place };
+  }
+
+  /** Tells her page her place, once each change. */
+  #tell(place: CompanionPlace): void {
+    if (place === this.#place) return;
+    this.#place = place;
+    this.#io.place(place);
   }
 
   /** Places her window; a drag under way goes on from there, at its size. */
