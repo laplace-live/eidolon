@@ -455,8 +455,9 @@ PSD2Live
 ========
 
 The files in packages/sdk/src/avatar/psd2live/ whose header names psd2live are ported from
-PSD2Live's web player, and keep its copyright header; @laplace.live/eidolon-sdk's avatar bundle and
-the web app's build include them. packages/sdk/src/avatar/psd2live/wasm/p2l_runtime.wasm is
+PSD2Live's web player, and keep its copyright header; @laplace.live/eidolon-sdk's avatar bundle,
+the web app's build and the phone app's avatar page (apps/mobile/assets/stage.html, which also
+inlines the runtime below) include them. packages/sdk/src/avatar/psd2live/wasm/p2l_runtime.wasm is
 PSD2Live's runtime, unchanged, with the licenses of the crates compiled into it in
 THIRD_PARTY_LICENSES.md beside it; the npm package ships that folder in data/psd2live/. PSD2Live's
 editor, which is GPL-3.0, is not included. https://github.com/tsunehimatoi/psd2live

@@ -65,8 +65,8 @@ msgid "Allow microphone access for this page in your browser's site settings, th
 msgstr "请在浏览器的网站设置中允许此页面使用麦克风，然后再试一次。"
 
 #: src/app/(tabs)/settings/index.tsx
-msgid "Allow notifications for LAPLACE Eidolon in Settings. Tap to open it."
-msgstr "请在系统设置中允许 LAPLACE Eidolon 发送通知。轻点前往。"
+msgid "Allow notifications for LAPLACE Eidolon in Settings."
+msgstr "请在系统设置中允许 LAPLACE Eidolon 发送通知。"
 
 #: src/components/chat/TaskCard.tsx
 msgid "Allow Once"
@@ -720,7 +720,7 @@ msgid "Pair This Phone"
 msgstr "配对这部手机"
 
 #: src/app/welcome.tsx
-msgid "Pair With Your Computer"
+msgid "Pair with Your Computer"
 msgstr "和你的电脑配对"
 
 #: src/app/(tabs)/settings/host/[id].tsx
@@ -1087,7 +1087,7 @@ msgid "Type"
 msgstr "打字"
 
 #: src/app/call.tsx
-msgid "Type a Message"
+msgid "Type a message"
 msgstr "发消息"
 
 #: src/components/LockGate.tsx

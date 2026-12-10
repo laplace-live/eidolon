@@ -121,6 +121,8 @@ export default function Chats() {
             colors={[colors.primary]}
             progressBackgroundColor={colors.surfaceContainerHigh}
             onRefresh={() => {
+              // A fetch waits for the link, which the banner above already retries.
+              if (!connected) return;
               setPulled(true);
               void chats.refetch().finally(() => setPulled(false));
             }}

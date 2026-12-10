@@ -239,7 +239,7 @@ export default function Call() {
               autoFocus
               submitBehavior="submit"
               returnKeyType="send"
-              placeholder={t`Type a Message`}
+              placeholder={t`Type a message`}
               placeholderTextColor="rgba(255, 255, 255, 0.5)"
               className={`mx-6 mb-3 self-stretch rounded-full px-5 py-3 text-white ${onStage ? "bg-black/55" : "bg-white/15"}`}
               style={{ fontSize: 17 }}

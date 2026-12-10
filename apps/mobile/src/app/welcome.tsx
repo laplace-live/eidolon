@@ -49,7 +49,7 @@ export default function Welcome() {
             <Image source={MARK} style={{ width: 72, height: 72 }} contentFit="contain" />
           </View>
           <Text variant="largeTitle" className="mt-8 text-center">
-            <Trans>Pair With Your Computer</Trans>
+            <Trans>Pair with Your Computer</Trans>
           </Text>
           <Text tone="muted" className="mt-2 text-center">
             <Trans>

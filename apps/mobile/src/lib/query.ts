@@ -24,6 +24,9 @@ export const queryClient = new QueryClient({
       retry: (count, error) => !(error instanceof ApiError && error.status >= 400) && count < 2,
       staleTime: 2_000,
     },
+    // A change asked for while the computer is away fails now, not when the link comes back,
+    // long after the page that asked for it has gone.
+    mutations: { networkMode: "always" },
   },
 });
 

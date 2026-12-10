@@ -175,8 +175,12 @@ export function Composer({
       }),
     );
     if (picked.canceled) return;
+    // All at once, so the photo limit counts the whole pick while its photos upload one by one.
+    setDrafts((current) => [
+      ...current,
+      ...picked.assets.map((asset) => ({ uri: asset.uri, kept: null })),
+    ]);
     for (const asset of picked.assets) {
-      setDrafts((current) => [...current, { uri: asset.uri, kept: null }]);
       const type = asset.mimeType ?? "image/jpeg";
       try {
         const kept = await uploadChatFile(
