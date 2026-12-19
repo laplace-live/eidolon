@@ -127,6 +127,8 @@ export function useCall(signals: CallSignals): Call {
   const chatRef = useRef<string | null>(null);
   /** Stops the shared screen, while one is shared. */
   const sharingRef = useRef<(() => void) | null>(null);
+  /** The last frame sent, until the server has answered it. */
+  const sendingRef = useRef<Promise<unknown>>(Promise.resolve());
   // Bumped by every start and hang-up: an older start stops at its next await.
   const attemptRef = useRef(0);
   const dialingAttemptRef = useRef(0);
@@ -146,7 +148,10 @@ export function useCall(signals: CallSignals): Call {
     if (sharingRef.current === null) return;
     dropScreen();
     const chat = chatRef.current;
-    if (chat !== null) void stopCallScreen(chat).catch(() => undefined);
+    // After the frame on its way: landing behind the stop, it would show her the screen again.
+    if (chat !== null) {
+      void sendingRef.current.then(() => stopCallScreen(chat)).catch(() => undefined);
+    }
   }, [dropScreen]);
 
   const release = useCallback(
@@ -427,7 +432,9 @@ export function useCall(signals: CallSignals): Call {
     // Whether a frame reached the call; one refused for good ends the share.
     const send = async (frame: Blob): Promise<boolean> => {
       try {
-        await shareCallScreen(chat, frame);
+        const sent = shareCallScreen(chat, frame);
+        sendingRef.current = sent.catch(() => undefined);
+        await sent;
         return true;
       } catch (error) {
         if (

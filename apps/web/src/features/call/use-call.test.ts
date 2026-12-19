@@ -58,6 +58,23 @@ vi.doMock("./signalling", () => ({
   offerOptions: realSignalling.offerOptions,
 }));
 
+let sendFrame: ((frame: Blob) => Promise<boolean>) | null = null;
+vi.doMock("./screen-share", async () => ({
+  ...(await vi.importActual<typeof import("./screen-share")>("./screen-share")),
+  canShareScreen: () => true,
+  shareScreen: async (_media: unknown, send: (frame: Blob) => Promise<boolean>) => {
+    sendFrame = send;
+    return () => {};
+  },
+}));
+const putScreenMock = vi.fn<(id: string, frame: Blob) => Promise<void>>(() => Promise.resolve());
+const deleteScreenMock = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
+vi.doMock("../../lib/chats", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/chats")>("../../lib/chats")),
+  shareCallScreen: putScreenMock,
+  stopCallScreen: deleteScreenMock,
+}));
+
 const { useCall } = await import("./use-call");
 const { CallSignals } = await import("./signals");
 
@@ -166,6 +183,50 @@ describe("useCall host pinning and cancellation", () => {
       });
     } finally {
       unsub();
+      signals.close();
+    }
+  });
+
+  test("Stop Sharing Screen tells the server only once the frame on its way has landed", async () => {
+    probeMicMock = vi.fn(() => Promise.resolve(null));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ iceServers: [] }));
+    let callHandle!: Call;
+    const signals = new CallSignals();
+    function Harness() {
+      callHandle = useCall(signals);
+      return null;
+    }
+    try {
+      mounted = await mountFakeDom(createElement(Harness));
+      await mounted.act(async () => {
+        callHandle.start({ chatId: "c1", persona: "milky-green" });
+        await vi.waitFor(() => expect(connectMock).toHaveBeenCalledTimes(1));
+      });
+      await mounted.act(async () => {
+        callHandle.shareScreen();
+        await vi.waitFor(() => expect(sendFrame).not.toBeNull());
+      });
+      expect(callHandle.sharingScreen).toBe(true);
+      let land!: () => void;
+      putScreenMock.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            land = resolve;
+          }),
+      );
+      const sent = sendFrame?.(new Blob(["jpeg"], { type: "image/jpeg" }));
+      await mounted.act(() => {
+        callHandle.stopScreen();
+      });
+      expect(callHandle.sharingScreen).toBe(false);
+      // Landing after a stop, it would show her the screen again.
+      expect(deleteScreenMock).not.toHaveBeenCalled();
+      await mounted.act(async () => {
+        land();
+        await sent;
+      });
+      await vi.waitFor(() => expect(deleteScreenMock).toHaveBeenCalledWith("c1"));
+    } finally {
       signals.close();
     }
   });

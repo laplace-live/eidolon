@@ -6,9 +6,12 @@ const SAMPLE_MS = 1500;
 /** A frame's longest side: a 1440-point screen's text stays readable to a vision model. */
 export const MAX_EDGE = 1280;
 const QUALITY = 0.8;
-/** The size the screen is compared at: one pixel stands for about a word on a laptop's screen. */
-const THUMB_WIDTH = 64;
-const THUMB_HEIGHT = 36;
+/**
+ * The size the screen is compared at: one pixel stands for about a typed character, so one typed in
+ * a dark terminal counts as a change, at 1x and on Retina. At 64×36 a typed word went unseen.
+ */
+const THUMB_WIDTH = 128;
+const THUMB_HEIGHT = 72;
 /** How far a thumbnail pixel's grey must move for the screen to count as changed. */
 const CHANGE = 12;
 
@@ -148,6 +151,9 @@ export async function shareScreen(
       const size = fitted(frame.width, frame.height);
       full.width = size.width;
       full.height = size.height;
+      // Chromium's default "low" aliases small text as it scales a screen down; "high" kept half as
+      // far from a true area average. Resizing the canvas set it back to "low".
+      draw.imageSmoothingQuality = "high";
       draw.drawImage(frame.source, 0, 0, size.width, size.height);
       const blob = await jpeg(full);
       if (blob !== null && !stopped && (await send(blob))) last = next;

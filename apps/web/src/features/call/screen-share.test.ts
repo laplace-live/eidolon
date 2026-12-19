@@ -8,10 +8,10 @@ describe("a shared screen", () => {
     expect(fitted(800, 600)).toEqual({ width: 800, height: 600 });
   });
 
-  test("counts as changed when a word appears, not while it stays the same", () => {
-    const blank = greys(new Uint8ClampedArray(64 * 36 * 4).fill(255));
-    const typed = new Uint8ClampedArray(64 * 36 * 4).fill(255);
-    // A word, dark on white, over one thumbnail pixel's 22 screen pixels square.
+  test("counts as changed when a character appears, not while it stays the same", () => {
+    const blank = greys(new Uint8ClampedArray(128 * 72 * 4).fill(255));
+    const typed = new Uint8ClampedArray(128 * 72 * 4).fill(255);
+    // A character, dark on white, darkening the one thumbnail pixel it falls in.
     typed.set([200, 200, 200, 255], 4 * 100);
     expect(changed(null, blank)).toBe(true);
     expect(changed(blank, blank)).toBe(false);
