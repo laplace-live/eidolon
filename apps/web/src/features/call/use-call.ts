@@ -134,6 +134,8 @@ export function useCall(signals: CallSignals): Call {
   const screenQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   /** Numbers the shares, the current one's ending too: a frame queued by one that ended stays unsent. */
   const shareRef = useRef(0);
+  /** A screen picker is open: a second click asks no second time. */
+  const pickingRef = useRef(false);
   // Bumped by every start and hang-up: an older start stops at its next await.
   const attemptRef = useRef(0);
   const dialingAttemptRef = useRef(0);
@@ -436,7 +438,7 @@ export function useCall(signals: CallSignals): Call {
   const shareScreen = useCallback(async () => {
     const call = activeRef.current;
     const chat = chatRef.current;
-    if (call === null || chat === null || sharingRef.current !== null) return;
+    if (call === null || chat === null || sharingRef.current !== null || pickingRef.current) return;
     setScreenProblem(null);
     const share = ++shareRef.current;
     // Whether a frame reached the call; one refused for good ends the share.
@@ -460,14 +462,17 @@ export function useCall(signals: CallSignals): Call {
       }
     };
     let stop: () => void;
+    pickingRef.current = true;
     try {
       stop = await startScreenShare(navigator.mediaDevices, send, stopScreen);
     } catch (error) {
       setScreenProblem(screenProblemOf(error));
       return;
+    } finally {
+      pickingRef.current = false;
     }
-    // The call ended, or another share started, while the viewer picked.
-    if (activeRef.current !== call || sharingRef.current !== null) {
+    // The call ended while the viewer picked, and its frames would go nowhere.
+    if (activeRef.current !== call || shareRef.current !== share) {
       stop();
       return;
     }

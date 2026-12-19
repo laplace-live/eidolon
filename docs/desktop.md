@@ -1505,7 +1505,8 @@ that could show something through it.
   downloads and installs without renderer prompts while `QuitCheck` takes its default.
 - **The microphone:** macOS is never asked. A request the [usual rules](#the-window) let through
   is granted only when the app runs with Chromium's `--use-fake-device-for-media-stream`, on any
-  platform, and otherwise denied, since a grant would record the owner; main.log says which.
+  platform, and otherwise denied, since a grant would record the owner; main.log says which. A
+  screen to share is always denied, before macOS's picker could open.
 - **Its limits:** macOS registers each launch, a second launch and a `--quit` included, as a
   regular app, Dock icon and all, for about 50–150 ms before main's first line can make it an
   accessory; only `LSUIElement` in the Info.plist would avoid that, and the shipped app needs its

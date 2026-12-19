@@ -63,13 +63,17 @@ async function windowScreen(contents: WebContents): Promise<DesktopCapturerSourc
 export function guardPermissions(session: Session, context: PermissionContext): void {
   session.setPermissionRequestHandler((contents, permission, callback, details) => {
     const window = context.isWindow(contents);
-    const action = requestAction(permission, {
-      window,
-      mainFrame: details.isMainFrame,
-      mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined,
-      securityOrigin: "securityOrigin" in details ? details.securityOrigin : undefined,
-      frameOrigin: window ? contents.mainFrame.origin : null,
-    });
+    // A screen to share would open macOS's picker, or record the owner's screen.
+    const action =
+      background && permission === "display-capture"
+        ? "deny"
+        : requestAction(permission, {
+            window,
+            mainFrame: details.isMainFrame,
+            mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined,
+            securityOrigin: "securityOrigin" in details ? details.securityOrigin : undefined,
+            frameOrigin: window ? contents.mainFrame.origin : null,
+          });
     if (action === "grant") {
       callback(true);
       return;

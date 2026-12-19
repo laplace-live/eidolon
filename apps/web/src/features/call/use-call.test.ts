@@ -299,4 +299,33 @@ describe("useCall host pinning and cancellation", () => {
       signals.close();
     }
   });
+
+  test("a second click while the picker is open asks no second time, and the share sends its frames", async () => {
+    probeMicMock = vi.fn(() => Promise.resolve(null));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ iceServers: [] }));
+    let callHandle!: Call;
+    const signals = new CallSignals();
+    function Harness() {
+      callHandle = useCall(signals);
+      return null;
+    }
+    try {
+      mounted = await mountFakeDom(createElement(Harness));
+      await mounted.act(async () => {
+        callHandle.start({ chatId: "c1", persona: "milky-green" });
+        await vi.waitFor(() => expect(connectMock).toHaveBeenCalledTimes(1));
+      });
+      await mounted.act(async () => {
+        callHandle.shareScreen();
+        callHandle.shareScreen();
+        await vi.waitFor(() => expect(shares).toBe(1));
+      });
+      expect(callHandle.sharingScreen).toBe(true);
+      expect(shares).toBe(1);
+      expect(await sendFrame?.(new Blob(["jpeg"], { type: "image/jpeg" }))).toBe(true);
+      expect(putScreenMock).toHaveBeenCalledWith("c1", expect.any(Blob));
+    } finally {
+      signals.close();
+    }
+  });
 });
