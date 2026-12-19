@@ -132,6 +132,8 @@ export function useCall(signals: CallSignals): Call {
    * before a frame sent ahead of it, nor after the first frame of a share started behind it.
    */
   const screenQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  /** Numbers the shares, the current one's ending too: a frame queued by one that ended stays unsent. */
+  const shareRef = useRef(0);
   // Bumped by every start and hang-up: an older start stops at its next await.
   const attemptRef = useRef(0);
   const dialingAttemptRef = useRef(0);
@@ -149,6 +151,7 @@ export function useCall(signals: CallSignals): Call {
   const dropScreen = useCallback(() => {
     const stop = sharingRef.current;
     sharingRef.current = null;
+    shareRef.current++;
     setSharingScreen(false);
     stop?.();
   }, []);
@@ -435,11 +438,16 @@ export function useCall(signals: CallSignals): Call {
     const chat = chatRef.current;
     if (call === null || chat === null || sharingRef.current !== null) return;
     setScreenProblem(null);
+    const share = ++shareRef.current;
     // Whether a frame reached the call; one refused for good ends the share.
     const send = async (frame: Blob): Promise<boolean> => {
       try {
-        await inScreenOrder(() => shareCallScreen(chat, frame));
-        return true;
+        // Its turn may come after the share, or its call, has ended: a redialed call never shared it.
+        return await inScreenOrder(async () => {
+          if (shareRef.current !== share) return false;
+          await shareCallScreen(chat, frame);
+          return true;
+        });
       } catch (error) {
         if (
           error instanceof ApiError &&

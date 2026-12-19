@@ -57,7 +57,7 @@ import type {
   SignallingServer,
 } from "@eidolon/runtime";
 import sharp from "sharp";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { serveFetch } from "../../../../packages/config/test/http.ts";
 import type { RouteHandler } from "../../src/app.ts";
 import { MAX_SENT_IMAGE_BYTES } from "../../src/images.ts";
@@ -2295,12 +2295,15 @@ describe("a call in a chat", () => {
         };
       },
     });
+    const screenOf = vi.spyOn(server.runner(), "screenOf");
     const put = server.raw("PUT", `/chats/${id}/call/screen`, {
       body,
       headers: { "content-type": "image/png" },
       duplex: "half",
     } as RequestInit);
-    await delay(50);
+    // The route has taken the call that is on before it reads the body.
+    await until(() => screenOf.mock.calls.length === 1);
+    screenOf.mockRestore();
     first.onEnded("hangup");
     await until(() => server.runner().callIn(id) === null);
     const second = await dial(id);
