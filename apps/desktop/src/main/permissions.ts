@@ -1,12 +1,23 @@
 // The page's permissions, on the session before its first load: with no handlers,
 // Electron grants every request and passes every check. policy.ts decides; this asks macOS for the
-// microphone and says where to turn it on once it's been denied, but never in background mode.
-import { app, type Session, systemPreferences, type WebContents } from "electron";
+// microphone and says where to turn it on once it's been denied, but never in background mode,
+// and picks the screen a call shares where macOS's own picker can't.
+import {
+  app,
+  BrowserWindow,
+  type DesktopCapturerSource,
+  desktopCapturer,
+  type Session,
+  screen,
+  systemPreferences,
+  type WebContents,
+  webContents,
+} from "electron";
 import { backgroundMicrophone, FAKE_MEDIA_DEVICE } from "./background.ts";
 import { background } from "./instance.ts";
 import { mainLog } from "./log.ts";
 import { native } from "./native.ts";
-import { checkAllows, microphoneStep, requestAction } from "./policy.ts";
+import { checkAllows, isAppOrigin, microphoneStep, requestAction } from "./policy.ts";
 import type { Strings } from "./strings.ts";
 
 export interface PermissionContext {
@@ -37,16 +48,32 @@ async function microphone({ text, label }: Strings): Promise<boolean> {
   return false;
 }
 
+/** The screen the app window is on, as getDisplayMedia shares it. */
+async function windowScreen(contents: WebContents): Promise<DesktopCapturerSource | null> {
+  const sources = await desktopCapturer.getSources({
+    types: ["screen"],
+    thumbnailSize: { width: 0, height: 0 },
+  });
+  const window = BrowserWindow.fromWebContents(contents);
+  const display =
+    window === null ? screen.getPrimaryDisplay() : screen.getDisplayMatching(window.getBounds());
+  return sources.find((source) => source.display_id === String(display.id)) ?? null;
+}
+
 export function guardPermissions(session: Session, context: PermissionContext): void {
   session.setPermissionRequestHandler((contents, permission, callback, details) => {
     const window = context.isWindow(contents);
-    const action = requestAction(permission, {
-      window,
-      mainFrame: details.isMainFrame,
-      mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined,
-      securityOrigin: "securityOrigin" in details ? details.securityOrigin : undefined,
-      frameOrigin: window ? contents.mainFrame.origin : null,
-    });
+    // A screen to share would open macOS's picker, or record the owner's screen.
+    const action =
+      background && permission === "display-capture"
+        ? "deny"
+        : requestAction(permission, {
+            window,
+            mainFrame: details.isMainFrame,
+            mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined,
+            securityOrigin: "securityOrigin" in details ? details.securityOrigin : undefined,
+            frameOrigin: window ? contents.mainFrame.origin : null,
+          });
     if (action === "grant") {
       callback(true);
       return;
@@ -61,6 +88,32 @@ export function guardPermissions(session: Session, context: PermissionContext): 
       callback(false);
     });
   });
+  // macOS 15's own picker lets the owner choose a screen or a window, and never calls this: it
+  // stands in elsewhere with the screen the app window is on.
+  session.setDisplayMediaRequestHandler(
+    (request, callback) => {
+      const { frame } = request;
+      const contents = frame === null ? undefined : webContents.fromFrame(frame);
+      if (
+        contents === undefined ||
+        frame?.parent !== null ||
+        !context.isWindow(contents) ||
+        !request.videoRequested ||
+        !isAppOrigin(request.securityOrigin)
+      ) {
+        callback(null);
+        return;
+      }
+      windowScreen(contents).then(
+        (source) => callback(source === null ? null : { video: source }),
+        (error: unknown) => {
+          mainLog.warn(`Eidolon: no screen to share: ${String(error)}`);
+          callback(null);
+        },
+      );
+    },
+    { useSystemPicker: true },
+  );
   session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) =>
     checkAllows(permission, requestingOrigin, {
       window: context.isWindow(contents),

@@ -127,21 +127,24 @@ export interface PermissionAsker {
 }
 
 /**
- * The microphone goes only to the app window's main frame at eidolon-app://app, audio alone, and
- * clipboard writes only to that frame too; everything else, the camera included, is denied.
+ * The microphone goes only to the app window's main frame at eidolon-app://app, audio alone; so
+ * does a screen to share, its video alone, which the display media handler then picks; clipboard
+ * writes go only to that frame too. Everything else, the camera included, is denied.
  */
 export function requestAction(permission: string, asker: PermissionAsker): RequestAction {
   if (!asker.window || !asker.mainFrame) return "deny";
-  if (permission === "media") {
-    const types = asker.mediaTypes ?? [];
-    return types.length === 1 && types[0] === "audio" && isAppOrigin(asker.securityOrigin)
-      ? "microphone"
-      : "deny";
-  }
+  if (permission === "media") return asksOnly(asker, "audio") ? "microphone" : "deny";
+  if (permission === "display-capture") return asksOnly(asker, "video") ? "grant" : "deny";
   if (permission === "clipboard-sanitized-write") {
     return isAppOrigin(asker.frameOrigin) ? "grant" : "deny";
   }
   return "deny";
+}
+
+/** Whether `asker` asks for `type` alone, from the app's origin. */
+function asksOnly(asker: PermissionAsker, type: "audio" | "video"): boolean {
+  const types = asker.mediaTypes ?? [];
+  return types.length === 1 && types[0] === type && isAppOrigin(asker.securityOrigin);
 }
 
 /** Most web APIs check before they request: the same two permissions pass, for the same origin. */

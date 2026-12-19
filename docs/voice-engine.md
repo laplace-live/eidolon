@@ -470,6 +470,28 @@ instead of a seed, and reports each line and decision the call stores to `onEven
 the call's log numbers them; the local runner stores each decision against the line it answers as
 the chat numbered it. Each persona's photo reaches `onServerMessage` with her `persona`.
 
+## The shared screen
+
+The viewer can share their screen on a chat's call in the local app: Share Screen in the call's
+controls ([web-app.md](web-app.md#chats)). The page looks at it every 1.5 s, and sends a JPEG of at
+most 1280 px on its longest side each time it changed
+(`apps/web/src/features/call/screen-share.ts`) to `PUT chats/:id/call/screen`
+([chat.md](chat.md#the-local-api)). A screen that stays the same sends nothing.
+- **Held for the call alone:** the runner keeps the latest frame in the call's `SharedScreen`
+  (`src/call/screen.ts`), in memory. No frame reaches the chat's log, its files or Mem0, and the
+  call's end drops it. `DELETE` clears it, and so does the browser's own Stop Sharing.
+- **Her mind sees the latest frame:** `CallHooks.screen` hands each mind request of a reply the
+  frame as it is then, as a user message of `SHARED_SCREEN` and the image just before the viewer's
+  latest line (`withScreen`, `packages/engine/src/seen.ts`). A mind that can't see images gets
+  `UNSEEN_IMAGE` in its place, as a viewer's image in a chat does.
+- **A realtime model gets it as the viewer speaks:** at `speech-started` and at a typed line, the
+  floor puts the frame in as an `input_image` item and deletes the one before; a frame that comes
+  while the viewer speaks goes in at once, and stopping deletes it. The conversation holds one frame
+  at most, and a changed screen alone is never something to answer. A call on a realtime model
+  whose dialect is shown no images gets no `SharedScreen`, and the route answers `screen-unseen`.
+- **Production never takes one:** only the local runner makes a `SharedScreen`; production's
+  `bindChatCall` and its anonymous calls never set `screen`.
+
 ## RTVI
 
 The server stays at protocol 2.2.0; client-js 1.18.0 speaks 2.4.0 and accepts any server of the

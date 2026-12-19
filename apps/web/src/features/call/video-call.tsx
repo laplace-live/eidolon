@@ -24,7 +24,7 @@ import { listOf } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { AvatarView } from "./avatar-view";
 import { useShellCall, useShowsCall } from "./call-context";
-import { HangUpButton, MessageInput, MicPill, MicToggle } from "./call-controls";
+import { HangUpButton, MessageInput, MicPill, MicToggle, ScreenShareToggle } from "./call-controls";
 import { CallNotices } from "./call-notices";
 import { CallStatus } from "./call-state";
 import { CallTiles } from "./call-tiles";
@@ -338,6 +338,7 @@ export function VideoCall({
                 <PictureInPicture2Icon />
               </ScreenControl>
             )}
+            <ScreenShareToggle call={call} round />
             <HangUpButton call={call} round />
           </div>
         </div>

@@ -24,6 +24,7 @@ import {
   type PersonaParts,
   prepareTurn,
   runTool,
+  SHARED_SCREEN,
 } from "@eidolon/engine";
 import { realtimeVoiceOf, selectRequired } from "@eidolon/providers";
 import type { RealtimeEvent, RealtimeOptions, RealtimeSession } from "@eidolon/providers/realtime";
@@ -251,6 +252,8 @@ class RealtimeFloor {
   #nextSeg = 1;
   /** The caller's lines whose user-llm-text waits for the reply to them to end. */
   readonly #linesOwed: string[] = [];
+  /** The frame of the caller's shared screen the conversation holds, and the item it went in as. */
+  #screen: { readonly frame: string; readonly item: string } | null = null;
 
   constructor(options: RealtimeFloorOptions) {
     this.#o = options;
@@ -285,6 +288,10 @@ class RealtimeFloor {
         return;
       case "realtime":
         this.#input(event.input);
+        return;
+      case "screen":
+        // A frame waits for the caller's next turn, unless they are speaking now.
+        if (event.frame === null || this.#userSpeaking) this.#showScreen();
         return;
       default:
         return;
@@ -341,6 +348,7 @@ class RealtimeFloor {
       emitter.userTyped(message.content, message.id);
       emitter.userLlmText(message.content);
       this.#append(line);
+      this.#showScreen();
       void session.addItem({ role: "user", text: message.content });
       session.createResponse();
       if (message.content.trim() !== "") this.#recall(false);
@@ -349,7 +357,26 @@ class RealtimeFloor {
     // Delivered for her next response, as pipedog's append without run_llm.
     emitter.userTyped(message.content, message.id);
     this.#append(line);
+    this.#showScreen();
     void session.addItem({ role: "user", text: message.content });
+  }
+
+  /**
+   * The caller's shared screen as it is now goes in, in place of the frame before, which is
+   * deleted: the conversation holds one frame at most, and none once they stop sharing.
+   */
+  #showScreen(): void {
+    if (this.#call === "ended") return;
+    const { plan, session } = this.#o;
+    const frame = plan.screen?.frame ?? null;
+    const shown = this.#screen;
+    if (frame === (shown?.frame ?? null)) return;
+    // At once, ahead of the response a typed line asks for next, which would see both frames.
+    if (shown !== null) session.deleteItem(shown.item);
+    this.#screen =
+      frame === null
+        ? null
+        : { frame, item: session.addImage({ text: SHARED_SCREEN, url: frame }) };
   }
 
   #userLine(text: string, modality: "call" | "text"): ChatEventDraft {
@@ -529,6 +556,8 @@ class RealtimeFloor {
       cancel: this.#o.dialect === "xai" ? "after" : "no",
     });
     this.#userSpeaking = true;
+    // Ahead of what the caller says: the screen they are looking at as they say it.
+    this.#showScreen();
     emitter.userStartedSpeaking();
     emitter.botInterrupted();
     if (closes.llm) emitter.botLlmStopped();
@@ -1110,6 +1139,11 @@ export function runRealtimeCall(
         logger.error(`[voice] The realtime session's events failed: ${errorText(error)}`, error);
       });
       floor.start();
+      const { screen } = plan;
+      if (screen !== undefined) {
+        const unwatch = screen.watch((frame) => kit.post({ source: "screen", frame }));
+        kit.own("the shared screen", { close: async () => void unwatch() });
+      }
       const listen = (): void => {
         feedAudio(transport.audioIn, session, deps.clock, listening).catch((error: unknown) => {
           logger.error(`[voice] The caller's audio failed: ${errorText(error)}`, error);

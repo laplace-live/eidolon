@@ -3887,15 +3887,17 @@ const drew = (drawing: Drawing): boolean =>
 
 /**
  * A call with her model, every role at the fake server: Call opens the chat's video screen, her
- * stage drawing the CC0 rig, and the fake hearing's question gets her answer, which opens with a
- * happy direction: her mouth moves on the voice's tone, her mood shows, and the caption says it.
+ * stage drawing the CC0 rig, and Share Screen sends a canvas standing in for the viewer's screen.
+ * The fake hearing's question gets her answer, asked with that screen, which opens with a happy
+ * direction: her mouth moves on the voice's tone, her mood shows, and the caption says it; Stop
+ * Sharing Screen takes the screen back.
  * Shrink docks the same stage and Expand brings it back; Home shows the call bar, which draws no
  * stage, and Return to Call the screen, drawing again; the bar's Hang Up ends the call; and a second
  * call in the tab moves her mouth again.
  */
 async function videoCallWalk(walk: Walk): Promise<void> {
   const { page, checks, origin } = walk;
-  const { listening } = walk.embeddings.seen;
+  const { listening, chats } = walk.embeddings.seen;
   // Nobody speaks on this call but the fake hearing.
   writeFileSync(walk.mic, silentWav(2));
   await configure(walk, PERSONA, { "appearance.model": await fixtureModel(walk) });
@@ -3990,6 +3992,40 @@ async function videoCallWalk(walk: Walk): Promise<void> {
     const ear = sessions[0];
     if (ear === undefined) throw new Error("her hearing opened no session on the video call");
 
+    // A canvas stands in for the screen the browser would ask the viewer for.
+    await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1440;
+      canvas.height = 900;
+      const paint = canvas.getContext("2d");
+      if (paint === null) return;
+      paint.fillStyle = "#fff";
+      paint.fillRect(0, 0, canvas.width, canvas.height);
+      paint.fillStyle = "#000";
+      paint.font = "32px sans-serif";
+      paint.fillText("EACCES: permission denied", 100, 200);
+      const stream = canvas.captureStream(5);
+      navigator.mediaDevices.getDisplayMedia = async () => stream;
+    });
+    const screenPath = `/api/local/chats/${id}/call/screen`;
+    const sent = (method: string) =>
+      page
+        .waitForResponse(
+          (response) =>
+            response.request().method() === method &&
+            new URL(response.url()).pathname === screenPath,
+          { timeout: 15_000 },
+        )
+        .catch(() => null);
+    const framed = sent("PUT");
+    await region.getByRole("button", { name: t("en", "Share Screen"), exact: true }).click();
+    const frame = await framed;
+    const sharing = await shows(
+      region.getByText(t("en", "Sharing your screen"), { exact: true }),
+      5_000,
+    );
+    const minded = chats.length;
+
     const answer = await watchMouth(page);
     ear.say(VIDEO_ASK);
     const moved = await answer.moved;
@@ -4030,6 +4066,34 @@ async function videoCallWalk(walk: Walk): Promise<void> {
         `caption ${captioned ? "said" : "never said"} ${quote(VIDEO_REPLY_SAID)}, her mood ` +
         `${happy ? "happy" : `NOT happy (${JSON.stringify(mood)})`}, and her mouth ` +
         `${shut ? "shut" : "never shut"} once she stopped`,
+    );
+
+    const asked = chats
+      .slice(minded)
+      .find((request) => request.messages?.at(-1)?.content === VIDEO_ASK);
+    const shown = (asked?.messages ?? []).some(
+      (message) =>
+        Array.isArray(message.content) &&
+        message.content.some(
+          (part: { type?: unknown; image_url?: { url?: unknown } }) =>
+            part.type === "image_url" &&
+            String(part.image_url?.url).startsWith("data:image/jpeg;base64,"),
+        ),
+    );
+    const stopped = sent("DELETE");
+    await region.getByRole("button", { name: t("en", "Stop Sharing Screen"), exact: true }).click();
+    const stop = await stopped;
+    checks.add(
+      "video call screen",
+      frame?.status() === 204 &&
+        frame.request().headers()["content-type"] === "image/jpeg" &&
+        sharing &&
+        shown &&
+        stop?.status() === 204,
+      `Share Screen ${frame === null ? "sent no frame" : `sent a ${String(frame.request().headers()["content-type"])} frame, answered ${frame.status()}`}, ` +
+        `the pill ${sharing ? "said" : "never said"} so, her answer to ${quote(VIDEO_ASK)} was ` +
+        `${asked === undefined ? "never asked" : shown ? "asked with the screen" : "asked WITHOUT the screen"}, ` +
+        `and Stop Sharing Screen ${stop === null ? "sent nothing" : `answered ${stop.status()}`}`,
     );
 
     await region.getByRole("button", { name: t("en", "Shrink"), exact: true }).click();

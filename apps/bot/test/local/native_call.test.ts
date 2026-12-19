@@ -183,6 +183,31 @@ test("the runner stores each line and photo of the call, between its ends", asyn
   ).toEqual([]);
 }, 20_000);
 
+test("the screen the viewer shares on the call is what her next turn sees, and nothing the chat keeps", async () => {
+  const runner = new ChatRunner({ root: ROOT(), turn: greets });
+  const id = await runner.create([PERSONA]);
+  await runner.live(id)?.ended;
+  const { transport, turns, speaks, done } = await onCall(runner, id);
+  const [greeting] = turns as [FakeTurn];
+  await speaks(greeting, "又见面了");
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+  const screen = runner.screenOf(id);
+  if (typeof screen === "string") throw new Error(`no screen on the call: ${screen}`);
+  screen.show(jpeg, "image/jpeg");
+  transport.rtvi("send-text", { content: "看我屏幕", options: { run_immediately: true } });
+  await until(() => turns.length === 2);
+  const looked = turns[1] as FakeTurn;
+  expect(looked.request.screen?.()).toBe("data:image/jpeg;base64,/9j/4A==");
+  runner.stopScreen(id);
+  expect(looked.request.screen?.()).toBeNull();
+  await speaks(looked, "看到了");
+  transport.leave();
+  await done;
+  await until(() => runner.callIn(id) === null);
+  await runner.shutdown();
+  expect(JSON.stringify((await runner.store.read(id)).events)).not.toContain("base64");
+}, 20_000);
+
 test("her answer on the call may start a task, which the chat stores, and she tells its end there", async () => {
   const waiting: TaskSnapshot = {
     v: 1,

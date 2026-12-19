@@ -4,6 +4,7 @@ import type { ChatDeps, runChat, runTurn, TurnExtras } from "@eidolon/engine";
 import type { openRealtime } from "@eidolon/providers/realtime";
 import type { openSpeech } from "@eidolon/providers/speech-stream";
 import type { openStt } from "@eidolon/providers/stt";
+import type { SharedScreen } from "./call/screen.ts";
 
 /** Signed 16-bit mono samples. */
 export type Pcm = Int16Array;
@@ -167,6 +168,11 @@ export interface CallPlan {
   readonly extras?: ReplyExtras;
   /** Results from outside the call, read until it ends: a single cascade call's alone. */
   readonly outside?: AsyncIterable<OutsideResult>;
+  /**
+   * The screen the caller shares, which she sees as she answers: each reply's mind is shown its
+   * latest frame, and a realtime model is given it as the caller speaks.
+   */
+  readonly screen?: SharedScreen;
   /** The offer asked for her audio's loudness, which goes out as `mouth` server messages. */
   readonly mouthLevels?: boolean;
 }

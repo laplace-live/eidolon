@@ -35,6 +35,8 @@ export interface Dialect {
   readonly systemRole: "system" | "user";
   /** Sent before `session.updated`, or dropped. */
   readonly audioBeforeReady: boolean;
+  /** Its model is shown an image item's `input_image` part. */
+  readonly images: boolean;
   /** Transcripts trimmed, and an empty final dropped. */
   readonly trimTranscripts: boolean;
   /** What `response.done` reports; null for none. */

@@ -253,7 +253,7 @@ server log's line that holds what went wrong, and the app shows it beside the de
 | Jobs | `POST jobs`, `GET jobs`, `GET jobs/:id`, `…/events?after=`, `…/log`, `DELETE jobs/:id`, `POST jobs/:id/resume` | [Jobs](#jobs) |
 | Memories | `GET`, `DELETE memories?persona=` | One persona's memories of you |
 | Usage | `GET usage?from=&to=&persona=` | The usage ledger's spend summed by day, persona, provider, task and model, every persona and provider it knows, and whether it records at all ([providers.md](providers.md#usage-and-cost)) |
-| Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `POST chats/:id/typing`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
+| Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `PUT`, `DELETE chats/:id/call/screen`, `POST chats/:id/typing`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
 | Tasks | `GET tasks?chat=`, `GET tasks/:id`, `GET tasks/:id/events?after=`, `POST tasks/:id/approve`, `POST tasks/:id/continue`, `DELETE tasks/:id` | The app's tasks, which she starts in a chat with `start_task`, and the answers and Stop of each one's card; no route starts, steers or deletes a task ([assistant.md](assistant.md#the-routes)) |
 | Commands, trust and MCP | `GET assistant/commands`, `DELETE assistant/commands/:id`, `GET assistant/trusted-folders`, `DELETE assistant/trusted-folders/:id`, `GET mcp`, `PUT mcp/servers/:name` | The commands tasks run without asking, and taking one back; the owner's answers on whether tasks load a folder's own skills, and forgetting one; the MCP servers `mcp.json` gives tasks, never an `env` value or a secret, and turning one on or off or taking back a tool's Always, which only a card adds ([assistant.md](assistant.md#the-routes)) |
 | Look | `GET ui`, `GET ui/live`, `GET ui/mods/:name/main.js`, `PUT ui/mods/:name`, `PUT ui/mods/:name/error` | `{theme, themeProblem, layout, layoutProblem, mods, modsProblem}`: `ui/theme.json` and `ui/layout.json` as each last checked out, every mod with how this computer runs its server.js, and why a file doesn't check out now; `live` streams it as NDJSON at once and at each change; a mod's main.js, turning one on or off, and what a page found wrong with one ([The look](#the-look), [Mods](#mods)) |
@@ -980,7 +980,8 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
     call anywhere else, or while no one in the chat can be called for want of a key, the tooltip
     naming the accounts (`ChatContents.missingCallKeys`).
   - **The dock** above the composer shows her avatar, ringed while she speaks, the call's state
-    line, the call's notices, the mic's mute toggle and **Hang Up**. Hanging up closes it. A call
+    line, the call's notices, the mic's mute toggle, **Share Screen** and **Hang Up**. Hanging up
+    closes it. A call
     that ends any other way stays docked with why, **Call Again** and **Close**. With her model,
     its picture is her model live, and **Expand** opens the screen.
   - **Her model:** when the persona called (anyone, on a group call) has an active model
@@ -989,10 +990,19 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
     speaker's lit and moving her mouth, her picture for anyone without one; her name and the timer
     on top; a caption of the last thing said, dimmed once said, on or off as `localStorage`'s
     `eidolon.call.captions` remembers; her latest photo; the mic's mute toggle, **Captions**,
-    **Shrink** and **Hang Up**; and the call's notices, the mic's pill and the waiting bar. The log
+    **Shrink**, **Share Screen** and **Hang Up**; and the call's notices, the mic's pill and the
+    waiting bar. The log
     under it is inert. **Shrink** docks the call, and a call that ends docks as one without a model
     does. A model that fails to load shows her picture, and the call goes on; when no one's model
     draws, the call shows as one without a model.
+  - **Share Screen**, in a browser that can share a screen and in the desktop app, shows her a
+    screen or a window as she answers, until **Stop Sharing Screen**, the browser's own Stop Sharing
+    or the call's end ([voice-engine.md](voice-engine.md#the-shared-screen)). A browser asks which
+    to share, and so does macOS's own picker in the desktop app on macOS 15 and later; elsewhere the
+    desktop app shares the screen its window is on, without asking. A pill
+    over the controls says **Sharing your screen**. A notice says why when it can't be shared, with
+    **Open System Settings** in the desktop app on macOS, or when her realtime voice model on the
+    call is shown no images.
   - **A group call** is answered as it connects, since no one greets on one: its state line never
     waits for an answer, and until the viewer speaks the log says everyone can hear them.
   - **The composer** waits, disabled and reading **In a call**, keeping any draft; Stop and the

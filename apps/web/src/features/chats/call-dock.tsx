@@ -18,7 +18,7 @@ import {
 import { UnavailableButton } from "@/components/unavailable-button";
 import { AvatarView } from "@/features/call/avatar-view";
 import { useShellCall, useShowsCall } from "@/features/call/call-context";
-import { HangUpButton, MicToggle } from "@/features/call/call-controls";
+import { HangUpButton, MicToggle, ScreenShareToggle } from "@/features/call/call-controls";
 import { CallNotices } from "@/features/call/call-notices";
 import { CallStatus, Face } from "@/features/call/call-state";
 import { type CastMember, hostOf, isUp } from "@/features/call/target";
@@ -210,6 +210,7 @@ export function CallDock({
         {up ? (
           <>
             <MicToggle call={call} />
+            <ScreenShareToggle call={call} />
             <HangUpButton call={call} />
           </>
         ) : (

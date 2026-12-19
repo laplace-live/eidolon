@@ -57,7 +57,7 @@ import type {
   SignallingServer,
 } from "@eidolon/runtime";
 import sharp from "sharp";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { serveFetch } from "../../../../packages/config/test/http.ts";
 import type { RouteHandler } from "../../src/app.ts";
 import { MAX_SENT_IMAGE_BYTES } from "../../src/images.ts";
@@ -2262,6 +2262,56 @@ describe("a call in a chat", () => {
     ]);
     expect(binding.seedMessages.at(-1)).toEqual({ role: "assistant", content: "从前有" });
     binding.onEnded("hangup");
+  });
+
+  test("a frame of the screen the viewer shares reaches the call's binding, until they stop sharing", async () => {
+    const id = await greeted();
+    const share = () =>
+      server.raw("PUT", `/chats/${id}/call/screen`, {
+        body: PNG,
+        headers: { "content-type": "image/png" },
+      });
+    expect(await errorCode(await share())).toEqual([409, "no-call"]);
+    const binding = await dial(id);
+    expect((await share()).status).toBe(204);
+    expect(binding.screen?.frame).toBe(
+      `data:image/png;base64,${Buffer.from(PNG).toString("base64")}`,
+    );
+    expect((await server.call("DELETE", `/chats/${id}/call/screen`)).status).toBe(204);
+    expect(binding.screen?.frame).toBeNull();
+    binding.onEnded("hangup");
+  });
+
+  test("a frame still arriving as its call ends never reaches the next call", async () => {
+    const id = await greeted();
+    const first = await dial(id);
+    let rest!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(PNG.subarray(0, 8));
+        rest = () => {
+          controller.enqueue(PNG.subarray(8));
+          controller.close();
+        };
+      },
+    });
+    const screenOf = vi.spyOn(server.runner(), "screenOf");
+    const put = server.raw("PUT", `/chats/${id}/call/screen`, {
+      body,
+      headers: { "content-type": "image/png" },
+      duplex: "half",
+    } as RequestInit);
+    // The route has taken the call that is on before it reads the body.
+    await until(() => screenOf.mock.calls.length === 1);
+    screenOf.mockRestore();
+    first.onEnded("hangup");
+    await until(() => server.runner().callIn(id) === null);
+    const second = await dial(id);
+    rest();
+    expect((await put).status).toBe(204);
+    expect(first.screen?.frame).toMatch(/^data:image\/png;base64,/);
+    expect(second.screen?.frame).toBeNull();
+    second.onEnded("hangup");
   });
 
   test("while it is on, a message, a voice message, a delete or another call is refused with chat-in-call", async () => {

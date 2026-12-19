@@ -59,14 +59,16 @@ import {
   type TurnOutput,
   type TurnRequest,
 } from "@eidolon/engine";
-import { realtimeIn } from "@eidolon/providers";
+import { realtimeIn, trySelect } from "@eidolon/providers";
+import { realtimeTakesImages } from "@eidolon/providers/realtime";
 import type { AudioClip } from "@eidolon/providers/speech-batch";
-import type {
-  CallBinding,
-  CallEnd,
-  GroupCallBinding,
-  OutsideResult,
-  TranscriptLine,
+import {
+  type CallBinding,
+  type CallEnd,
+  type GroupCallBinding,
+  type OutsideResult,
+  SharedScreen,
+  type TranscriptLine,
 } from "@eidolon/runtime";
 import type {
   ChatCallInfo,
@@ -238,6 +240,15 @@ const engineAnswer: ChatAnswer = (request, files) => runChat(request, defaultEng
 const engineHear: ChatHear = (request, files) =>
   hearVoiceMessage(request, defaultEngineDeps(files));
 
+/**
+ * Whether persona `id` sees a screen shared on her call alone: her mind is shown it, and a realtime
+ * model is when it takes images. A realtime role that can't be read leaves her on her mind.
+ */
+function seesScreens(id: ParticipantId): boolean {
+  const realtime = withPersona(id, () => trySelect("realtime"));
+  return realtime === null || realtimeTakesImages(realtime);
+}
+
 /** Keeps `promise` in `set` until it settles. */
 function track(set: Set<Promise<unknown>>, promise: Promise<unknown>): void {
   set.add(promise);
@@ -291,6 +302,8 @@ interface ActiveCall {
   tasks: boolean;
   /** Her tasks' ends and pauses, for its Floor; read until it ends. */
   readonly outside: AsyncQueue<OutsideResult>;
+  /** The screen the viewer shares on it; null on a call whose model is shown no images. */
+  readonly screen: SharedScreen | null;
   /** Her start_task calls whose call and started result its log holds. */
   readonly known: Set<string>;
   /** Her tasks' ends handed to it, or held for after it: each may be left for a turn after it. */
@@ -808,6 +821,22 @@ export class ChatRunner {
   }
 
   /**
+   * The screen the viewer shares on chat `id`'s call, what she sees as she answers; else why there
+   * is none: no call is on, or its model is shown no images. A frame shown it once that call has
+   * ended reaches no other.
+   */
+  screenOf(id: string): SharedScreen | "no-call" | "screen-unseen" {
+    const call = this.#chats.get(id)?.call ?? null;
+    if (call === null) return "no-call";
+    return call.screen ?? "screen-unseen";
+  }
+
+  /** The viewer stopped sharing their screen on chat `id`'s call; nothing when none is on. */
+  stopScreen(id: string): void {
+    this.#chats.get(id)?.call?.screen?.stop();
+  }
+
+  /**
    * Opens a call in chat `id` with `persona`: it stops the running reply, which stores what it said
    * as interrupted, stores call-started, and takes her view of the chat as the call's seed. Until
    * the call ends, the chat refuses sends, voice messages, deletes and other calls with ChatInCall,
@@ -920,6 +949,7 @@ export class ChatRunner {
         seqs: new Map(),
         tasks: false,
         outside: new AsyncQueue(),
+        screen: group || seesScreens(persona) ? new SharedScreen() : null,
         known: new Set(),
         ends: [],
         starts: new Set(),
@@ -941,6 +971,7 @@ export class ChatRunner {
       try {
         return {
           ...(await bind(chat, call)),
+          ...(call.screen === null ? {} : { screen: call.screen }),
           id: call.id,
           onServerMessage: (data: Readonly<Record<string, unknown>>) =>
             this.#callPhotos(id, chat, call, data),

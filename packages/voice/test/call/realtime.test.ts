@@ -14,6 +14,7 @@ import type { RealtimeEvent, RealtimeOptions, RealtimeSession } from "@eidolon/p
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { callLog, memoryCallLog } from "../../src/call/log.ts";
 import { packHistory, runRealtimeCall } from "../../src/call/realtime.ts";
+import { SharedScreen } from "../../src/call/screen.ts";
 import { runVoiceCall } from "../../src/index.ts";
 import type { RtviMessage } from "../../src/rtvi/codec.ts";
 import type { CallDeps, CallPlan, OutsideResult } from "../../src/types.ts";
@@ -64,6 +65,12 @@ class FakeSession implements RealtimeSession {
   async addItem(item: { readonly role: "user" | "system"; readonly text: string }) {
     const id = `item-${++this.#items}`;
     this.asked.push(`add ${id} ${item.role} ${item.text}`);
+    return id;
+  }
+
+  addImage(image: { readonly text: string; readonly url: string }) {
+    const id = `item-${++this.#items}`;
+    this.asked.push(`image ${id} ${image.url}`);
     return id;
   }
 
@@ -187,6 +194,8 @@ interface Options {
   readonly scoped?: boolean;
   /** Results from outside the call, which a plan may carry. */
   readonly outside?: AsyncIterable<OutsideResult>;
+  /** The screen the caller shares. */
+  readonly screen?: SharedScreen;
 }
 
 let serial = 0;
@@ -231,6 +240,7 @@ async function startRealtime(o: Options = {}) {
     greet: o.greet ?? false,
     realtime: true,
     ...(o.outside === undefined ? {} : { outside: o.outside }),
+    ...(o.screen === undefined ? {} : { screen: o.screen }),
   };
   const shutdown = new AbortController();
   let ids = 0;
@@ -1050,5 +1060,46 @@ describe("runVoiceCall", () => {
     expect(await runVoiceCall(transport, plan, deps, new AbortController().signal)).toBe("error");
     expect(logs).toContain("Bot session failed: OpenAI Realtime needs a key");
     expect(transport.disconnects).toBe(1);
+  });
+});
+
+describe("a shared screen", () => {
+  const png = (n: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, n]);
+  const url = (n: number) => `data:image/png;base64,${Buffer.from(png(n)).toString("base64")}`;
+
+  test("its latest frame goes in as the caller speaks or types, in place of the last, and none once they stop", async () => {
+    const screen = new SharedScreen();
+    const call = await startRealtime({ screen });
+    await call.ready();
+    call.asks();
+    screen.show(png(1), "image/png");
+    await settle();
+    // The frame waits for the caller's turn.
+    expect(call.asks()).toEqual([]);
+    await call.server({ type: "speech-started" });
+    expect(call.asks()).toEqual([`image item-1 ${url(1)}`]);
+    screen.show(png(2), "image/png");
+    await settle();
+    expect(call.asks()).toEqual(["delete item-1", `image item-2 ${url(2)}`]);
+    await call.server({ type: "speech-stopped" }, heard("看这个", true));
+    call.asks();
+    screen.show(png(3), "image/png");
+    await settle();
+    expect(call.asks()).toEqual([]);
+    await call.rtvi("send-text", {
+      content: "这个呢",
+      options: { run_immediately: true, audio_response: true },
+    });
+    expect(call.asks().slice(0, 4)).toEqual([
+      "delete item-2",
+      `image item-3 ${url(3)}`,
+      "add item-4 user 这个呢",
+      "create",
+    ]);
+    screen.stop();
+    await settle();
+    expect(call.asks()).toContain("delete item-3");
+    call.shutdown.abort();
+    await call.running;
   });
 });

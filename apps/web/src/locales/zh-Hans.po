@@ -299,6 +299,10 @@ msgstr "{name}暂时无法回复"
 msgid "{name} can't hear voice messages yet"
 msgstr "{name}还听不了语音消息"
 
+#: src/features/call/call-notices.tsx
+msgid "{name} can't see your screen on this call"
+msgstr "{name}在这次通话里看不到你的屏幕"
+
 #: src/features/chats/chat-log.tsx
 msgid "{name} couldn't answer."
 msgstr "{name}没能回复。"
@@ -967,6 +971,10 @@ msgstr "允许任何网站"
 #: src/features/tasks/cards.tsx
 msgid "Allow Any Site lets this task fetch from any site without asking again."
 msgstr "选择「允许任何网站」后，这个任务可以从任何网站获取内容，不再询问。"
+
+#: src/features/call/call-notices.tsx
+msgid "Allow LAPLACE Eidolon to record your screen in System Settings, then share again."
+msgstr "请在系统设置中允许 LAPLACE Eidolon 录制屏幕，然后再共享一次。"
 
 #: src/features/call/call-notices.tsx
 msgid "Allow microphone access for this page in your browser's site settings, then call again."
@@ -1748,6 +1756,10 @@ msgstr "检查通过"
 #: src/features/subspace/servers-card.tsx
 msgid "Check Permissions"
 msgstr "检查权限"
+
+#: src/features/call/call-notices.tsx
+msgid "Check that this page may share your screen, then share again."
+msgstr "请确认这个页面可以共享你的屏幕，然后再共享一次。"
 
 #: src/features/call/call-notices.tsx
 msgid "Check your microphone, then call again."
@@ -3104,6 +3116,10 @@ msgstr "她的位置"
 #: src/features/home/readiness-labels.ts
 msgid "Her providers take no key."
 msgstr "她用的服务商都不需要密钥。"
+
+#: src/features/call/call-notices.tsx
+msgid "Her realtime voice model can't take images."
+msgstr "她的实时语音模型不接收图片。"
 
 #: src/features/studio/model-moods.tsx
 msgid "Her replies' cues give her a mood, which shows as up to two of these expressions and the parameters you add to it."
@@ -4930,6 +4946,7 @@ msgstr "打开登录页面"
 msgid "Open Subspace Settings"
 msgstr "打开亚空间设置"
 
+#: src/features/call/call-notices.tsx
 #: src/features/settings/permissions-card.tsx
 msgid "Open System Settings"
 msgstr "打开系统设置"
@@ -6233,6 +6250,10 @@ msgstr "打开设置向导会结束通话，请先挂断。"
 msgid "Share"
 msgstr "占比"
 
+#: src/features/call/call-controls.tsx
+msgid "Share Screen"
+msgstr "共享屏幕"
+
 #: src/features/subspace/share-card.tsx
 msgid "Share This Computer"
 msgstr "共享此电脑"
@@ -6253,6 +6274,10 @@ msgstr "共享文件夹："
 msgid "Sharing is off. Generating a pairing link starts Direct sharing on your local network."
 msgstr "当前未开启共享。生成配对链接即可在局域网开启直连共享。"
 
+#: src/features/call/call-controls.tsx
+msgid "Sharing your screen"
+msgstr "正在共享屏幕"
+
 #: src/features/chats/why-answered.tsx
 msgid "She answered {name}'s line."
 msgstr "她回应的是{name}的话。"
@@ -6264,6 +6289,10 @@ msgstr "她回应的是你的话。"
 #: src/features/settings/skills-card.tsx
 msgid "She can name 150 skills at most, so she can't ask for this one by name."
 msgstr "她最多能点名 150 个技能，这个排在后面，没法点名要它。"
+
+#: src/lib/labels.ts
+msgid "She can't see a shared screen on this call."
+msgstr "她在这次通话里看不到共享的屏幕。"
 
 #: src/features/studio/voice-styles-card.tsx
 msgid "She can't switch to it anymore, and its voice is removed from her settings."
@@ -6766,6 +6795,10 @@ msgstr "不再始终允许 {tool}"
 msgid "Stop Sharing"
 msgstr "停止共享"
 
+#: src/features/call/call-controls.tsx
+msgid "Stop Sharing Screen"
+msgstr "停止共享屏幕"
+
 #: src/features/tasks/task-card.tsx
 msgid "Stop Task"
 msgstr "停止任务"
@@ -7250,6 +7283,10 @@ msgstr "5 分钟没有说话，通话已自动结束。"
 #: src/features/call/call-notices.tsx
 msgid "The call failed on Eidolon's side."
 msgstr "Eidolon 这边出错，通话失败。"
+
+#: src/lib/labels.ts
+msgid "The call has ended."
+msgstr "通话已结束。"
 
 #: src/components/settings-form/check-result.tsx
 msgid "The check couldn't run."
@@ -8832,6 +8869,10 @@ msgstr "你的人设"
 #: src/features/setup/stepper.tsx
 msgid "Your providers"
 msgstr "你的服务商"
+
+#: src/features/call/call-notices.tsx
+msgid "Your screen couldn't be shared"
+msgstr "无法共享屏幕"
 
 #: src/components/settings-form/account-key-field.tsx
 #: src/features/settings/account-dialog.tsx

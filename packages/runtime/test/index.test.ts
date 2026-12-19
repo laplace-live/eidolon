@@ -13,6 +13,7 @@ describe("@eidolon/runtime", () => {
   test("exports exactly the surface apps/bot uses", () => {
     expect(Object.keys(runtime).sort()).toEqual([
       "BOT_ABOUT",
+      "SharedScreen",
       "configureLogging",
       "createSignallingServer",
       "warmAudioModels",

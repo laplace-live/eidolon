@@ -58,6 +58,26 @@ vi.doMock("./signalling", () => ({
   offerOptions: realSignalling.offerOptions,
 }));
 
+/** The latest share's way to send a frame, and how many shares started. */
+let sendFrame: ((frame: Blob) => Promise<boolean>) | null = null;
+let shares = 0;
+vi.doMock("./screen-share", async () => ({
+  ...(await vi.importActual<typeof import("./screen-share")>("./screen-share")),
+  canShareScreen: () => true,
+  shareScreen: async (_media: unknown, send: (frame: Blob) => Promise<boolean>) => {
+    sendFrame = send;
+    shares++;
+    return () => {};
+  },
+}));
+const putScreenMock = vi.fn<(id: string, frame: Blob) => Promise<void>>(() => Promise.resolve());
+const deleteScreenMock = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
+vi.doMock("../../lib/chats", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/chats")>("../../lib/chats")),
+  shareCallScreen: putScreenMock,
+  stopCallScreen: deleteScreenMock,
+}));
+
 const { useCall } = await import("./use-call");
 const { CallSignals } = await import("./signals");
 
@@ -71,6 +91,10 @@ describe("useCall host pinning and cancellation", () => {
     fetchIceMock.mockReset();
     connectMock.mockReset();
     disconnectMock.mockReset();
+    sendFrame = null;
+    shares = 0;
+    putScreenMock.mockClear();
+    deleteScreenMock.mockClear();
     if (mounted !== null) {
       const current = mounted;
       mounted = null;
@@ -166,6 +190,141 @@ describe("useCall host pinning and cancellation", () => {
       });
     } finally {
       unsub();
+      signals.close();
+    }
+  });
+
+  test("Stop Sharing Screen lands after the frame on its way, and before a new share's first", async () => {
+    probeMicMock = vi.fn(() => Promise.resolve(null));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ iceServers: [] }));
+    let callHandle!: Call;
+    const signals = new CallSignals();
+    function Harness() {
+      callHandle = useCall(signals);
+      return null;
+    }
+    try {
+      mounted = await mountFakeDom(createElement(Harness));
+      await mounted.act(async () => {
+        callHandle.start({ chatId: "c1", persona: "milky-green" });
+        await vi.waitFor(() => expect(connectMock).toHaveBeenCalledTimes(1));
+      });
+      await mounted.act(async () => {
+        callHandle.shareScreen();
+        await vi.waitFor(() => expect(shares).toBe(1));
+      });
+      expect(callHandle.sharingScreen).toBe(true);
+      let land!: () => void;
+      putScreenMock.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            land = resolve;
+          }),
+      );
+      const sent = sendFrame?.(new Blob(["jpeg"], { type: "image/jpeg" }));
+      await vi.waitFor(() => expect(putScreenMock).toHaveBeenCalledTimes(1));
+      await mounted.act(() => {
+        callHandle.stopScreen();
+      });
+      expect(callHandle.sharingScreen).toBe(false);
+      // Landing after a stop, it would show her the screen again.
+      expect(deleteScreenMock).not.toHaveBeenCalled();
+      // Shared again at once: the stop still waiting must not clear the new share's frame.
+      await mounted.act(async () => {
+        callHandle.shareScreen();
+        await vi.waitFor(() => expect(shares).toBe(2));
+      });
+      const again = sendFrame?.(new Blob(["jpeg 2"], { type: "image/jpeg" }));
+      expect(putScreenMock).toHaveBeenCalledTimes(1);
+      await mounted.act(async () => {
+        land();
+        await sent;
+        await again;
+      });
+      expect(deleteScreenMock).toHaveBeenCalledWith("c1");
+      expect(putScreenMock).toHaveBeenCalledTimes(2);
+      expect(deleteScreenMock.mock.invocationCallOrder[0]).toBeLessThan(
+        putScreenMock.mock.invocationCallOrder[1] ?? 0,
+      );
+    } finally {
+      signals.close();
+    }
+  });
+
+  test("a frame queued behind a stop is never sent once its share ends with the call", async () => {
+    probeMicMock = vi.fn(() => Promise.resolve(null));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ iceServers: [] }));
+    let callHandle!: Call;
+    const signals = new CallSignals();
+    function Harness() {
+      callHandle = useCall(signals);
+      return null;
+    }
+    try {
+      mounted = await mountFakeDom(createElement(Harness));
+      await mounted.act(async () => {
+        callHandle.start({ chatId: "c1", persona: "milky-green" });
+        await vi.waitFor(() => expect(connectMock).toHaveBeenCalledTimes(1));
+      });
+      await mounted.act(async () => {
+        callHandle.shareScreen();
+        await vi.waitFor(() => expect(shares).toBe(1));
+      });
+      let land!: () => void;
+      putScreenMock.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            land = resolve;
+          }),
+      );
+      const slow = sendFrame?.(new Blob(["jpeg"], { type: "image/jpeg" }));
+      await vi.waitFor(() => expect(putScreenMock).toHaveBeenCalledTimes(1));
+      await mounted.act(() => {
+        callHandle.stopScreen();
+      });
+      await mounted.act(async () => {
+        callHandle.shareScreen();
+        await vi.waitFor(() => expect(shares).toBe(2));
+      });
+      const queued = sendFrame?.(new Blob(["jpeg 2"], { type: "image/jpeg" }));
+      await mounted.act(async () => {
+        callHandle.hangUp();
+        land();
+        await slow;
+      });
+      expect(await queued).toBe(false);
+      expect(putScreenMock).toHaveBeenCalledTimes(1);
+      expect(deleteScreenMock).toHaveBeenCalledTimes(1);
+    } finally {
+      signals.close();
+    }
+  });
+
+  test("a second click while the picker is open asks no second time, and the share sends its frames", async () => {
+    probeMicMock = vi.fn(() => Promise.resolve(null));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ iceServers: [] }));
+    let callHandle!: Call;
+    const signals = new CallSignals();
+    function Harness() {
+      callHandle = useCall(signals);
+      return null;
+    }
+    try {
+      mounted = await mountFakeDom(createElement(Harness));
+      await mounted.act(async () => {
+        callHandle.start({ chatId: "c1", persona: "milky-green" });
+        await vi.waitFor(() => expect(connectMock).toHaveBeenCalledTimes(1));
+      });
+      await mounted.act(async () => {
+        callHandle.shareScreen();
+        callHandle.shareScreen();
+        await vi.waitFor(() => expect(shares).toBe(1));
+      });
+      expect(callHandle.sharingScreen).toBe(true);
+      expect(shares).toBe(1);
+      expect(await sendFrame?.(new Blob(["jpeg"], { type: "image/jpeg" }))).toBe(true);
+      expect(putScreenMock).toHaveBeenCalledWith("c1", expect.any(Blob));
+    } finally {
       signals.close();
     }
   });

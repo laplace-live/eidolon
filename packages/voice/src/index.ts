@@ -8,6 +8,7 @@ import { sharedSession } from "./input/onnx.ts";
 import type { CallDeps, CallPlan, CallTransport, CloseReason } from "./types.ts";
 
 export { memoryCallLog } from "./call/log.ts";
+export { SharedScreen } from "./call/screen.ts";
 export { voiceModels } from "./models.ts";
 export { rtviMessage } from "./rtvi/codec.ts";
 export type {

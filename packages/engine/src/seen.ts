@@ -20,6 +20,8 @@ const SHOWN_TEXT_CHARS = 40_000;
 export const UNSHOWN_IMAGE = "（一张图片，这次没给你看）";
 /** In place of each image, for a mind that can't see images. */
 export const UNSEEN_IMAGE = "（一张图片，你看不到）";
+/** What comes with the caller's shared screen, as her mind and a realtime model are shown it. */
+export const SHARED_SCREEN = "（对方正在通话里共享屏幕给你看，这是屏幕此刻的画面）";
 
 /** A text file's name as her view gives it: what it was called, or a name of its kind. */
 function fileName(file: Attachment): string {
@@ -181,6 +183,28 @@ export async function showFiles(
     shown.push(hasFiles(message) ? await lineWithFiles(message, files, budget, signal) : message);
   }
   return shown.reverse();
+}
+
+/**
+ * `messages` with the caller's shared screen, the image at data URL `screen`, just before their
+ * latest line, where it reads as what they are looking at as they say it; at the end when they
+ * have said nothing yet. A null `screen` leaves them as they are.
+ */
+export function withScreen(
+  messages: readonly unknown[],
+  screen: string | null,
+): readonly unknown[] {
+  if (screen === null) return messages;
+  const last = messages.findLastIndex(
+    (message) => isPlainObject(message) && message.role === "user",
+  );
+  return messages.toSpliced(last === -1 ? messages.length : last, 0, {
+    role: "user",
+    content: [
+      { type: "text", text: SHARED_SCREEN },
+      { type: "image_url", image_url: { url: screen } },
+    ],
+  });
 }
 
 /** Whether `messages` show a mind any image. */

@@ -37,7 +37,7 @@ import { callInstruction, isAsyncTool } from "./async_tool.ts";
 import { saveSelfies } from "./attachments.ts";
 import { TurnConversation } from "./context.ts";
 import { type Group, groupOf, SpeakerCut } from "./group.ts";
-import { FileCache, showFiles } from "./seen.ts";
+import { FileCache, showFiles, withScreen } from "./seen.ts";
 import type {
   BackgroundTool,
   BackgroundTools,
@@ -679,7 +679,10 @@ class Turn {
         this.#text += said;
         this.#emit({ type: "delta", turn: this.#id, text: said });
       };
-      const messages = await showFiles(conversation.getMessages(), files, signal);
+      const messages = withScreen(
+        await showFiles(conversation.getMessages(), files, signal),
+        this.#call?.screen?.() ?? null,
+      );
       const ended = this.#mindRequest();
       try {
         for await (const chunk of mind.stream({

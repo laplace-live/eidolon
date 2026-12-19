@@ -40,6 +40,7 @@ export const OPENAI: Dialect = {
   response: { output_modalities: ["audio"] },
   systemRole: "system",
   audioBeforeReady: true,
+  images: true,
   trimTranscripts: false,
   tokens(event) {
     const usage = obj(event.response).usage;

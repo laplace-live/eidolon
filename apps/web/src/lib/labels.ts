@@ -106,6 +106,8 @@ const ERRORS: Readonly<Record<ErrorCode | ClientErrorCode | "unknown", MessageDe
   "missing-key": msg`Her chat model has no key yet. Add one in Settings.`,
   "chat-in-call": msg`This chat is in a call. Hang up first.`,
   "realtime-in-group": msg`Someone here talks through a realtime model, which can't join a group call.`,
+  "no-call": msg`The call has ended.`,
+  "screen-unseen": msg`She can't see a shared screen on this call.`,
   "assistant-off": msg`Assistant Mode is off. Turn it on in Settings.`,
   "assistant-not-ready": msg`Assistant Mode needs a model, and a key for its account. Set them in Settings.`,
   "unknown-task": msg`There is no such task.`,

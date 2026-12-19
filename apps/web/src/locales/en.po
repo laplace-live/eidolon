@@ -299,6 +299,10 @@ msgstr "{name} can't answer yet"
 msgid "{name} can't hear voice messages yet"
 msgstr "{name} can't hear voice messages yet"
 
+#: src/features/call/call-notices.tsx
+msgid "{name} can't see your screen on this call"
+msgstr "{name} can't see your screen on this call"
+
 #: src/features/chats/chat-log.tsx
 msgid "{name} couldn't answer."
 msgstr "{name} couldn't answer."
@@ -967,6 +971,10 @@ msgstr "Allow Any Site"
 #: src/features/tasks/cards.tsx
 msgid "Allow Any Site lets this task fetch from any site without asking again."
 msgstr "Allow Any Site lets this task fetch from any site without asking again."
+
+#: src/features/call/call-notices.tsx
+msgid "Allow LAPLACE Eidolon to record your screen in System Settings, then share again."
+msgstr "Allow LAPLACE Eidolon to record your screen in System Settings, then share again."
 
 #: src/features/call/call-notices.tsx
 msgid "Allow microphone access for this page in your browser's site settings, then call again."
@@ -1748,6 +1756,10 @@ msgstr "Check passed"
 #: src/features/subspace/servers-card.tsx
 msgid "Check Permissions"
 msgstr "Check Permissions"
+
+#: src/features/call/call-notices.tsx
+msgid "Check that this page may share your screen, then share again."
+msgstr "Check that this page may share your screen, then share again."
 
 #: src/features/call/call-notices.tsx
 msgid "Check your microphone, then call again."
@@ -3104,6 +3116,10 @@ msgstr "Her Position"
 #: src/features/home/readiness-labels.ts
 msgid "Her providers take no key."
 msgstr "Her providers take no key."
+
+#: src/features/call/call-notices.tsx
+msgid "Her realtime voice model can't take images."
+msgstr "Her realtime voice model can't take images."
 
 #: src/features/studio/model-moods.tsx
 msgid "Her replies' cues give her a mood, which shows as up to two of these expressions and the parameters you add to it."
@@ -4930,6 +4946,7 @@ msgstr "Open Sign-In Page"
 msgid "Open Subspace Settings"
 msgstr "Open Subspace Settings"
 
+#: src/features/call/call-notices.tsx
 #: src/features/settings/permissions-card.tsx
 msgid "Open System Settings"
 msgstr "Open System Settings"
@@ -6233,6 +6250,10 @@ msgstr "Setup would end the call. Hang up first."
 msgid "Share"
 msgstr "Share"
 
+#: src/features/call/call-controls.tsx
+msgid "Share Screen"
+msgstr "Share Screen"
+
 #: src/features/subspace/share-card.tsx
 msgid "Share This Computer"
 msgstr "Share This Computer"
@@ -6253,6 +6274,10 @@ msgstr "Shared folder:"
 msgid "Sharing is off. Generating a pairing link starts Direct sharing on your local network."
 msgstr "Sharing is off. Generating a pairing link starts Direct sharing on your local network."
 
+#: src/features/call/call-controls.tsx
+msgid "Sharing your screen"
+msgstr "Sharing your screen"
+
 #: src/features/chats/why-answered.tsx
 msgid "She answered {name}'s line."
 msgstr "She answered {name}'s line."
@@ -6264,6 +6289,10 @@ msgstr "She answered your line."
 #: src/features/settings/skills-card.tsx
 msgid "She can name 150 skills at most, so she can't ask for this one by name."
 msgstr "She can name 150 skills at most, so she can't ask for this one by name."
+
+#: src/lib/labels.ts
+msgid "She can't see a shared screen on this call."
+msgstr "She can't see a shared screen on this call."
 
 #: src/features/studio/voice-styles-card.tsx
 msgid "She can't switch to it anymore, and its voice is removed from her settings."
@@ -6766,6 +6795,10 @@ msgstr "Stop Always Allowing {tool}"
 msgid "Stop Sharing"
 msgstr "Stop Sharing"
 
+#: src/features/call/call-controls.tsx
+msgid "Stop Sharing Screen"
+msgstr "Stop Sharing Screen"
+
 #: src/features/tasks/task-card.tsx
 msgid "Stop Task"
 msgstr "Stop Task"
@@ -7250,6 +7283,10 @@ msgstr "The call ended after 5 minutes of silence."
 #: src/features/call/call-notices.tsx
 msgid "The call failed on Eidolon's side."
 msgstr "The call failed on Eidolon's side."
+
+#: src/lib/labels.ts
+msgid "The call has ended."
+msgstr "The call has ended."
 
 #: src/components/settings-form/check-result.tsx
 msgid "The check couldn't run."
@@ -8832,6 +8869,10 @@ msgstr "Your Personas"
 #: src/features/setup/stepper.tsx
 msgid "Your providers"
 msgstr "Your providers"
+
+#: src/features/call/call-notices.tsx
+msgid "Your screen couldn't be shared"
+msgstr "Your screen couldn't be shared"
 
 #: src/components/settings-form/account-key-field.tsx
 #: src/features/settings/account-dialog.tsx

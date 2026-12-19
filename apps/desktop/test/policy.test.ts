@@ -198,6 +198,19 @@ describe("permission requests", () => {
     }
   });
 
+  test("a screen to share, its video alone, for the same frame at the app's origin", () => {
+    const screen: PermissionAsker = { ...microphone, mediaTypes: ["video"] };
+    expect(requestAction("display-capture", screen)).toBe("grant");
+    for (const [why, asker] of [
+      ["its audio too", { ...screen, mediaTypes: ["video", "audio"] }],
+      ["subframe", { ...screen, mainFrame: false }],
+      ["another webContents", { ...screen, window: false }],
+      ["another host", { ...screen, securityOrigin: "eidolon-app://other" }],
+    ] as const) {
+      expect([why, requestAction("display-capture", asker)]).toEqual([why, "deny"]);
+    }
+  });
+
   test("clipboard writes for the same frame at the app's origin, by origin rather than URL", () => {
     expect(requestAction("clipboard-sanitized-write", microphone)).toBe("grant");
     expect(requestAction("clipboard-sanitized-write", { ...microphone, frameOrigin: "null" })).toBe(
@@ -226,7 +239,6 @@ describe("permission requests", () => {
       "notifications",
       "geolocation",
       "clipboard-read",
-      "display-capture",
       "openExternal",
       "fullscreen",
       "pointerLock",
