@@ -433,6 +433,7 @@ describe("a call bound to a chat", () => {
         asked.push(`add ${item.role} ${item.text}`);
         return `item-${++items}`;
       },
+      addImage: async () => `item-${++items}`,
       deleteItem: (id) => void asked.push(`delete ${id}`),
       createResponse: () => void asked.push("create"),
       cancelResponse: () => void asked.push("cancel"),
@@ -729,6 +730,7 @@ describe("what her chat adds to a call of hers alone", () => {
         asked.push(`add ${item.role}`);
         return `item-${asked.length}`;
       },
+      addImage: async () => "image",
       deleteItem: () => {},
       createResponse: () => void asked.push("create"),
       cancelResponse: () => {},

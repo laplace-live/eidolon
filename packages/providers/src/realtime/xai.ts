@@ -35,6 +35,7 @@ export const XAI: Dialect = {
   response: { modalities: ["text", "audio"] },
   systemRole: "user",
   audioBeforeReady: false,
+  images: false,
   trimTranscripts: true,
   tokens(event) {
     const usage = event.usage ?? obj(event.response).usage;

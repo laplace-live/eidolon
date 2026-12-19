@@ -130,6 +130,16 @@ export async function stopChat(id: string): Promise<void> {
   await send("POST /api/local/chats/:id/stop", { params: { id } });
 }
 
+/** A frame of the screen the viewer shares on chat `id`'s call, which she sees as she answers. */
+export async function shareCallScreen(id: string, frame: Blob): Promise<void> {
+  await send("PUT /api/local/chats/:id/call/screen", { params: { id }, body: frame });
+}
+
+/** The viewer stopped sharing their screen on chat `id`'s call. */
+export async function stopCallScreen(id: string): Promise<void> {
+  await send("DELETE /api/local/chats/:id/call/screen", { params: { id } });
+}
+
 /** The viewer is typing: a group's answer waiting for them to be quiet waits on. */
 export async function signalTyping(id: string): Promise<void> {
   await send("POST /api/local/chats/:id/typing", { params: { id } });

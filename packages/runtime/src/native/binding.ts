@@ -23,6 +23,7 @@ import {
   type OutsideResult,
   type ReplyExtras,
   rtviMessage,
+  type SharedScreen,
 } from "@eidolon/voice";
 
 /** A finished line of a call, as its log keeps it. */
@@ -65,6 +66,8 @@ export interface CallBinding {
   readonly extras?: ReplyExtras;
   /** What reaches the call from outside it, read until it ends; a realtime call never reads it. */
   readonly outside?: AsyncIterable<OutsideResult>;
+  /** The screen the viewer shares on the call, which she sees as she answers. */
+  readonly screen?: SharedScreen;
 }
 
 /** A call with every persona in a chat at once, the director choosing who answers each line. */
@@ -84,6 +87,8 @@ export interface GroupCallBinding {
   readonly onServerMessage?: (data: Readonly<Record<string, unknown>>, client: CallClient) => void;
   /** Called once, after the call's last event. */
   readonly onEnded: (end: CallEnd) => void;
+  /** The screen the viewer shares on the call, which each persona sees as she answers. */
+  readonly screen?: SharedScreen;
 }
 
 export type AnyCallBinding = CallBinding | GroupCallBinding;

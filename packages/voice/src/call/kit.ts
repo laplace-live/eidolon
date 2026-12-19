@@ -73,6 +73,8 @@ export type LoopEvent =
     }
   /** The plan's `outside`. */
   | { readonly source: "outside"; readonly result: OutsideResult }
+  /** A realtime call's shared screen changed: its new frame, or null once the caller stops. */
+  | { readonly source: "screen"; readonly frame: string | null }
   /** `token` tells a timer from the one that replaced it. */
   | { readonly source: "timer"; readonly timer: TimerName; readonly token: number }
   | { readonly source: "transport" }

@@ -4,6 +4,7 @@ import {
   CircleExclamationPointIcon,
   InfoIcon,
   type LucideIcon,
+  ScreenShareOffIcon,
   TriangleExclamationPointIcon,
   Volume2Icon,
   XIcon,
@@ -180,6 +181,43 @@ function EndingNotice({ ending }: { readonly ending: Ending }) {
   );
 }
 
+/** Why the viewer's screen isn't shared, and on macOS's desktop app the way to System Settings. */
+function ScreenNotice({ call, name }: { readonly call: CallHandle; readonly name: string }) {
+  const { t } = useLingui();
+  const app = desktop();
+  const mac = app?.platform === "darwin" && app.openPermissionSettings !== undefined;
+  if (call.screenProblem === null) return null;
+  const unseen = call.screenProblem === "unseen";
+  return (
+    <Notice
+      icon={ScreenShareOffIcon}
+      tone="warning"
+      title={
+        unseen ? t`${name} can't see your screen on this call` : t`Your screen couldn't be shared`
+      }
+      onDismiss={call.dismissScreenProblem}
+      dismissLabel={t`Dismiss`}
+      action={
+        !unseen && mac ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void app.openPermissionSettings?.("screen")}
+          >
+            {t`Open System Settings`}
+          </Button>
+        ) : undefined
+      }
+    >
+      {unseen
+        ? t`Her realtime voice model can't take images.`
+        : mac
+          ? t`Allow LAPLACE Eidolon to record your screen in System Settings, then share again.`
+          : t`Check that this page may share your screen, then share again.`}
+    </Notice>
+  );
+}
+
 /** What the viewer should know about the call: why it ended, a mic problem, the bot's errors. */
 export function CallNotices({
   call,
@@ -205,7 +243,16 @@ export function CallNotices({
   const inCall = phase.name === "connecting" || phase.name === "live";
   const mic = call.micProblem !== null && inCall ? micEnding(call.micProblem) : null;
 
-  if (!end && !mic && !botError && !call.audioBlocked && voice?.ok !== false) return null;
+  if (
+    !end &&
+    !mic &&
+    !botError &&
+    !call.audioBlocked &&
+    call.screenProblem === null &&
+    voice?.ok !== false
+  ) {
+    return null;
+  }
   return (
     <div
       className={cn(
@@ -246,6 +293,7 @@ export function CallNotices({
           </span>
         </Notice>
       )}
+      <ScreenNotice call={call} name={name} />
       {voice?.ok === false && (
         <Notice
           icon={TriangleExclamationPointIcon}

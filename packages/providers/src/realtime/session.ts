@@ -118,16 +118,17 @@ class Session implements RealtimeSession {
   }
 
   addItem(item: { readonly role: "user" | "system"; readonly text: string }): Promise<string> {
-    const id = itemId();
-    const role = item.role === "system" ? this.#dialect.systemRole : "user";
     this.#resultsAwaitingResponse = true;
-    const { promise, resolve } = Promise.withResolvers<string>();
-    this.#send(
-      "conversation.item.create",
-      { item: { id, type: "message", role, content: [{ type: "input_text", text: item.text }] } },
-      () => resolve(id),
-    );
-    return promise;
+    return this.#createItem(item.role === "system" ? this.#dialect.systemRole : "user", [
+      { type: "input_text", text: item.text },
+    ]);
+  }
+
+  addImage(image: { readonly text: string; readonly url: string }): Promise<string> {
+    return this.#createItem("user", [
+      { type: "input_text", text: image.text },
+      { type: "input_image", image_url: image.url },
+    ]);
   }
 
   deleteItem(itemId: string): void {
@@ -211,6 +212,15 @@ class Session implements RealtimeSession {
     }
     this.#socket.send(message);
     sent?.();
+  }
+
+  #createItem(role: string, content: readonly Json[]): Promise<string> {
+    const id = itemId();
+    const { promise, resolve } = Promise.withResolvers<string>();
+    this.#send("conversation.item.create", { item: { id, type: "message", role, content } }, () =>
+      resolve(id),
+    );
+    return promise;
   }
 
   #emit(event: RealtimeEvent): void {

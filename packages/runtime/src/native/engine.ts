@@ -140,6 +140,7 @@ async function runNative(
         ...(group ? { group } : {}),
         ...(cascade?.extras === undefined ? {} : { extras: cascade.extras }),
         ...(cascade?.outside === undefined ? {} : { outside: cascade.outside }),
+        ...(binding?.screen === undefined ? {} : { screen: binding.screen }),
         ...(mouthLevelsFrom(admission.requestData) ? { mouthLevels: true } : {}),
       },
       call.deps,

@@ -20,6 +20,7 @@ import type { ContextProvider, LlmTool, ToolResult } from "@eidolon/core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { ASYNC_TOOL_INSTRUCTIONS } from "../src/async_tool.ts";
 import { type ChatDeps, type ChatOutput, runChat } from "../src/chat.ts";
+import { SHARED_SCREEN } from "../src/seen.ts";
 import { runTurn } from "../src/turn.ts";
 import type {
   BackgroundTool,
@@ -541,6 +542,40 @@ describe("a call's request tools and providers", () => {
         },
       ],
     ]);
+  });
+});
+
+describe("a call's shared screen", () => {
+  test("her mind is shown its latest frame just before the caller's line, and the log never holds it", async () => {
+    const url = "data:image/jpeg;base64,/9j/4AAQ";
+    const { mind, requests } = fakeMind([{ type: "text", text: "是报错" }, DONE]);
+    const { hooks } = callHooks("是报错");
+    const outputs = await collect(
+      runTurn(
+        {
+          chat: chat(user("你看这个是什么")),
+          persona: PERSONA,
+          viewer: VIEWER,
+          signal: new AbortController().signal,
+          ...hooks,
+          screen: () => url,
+        },
+        deps(mind),
+      ),
+    );
+    const messages = requests[0]?.messages ?? [];
+    const line = messages.findLastIndex(
+      (message) => (message as { role?: unknown }).role === "user",
+    );
+    expect(messages[line - 1]).toEqual({
+      role: "user",
+      content: [
+        { type: "text", text: SHARED_SCREEN },
+        { type: "image_url", image_url: { url } },
+      ],
+    });
+    expect(JSON.stringify(messages[line])).toContain("你看这个是什么");
+    expect(JSON.stringify(eventsOf(outputs))).not.toContain(url);
   });
 });
 

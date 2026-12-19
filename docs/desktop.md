@@ -447,10 +447,13 @@ app's second, with rules of its own.
   window's main frame whose `securityOrigin` is `eidolon-app://app`, asking for audio alone, and the
   check handler answers the same by `requestingOrigin`. On macOS main then asks the OS when it
   hasn't been asked, and once the owner has denied it, which macOS never asks again, says where to
-  turn it on; macOS ties a grant to the app's signature, so each ad-hoc build asks again. Clipboard
-  writes go to that frame too. Everything else, the camera included, is denied, and so is
-  everything the desktop companion's page asks: it has the app's origin, in another window, whose
-  webContents isn't the app window's. Windows has no per-app prompt: with its privacy setting off,
+  turn it on; macOS ties a grant to the app's signature, so each ad-hoc build asks again. A screen
+  to share (`display-capture`, a call's Share Screen) goes to that frame too, its video alone. On
+  macOS 15 and later the OS's own picker chooses it, a screen or a window
+  (`setDisplayMediaRequestHandler`'s `useSystemPicker`); elsewhere the handler shares the screen
+  the app window is on. Clipboard writes go to that frame too. Everything else, the camera
+  included, is denied, and so is everything the desktop companion's page asks: it has the app's
+  origin, in another window, whose webContents isn't the app window's. Windows has no per-app prompt: with its privacy setting off,
   `getUserMedia` fails and apps/web shows its microphone error.
 - **Close.** Closing hides the window, and calls, tasks and jobs run on. On macOS it leaves
   fullscreen first, since a hidden fullscreen window leaves a black Space behind; on Windows the
@@ -625,8 +628,8 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
   `window.open` is denied, with no browser and no download; a navigation or a redirect anywhere
   else is cancelled; a landing anywhere else, a `pushState` or a fragment included, loads her page
   again; and no `<webview>` is attached. The main window's guard and its web links are never hers.
-- **No permission.** The session's handlers grant the microphone and clipboard writes to the main
-  window's webContents alone, so her page gets neither, nor anything else. Main takes from her page
+- **No permission.** The session's handlers grant the microphone, a screen to share and clipboard
+  writes to the main window's webContents alone, so her page gets none of them, nor anything else. Main takes from her page
   only her own channels (`SENDERS`), and her preload gives her `window.eidolonCompanion` alone:
   `platform`, `link`, `hit`, `drag`, `shape`, `drawn`, `follow`, `onCursor`, `onPlace` and `menu`,
   whose senders send only what main takes, while `onCursor` and `onPlace` hear main's answers.

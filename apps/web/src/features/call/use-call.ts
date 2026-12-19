@@ -4,14 +4,22 @@
 import { EidolonClient, type WaitState, Watchdog } from "@laplace.live/eidolon-sdk";
 import { type RefObject, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
+  ApiError,
   type ChatCallRequestData,
   getExpectedSubspaceHost,
   notifyExpectedHostConflict,
   subscribeHostMutationEpoch,
 } from "@/lib/api";
+import { shareCallScreen, stopCallScreen } from "@/lib/chats";
 import { hangUpClient } from "./hang-up";
 import { deviceProblemOf, type MicProblem, probeMic } from "./media";
 import { type CallPhase, connectEnd, endOf, IDLE, reducePhase } from "./phase";
+import {
+  canShareScreen,
+  type ScreenProblem,
+  screenProblemOf,
+  shareScreen as startScreenShare,
+} from "./screen-share";
 import { fetchIceServers, offerOptions } from "./signalling";
 import { type CallSignals, outputEvent } from "./signals";
 import { EMPTY_TRANSCRIPT, reduceTranscript, type Transcript } from "./transcript";
@@ -36,6 +44,12 @@ export interface Call {
   readonly botError: BotError | null;
   /** The browser wouldn't start the bot's audio without another click. */
   readonly audioBlocked: boolean;
+  /** A chat's call, in a browser that can share a screen: she can be shown the viewer's. */
+  readonly screenShareable: boolean;
+  /** The viewer shares their screen, which she sees as she answers. */
+  readonly sharingScreen: boolean;
+  /** Why their screen isn't shared, until dismissed or shared again. */
+  readonly screenProblem: ScreenProblem | null;
   /** The element that plays the bot. */
   readonly audioRef: RefObject<HTMLAudioElement | null>;
   /** Calls the active persona, or with a target, a persona inside a chat. */
@@ -45,6 +59,10 @@ export interface Call {
   sendText(text: string): void;
   dismissBotError(): void;
   playAudio(): void;
+  /** Asks for a screen to share; call it inside the click, as the browser asks. */
+  shareScreen(): void;
+  stopScreen(): void;
+  dismissScreenProblem(): void;
 }
 
 /** What a call's controls, notices and transcript read and do. */
@@ -61,11 +79,17 @@ export const NO_CALL: CallHandle = {
   micProblem: null,
   botError: null,
   audioBlocked: false,
+  screenShareable: false,
+  sharingScreen: false,
+  screenProblem: null,
   hangUp() {},
   setMic() {},
   sendText() {},
   dismissBotError() {},
   playAudio() {},
+  shareScreen() {},
+  stopScreen() {},
+  dismissScreenProblem() {},
 };
 
 /** The viewer's words came in: a final transcript with words, as TurnWait hears them. */
@@ -95,7 +119,14 @@ export function useCall(signals: CallSignals): Call {
   const [micProblem, setMicProblem] = useState<MicProblem | null>(null);
   const [botError, setBotError] = useState<BotError | null>(null);
   const [audioBlocked, setAudioBlocked] = useState(false);
+  const [screenShareable, setScreenShareable] = useState(false);
+  const [sharingScreen, setSharingScreen] = useState(false);
+  const [screenProblem, setScreenProblem] = useState<ScreenProblem | null>(null);
   const activeRef = useRef<ActiveCall | null>(null);
+  /** The chat the call is in, whose call takes the shared screen; null for /call. */
+  const chatRef = useRef<string | null>(null);
+  /** Stops the shared screen, while one is shared. */
+  const sharingRef = useRef<(() => void) | null>(null);
   // Bumped by every start and hang-up: an older start stops at its next await.
   const attemptRef = useRef(0);
   const dialingAttemptRef = useRef(0);
@@ -103,9 +134,25 @@ export function useCall(signals: CallSignals): Call {
   const leavingRef = useRef<Promise<void>>(Promise.resolve());
   const typedRef = useRef(0);
 
+  /** Lets the shared screen go without telling the server: its call is over, or never took one. */
+  const dropScreen = useCallback(() => {
+    const stop = sharingRef.current;
+    sharingRef.current = null;
+    setSharingScreen(false);
+    stop?.();
+  }, []);
+
+  const stopScreen = useCallback(() => {
+    if (sharingRef.current === null) return;
+    dropScreen();
+    const chat = chatRef.current;
+    if (chat !== null) void stopCallScreen(chat).catch(() => undefined);
+  }, [dropScreen]);
+
   const release = useCallback(
     (call: ActiveCall) => {
       if (activeRef.current === call) activeRef.current = null;
+      dropScreen();
       call.detach();
       watchdog.clear();
       setUserSpeaking(false);
@@ -114,7 +161,7 @@ export function useCall(signals: CallSignals): Call {
       if (audioRef.current) audioRef.current.srcObject = null;
       signals.listen(null);
     },
-    [watchdog, signals],
+    [watchdog, signals, dropScreen],
   );
 
   const playBot = useCallback(
@@ -269,6 +316,9 @@ export function useCall(signals: CallSignals): Call {
       setMicOn(true);
       setMicProblem(null);
       setBotError(null);
+      chatRef.current = target?.chatId ?? null;
+      setScreenShareable(target !== undefined && canShareScreen());
+      setScreenProblem(null);
 
       try {
         // Until the server hears the last call go, it refuses another in the same chat.
@@ -369,6 +419,43 @@ export function useCall(signals: CallSignals): Call {
     [watchdog, signals],
   );
 
+  const shareScreen = useCallback(async () => {
+    const call = activeRef.current;
+    const chat = chatRef.current;
+    if (call === null || chat === null || sharingRef.current !== null) return;
+    setScreenProblem(null);
+    // Whether a frame reached the call; one refused for good ends the share.
+    const send = async (frame: Blob): Promise<boolean> => {
+      try {
+        await shareCallScreen(chat, frame);
+        return true;
+      } catch (error) {
+        if (
+          error instanceof ApiError &&
+          (error.code === "no-call" || error.code === "screen-unseen")
+        ) {
+          dropScreen();
+          if (error.code === "screen-unseen") setScreenProblem("unseen");
+        }
+        return false;
+      }
+    };
+    let stop: () => void;
+    try {
+      stop = await startScreenShare(navigator.mediaDevices, send, stopScreen);
+    } catch (error) {
+      setScreenProblem(screenProblemOf(error));
+      return;
+    }
+    // The call ended, or another share started, while the viewer picked.
+    if (activeRef.current !== call || sharingRef.current !== null) {
+      stop();
+      return;
+    }
+    sharingRef.current = stop;
+    setSharingScreen(true);
+  }, [dropScreen, stopScreen]);
+
   const playAudio = useCallback(() => {
     // In the click itself: a browser resumes an AudioContext it held back only within one.
     signals.wake();
@@ -379,6 +466,8 @@ export function useCall(signals: CallSignals): Call {
   }, [signals]);
 
   const dismissBotError = useCallback(() => setBotError(null), []);
+  const dismissScreenProblem = useCallback(() => setScreenProblem(null), []);
+  const share = useCallback(() => void shareScreen(), [shareScreen]);
   const dial = useCallback((target?: ChatCallRequestData) => void start(target), [start]);
   const end = useCallback(() => void hangUp(), [hangUp]);
 
@@ -388,13 +477,14 @@ export function useCall(signals: CallSignals): Call {
     () => () => {
       attemptRef.current++;
       watchdog.clear();
+      dropScreen();
       const call = activeRef.current;
       activeRef.current = null;
       if (call === null) return;
       call.detach();
       leavingRef.current = hangUpClient(call.client).done;
     },
-    [watchdog],
+    [watchdog, dropScreen],
   );
 
   return {
@@ -407,6 +497,9 @@ export function useCall(signals: CallSignals): Call {
     micProblem,
     botError,
     audioBlocked,
+    screenShareable,
+    sharingScreen,
+    screenProblem,
     audioRef,
     start: dial,
     hangUp: end,
@@ -414,5 +507,8 @@ export function useCall(signals: CallSignals): Call {
     sendText,
     dismissBotError,
     playAudio,
+    shareScreen: share,
+    stopScreen,
+    dismissScreenProblem,
   };
 }

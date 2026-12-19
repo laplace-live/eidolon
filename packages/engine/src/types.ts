@@ -137,6 +137,12 @@ export interface CallHooks {
    */
   readonly onAsyncResult: (events: readonly ChatEventDraft[]) => void;
   /**
+   * The screen the caller shares, as its latest frame's data URL, or null while they share none:
+   * asked for each mind request, which shows it just before the caller's latest line. Never
+   * recorded.
+   */
+  readonly screen?: () => string | null;
+  /**
    * Cancels the async tools her turns start, and the tools that run on past a barge-in, as the
    * call ends; each also stops at its timeout.
    */

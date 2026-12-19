@@ -456,7 +456,9 @@ export class Floor {
   #hooks(id: string, persona: ParticipantId): CallHooks {
     const { plan, kit, group } = this.#o;
     const { post } = kit;
+    const { screen } = plan;
     return {
+      ...(screen === undefined ? {} : { screen: () => screen.frame }),
       mode: "call",
       effects: {
         switchVoice: async (voice) =>

@@ -1,7 +1,7 @@
 // A realtime voice model's session for the voice engine: it hears, thinks and speaks in one socket.
 import type { ToolSchema } from "@eidolon/core";
-import { hasKey, missingKey, selectRequired } from "../resolve.ts";
-import { openRealtimeSession } from "./session.ts";
+import { hasKey, missingKey, type Selection, selectRequired } from "../resolve.ts";
+import { openRealtimeSession, REALTIME_DIALECTS } from "./session.ts";
 
 export interface RealtimeOptions {
   readonly instructions: string;
@@ -24,6 +24,12 @@ export interface RealtimeSession {
    * session has ended without sending it; xAI takes a system item as a user one.
    */
   addItem(item: { readonly role: "user" | "system"; readonly text: string }): Promise<string>;
+  /**
+   * A user item of `text` then the image at data URL `url`, resolving as addItem does. Unlike a
+   * text item, it is no reason for an owed response: a screen changing isn't something to answer.
+   * For a model `realtimeTakesImages` says is shown images.
+   */
+  addImage(image: { readonly text: string; readonly url: string }): Promise<string>;
   deleteItem(itemId: string): void;
   /**
    * Deferred until the session is ready. While a response is active it is owed instead, and sent
@@ -81,6 +87,11 @@ export type RealtimeEvent =
   | { readonly type: "response-done"; readonly responseId: string; readonly error?: string }
   /** Fatal: the server's error, or the socket closing under it. Nothing follows. */
   | { readonly type: "error"; readonly message: string; readonly fatal: boolean };
+
+/** Whether the realtime model `selection` picks is shown images, as its dialect says. */
+export function realtimeTakesImages(selection: Selection): boolean {
+  return REALTIME_DIALECTS[selection.provider.id]?.images ?? false;
+}
 
 /** The realtime role in the current persona scope. Throws `missingKey` before connecting. */
 export async function openRealtime(options: RealtimeOptions): Promise<RealtimeSession> {

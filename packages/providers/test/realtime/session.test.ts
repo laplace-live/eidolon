@@ -443,6 +443,31 @@ test("OpenAI hears before it is ready; xAI drops audio until then", async () => 
   await xai.session.close();
 });
 
+test("OpenAI takes an image item as its text then the image, and it owes no response", async () => {
+  const { session, peer, events, says } = await open(await serve("openai"));
+  session.createResponse();
+  await peer.nextOf("response.create");
+  session.createResponse();
+  const url = "data:image/jpeg;base64,/9j/";
+  const id = await session.addImage({ text: "（屏幕）", url });
+  expect(await peer.nextOf("conversation.item.create")).toMatchObject({
+    item: {
+      id,
+      type: "message",
+      role: "user",
+      content: [
+        { type: "input_text", text: "（屏幕）" },
+        { type: "input_image", image_url: url },
+      ],
+    },
+  });
+  peer.send(says.responseCreated("r1"), says.done("r1"));
+  await events.until((event) => event.type === "response-done");
+  // A screen that changed was delivered, but nothing the owed response would answer.
+  expect(await mark(session, peer)).toMatchObject({ item_id: "mark" });
+  await session.close();
+});
+
 test("OpenAI's interims are what the item has heard so far, each item its own", async () => {
   const { session, peer, events, says } = await open(await serve("openai"));
   peer.send(

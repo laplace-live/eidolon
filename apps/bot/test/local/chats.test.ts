@@ -2264,6 +2264,24 @@ describe("a call in a chat", () => {
     binding.onEnded("hangup");
   });
 
+  test("a frame of the screen the viewer shares reaches the call's binding, until they stop sharing", async () => {
+    const id = await greeted();
+    const share = () =>
+      server.raw("PUT", `/chats/${id}/call/screen`, {
+        body: PNG,
+        headers: { "content-type": "image/png" },
+      });
+    expect(await errorCode(await share())).toEqual([409, "no-call"]);
+    const binding = await dial(id);
+    expect((await share()).status).toBe(204);
+    expect(binding.screen?.frame).toBe(
+      `data:image/png;base64,${Buffer.from(PNG).toString("base64")}`,
+    );
+    expect((await server.call("DELETE", `/chats/${id}/call/screen`)).status).toBe(204);
+    expect(binding.screen?.frame).toBeNull();
+    binding.onEnded("hangup");
+  });
+
   test("while it is on, a message, a voice message, a delete or another call is refused with chat-in-call", async () => {
     process.env.SONIOX_API_KEY = "soniox-test";
     try {

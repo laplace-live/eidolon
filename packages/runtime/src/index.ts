@@ -13,6 +13,7 @@ import { productionCallDeps } from "./native/deps.ts";
 import { runNativeSafely } from "./native/engine.ts";
 
 export type { OutsideResult, ReplyExtras } from "@eidolon/voice";
+export { SharedScreen } from "@eidolon/voice";
 export type { SignallingResult } from "@eidolon/webrtc";
 export type {
   AnyCallBinding,

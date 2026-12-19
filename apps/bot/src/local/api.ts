@@ -90,6 +90,8 @@ export const LOCAL_ROUTES = [
   "POST /api/local/chats/:id/voice",
   "GET /api/local/chats/:id/live",
   "POST /api/local/chats/:id/stop",
+  "PUT /api/local/chats/:id/call/screen",
+  "DELETE /api/local/chats/:id/call/screen",
   "POST /api/local/chats/:id/typing",
   "POST /api/local/chats/:id/read",
   "POST /api/local/chats/:id/participants",
@@ -184,6 +186,8 @@ export const ERROR_CODES = [
   "missing-key",
   "chat-in-call",
   "realtime-in-group",
+  "no-call",
+  "screen-unseen",
   "assistant-off",
   "assistant-not-ready",
   "unknown-task",
@@ -1418,6 +1422,15 @@ export interface LocalApi {
   "GET /api/local/chats/:id/live": Endpoint<undefined, Raw<"ndjson">>;
   /** A 204 with no body, once the turn has stopped and what it said is stored. */
   "POST /api/local/chats/:id/stop": Endpoint<undefined, undefined>;
+  /**
+   * A 204 with no body. A frame of the screen the viewer shares on the chat's call, its bytes the
+   * body: an image as POST files takes one, made ready for her mind and held for the call alone, in
+   * memory. She sees the latest as she answers. 409 no-call with no call on, and screen-unseen when
+   * her model on the call is shown no images; 400, 413 and 415 as POST files answers them.
+   */
+  "PUT /api/local/chats/:id/call/screen": Endpoint<Raw<"image">, undefined>;
+  /** A 204 with no body: the viewer stopped sharing their screen on the chat's call. */
+  "DELETE /api/local/chats/:id/call/screen": Endpoint<undefined, undefined>;
   /**
    * A 204 with no body. The viewer is typing: a group's answer waiting for them to be quiet waits
    * on; nothing else changes.

@@ -1,5 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
-import { MicIcon, MicOffIcon, PhoneIcon, PhoneOffIcon, SendHorizontalIcon } from "lucide-react";
+import {
+  MicIcon,
+  MicOffIcon,
+  PhoneIcon,
+  PhoneOffIcon,
+  ScreenShareIcon,
+  ScreenShareOffIcon,
+  SendHorizontalIcon,
+} from "lucide-react";
 import { type KeyboardEvent, type SubmitEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -112,6 +120,38 @@ export function MicToggle({
   );
 }
 
+/** Shares the viewer's screen with her, or stops: on a chat's call, once it is live. */
+export function ScreenShareToggle({
+  call,
+  round = false,
+}: {
+  readonly call: CallHandle;
+  readonly round?: boolean;
+}) {
+  const { t } = useLingui();
+  if (!call.screenShareable) return null;
+  const sharing = call.sharingScreen;
+  const label = sharing ? t`Stop Sharing Screen` : t`Share Screen`;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant={sharing ? "secondary" : "outline"}
+          size="icon-lg"
+          className={cn(round && "rounded-full")}
+          aria-label={label}
+          aria-pressed={sharing}
+          disabled={call.phase.name !== "live"}
+          onClick={sharing ? call.stopScreen : call.shareScreen}
+        >
+          {sharing ? <ScreenShareOffIcon /> : <ScreenShareIcon />}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function HangUpButton({
   call,
   round = false,
@@ -179,7 +219,13 @@ export function CallControls({
   );
 }
 
-/** Over the transcript's foot during a call: that the bot hears the viewer, or can't. */
+const PILL =
+  "flex items-center gap-1.5 rounded-full border bg-card px-3 py-1 text-muted-foreground text-xs shadow-sm";
+
+/**
+ * Over the transcript's foot during a call: that the bot hears the viewer, or can't, and that she
+ * sees their screen.
+ */
 export function MicPill({
   call,
   className,
@@ -191,16 +237,23 @@ export function MicPill({
   const live = call.phase.name === "live";
   const muted = live && !call.micOn;
   const listening = live && call.micOn && call.userSpeaking;
+  const sharing = live && call.sharingScreen;
   return (
     <div
       aria-live="polite"
       className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-2 flex justify-center",
+        "pointer-events-none absolute inset-x-0 bottom-2 flex justify-center gap-2",
         className,
       )}
     >
+      {sharing && (
+        <span className={PILL}>
+          <ScreenShareIcon className="size-3.5" />
+          {t`Sharing your screen`}
+        </span>
+      )}
       {(muted || listening) && (
-        <span className="flex items-center gap-1.5 rounded-full border bg-card px-3 py-1 text-muted-foreground text-xs shadow-sm">
+        <span className={PILL}>
           {muted ? (
             <MicOffIcon className="size-3.5" />
           ) : (
