@@ -191,7 +191,9 @@ test("the screen the viewer shares on the call is what her next turn sees, and n
   const [greeting] = turns as [FakeTurn];
   await speaks(greeting, "又见面了");
   const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
-  expect(runner.showScreen(id, { bytes: jpeg, mime: "image/jpeg" })).toBeNull();
+  const screen = runner.screenOf(id);
+  if (typeof screen === "string") throw new Error(`no screen on the call: ${screen}`);
+  screen.show(jpeg, "image/jpeg");
   transport.rtvi("send-text", { content: "看我屏幕", options: { run_immediately: true } });
   await until(() => turns.length === 2);
   const looked = turns[1] as FakeTurn;

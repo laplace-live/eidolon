@@ -57,7 +57,7 @@ async function windowScreen(contents: WebContents): Promise<DesktopCapturerSourc
   const window = BrowserWindow.fromWebContents(contents);
   const display =
     window === null ? screen.getPrimaryDisplay() : screen.getDisplayMatching(window.getBounds());
-  return sources.find((source) => source.display_id === String(display.id)) ?? sources[0] ?? null;
+  return sources.find((source) => source.display_id === String(display.id)) ?? null;
 }
 
 export function guardPermissions(session: Session, context: PermissionContext): void {

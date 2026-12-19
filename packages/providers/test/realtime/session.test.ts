@@ -449,7 +449,7 @@ test("OpenAI takes an image item as its text then the image, and it owes no resp
   await peer.nextOf("response.create");
   session.createResponse();
   const url = "data:image/jpeg;base64,/9j/";
-  const id = await session.addImage({ text: "（屏幕）", url });
+  const id = session.addImage({ text: "（屏幕）", url });
   expect(await peer.nextOf("conversation.item.create")).toMatchObject({
     item: {
       id,
@@ -463,8 +463,10 @@ test("OpenAI takes an image item as its text then the image, and it owes no resp
   });
   peer.send(says.responseCreated("r1"), says.done("r1"));
   await events.until((event) => event.type === "response-done");
-  // A screen that changed was delivered, but nothing the owed response would answer.
-  expect(await mark(session, peer)).toMatchObject({ item_id: "mark" });
+  // A screen that changed was delivered, but nothing the owed response would answer: the next
+  // message is the mark, with no response.create before it.
+  session.deleteItem("mark");
+  expect(await peer.next()).toMatchObject({ type: "conversation.item.delete", item_id: "mark" });
   await session.close();
 });
 

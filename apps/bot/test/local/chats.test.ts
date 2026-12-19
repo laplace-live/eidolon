@@ -2282,6 +2282,35 @@ describe("a call in a chat", () => {
     binding.onEnded("hangup");
   });
 
+  test("a frame still arriving as its call ends never reaches the next call", async () => {
+    const id = await greeted();
+    const first = await dial(id);
+    let rest!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(PNG.subarray(0, 8));
+        rest = () => {
+          controller.enqueue(PNG.subarray(8));
+          controller.close();
+        };
+      },
+    });
+    const put = server.raw("PUT", `/chats/${id}/call/screen`, {
+      body,
+      headers: { "content-type": "image/png" },
+      duplex: "half",
+    } as RequestInit);
+    await delay(50);
+    first.onEnded("hangup");
+    await until(() => server.runner().callIn(id) === null);
+    const second = await dial(id);
+    rest();
+    expect((await put).status).toBe(204);
+    expect(first.screen?.frame).toMatch(/^data:image\/png;base64,/);
+    expect(second.screen?.frame).toBeNull();
+    second.onEnded("hangup");
+  });
+
   test("while it is on, a message, a voice message, a delete or another call is refused with chat-in-call", async () => {
     process.env.SONIOX_API_KEY = "soniox-test";
     try {

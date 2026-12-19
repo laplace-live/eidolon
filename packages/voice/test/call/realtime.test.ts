@@ -68,7 +68,7 @@ class FakeSession implements RealtimeSession {
     return id;
   }
 
-  async addImage(image: { readonly text: string; readonly url: string }) {
+  addImage(image: { readonly text: string; readonly url: string }) {
     const id = `item-${++this.#items}`;
     this.asked.push(`image ${id} ${image.url}`);
     return id;
@@ -1080,7 +1080,7 @@ describe("a shared screen", () => {
     expect(call.asks()).toEqual([`image item-1 ${url(1)}`]);
     screen.show(png(2), "image/png");
     await settle();
-    expect(call.asks()).toEqual([`image item-2 ${url(2)}`, "delete item-1"]);
+    expect(call.asks()).toEqual(["delete item-1", `image item-2 ${url(2)}`]);
     await call.server({ type: "speech-stopped" }, heard("看这个", true));
     call.asks();
     screen.show(png(3), "image/png");
@@ -1091,10 +1091,10 @@ describe("a shared screen", () => {
       options: { run_immediately: true, audio_response: true },
     });
     expect(call.asks().slice(0, 4)).toEqual([
+      "delete item-2",
       `image item-3 ${url(3)}`,
       "add item-4 user 这个呢",
       "create",
-      "delete item-2",
     ]);
     screen.stop();
     await settle();

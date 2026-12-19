@@ -55,7 +55,6 @@ import {
   replyModeFor,
   runChat,
   runTurn,
-  type ShownFile,
   type TurnExtras,
   type TurnOutput,
   type TurnRequest,
@@ -822,15 +821,14 @@ export class ChatRunner {
   }
 
   /**
-   * The screen the viewer shares on chat `id`'s call is now `image`: what she sees as she answers
-   * next. Else why not: no call is on, or its model is shown no images.
+   * The screen the viewer shares on chat `id`'s call, what she sees as she answers; else why there
+   * is none: no call is on, or its model is shown no images. A frame shown it once that call has
+   * ended reaches no other.
    */
-  showScreen(id: string, image: ShownFile): "no-call" | "screen-unseen" | null {
+  screenOf(id: string): SharedScreen | "no-call" | "screen-unseen" {
     const call = this.#chats.get(id)?.call ?? null;
     if (call === null) return "no-call";
-    if (call.screen === null) return "screen-unseen";
-    call.screen.show(image.bytes, image.mime);
-    return null;
+    return call.screen ?? "screen-unseen";
   }
 
   /** The viewer stopped sharing their screen on chat `id`'s call; nothing when none is on. */

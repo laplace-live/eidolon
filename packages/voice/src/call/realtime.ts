@@ -253,7 +253,7 @@ class RealtimeFloor {
   /** The caller's lines whose user-llm-text waits for the reply to them to end. */
   readonly #linesOwed: string[] = [];
   /** The frame of the caller's shared screen the conversation holds, and the item it went in as. */
-  #screen: { readonly frame: string; readonly item: Promise<string> } | null = null;
+  #screen: { readonly frame: string; readonly item: string } | null = null;
 
   constructor(options: RealtimeFloorOptions) {
     this.#o = options;
@@ -371,11 +371,12 @@ class RealtimeFloor {
     const frame = plan.screen?.frame ?? null;
     const shown = this.#screen;
     if (frame === (shown?.frame ?? null)) return;
+    // At once, ahead of the response a typed line asks for next, which would see both frames.
+    if (shown !== null) session.deleteItem(shown.item);
     this.#screen =
       frame === null
         ? null
         : { frame, item: session.addImage({ text: SHARED_SCREEN, url: frame }) };
-    void shown?.item.then((id) => session.deleteItem(id));
   }
 
   #userLine(text: string, modality: "call" | "text"): ChatEventDraft {

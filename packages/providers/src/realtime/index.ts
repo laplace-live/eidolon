@@ -25,11 +25,12 @@ export interface RealtimeSession {
    */
   addItem(item: { readonly role: "user" | "system"; readonly text: string }): Promise<string>;
   /**
-   * A user item of `text` then the image at data URL `url`, resolving as addItem does. Unlike a
-   * text item, it is no reason for an owed response: a screen changing isn't something to answer.
-   * For a model `realtimeTakesImages` says is shown images.
+   * A user item of `text` then the image at data URL `url`, its id at once: a delete of it sent
+   * after it goes after it, held or not. Unlike a text item, it is no reason for an owed response:
+   * a screen changing isn't something to answer. For a model `realtimeTakesImages` says is shown
+   * images.
    */
-  addImage(image: { readonly text: string; readonly url: string }): Promise<string>;
+  addImage(image: { readonly text: string; readonly url: string }): string;
   deleteItem(itemId: string): void;
   /**
    * Deferred until the session is ready. While a response is active it is owed instead, and sent

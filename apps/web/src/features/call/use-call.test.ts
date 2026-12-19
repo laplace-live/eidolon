@@ -58,12 +58,15 @@ vi.doMock("./signalling", () => ({
   offerOptions: realSignalling.offerOptions,
 }));
 
+/** The latest share's way to send a frame, and how many shares started. */
 let sendFrame: ((frame: Blob) => Promise<boolean>) | null = null;
+let shares = 0;
 vi.doMock("./screen-share", async () => ({
   ...(await vi.importActual<typeof import("./screen-share")>("./screen-share")),
   canShareScreen: () => true,
   shareScreen: async (_media: unknown, send: (frame: Blob) => Promise<boolean>) => {
     sendFrame = send;
+    shares++;
     return () => {};
   },
 }));
@@ -187,7 +190,7 @@ describe("useCall host pinning and cancellation", () => {
     }
   });
 
-  test("Stop Sharing Screen tells the server only once the frame on its way has landed", async () => {
+  test("Stop Sharing Screen lands after the frame on its way, and before a new share's first", async () => {
     probeMicMock = vi.fn(() => Promise.resolve(null));
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ iceServers: [] }));
     let callHandle!: Call;
@@ -204,7 +207,7 @@ describe("useCall host pinning and cancellation", () => {
       });
       await mounted.act(async () => {
         callHandle.shareScreen();
-        await vi.waitFor(() => expect(sendFrame).not.toBeNull());
+        await vi.waitFor(() => expect(shares).toBe(1));
       });
       expect(callHandle.sharingScreen).toBe(true);
       let land!: () => void;
@@ -221,11 +224,23 @@ describe("useCall host pinning and cancellation", () => {
       expect(callHandle.sharingScreen).toBe(false);
       // Landing after a stop, it would show her the screen again.
       expect(deleteScreenMock).not.toHaveBeenCalled();
+      // Shared again at once: the stop still waiting must not clear the new share's frame.
+      await mounted.act(async () => {
+        callHandle.shareScreen();
+        await vi.waitFor(() => expect(shares).toBe(2));
+      });
+      const again = sendFrame?.(new Blob(["jpeg 2"], { type: "image/jpeg" }));
+      expect(putScreenMock).toHaveBeenCalledTimes(1);
       await mounted.act(async () => {
         land();
         await sent;
+        await again;
       });
-      await vi.waitFor(() => expect(deleteScreenMock).toHaveBeenCalledWith("c1"));
+      expect(deleteScreenMock).toHaveBeenCalledWith("c1");
+      expect(putScreenMock).toHaveBeenCalledTimes(2);
+      expect(deleteScreenMock.mock.invocationCallOrder[0]).toBeLessThan(
+        putScreenMock.mock.invocationCallOrder[1] ?? 0,
+      );
     } finally {
       signals.close();
     }

@@ -995,9 +995,11 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
     under it is inert. **Shrink** docks the call, and a call that ends docks as one without a model
     does. A model that fails to load shows her picture, and the call goes on; when no one's model
     draws, the call shows as one without a model.
-  - **Share Screen**, in a browser that can share a screen and in the desktop app, asks for a screen
-    or a window and shows her it as she answers, until **Stop Sharing Screen**, the browser's own
-    Stop Sharing or the call's end ([voice-engine.md](voice-engine.md#the-shared-screen)). A pill
+  - **Share Screen**, in a browser that can share a screen and in the desktop app, shows her a
+    screen or a window as she answers, until **Stop Sharing Screen**, the browser's own Stop Sharing
+    or the call's end ([voice-engine.md](voice-engine.md#the-shared-screen)). A browser asks which
+    to share, and so does macOS's own picker in the desktop app on macOS 15 and later; elsewhere the
+    desktop app shares the screen its window is on, without asking. A pill
     over the controls says **Sharing your screen**. A notice says why when it can't be shared, with
     **Open System Settings** in the desktop app on macOS, or when her realtime voice model on the
     call is shown no images.

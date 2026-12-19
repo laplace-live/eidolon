@@ -119,12 +119,16 @@ class Session implements RealtimeSession {
 
   addItem(item: { readonly role: "user" | "system"; readonly text: string }): Promise<string> {
     this.#resultsAwaitingResponse = true;
-    return this.#createItem(item.role === "system" ? this.#dialect.systemRole : "user", [
-      { type: "input_text", text: item.text },
-    ]);
+    const { promise, resolve } = Promise.withResolvers<string>();
+    this.#createItem(
+      item.role === "system" ? this.#dialect.systemRole : "user",
+      [{ type: "input_text", text: item.text }],
+      resolve,
+    );
+    return promise;
   }
 
-  addImage(image: { readonly text: string; readonly url: string }): Promise<string> {
+  addImage(image: { readonly text: string; readonly url: string }): string {
     return this.#createItem("user", [
       { type: "input_text", text: image.text },
       { type: "input_image", image_url: image.url },
@@ -214,13 +218,15 @@ class Session implements RealtimeSession {
     sent?.();
   }
 
-  #createItem(role: string, content: readonly Json[]): Promise<string> {
+  /** Its id at once; `sent` hears it once the item is sent. */
+  #createItem(role: string, content: readonly Json[], sent?: (id: string) => void): string {
     const id = itemId();
-    const { promise, resolve } = Promise.withResolvers<string>();
-    this.#send("conversation.item.create", { item: { id, type: "message", role, content } }, () =>
-      resolve(id),
+    this.#send(
+      "conversation.item.create",
+      { item: { id, type: "message", role, content } },
+      sent && (() => sent(id)),
     );
-    return promise;
+    return id;
   }
 
   #emit(event: RealtimeEvent): void {

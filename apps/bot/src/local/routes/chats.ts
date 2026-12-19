@@ -482,6 +482,12 @@ export function chatsRoutes(runner: () => ChatRunner): LocalRouteSpec[] {
         const id = params.id as string;
         const refused = chatRefusal(id);
         if (refused !== null) return refused;
+        // The call on as the frame starts arriving: a frame still being read as it ends goes nowhere.
+        const screen = runner().screenOf(id);
+        if (screen === "no-call") return localError(409, "no-call", "The chat has no call on");
+        if (screen === "screen-unseen") {
+          return localError(409, "screen-unseen", "Her model on this call is shown no images");
+        }
         const bytes = await readBytes(request, MAX_SENT_IMAGE_BYTES);
         if (bytes?.byteLength === 0) return localError(400, "bad-request", "The frame is empty");
         const frame =
@@ -493,11 +499,8 @@ export function chatsRoutes(runner: () => ChatRunner): LocalRouteSpec[] {
             ? localError(413, "payload-too-large", "An image is at most 50 MB and 64 megapixels")
             : localError(415, "unsupported-media-type", "Send a PNG, JPEG, WebP or GIF image");
         }
-        const unshown = runner().showScreen(id, frame);
-        if (unshown === null) return new Response(null, { status: 204 });
-        return unshown === "no-call"
-          ? localError(409, "no-call", "The chat has no call on")
-          : localError(409, "screen-unseen", "Her model on this call is shown no images");
+        screen.show(frame.bytes, frame.mime);
+        return new Response(null, { status: 204 });
       },
     },
     {

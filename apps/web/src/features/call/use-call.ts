@@ -127,14 +127,23 @@ export function useCall(signals: CallSignals): Call {
   const chatRef = useRef<string | null>(null);
   /** Stops the shared screen, while one is shared. */
   const sharingRef = useRef<(() => void) | null>(null);
-  /** The last frame sent, until the server has answered it. */
-  const sendingRef = useRef<Promise<unknown>>(Promise.resolve());
+  /**
+   * The screen's PUTs and DELETEs, each sent once the one before is answered: a stop never lands
+   * before a frame sent ahead of it, nor after the first frame of a share started behind it.
+   */
+  const screenQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   // Bumped by every start and hang-up: an older start stops at its next await.
   const attemptRef = useRef(0);
   const dialingAttemptRef = useRef(0);
   /** The last call hung up, until its client has disconnected. */
   const leavingRef = useRef<Promise<void>>(Promise.resolve());
   const typedRef = useRef(0);
+
+  const inScreenOrder = useCallback(<T>(send: () => Promise<T>): Promise<T> => {
+    const sent = screenQueueRef.current.then(send);
+    screenQueueRef.current = sent.catch(() => undefined);
+    return sent;
+  }, []);
 
   /** Lets the shared screen go without telling the server: its call is over, or never took one. */
   const dropScreen = useCallback(() => {
@@ -148,11 +157,8 @@ export function useCall(signals: CallSignals): Call {
     if (sharingRef.current === null) return;
     dropScreen();
     const chat = chatRef.current;
-    // After the frame on its way: landing behind the stop, it would show her the screen again.
-    if (chat !== null) {
-      void sendingRef.current.then(() => stopCallScreen(chat)).catch(() => undefined);
-    }
-  }, [dropScreen]);
+    if (chat !== null) void inScreenOrder(() => stopCallScreen(chat)).catch(() => undefined);
+  }, [dropScreen, inScreenOrder]);
 
   const release = useCallback(
     (call: ActiveCall) => {
@@ -432,9 +438,7 @@ export function useCall(signals: CallSignals): Call {
     // Whether a frame reached the call; one refused for good ends the share.
     const send = async (frame: Blob): Promise<boolean> => {
       try {
-        const sent = shareCallScreen(chat, frame);
-        sendingRef.current = sent.catch(() => undefined);
-        await sent;
+        await inScreenOrder(() => shareCallScreen(chat, frame));
         return true;
       } catch (error) {
         if (
@@ -461,7 +465,7 @@ export function useCall(signals: CallSignals): Call {
     }
     sharingRef.current = stop;
     setSharingScreen(true);
-  }, [dropScreen, stopScreen]);
+  }, [dropScreen, stopScreen, inScreenOrder]);
 
   const playAudio = useCallback(() => {
     // In the click itself: a browser resumes an AudioContext it held back only within one.
