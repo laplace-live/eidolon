@@ -7,6 +7,7 @@ import { ElevenLabsSpeech } from "./elevenlabs.ts";
 import { FishSpeech } from "./fish.ts";
 import { FishSpeechSelfHosted } from "./fish-speech.ts";
 import { MiniMaxSpeech } from "./minimax.ts";
+import { MossSpeech } from "./moss.ts";
 import { OpenAISpeech } from "./openai.ts";
 import type { KeyedSelection } from "./shared.ts";
 import { SonioxSpeech } from "./soniox.ts";
@@ -14,7 +15,7 @@ import { SonioxSpeech } from "./soniox.ts";
 export { SPEECH_STALL_MS, SPEECH_STALLED } from "./shared.ts";
 
 export interface SpeechStream {
-  /** The rate its audio comes at; Fish 44100, the others 24000. */
+  /** The rate its audio comes at; Fish's 44100, MOSS's 48000, the others' 24000. */
   readonly sampleRate: number;
   /** Null speaks in the selection's voice (`voiceOf`). */
   utterance(voice: string | null): Utterance;
@@ -66,6 +67,7 @@ export const SPEECH_STREAMS: {
   cartesia: (selection) => new CartesiaSpeech(selection),
   soniox: (selection) => new SonioxSpeech(selection),
   minimax: (selection) => new MiniMaxSpeech(selection),
+  moss: (selection) => new MossSpeech(selection),
   openai: (selection) => new OpenAISpeech(selection),
   "openai-compatible": (selection) => new OpenAISpeech(selection),
 };

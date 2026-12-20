@@ -5,6 +5,7 @@ import { FishSpeechSelfHosted } from "../../src/speech/stream/fish-speech.ts";
 import { SpeechError } from "../../src/speech/stream/http.ts";
 import { openSpeech, type SpeechStream } from "../../src/speech/stream/index.ts";
 import { MiniMaxSpeech } from "../../src/speech/stream/minimax.ts";
+import { MossSpeech } from "../../src/speech/stream/moss.ts";
 import { OpenAISpeech } from "../../src/speech/stream/openai.ts";
 import { encodeWav, pcmBody, stripWavHeader } from "../../src/speech/wav.ts";
 import { useFakeClock } from "../clock.ts";
@@ -184,6 +185,114 @@ test("OpenAI: today's request, a sample split between pieces kept whole", async 
   expect(request.body).toBe(
     '{"input":"你好。","model":"gpt-4o-mini-tts","voice":"coral","response_format":"pcm"}',
   );
+});
+
+/** MOSS's answer to a streamed request: 48 kHz 16-bit PCM, in `channels`, as its headers say. */
+function mossAudio(body: BodyInit, channels: 1 | 2): Response {
+  return new Response(body, {
+    headers: {
+      "content-type": "audio/pcm",
+      "x-sample-rate": "48000",
+      "x-channels": `${channels}`,
+      "x-bit-depth": "16",
+    },
+  });
+}
+
+test("MOSS: today's request; the 2.0 models' two channels mixed into one across pieces", async () => {
+  const stereo = bytesOf([100, 200, -100, -300, 7, 7]);
+  const body = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+  fake = await fakeServer({
+    http: () =>
+      mossAudio(new ReadableStream({ start: (controller) => body.resolve(controller) }), 2),
+  });
+  restore();
+  restore = setEnv({
+    ...CLEAN_ENV,
+    TTS_PROVIDER: "moss",
+    MOSS_API_KEY: KEY,
+    MOSS_BASE_URL: `${fake.base}/v1/`,
+  });
+  const stream = keep(openSpeech());
+  expect(stream).toBeInstanceOf(MossSpeech);
+  expect(stream.sampleRate).toBe(48000);
+  const utterance = stream.utterance(null);
+  utterance.say({ id: 1, text: "你好。" });
+  utterance.end();
+  const audio = utterance.audio[Symbol.asyncIterator]();
+  const sending = await body.promise;
+  // A frame cut between pieces waits for its other half.
+  sending.enqueue(stereo.subarray(0, 3));
+  sending.enqueue(stereo.subarray(3, 9));
+  expect(plain([(await audio.next()).value])).toEqual([{ kind: "pcm", seg: 1, pcm: [150, -200] }]);
+  sending.enqueue(stereo.subarray(9));
+  sending.close();
+  expect(plain(await collect(utterance.audio))).toEqual([
+    { kind: "pcm", seg: 1, pcm: [7] },
+    { kind: "seg-end", seg: 1 },
+    { kind: "end" },
+  ]);
+  const [request] = fake.requests as [HttpRequest];
+  expect(request.path).toBe("/v1/audio/speech");
+  expect(request.headers.get("authorization")).toBe(`Bearer ${KEY}`);
+  expect(request.body).toBe(
+    '{"model":"moss-tts-2.0-flash-preview","input":"你好。",' +
+      '"voice_id":"6c3152b1-1d4f-4e49-ade3-09f447712fec","stream":true,' +
+      '"response_format":"pcm","stream_format":"audio"}',
+  );
+});
+
+test("MOSS: 1.5 Flash's one channel is played as sent, in the voice a style names", async () => {
+  fake = await fakeServer({ http: () => mossAudio(bytesOf([1, -2, 3]), 1) });
+  const stream = keep(
+    new MossSpeech(selectionAt("moss", `${fake.base}/v1`, { TTS_MODEL: "moss-tts-1.5-flash" })),
+  );
+  const utterance = stream.utterance("gentle-voice");
+  utterance.say({ id: 1, text: "嗨。" });
+  utterance.end();
+  expect(plain(await collect(utterance.audio))).toEqual([
+    { kind: "pcm", seg: 1, pcm: [1, -2, 3] },
+    { kind: "seg-end", seg: 1 },
+    { kind: "end" },
+  ]);
+  expect(JSON.parse(fake.requests[0]?.body ?? "{}")).toMatchObject({
+    model: "moss-tts-1.5-flash",
+    voice_id: "gentle-voice",
+  });
+});
+
+test("MOSS: a refusal is an error naming MOSS's reason", async () => {
+  fake = await fakeServer({
+    http: () =>
+      new Response(
+        '{"error":{"message":"voice_id is invalid: nope","type":"invalid_request_error",' +
+          '"param":null,"code":"invalid_field_value"}}',
+        { status: 400, headers: { "content-type": "application/json; charset=utf-8" } },
+      ),
+  });
+  const utterance = keep(new MossSpeech(selectionAt("moss", `${fake.base}/v1`))).utterance("nope");
+  utterance.say({ id: 1, text: "嗨。" });
+  expect(await collect(utterance.audio)).toEqual([
+    { kind: "error", message: "MOSS TTS error: HTTP 400: voice_id is invalid: nope" },
+  ]);
+});
+
+test("MOSS: audio in a format its headers don't promise is an error, not played wrong", async () => {
+  fake = await fakeServer({
+    http: () =>
+      new Response(bytesOf([1, 2]), {
+        headers: { "x-sample-rate": "24000", "x-channels": "1", "x-bit-depth": "16" },
+      }),
+  });
+  const utterance = keep(new MossSpeech(selectionAt("moss", `${fake.base}/v1`))).utterance(null);
+  utterance.say({ id: 1, text: "嗨。" });
+  expect(await collect(utterance.audio)).toEqual([
+    {
+      kind: "error",
+      message:
+        "MOSS sent audio Eidolon can't play (x-sample-rate: 24000, x-channels: 1, x-bit-depth: 16)",
+    },
+  ]);
 });
 
 test("a failed request is an error without the key, and stops the rest", async () => {

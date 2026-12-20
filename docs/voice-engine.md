@@ -238,13 +238,14 @@ never splits inside an open `[`, and merges a segment with no letter or digit, o
 stripped, into the next. A reply's last segment goes out at each mind round's end.
 
 **The Mouth** (one per persona per call) speaks a reply through one utterance at a time in the
-current voice, resamples to 24 kHz where the provider's rate differs (Fish's 44.1 kHz), and queues
+current voice, resamples to 24 kHz where the provider's rate differs (Fish's 44.1 kHz, MOSS's
+48 kHz), and queues
 the audio on the Speaker, tagged with its reply and segment.
 
 | Provider | Utterance | Where a segment's audio ends |
 | --- | --- | --- |
 | Fish | one session per utterance, its segments sent one at a time: each as `text` and `flush` once the one before it has had no audio for `FISH_SEGMENT_IDLE_MS` (100 ms), `stop` once the last is flushed, and `finish` marks the end of its audio | exact: that quiet, or the `finish` |
-| MiniMax, OpenAI | one HTTP request per segment, two at most in flight, played in order | exact |
+| MiniMax, MOSS, OpenAI | one HTTP request per segment, two at most in flight, played in order | exact |
 | ElevenLabs, Cartesia, Soniox | one context or stream per utterance | words timed by their letters and digits; a segment ends at its last word or the utterance's end |
 
 **Fish's serial flushes** rest on [`2026-11-10-fish-flush`](benchmarks/2026-11-10-fish-flush/README.md):

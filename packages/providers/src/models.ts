@@ -114,8 +114,8 @@ const OPENROUTER_PATHS: Partial<Record<Category, string>> = {
 };
 
 /**
- * Each provider's model listing, by catalog id. Fish's models are a closed set, and Cartesia and
- * MiniMax list none, so they have none here.
+ * Each provider's model listing, by catalog id. Fish's and MOSS's offers are closed, and Cartesia
+ * and MiniMax list none, so they have none here.
  */
 export const LISTINGS: { readonly [P in ProviderId]?: Listing } = {
   openrouter: (category, base, key) => {

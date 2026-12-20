@@ -97,6 +97,29 @@ describe("synthesize", () => {
     });
   });
 
+  test("MOSS speaks cue-free text by voice id, in the catalog's default voice, priced in yuan", async () => {
+    fake.answer(mp3);
+    const speech = await synthesize(voice({ TTS_PROVIDER: "moss", MOSS_API_KEY: "mk" }), LINE, {
+      fetch: fake.fetch,
+    });
+    expect(speech).toEqual({ bytes: audio, mime: "audio/mpeg", durationMs: AUDIO_MS });
+    const [request] = fake.seen;
+    expect(request?.url).toBe("https://api.mosi.cn/v1/audio/speech");
+    expect(request?.headers.get("authorization")).toBe("Bearer mk");
+    expect(request?.json).toEqual({
+      model: "moss-tts-2.0-flash-preview",
+      input: "你来啦欢迎",
+      voice_id: "6c3152b1-1d4f-4e49-ade3-09f447712fec",
+      response_format: "mp3",
+    });
+    expect(fake.usage[0]).toMatchObject({
+      provider: "moss",
+      units: { characters: 5 },
+      costSource: "estimated",
+    });
+    expect(fake.usage[0]?.costUsd).toBeCloseTo((5 * 20) / 6.7 / 1_000_000, 12);
+  });
+
   test("ElevenLabs puts the voice in the path, and eleven_v3 keeps its bracket tags", async () => {
     fake.answer(mp3);
     const selection = voice({

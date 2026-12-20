@@ -1,4 +1,4 @@
-// Signed 16-bit little-endian mono PCM, as every speech provider here sends it, read into samples.
+// Signed 16-bit little-endian mono PCM, as every speech client here yields it, read into samples.
 
 /**
  * Samples from a byte stream that may split one between chunks: an odd byte waits for the next

@@ -635,6 +635,7 @@ export const CHECK_PROVIDERS = [
   "deepgram",
   "cartesia",
   "minimax",
+  "moss",
   "cohere",
 ] as const;
 

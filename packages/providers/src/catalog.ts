@@ -37,6 +37,7 @@ export const PROVIDER_IDS = [
   "deepgram",
   "cartesia",
   "minimax",
+  "moss",
   "cohere",
 ] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
@@ -100,8 +101,8 @@ export interface Offer {
   /** The models Eidolon knows a price or call-time fields for; pickers list the provider's own. */
   readonly models: readonly Model[];
   /**
-   * False when the provider takes only these ids and has no listing, so the local app offers a
-   * choice among them rather than a text field.
+   * False when the provider takes only these ids, or Eidolon should run no others, so the local
+   * app offers a choice among them rather than a text field.
    */
   readonly openModels: boolean;
   /** Where to browse the provider's models. */
@@ -175,6 +176,13 @@ const tokens = (input: number, output: number, cacheRead?: number, cacheWrite?: 
   output,
   ...(cacheRead === undefined ? {} : { cacheRead }),
   ...(cacheWrite === undefined ? {} : { cacheWrite }),
+});
+
+// MOSS bills in yuan: a price per million characters, at the dollar's rate on 2026-12-18.
+const CNY_PER_USD = 6.7;
+const yuanPerMillionCharacters = (cny: number): Price => ({
+  unit: "characters",
+  usd: cny / CNY_PER_USD,
 });
 
 const OPENAI_VOICES = [
@@ -914,6 +922,42 @@ export const PROVIDERS: readonly Provider[] = [
         models: [
           { id: "speech-2.8-turbo", price: { unit: "characters", usd: 60 } },
           { id: "speech-2.8-hd", price: { unit: "characters", usd: 100 } },
+        ],
+      },
+    },
+  },
+  {
+    id: "moss",
+    name: "MOSS",
+    url: "https://platform.moss.cn",
+    keyUrl: "https://platform.moss.cn/en/app/api-keys/",
+    billingUrl: "https://platform.moss.cn/en/app/wallet",
+    credential: "MOSS_API_KEY",
+    baseUrl: "https://api.mosi.cn/v1",
+    baseUrlEnv: "MOSS_BASE_URL",
+    check: { path: "/models", auth: "bearer" },
+    offers: {
+      // Closed to the models whose speech streams: moss-tts-1.0-pro answers a streamed request
+      // 400, and MOSS-TTSD speaks dialogue on an endpoint of its own.
+      tts: {
+        defaultModel: "moss-tts-2.0-flash-preview",
+        openModels: false,
+        modelsUrl: "https://platform.moss.cn/en/docs/models",
+        transport: "http-stream",
+        voices: {
+          kind: "id",
+          libraryUrl: "https://create.moss.cn/en/voice/library",
+          // 暖暖 (Nuannuan), the female voice MOSS's own realtime examples speak in.
+          default: "6c3152b1-1d4f-4e49-ade3-09f447712fec",
+        },
+        models: [
+          { id: "moss-tts-2.0-flash-preview", price: yuanPerMillionCharacters(20) },
+          {
+            id: "moss-tts-2.0-pro-preview",
+            note: "Its first audio comes about 3 s after a request, Flash's in about 1 s",
+            price: yuanPerMillionCharacters(20),
+          },
+          { id: "moss-tts-1.5-flash", price: yuanPerMillionCharacters(200) },
         ],
       },
     },
