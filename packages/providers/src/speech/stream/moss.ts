@@ -3,6 +3,7 @@
 import { withoutTrailingSlashes } from "@eidolon/config";
 import { errorMessageOf } from "../../http/errors.ts";
 import { voiceOf } from "../../resolve.ts";
+import { appendBytes } from "../wav.ts";
 import { HttpUtterance, SpeechError } from "./http.ts";
 import type { SpeechStream, Utterance } from "./index.ts";
 import { type KeyedSelection, SpokenText } from "./shared.ts";
@@ -10,17 +11,11 @@ import { type KeyedSelection, SpokenText } from "./shared.ts";
 const SAMPLE_RATE = 48000;
 
 /** Two channels' frames as one channel's samples, each the mean of its pair. */
-class Downmix {
-  /** The start of a frame the last chunk cut off. */
-  #carry = new Uint8Array(0);
-
-  push(bytes: Uint8Array): Uint8Array {
-    let all = bytes;
-    if (this.#carry.length > 0) {
-      all = new Uint8Array(this.#carry.length + bytes.length);
-      all.set(this.#carry);
-      all.set(bytes, this.#carry.length);
-    }
+async function* downmixed(body: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+  // The start of a frame the last chunk cut off.
+  let carry = new Uint8Array(0);
+  for await (const chunk of body) {
+    const all = appendBytes(carry, chunk);
     const frames = all.length >> 2;
     const from = new DataView(all.buffer, all.byteOffset, all.byteLength);
     const out = new Uint8Array(frames * 2);
@@ -28,8 +23,8 @@ class Downmix {
     for (let i = 0; i < frames; i++) {
       to.setInt16(i * 2, (from.getInt16(i * 4, true) + from.getInt16(i * 4 + 2, true)) >> 1, true);
     }
-    this.#carry = all.slice(frames * 4);
-    return out;
+    carry = all.slice(frames * 4);
+    yield out;
   }
 }
 
@@ -96,11 +91,6 @@ export class MossSpeech implements SpeechStream {
       );
     }
     if (response.body === null) return;
-    if (channels === "1") {
-      yield* response.body;
-      return;
-    }
-    const downmix = new Downmix();
-    for await (const chunk of response.body) yield downmix.push(chunk);
+    yield* channels === "1" ? response.body : downmixed(response.body);
   }
 }

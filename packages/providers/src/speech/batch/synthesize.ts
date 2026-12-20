@@ -240,7 +240,7 @@ export const SYNTHESIZERS: { readonly [P in ProviderId]?: (job: Job) => Promise<
         body: JSON.stringify({
           model: selection.model,
           input: text,
-          voice_id: named(voice, selection),
+          voice_id: voice,
           response_format: "mp3",
         }),
       },

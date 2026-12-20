@@ -289,7 +289,7 @@ switched it for that reply.
 | ElevenLabs | `POST {base}/v1/text-to-speech/{voice}?output_format=mp3_44100_128` | in the path | `model_id` |
 | Cartesia | `POST {base}/tts/bytes` | `{ mode: "id", id }` | `Cartesia-Version: 2026-03-01`, as pipedog's service spoke; the spoken language |
 | MiniMax | `POST {base}/t2a_v2?GroupId=…` with `stream: false` | `voice_setting.voice_id`, else `Calm_Woman` | The account needs a group id. The audio comes back as hex, its length in `extra_info`; a `200` whose `base_resp.status_code` isn't 0 is a refusal |
-| MOSS | `POST {base}/audio/speech` with `response_format: "mp3"` | `voice_id`, else 暖暖 (Nuannuan), the female voice of MOSS's realtime examples | The MP3 comes back as the body |
+| MOSS | `POST {base}/audio/speech` | `voice_id`, else 暖暖 (Nuannuan) | `response_format: "mp3"` |
 | Soniox | `POST https://tts-rt.soniox.com/tts`, its own host | `voice`, else `Bryce` | The spoken language |
 
 ElevenLabs and Cartesia have no default voice, so a role with none set fails there, and her reply

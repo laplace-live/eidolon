@@ -42,7 +42,7 @@ describe("the registry", () => {
     },
   );
 
-  test("every provider lists its models, but Fish's and MOSS's closed sets and those without a listing", () => {
+  test("every provider lists its models, but Fish's and MOSS's closed offers and those without a listing", () => {
     const unlisted = ["fish", "fish-speech", "cartesia", "minimax", "moss"];
     expect(Object.keys(LISTINGS).sort()).toEqual(
       PROVIDER_IDS.filter((id) => !unlisted.includes(id)).sort(),

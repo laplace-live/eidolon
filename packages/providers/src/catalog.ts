@@ -101,8 +101,8 @@ export interface Offer {
   /** The models Eidolon knows a price or call-time fields for; pickers list the provider's own. */
   readonly models: readonly Model[];
   /**
-   * False when the provider takes only these ids and has no listing, so the local app offers a
-   * choice among them rather than a text field.
+   * False when the provider takes only these ids, or Eidolon should run no others, so the local
+   * app offers a choice among them rather than a text field.
    */
   readonly openModels: boolean;
   /** Where to browse the provider's models. */
