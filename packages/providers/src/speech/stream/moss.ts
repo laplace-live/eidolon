@@ -87,7 +87,8 @@ export class MossSpeech implements SpeechStream {
     if (rate !== `${SAMPLE_RATE}` || bits !== "16" || (channels !== "1" && channels !== "2")) {
       await response.body?.cancel().catch(() => {});
       throw new SpeechError(
-        `MOSS sent audio Eidolon can't play: ${rate} Hz, ${channels} channels, ${bits}-bit`,
+        `MOSS sent audio Eidolon can't play (x-sample-rate: ${rate}, x-channels: ${channels}, ` +
+          `x-bit-depth: ${bits})`,
       );
     }
     if (response.body === null) return;

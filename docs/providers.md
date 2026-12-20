@@ -170,10 +170,10 @@ Fish Audio has no listing either, but its models are a closed set: its API refer
 as the values of the `model` header, and a request naming any other runs on `s2.1-pro` without a
 word. Its offer is `openModels: false`, so its field is a choice among the catalog's models,
 which mirror that list; the key check in the app warns about an unknown one saved by hand.
-MOSS lists its models, but its offer is closed to the three whose speech streams
-(`moss-tts-2.0-flash-preview`, `moss-tts-2.0-pro-preview` and `moss-tts-1.5-flash`):
-`moss-tts-1.0-pro` answers a streamed request 400, and MOSS-TTSD speaks dialogue on an endpoint of
-its own. OpenRouter's web search is closed too, for another reason: it refuses an engine it doesn't know
+MOSS's API lists every model it serves, but Eidolon doesn't read that list: its offer is closed to
+the three whose speech streams (`moss-tts-2.0-flash-preview`, `moss-tts-2.0-pro-preview` and
+`moss-tts-1.5-flash`), since `moss-tts-1.0-pro` answers a streamed request 400 and MOSS-TTSD speaks
+dialogue on an endpoint of its own. OpenRouter's web search is closed too, for another reason: it refuses an engine it doesn't know
 with a 400, but its `auto` and `native` engines search at the carrier model's own provider's
 price, so the search role offers `exa` alone. PUT settings doesn't check a closed offer's model,
 so one set by hand in `settings.yaml` or the environment runs as set, and is billed as reported.

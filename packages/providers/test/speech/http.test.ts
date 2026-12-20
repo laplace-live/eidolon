@@ -277,6 +277,24 @@ test("MOSS: a refusal is an error naming MOSS's reason", async () => {
   ]);
 });
 
+test("MOSS: audio in a format its headers don't promise is an error, not played wrong", async () => {
+  fake = await fakeServer({
+    http: () =>
+      new Response(bytesOf([1, 2]), {
+        headers: { "x-sample-rate": "24000", "x-channels": "1", "x-bit-depth": "16" },
+      }),
+  });
+  const utterance = keep(new MossSpeech(selectionAt("moss", `${fake.base}/v1`))).utterance(null);
+  utterance.say({ id: 1, text: "嗨。" });
+  expect(await collect(utterance.audio)).toEqual([
+    {
+      kind: "error",
+      message:
+        "MOSS sent audio Eidolon can't play (x-sample-rate: 24000, x-channels: 1, x-bit-depth: 16)",
+    },
+  ]);
+});
+
 test("a failed request is an error without the key, and stops the rest", async () => {
   fake = await fakeServer({
     http: (request) =>
