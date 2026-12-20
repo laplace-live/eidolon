@@ -445,6 +445,7 @@ export const CREDENTIALS: readonly string[] = [
   "DEEPGRAM_API_KEY",
   "CARTESIA_API_KEY",
   "MINIMAX_API_KEY",
+  "MOSS_API_KEY",
   "COHERE_API_KEY",
   "RERANK_API_KEY",
   "EMBED_API_KEY",

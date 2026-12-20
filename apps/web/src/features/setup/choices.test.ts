@@ -70,6 +70,7 @@ describe("choices", () => {
       "elevenlabs",
       "cartesia",
       "minimax",
+      "moss",
       "none",
     ]);
     expect(names("embeddings")).toEqual(["openrouter", "openai", "google", "openai-compatible"]);

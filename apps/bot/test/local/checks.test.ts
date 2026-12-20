@@ -118,6 +118,22 @@ describe("a provider the catalog says how to check", () => {
     ]);
   });
 
+  test("MOSS's key goes to its model listing, which answers a key it refuses 403", async () => {
+    const outcome = await check(
+      "moss",
+      {
+        "GET https://api.mosi.cn/v1/models": json(403, {
+          error: { type: "permission_error", message: "iam api key auth failed" },
+        }),
+      },
+      { MOSS_API_KEY: "sk-bad" },
+    );
+    expect(verdict(outcome.result)).toEqual([false, "invalid-key", []]);
+    expect(outcome.sent).toEqual([
+      { method: "GET", url: "https://api.mosi.cn/v1/models", authorization: "Bearer sk-bad" },
+    ]);
+  });
+
   test("a provider with no free check passes, saying it can't tell", async () => {
     const outcome = await check("minimax", {}, { MINIMAX_API_KEY: "k" });
     expect(verdict(outcome.result)).toEqual([true, "ok", ["cannot-verify"]]);

@@ -170,7 +170,10 @@ Fish Audio has no listing either, but its models are a closed set: its API refer
 as the values of the `model` header, and a request naming any other runs on `s2.1-pro` without a
 word. Its offer is `openModels: false`, so its field is a choice among the catalog's models,
 which mirror that list; the key check in the app warns about an unknown one saved by hand.
-OpenRouter's web search is closed too, for another reason: it refuses an engine it doesn't know
+MOSS lists its models, but its offer is closed to the three whose speech streams
+(`moss-tts-2.0-flash-preview`, `moss-tts-2.0-pro-preview` and `moss-tts-1.5-flash`):
+`moss-tts-1.0-pro` answers a streamed request 400, and MOSS-TTSD speaks dialogue on an endpoint of
+its own. OpenRouter's web search is closed too, for another reason: it refuses an engine it doesn't know
 with a 400, but its `auto` and `native` engines search at the carrier model's own provider's
 price, so the search role offers `exa` alone. PUT settings doesn't check a closed offer's model,
 so one set by hand in `settings.yaml` or the environment runs as set, and is billed as reported.
@@ -179,7 +182,8 @@ keeps a list for ten minutes, a failure for thirty seconds, and forgets an accou
 account changes.
 
 The catalog's models are not a picker's list. They carry prices (the providers' published
-pay-as-you-go rates as of 2026-11-08), an embedding model's largest dimension, a model's call-time
+pay-as-you-go rates as of 2026-11-08; MOSS's, which it bills in yuan, at CNY 6.7 to the dollar on
+2026-12-18), an embedding model's largest dimension, a model's call-time
 fields and default models; a model the catalog doesn't know runs all the same, priced from the
 response where the provider reports a cost, and unpriced elsewhere.
 
@@ -239,8 +243,8 @@ JSON caller's body becomes there. The minds and the JSON posters read it and nam
 ## Speech without a WebSocket
 
 Fish Audio, ElevenLabs, Cartesia and Soniox stream speech over a WebSocket that stays open for the
-call; Fish Speech (self-hosted), MiniMax, OpenAI and `openai-compatible` answer one HTTP request
-per sentence (`transport` in the catalog). Both
+call; Fish Speech (self-hosted), MiniMax, MOSS, OpenAI and `openai-compatible` answer one HTTP
+request per sentence (`transport` in the catalog). Both
 kinds are supported, and both are interruptible: when the viewer talks over her, the call
 cancels the reply, which aborts a request in flight and drops the audio queued behind it, whatever
 the transport. What an HTTP voice costs instead:
@@ -252,6 +256,11 @@ the transport. What an HTTP voice costs instead:
 A provider whose API can neither stream nor be cancelled (one that returns a whole reply's audio
 in one response) would hold an interrupted reply's audio until it arrived, and is better left out
 of the catalog than added.
+
+MOSS streams raw PCM in a format a request can't choose, which each answer's `x-sample-rate`,
+`x-channels` and `x-bit-depth` headers name: 48 kHz 16-bit, in two channels from the 2.0 models,
+which are mixed into one, and one from 1.5. Any other format fails the sentence. On 2026-12-20 its
+first audio came about 1 s after the request on the Flash models, and about 3 s on 2.0 Pro.
 
 Delivery cues are the other difference between voices. Her prompt may teach Fish Drama 3's
 `[…]` directions and paired tags; `stripMarkup` takes out what a model can't perform before it is
@@ -280,6 +289,7 @@ switched it for that reply.
 | ElevenLabs | `POST {base}/v1/text-to-speech/{voice}?output_format=mp3_44100_128` | in the path | `model_id` |
 | Cartesia | `POST {base}/tts/bytes` | `{ mode: "id", id }` | `Cartesia-Version: 2026-03-01`, as pipedog's service spoke; the spoken language |
 | MiniMax | `POST {base}/t2a_v2?GroupId=…` with `stream: false` | `voice_setting.voice_id`, else `Calm_Woman` | The account needs a group id. The audio comes back as hex, its length in `extra_info`; a `200` whose `base_resp.status_code` isn't 0 is a refusal |
+| MOSS | `POST {base}/audio/speech` with `response_format: "mp3"` | `voice_id`, else 暖暖 (Nuannuan), the female voice of MOSS's realtime examples | The MP3 comes back as the body |
 | Soniox | `POST https://tts-rt.soniox.com/tts`, its own host | `voice`, else `Bryce` | The spoken language |
 
 ElevenLabs and Cartesia have no default voice, so a role with none set fails there, and her reply
@@ -287,7 +297,8 @@ goes as text, as it does when a provider answers with no audio. Her text goes th
 `stripMarkup` with the model's `markup` from the catalog, as a call's does: `drama-3` keeps all her
 cues, a model that reads `[…]` (Fish's `s2` models, ElevenLabs' `eleven_v3`) keeps those and loses
 the paired tags, and any other loses both. Each request reports the characters and UTF-8 bytes it
-spoke, under the voice role, priced by the catalog: Fish by the byte, ElevenLabs by the character.
+spoke, under the voice role, priced by the catalog: Fish by the byte, ElevenLabs and MOSS by the
+character.
 Its length is the provider's figure (MiniMax's) or counted from the MP3's frame headers.
 
 **Transcription,** `transcribe`, on the hearing role, takes the clip as the browser recorded it

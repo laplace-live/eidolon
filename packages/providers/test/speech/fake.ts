@@ -165,6 +165,8 @@ export const CLEAN_ENV: Record<string, string | undefined> = {
   MINIMAX_API_KEY: undefined,
   MINIMAX_GROUP_ID: undefined,
   MINIMAX_BASE_URL: undefined,
+  MOSS_API_KEY: undefined,
+  MOSS_BASE_URL: undefined,
   OPENAI_API_KEY: undefined,
   OPENAI_BASE_URL: undefined,
   OPENAI_COMPATIBLE_API_KEY: undefined,

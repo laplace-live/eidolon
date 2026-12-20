@@ -228,6 +228,27 @@ export const SYNTHESIZERS: { readonly [P in ProviderId]?: (job: Job) => Promise<
     };
   },
 
+  async moss({ selection, text, voice, options }) {
+    const response = await send(
+      selection,
+      `${baseOf(selection)}/audio/speech`,
+      {
+        headers: {
+          Authorization: `Bearer ${selection.apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: selection.model,
+          input: text,
+          voice_id: named(voice, selection),
+          response_format: "mp3",
+        }),
+      },
+      options,
+    );
+    return mp3(response);
+  },
+
   async soniox({ selection, text, voice, options }) {
     const language = spokenLanguage();
     const response = await send(
