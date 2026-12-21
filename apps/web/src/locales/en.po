@@ -4082,6 +4082,10 @@ msgstr "macOS does not report Local Network status to apps. Use Test Connection 
 msgid "macOS hasn't let Eidolon control your computer. Turn it on under Privacy & Security → Accessibility."
 msgstr "macOS hasn't let Eidolon control your computer. Turn it on under Privacy & Security → Accessibility."
 
+#: src/features/skydive/route.tsx
+msgid "macOS hasn't let Eidolon see your screen. Turn it on under Privacy & Security → Screen Recording, then open Eidolon again."
+msgstr "macOS hasn't let Eidolon see your screen. Turn it on under Privacy & Security → Screen Recording, then open Eidolon again."
+
 #: src/features/settings/permissions-notes.ts
 msgid "macOS no longer prompts once turned off. Enable LAPLACE Eidolon in System Settings, then quit and reopen if the OS asks."
 msgstr "macOS no longer prompts once turned off. Enable LAPLACE Eidolon in System Settings, then quit and reopen if the OS asks."
@@ -6096,10 +6100,6 @@ msgstr "Screen"
 msgid "Screen Recording"
 msgstr "Screen Recording"
 
-#: src/features/settings/permissions-notes.ts
-msgid "Screenshots or screen inspection requested by an Assistant Mode skill or MCP server."
-msgstr "Screenshots or screen inspection requested by an Assistant Mode skill or MCP server."
-
 #: src/features/tasks/cards.tsx
 msgid "Scripts run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, reach the network and run other programs."
 msgstr "Scripts run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, reach the network and run other programs."
@@ -6657,6 +6657,10 @@ msgstr "Skydive needs Eidolon to run on a Mac."
 #: src/features/settings/permissions-notes.ts
 msgid "Skydive, which clicks and types on your screen, and window control or input automation an Assistant Mode skill or MCP server asks for."
 msgstr "Skydive, which clicks and types on your screen, and window control or input automation an Assistant Mode skill or MCP server asks for."
+
+#: src/features/settings/permissions-notes.ts
+msgid "Skydive, which watches your screen, and screenshots or screen inspection an Assistant Mode skill or MCP server asks for."
+msgstr "Skydive, which watches your screen, and screenshots or screen inspection an Assistant Mode skill or MCP server asks for."
 
 #: src/features/skydive/route.tsx
 msgid "Skydive's connection dropped."

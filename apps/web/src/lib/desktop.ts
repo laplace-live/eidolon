@@ -310,8 +310,10 @@ export interface EidolonCompanion {
 
 /** The display Skydive captures and draws over: its capture source, and its bounds in points. */
 export interface SkydiveScreen {
-  /** desktopCapturer's source id, for getUserMedia's chromeMediaSourceId. */
-  readonly source: string;
+  /** desktopCapturer's source id, for getUserMedia's chromeMediaSourceId; null where it gave none. */
+  readonly source: string | null;
+  /** Whether macOS says this app may record the screen: why a capture that fails did. */
+  readonly recording: boolean;
   readonly display: {
     readonly x: number;
     readonly y: number;

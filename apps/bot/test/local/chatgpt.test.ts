@@ -107,6 +107,7 @@ describe("signing in", () => {
     expect(query.get("scope")).toBe("openid profile email offline_access");
     expect(query.get("response_type")).toBe("code");
     expect(query.get("code_challenge_method")).toBe("S256");
+    expect((await fetch(`http://127.0.0.1:${port}//`)).status).toBe(404);
 
     // The browser comes back to the loopback port with the code.
     const back = await fetch(
@@ -216,6 +217,19 @@ describe("credentials", () => {
     // A fresh process reads the rotated token, not the spent one.
     const again = new ChatGptAuth({ fetch: tokenEndpoint([]).fetch, now: () => now });
     expect((await again.credentials()).accessToken).toBe(a.accessToken);
+  });
+
+  test("signing out while a refresh is out stays signed out, whatever the refresh answers", async () => {
+    for (const answer of [json(200, tokens(2)), json(400, { error: "invalid_grant" })]) {
+      let now = NOW;
+      const { auth } = await signedIn([answer], { now: () => now });
+      now = NOW + 11 * DAY;
+      const refreshing = auth.credentials();
+      auth.signOut();
+      await expect(refreshing).rejects.toBeInstanceOf(ChatGptSignedOut);
+      expect(auth.status().account).toBeNull();
+      expect(existsSync(join(dataHome(), "chatgpt.json"))).toBe(false);
+    }
   });
 
   test("a refused refresh signs out; a failing token endpoint keeps the sign-in", async () => {

@@ -9,7 +9,7 @@ import type { SkydiveScreen } from "@/lib/desktop";
 const CHANNEL = "skydive_v1";
 /** Skydive takes no trickle: the offer goes once its candidates are all in, or after this long. */
 const GATHER_MS = 5000;
-/** How often the page asks how a request is going while nothing else comes back. */
+/** How often the page asks how a request is going, while the server runs a batch included. */
 const POLL_MS = 1000;
 const STATS_MS = 2000;
 /** The video's longest side: a Retina display sent at its points, not its pixels. */
@@ -18,7 +18,7 @@ const MAX_EDGE = 1920;
 export interface SkydiveLink {
   /** Asks Skydive, in words, to do something on the screen. */
   instruct(text: string): void;
-  /** The owner is about to type into the composer: the app in front is noted, to bring back after. */
+  /** The owner may be about to type: the app in front now is noted, to bring back after. */
   note(): void;
   /** The owner's mic track while they talk to Skydive; null sends silence again. */
   talk(mic: MediaStreamTrack | null): void;
@@ -78,14 +78,15 @@ function gathered(pc: RTCPeerConnection): Promise<void> {
 }
 
 /** The display as a video track, through Electron's desktop source: no picker asks the owner. */
-async function capture(screen: SkydiveScreen): Promise<MediaStreamTrack> {
+async function capture(source: string | null): Promise<MediaStreamTrack> {
+  if (source === null) throw new Error("No capture source is the display Skydive is on");
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
     // Electron's own constraints for a desktopCapturer source.
     video: {
       mandatory: {
         chromeMediaSource: "desktop",
-        chromeMediaSourceId: screen.source,
+        chromeMediaSourceId: source,
         maxFrameRate: 15,
       },
     } as MediaTrackConstraints,
@@ -98,7 +99,7 @@ async function capture(screen: SkydiveScreen): Promise<MediaStreamTrack> {
 
 /** Opens a Skydive session on the display main named; rejects as the server refuses it. */
 export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink> {
-  const video = await capture(options.screen);
+  const video = await capture(options.screen.source);
   const quiet = silence();
   const pc = new RTCPeerConnection();
   const audio = pc.addTransceiver(quiet.track, { direction: "sendrecv" });
@@ -155,12 +156,19 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
   let front: "note" | "restore" | undefined;
   let noted = false;
   let exchanging = false;
+  /** How many states were shown: a poll's answer that one overtook is older than it. */
+  let shows = 0;
 
+  const askLater = (): void => {
+    clearTimeout(poll);
+    if (!closed) poll = setTimeout(() => void ask(), POLL_MS);
+  };
   const show = (state: HandsState): void => {
+    shows++;
     options.onState(state);
     clearTimeout(poll);
     const working = state.turn !== null && state.turn.outcome === null;
-    if (working && !closed) poll = setTimeout(() => void ask(), POLL_MS);
+    if (working || exchanging) askLater();
   };
   const lost = (): void => {
     if (closed) return;
@@ -168,9 +176,11 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     options.onLost();
   };
   const ask = async (): Promise<void> => {
-    if (closed || exchanging) return;
+    if (closed) return;
+    const before = shows;
     try {
-      show(await call("GET /api/local/skydive"));
+      const state = await call("GET /api/local/skydive");
+      if (shows === before && !closed) show(state);
     } catch {
       lost();
     }
@@ -180,6 +190,9 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     if (closed || exchanging) return;
     if (received.length === 0 && instruct === undefined && front === undefined) return;
     exchanging = true;
+    // The server answers once the whole batch has run, and a spoken request is first heard of there:
+    // asking meanwhile shows it, and lets it be stopped.
+    askLater();
     const body = { received: received.splice(0), view: view(), instruct, front };
     instruct = undefined;
     front = undefined;
@@ -212,6 +225,8 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     for (const message of outbox.splice(0)) channel.send(message);
   };
   channel.onclose = lost;
+  // macOS's own Stop Sharing, or a display that went: Skydive would go on acting on its last frame.
+  video.addEventListener("ended", lost);
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === "failed" || pc.connectionState === "closed") lost();
   };
@@ -234,7 +249,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
       void flush();
     },
     note() {
-      if (noted) return;
+      if (front === "restore") return;
       noted = true;
       front = "note";
       void flush();

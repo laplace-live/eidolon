@@ -979,8 +979,10 @@ export interface EidolonCompanion {
 
 /** The display Skydive captures and draws over: its capture source, and its bounds in points. */
 export interface SkydiveScreen {
-  /** desktopCapturer's source id, for getUserMedia's chromeMediaSourceId. */
-  readonly source: string;
+  /** desktopCapturer's source id, for getUserMedia's chromeMediaSourceId; null where it gave none. */
+  readonly source: string | null;
+  /** Whether macOS says this app may record the screen: why a capture that fails did. */
+  readonly recording: boolean;
   readonly display: {
     readonly x: number;
     readonly y: number;
@@ -994,12 +996,13 @@ export interface SkydiveScreen {
 }
 
 export function skydiveScreenOf(value: unknown): SkydiveScreen | null {
-  const { source, display, menuBar, shortcut } = fields(value);
+  const { source, recording, display, menuBar, shortcut } = fields(value);
   const { x, y, width, height } = fields(display);
-  if (typeof source !== "string" || typeof shortcut !== "string") return null;
+  if (source !== null && typeof source !== "string") return null;
+  if (typeof recording !== "boolean" || typeof shortcut !== "string") return null;
   if (!within(menuBar, 0, SIDE_LIMIT)) return null;
   if (!isCoordinate(x) || !isCoordinate(y) || !isSide(width) || !isSide(height)) return null;
-  return { source, display: { x, y, width, height }, menuBar, shortcut };
+  return { source, recording, display: { x, y, width, height }, menuBar, shortcut };
 }
 
 /** `window.eidolonSkydive`, on Skydive's page alone. */

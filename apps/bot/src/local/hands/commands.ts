@@ -16,8 +16,14 @@ export type MouseButton = "left" | "right" | "middle";
 export type HandsAction =
   | { readonly kind: "move"; readonly to: Point }
   | { readonly kind: "click"; readonly at: Point; readonly button: MouseButton }
-  /** A key held down, or a button: what the presses and moves after it are made with. */
-  | { readonly kind: "hold"; readonly key: string | null; readonly button: MouseButton | null }
+  /** A key held down, or a button at a place: what the presses and moves after it are made with. */
+  | { readonly kind: "hold"; readonly key: string | null; readonly button: null }
+  | {
+      readonly kind: "hold";
+      readonly key: null;
+      readonly button: MouseButton;
+      readonly at: Point;
+    }
   /** Everything held is let go. */
   | { readonly kind: "release" }
   | { readonly kind: "scroll"; readonly at: Point; readonly dx: number; readonly dy: number }
@@ -104,8 +110,10 @@ export function actionOf(command: Record<string, unknown>, cursor: Cursor): Hand
     }
     case "hold": {
       const button = buttonOf(command.button);
-      const key = textOf(command.key) ?? textOf(command.character);
-      return { kind: "hold", key: button === null ? key : null, button };
+      if (button !== null) {
+        return { kind: "hold", key: null, button, at: cursor.moveTo(command.x, command.y) };
+      }
+      return { kind: "hold", key: textOf(command.key) ?? textOf(command.character), button };
     }
     case "release":
       return { kind: "release" };

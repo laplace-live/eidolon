@@ -33,6 +33,7 @@ const IDLE_MS = 4000;
 const UNANSWERED_MS = 15_000;
 
 interface Turn {
+  readonly id: number;
   readonly source: HandsSource;
   readonly text: string | null;
   actions: number;
@@ -59,6 +60,7 @@ export class HandsSession {
   readonly #deps: HandsSessionDeps;
   #phase: HandsState["phase"] = "opening";
   #turn: Turn | null = null;
+  #turns = 0;
   #cursor: Cursor | null = null;
   #view: HandsView | null = null;
   /** Until then, the owner has just taken the pointer back and Skydive's commands wait. */
@@ -106,8 +108,11 @@ export class HandsSession {
 
   state(): HandsState {
     if (this.#turn === null) return { phase: this.#phase, turn: null };
-    const { source, text, actions, labels, outcome } = this.#turn;
-    return { phase: this.#phase, turn: { source, text, actions, labels: [...labels], outcome } };
+    const { id, source, text, actions, labels, outcome } = this.#turn;
+    return {
+      phase: this.#phase,
+      turn: { id, source, text, actions, labels: [...labels], outcome },
+    };
   }
 
   /**
@@ -149,7 +154,8 @@ export class HandsSession {
         const error = isPlainObject(event.error) ? event.error : event;
         const code = typeof error.code === "string" ? error.code : "unknown";
         logger.warning(`[skydive] Skydive reported an error: ${code}`);
-        if (code === "rate_limit_exceeded") this.#end(this.#turn, "rate-limited");
+        // A spoken request it has no quota for never becomes commands: this is all there is of it.
+        if (code === "rate_limit_exceeded") this.#end(this.#under(), "rate-limited");
         return;
       }
       case "closed":
@@ -172,10 +178,7 @@ export class HandsSession {
     if (this.#phase === "closed" || this.#now() < this.#quietUntil) {
       return ready.map((update) => this.#answer(update.command_id, "stopped"));
     }
-    // A batch nothing asked for in words: the owner said it, into the mic.
-    const current = this.#turn;
-    const turn =
-      current === null || current.outcome !== null ? this.#begin("voice", null) : current;
+    const turn = this.#under();
     clearTimeout(turn.timer);
     const results: CommandResult[] = [];
     for (const update of ready) {
@@ -236,10 +239,17 @@ export class HandsSession {
     return this.#answer(id, ran.ok ? undefined : ran.code, started);
   }
 
+  /** The request under way; what Skydive sends with none typed, the owner said into the mic. */
+  #under(): Turn {
+    const current = this.#turn;
+    return current === null || current.outcome !== null ? this.#begin("voice", null) : current;
+  }
+
   /** A new request; one still going is done with what it did. */
   #begin(source: HandsSource, text: string | null): Turn {
     if (this.#turn !== null) this.#finish(this.#turn);
     const turn: Turn = {
+      id: ++this.#turns,
       source,
       text,
       actions: 0,

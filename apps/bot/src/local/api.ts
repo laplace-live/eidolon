@@ -701,6 +701,8 @@ export type HandsOutcome =
   | "rate-limited";
 
 export interface HandsTurn {
+  /** Counts up within a session: one request can begin and end between two looks at it. */
+  readonly id: number;
   readonly source: HandsSource;
   /** What was typed; null for a spoken request, which only Skydive heard. */
   readonly text: string | null;

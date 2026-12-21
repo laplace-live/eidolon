@@ -72,7 +72,7 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
   const [screen, setScreen] = useState<SkydiveScreen | null>(null);
   const [link, setLink] = useState<SkydiveLink | null>(null);
   const [state, setState] = useState<HandsState | null>(null);
-  const [problem, setProblem] = useState<Error | "lost" | null>(null);
+  const [problem, setProblem] = useState<Error | "lost" | "recording" | null>(null);
   const [talking, setTalking] = useState(false);
   const [mic, setMic] = useState<MediaStream | null>(null);
   const [model, setModel] = useState<HandsModel>(storedModel);
@@ -113,10 +113,12 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
   };
   const composerHover: Hover = {
     ...hover,
-    // The app in front is noted as the pointer comes to type, and a typed request brings it back.
+    // The app in front is noted each time the pointer comes to type, since the owner may have
+    // switched apps, and a typed request brings it back. Not while the composer has the keyboard.
     onPointerEnter: () => {
       hit(true);
-      link?.note();
+      const typing = document.hasFocus() && document.activeElement instanceof HTMLInputElement;
+      if (!typing) link?.note();
     },
   };
 
@@ -134,6 +136,7 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
   useEffect(() => {
     let gone = false;
     let opened: SkydiveLink | null = null;
+    let recording = true;
     setProblem(null);
     setState(null);
     void (async () => {
@@ -141,6 +144,7 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
         const shown = await bridge.screen();
         if (gone) return;
         setScreen(shown);
+        recording = shown.recording;
         opened = await openSkydive({
           screen: shown,
           model,
@@ -160,7 +164,10 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
         if (gone) opened.close();
         else setLink(opened);
       } catch (error) {
-        if (!gone) setProblem(error instanceof Error ? error : new Error(String(error)));
+        if (gone) return;
+        // The server's refusals say what they are; a capture macOS refused doesn't.
+        if (!recording && !(error instanceof ApiError)) setProblem("recording");
+        else setProblem(error instanceof Error ? error : new Error(String(error)));
       }
     })();
     return () => {
@@ -169,23 +176,35 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
       setLink(null);
     };
   }, [bridge, model, attempt, overlay.take]);
+  // A session can come up under a pointer already on the composer, as after a change of speed: it
+  // won't enter again, so the app in front is noted now.
+  useEffect(() => link?.note(), [link]);
 
   // The mic starts as the owner first talks to Skydive, and is let go with the page.
   useEffect(() => {
     if (!talking || link === null || mic !== null) return;
     navigator.mediaDevices
       .getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-      .then(setMic, (error: unknown) => {
-        setTalking(false);
-        say(
-          {
-            kind: "error",
-            text: t`Skydive can't hear you: the microphone didn't start.`,
-            detail: errorDetail(error),
-          },
-          OUTCOME_MS,
-        );
-      });
+      .then(
+        (stream) => {
+          // Its device went: the next one is asked for, now or as the owner next talks.
+          stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+            setMic((now) => (now === stream ? null : now));
+          });
+          setMic(stream);
+        },
+        (error: unknown) => {
+          setTalking(false);
+          say(
+            {
+              kind: "error",
+              text: t`Skydive can't hear you: the microphone didn't start.`,
+              detail: errorDetail(error),
+            },
+            OUTCOME_MS,
+          );
+        },
+      );
   }, [talking, link, mic, say, t]);
   useEffect(
     () => () => {
@@ -215,31 +234,36 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
   }, [talking]);
 
   const turn = state?.turn ?? null;
+  const turnId = turn?.id ?? null;
   const working = turn !== null && turn.outcome === null;
   const outcome = turn?.outcome ?? null;
 
   // Skydive's cursor rests once a request has ended; the next one's first command drops it in.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a request can end before it shows as working.
   useEffect(() => {
     if (working) return;
     const timer = setTimeout(overlay.rest, REST_MS);
     return () => clearTimeout(timer);
-  }, [working, overlay.rest]);
+  }, [working, turnId, overlay.rest]);
 
   // How the request went, once it ends; the pointer is the owner's again.
-  const wasWorking = useRef(false);
+  const ended = useRef<number | null>(null);
   useEffect(() => {
-    if (working) {
-      wasWorking.current = true;
+    if (turnId === null) {
+      // A new session counts its requests afresh, and nothing of the last one's plays on.
+      ended.current = null;
+      drivenUntil.current = 0;
+      overlay.cut();
       return;
     }
-    if (!wasWorking.current) return;
-    wasWorking.current = false;
+    if (outcome === null || ended.current === turnId) return;
+    ended.current = turnId;
     drivenUntil.current = 0;
     overlay.cut(outcome === "stopped" || outcome === "takeover");
-    if (outcome === null || outcome === "lost") return;
+    if (outcome === "lost") return;
     const [kind, words] = OUTCOMES[outcome];
     say({ kind, text: t(words) }, outcome === "rate-limited" ? SPENT_MS : OUTCOME_MS);
-  }, [working, outcome, overlay.cut, say, t]);
+  }, [turnId, outcome, overlay.cut, say, t]);
 
   const shortcut = screen?.shortcut ?? "";
   const open = link !== null && state?.phase === "open";
@@ -262,6 +286,11 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
     hit(false);
     if (mode !== "composer") setNoticeOn(false);
   }, [mode, hit]);
+  // Try Again takes its pill away from under the pointer, which then never leaves it: the window
+  // would go on taking every click on the display.
+  useEffect(() => {
+    if (live) hit(false);
+  }, [live, hit]);
 
   const submit = () => {
     const request = text.trim();
@@ -305,7 +334,13 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
 
   let failure: Notice | null = null;
   if (lost) failure = { kind: "error", text: t`Skydive's connection dropped.`, retry: true };
-  else if (problem !== null) {
+  else if (problem === "recording") {
+    failure = {
+      kind: "error",
+      text: t`macOS hasn't let Eidolon see your screen. Turn it on under Privacy & Security → Screen Recording, then open Eidolon again.`,
+      retry: true,
+    };
+  } else if (problem !== null) {
     failure = {
       kind: "error",
       text: t(errorMessage(problem)),

@@ -11,6 +11,7 @@ import {
   globalShortcut,
   ipcMain,
   screen,
+  systemPreferences,
   type WebContents,
 } from "electron";
 import { accepts, BRIDGE, SKYDIVE_SWITCH, type SkydiveScreen } from "../shared/bridge.ts";
@@ -23,6 +24,8 @@ import { ERR_ABORTED } from "./window.ts";
 /** Skydive's shortcut, while it is on: talk to it, and press again to stop. */
 const SKYDIVE_SHORTCUT = "Control+Alt+Space";
 const SHORTCUT_LABEL = "⌃⌥Space";
+/** A loaded page that hasn't asked for its screen by then isn't Skydive's: no server answered. */
+const ASK_MS = 10_000;
 
 export interface SkydiveWindow {
   readonly on: () => boolean;
@@ -51,11 +54,14 @@ async function sourceOf(display: Display): Promise<string | null> {
 export function skydiveWindow(deps: SkydiveDeps): SkydiveWindow {
   let win: BrowserWindow | null = null;
   let display: Display | null = null;
+  /** Skydive's page asked for its screen: until then, what the window loaded may be the waiting page. */
+  let asked = false;
   const current = (): BrowserWindow | null => (win !== null && !win.isDestroyed() ? win : null);
 
   function open(): void {
     if (current() !== null) return;
     display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    asked = false;
     const w = new BrowserWindow({
       ...display.bounds,
       show: false,
@@ -104,16 +110,28 @@ export function skydiveWindow(deps: SkydiveDeps): SkydiveWindow {
       },
     });
     contents.on("did-finish-load", () => {
-      if (win === w) w.showInactive();
+      setTimeout(() => {
+        if (win !== w || asked) return;
+        mainLog.warn("Eidolon: Skydive's page never came up; Skydive goes off");
+        w.destroy();
+      }, ASK_MS);
+    });
+    // Dead over its island, it would take every click on the display.
+    contents.on("render-process-gone", () => {
+      if (win === w) w.destroy();
     });
     contents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
       if (win === w && isMainFrame && code !== ERR_ABORTED) {
         mainLog.warn(`Eidolon: Skydive's page failed: ${description} (${code}) ${loggedUrl(url)}`);
       }
     });
+    screen.on("display-removed", displaysChanged);
+    screen.on("display-metrics-changed", displaysChanged);
     w.on("closed", () => {
       if (win !== w) return;
       win = null;
+      screen.off("display-removed", displaysChanged);
+      screen.off("display-metrics-changed", displaysChanged);
       globalShortcut.unregister(SKYDIVE_SHORTCUT);
       deps.changed();
       deps.closed();
@@ -130,15 +148,39 @@ export function skydiveWindow(deps: SkydiveDeps): SkydiveWindow {
     current()?.close();
   }
 
+  /** Its display went, moved or changed size: Skydive's clicks would land in the wrong places. */
+  function displaysChanged(): void {
+    const was = display;
+    if (was === null || current() === null) return;
+    const now = screen.getAllDisplays().find((each) => each.id === was.id)?.bounds;
+    const { x, y, width, height } = was.bounds;
+    if (now?.x === x && now.y === y && now.width === width && now.height === height) return;
+    mainLog.info("Eidolon: Skydive's display changed; Skydive goes off");
+    close();
+  }
+
   ipcMain.handle(BRIDGE.skydiveScreen, async (event): Promise<SkydiveScreen> => {
     if (!accepts(BRIDGE.skydiveScreen, ipcSender(event)) || display === null) {
       throw new Error("Only Skydive's page asks for its screen");
     }
-    const source = await sourceOf(display);
-    if (source === null) throw new Error("No capture source is the display Skydive is on");
-    const { x, y, width, height } = display.bounds;
-    const menuBar = Math.max(0, display.workArea.y - y);
-    return { source, display: { x, y, width, height }, menuBar, shortcut: SHORTCUT_LABEL };
+    if (!asked) {
+      asked = true;
+      current()?.showInactive();
+    }
+    const { bounds, workArea } = display;
+    // Asked for even where macOS says no: the first time, that is what makes it ask the owner.
+    const source = await sourceOf(display).catch((error: unknown) => {
+      mainLog.warn(`Eidolon: no screen for Skydive to watch: ${String(error)}`);
+      return null;
+    });
+    const { x, y, width, height } = bounds;
+    return {
+      source,
+      recording: systemPreferences.getMediaAccessStatus("screen") === "granted",
+      display: { x, y, width, height },
+      menuBar: Math.max(0, workArea.y - y),
+      shortcut: SHORTCUT_LABEL,
+    };
   });
   ipcMain.on(BRIDGE.skydiveHit, (event, over: unknown) => {
     if (!accepts(BRIDGE.skydiveHit, ipcSender(event))) return;

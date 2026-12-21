@@ -38,9 +38,9 @@ through (`setIgnoreMouseEvents` with `forward`) but those on its island, which t
 the pointer moves over it (`skydiveHit`). It loads `eidolon-app://app/skydive` alone
 (`guardSkydiveNavigation`), with its own preload bridge, `window.eidolonSkydive`
 (`apps/desktop/src/preload/bridges.ts`): the display to capture (`skydiveScreen`: the
-desktopCapturer source of that display's id, its bounds in points, the menu bar's height and the
-shortcut's label), the island's hits, Turn Off Skydive (`skydiveOff`), and each press of the
-shortcut (`skydiveTalk`).
+desktopCapturer source of that display's id, whether macOS lets the app record the screen, its
+bounds in points, the menu bar's height and the shortcut's label), the island's hits, Turn Off
+Skydive (`skydiveOff`), and each press of the shortcut (`skydiveTalk`).
 
 - **The island** (`island.tsx`) sits 12 points under the menu bar, as Skydive's own composer does.
   The composer takes the request, Fast or Ultrafast, the mic and Send, with Turn Off Skydive on
@@ -57,12 +57,14 @@ shortcut (`skydiveTalk`).
 - **The shortcut,** ⌃⌥Space while Skydive is on, starts and stops the owner's voice to Skydive. It
   isn't registered while Skydive is off.
 - **Permissions:** the window gets the microphone, and the video of a desktop source, each alone
-  (`requestAction`'s `skydive`); in background mode it captures nothing. Clicks and keys need
+  (`requestAction`'s `skydive`); in background mode it captures nothing. The video needs Screen
+  Recording, which the island names when a capture fails without it. Clicks and keys need
   Accessibility, which Settings → Permissions asks for; without it the session doesn't open
   (`skydive-accessibility`).
-- **Typing into the composer** takes the keyboard from the app the owner was in: the pointer
-  entering the composer notes that app, and the request brings it forward again (`open -b`) before
-  Skydive's keys. Esc clears what was typed, then gives the keyboard up.
+- **Typing into the composer** takes the keyboard from the app the owner was in: that app is noted
+  each time the pointer enters the composer, and as a session comes up, since the pointer may be
+  there already, and the request brings it forward again (`open -b`) before Skydive's keys. Esc
+  clears what was typed, then gives the keyboard up.
 
 ## A session
 
@@ -133,7 +135,9 @@ have done.
   runs as root or pipes a download into a shell, and the Force Quit, Lock Screen and Log Out chords,
   are refused, and the request ends there (`refused`). A request ending lets go of every key and
   button still held.
-- **Turning it on** is the owner's each time, and the island shows while it is on.
+- **Turning it on** is the owner's each time, and the island shows while it is on. Its display going
+  away, moving or changing size turns it off, since its clicks would land in the wrong places, and
+  so does its page dying or never coming up.
 - **This computer only:** the Skydive and ChatGPT routes refuse a Subspace peer, whose screen isn't
   this one, and answer for this computer while the app talks to another.
 

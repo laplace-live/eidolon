@@ -22,7 +22,7 @@ export const PERMISSION_DESCRIPTIONS: Readonly<Record<PermissionId, MessageDescr
   microphone: msg`Voice calls, voice messages, and trying her lip sync in the studio.`,
   notifications: msg`Alerts when she replies or an assistant task needs you while the window is in the background.`,
   "local-network": msg`Direct Subspace connections to remote servers on your LAN, plus local-network tools and MCP servers.`,
-  screen: msg`Screenshots or screen inspection requested by an Assistant Mode skill or MCP server.`,
+  screen: msg`Skydive, which watches your screen, and screenshots or screen inspection an Assistant Mode skill or MCP server asks for.`,
   accessibility: msg`Skydive, which clicks and types on your screen, and window control or input automation an Assistant Mode skill or MCP server asks for.`,
 };
 

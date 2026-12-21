@@ -4082,6 +4082,10 @@ msgstr "macOS 不会向应用提供「本地网络」权限状态。可以用下
 msgid "macOS hasn't let Eidolon control your computer. Turn it on under Privacy & Security → Accessibility."
 msgstr "macOS 还没允许 Eidolon 控制你的电脑。请在“隐私与安全性 → 辅助功能”里打开。"
 
+#: src/features/skydive/route.tsx
+msgid "macOS hasn't let Eidolon see your screen. Turn it on under Privacy & Security → Screen Recording, then open Eidolon again."
+msgstr "macOS 还没允许 Eidolon 查看你的屏幕。请在“隐私与安全性 → 屏幕录制”里打开，然后重新打开 Eidolon。"
+
 #: src/features/settings/permissions-notes.ts
 msgid "macOS no longer prompts once turned off. Enable LAPLACE Eidolon in System Settings, then quit and reopen if the OS asks."
 msgstr "拒绝后 macOS 不会再次弹出提示。请在「系统设置」中开启 LAPLACE Eidolon，如系统提示需要，请退出并重新打开。"
@@ -6096,10 +6100,6 @@ msgstr "屏幕"
 msgid "Screen Recording"
 msgstr "屏幕录制"
 
-#: src/features/settings/permissions-notes.ts
-msgid "Screenshots or screen inspection requested by an Assistant Mode skill or MCP server."
-msgstr "助手模式的技能或 MCP 服务器请求截屏或查看屏幕内容时使用。"
-
 #: src/features/tasks/cards.tsx
 msgid "Scripts run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, reach the network and run other programs."
 msgstr "脚本以你的身份运行，没有沙盒：这段脚本能读取、修改或删除你的任何文件，不只是这个文件夹里的，还能联网、运行别的程序。"
@@ -6657,6 +6657,10 @@ msgstr "Skydive 需要 Eidolon 运行在 Mac 上。"
 #: src/features/settings/permissions-notes.ts
 msgid "Skydive, which clicks and types on your screen, and window control or input automation an Assistant Mode skill or MCP server asks for."
 msgstr "Skydive 在你的屏幕上点按和打字，以及助手模式的技能或 MCP 服务器请求的窗口控制或输入自动化。"
+
+#: src/features/settings/permissions-notes.ts
+msgid "Skydive, which watches your screen, and screenshots or screen inspection an Assistant Mode skill or MCP server asks for."
+msgstr "Skydive 查看你的屏幕，以及助手模式的技能或 MCP 服务器请求的截屏或查看屏幕内容。"
 
 #: src/features/skydive/route.tsx
 msgid "Skydive's connection dropped."

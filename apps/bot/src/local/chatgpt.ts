@@ -238,16 +238,14 @@ export class ChatGptAuth {
    * ChatGptSignedOut when there is no sign-in, or its refresh was refused.
    */
   async credentials(): Promise<ChatGptCredentials> {
-    let stored = this.#load();
-    if (stored === null) throw new ChatGptSignedOut("No ChatGPT sign-in");
+    let stored = this.#signedIn();
     if (stored.expiresAt - EXPIRY_MARGIN_MS <= this.#now()) stored = await this.#refresh(stored);
     return { accessToken: stored.accessToken, accountId: stored.accountId };
   }
 
   /** A request answered 401: the token was revoked early, so the next one refreshes first. */
   async refused(accessToken: string): Promise<ChatGptCredentials> {
-    const stored = this.#load();
-    if (stored === null) throw new ChatGptSignedOut("No ChatGPT sign-in");
+    const stored = this.#signedIn();
     const fresh = stored.accessToken === accessToken ? await this.#refresh(stored) : stored;
     return { accessToken: fresh.accessToken, accountId: fresh.accountId };
   }
@@ -255,6 +253,12 @@ export class ChatGptAuth {
   #load(): Stored | null {
     if (this.#stored === undefined) this.#stored = readStored();
     return this.#stored;
+  }
+
+  #signedIn(): Stored {
+    const stored = this.#load();
+    if (stored === null) throw new ChatGptSignedOut("No ChatGPT sign-in");
+    return stored;
   }
 
   #save(stored: Stored): void {
@@ -275,10 +279,13 @@ export class ChatGptAuth {
           { grant_type: "refresh_token", refresh_token: stored.refreshToken },
           stored,
         );
+        // Signed out, or in again, while the refresh was out: that is the sign-in that counts.
+        if (this.#stored !== stored) return this.#signedIn();
         this.#save(fresh);
         return fresh;
       } catch (error) {
         if (error instanceof TokenRefused) {
+          if (this.#stored !== stored) return this.#signedIn();
           logger.warning("[chatgpt] The ChatGPT sign-in was refused on refresh; sign in again");
           this.#forget();
           throw new ChatGptSignedOut("The ChatGPT sign-in has expired");
@@ -365,8 +372,9 @@ export class ChatGptAuth {
   }
 
   #callback(state: string, request: IncomingMessage, response: ServerResponse): void {
-    const url = new URL(request.url ?? "/", "http://localhost");
-    if (request.method !== "GET" || url.pathname !== CALLBACK_PATH) {
+    // Any page in the browser can reach this port, and `//` is a path new URL throws on.
+    const url = URL.parse(request.url ?? "/", "http://localhost");
+    if (request.method !== "GET" || url?.pathname !== CALLBACK_PATH) {
       response.writeHead(404).end();
       return;
     }

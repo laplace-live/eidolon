@@ -65,6 +65,13 @@ describe("commands", () => {
       key: "cmd",
       button: null,
     });
+    // A button goes down where Skydive's pointer is, wherever the owner's was.
+    expect(actionOf({ type: "computer.hold", button: "left", x: 30 }, cursor)).toEqual({
+      kind: "hold",
+      key: null,
+      button: "left",
+      at: { x: 30, y: 400 },
+    });
     expect(actionOf({ type: "computer.press", character: "a" }, cursor)).toEqual({
       kind: "press",
       key: "a",
@@ -149,6 +156,10 @@ describe("floors", () => {
     expect(refusal({ kind: "press", key: "q" }, ["shift", "cmd"])).toBe("denied");
     expect(refusal({ kind: "press", key: "a" }, ["cmd"])).toBeNull();
     expect(refusal({ kind: "press", key: "q" }, ["cmd"])).toBeNull();
+    // A capital is shift and its key, and a key held down makes the chord a press would.
+    expect(refusal({ kind: "press", key: "Q" }, ["cmd"])).toBe("denied");
+    expect(refusal({ kind: "hold", key: "q", button: null }, ["cmd", "shift"])).toBe("denied");
+    expect(refusal({ kind: "hold", key: "shift", button: null }, ["cmd"])).toBeNull();
   });
 });
 
@@ -373,6 +384,12 @@ describe("the session", () => {
       JSON.stringify({ type: "error", error: { code: "rate_limit_exceeded" } }),
     );
     expect(answered.state.turn?.outcome).toBe("rate-limited");
+    // Said into the mic, it is a request of its own that never became commands.
+    const spoken = await hear(
+      hands,
+      JSON.stringify({ type: "error", error: { code: "rate_limit_exceeded" } }),
+    );
+    expect(spoken.state.turn).toMatchObject({ id: 2, source: "voice", outcome: "rate-limited" });
   });
 
   test("each move waits for the overlay's cursor to glide there; a click where it is doesn't", async () => {
@@ -476,6 +493,15 @@ describe("a Mac's pointer", () => {
     expect(helper.asked).toEqual(["park", "move", "down", "up", "unpark back"]);
   });
 
+  test("a drag that opens a request starts at Skydive's pointer, not the owner's", async () => {
+    const helper = fakeHelper();
+    const hands = new MacHands(helper);
+    await hands.run({ kind: "hold", key: null, button: "left", at: { x: 640, y: 400 } }, VIEW);
+    expect(helper.pointer).toEqual({ x: 640.5, y: 400.5 });
+    await hands.release();
+    expect(helper.asked).toEqual(["park", "move", "down", "up", "unpark back"]);
+  });
+
   test("the owner moving the mouse has it where they moved it, and Skydive waits its turn", async () => {
     const helper = fakeHelper();
     const hands = new MacHands(helper);
@@ -493,9 +519,26 @@ describe("a Mac's pointer", () => {
     await hands.release();
   });
 
+  const helpers = () =>
+    spawnSync("pgrep", ["-P", String(process.pid), "osascript"], { encoding: "utf8" }).stdout;
+
+  test.skipIf(process.platform !== "darwin")(
+    "its osascript dying ends only what it was asked",
+    async () => {
+      const hands = new MacHands();
+      await hands.prepare();
+      process.kill(Number(helpers()), "SIGKILL");
+      // Long enough for it to be gone, with this process not yet told.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      await expect(hands.prepare()).rejects.toThrow(/exited/);
+      // The next one asked starts another.
+      await hands.prepare();
+      hands.close();
+      await until(() => helpers() === "");
+    },
+  );
+
   test.skipIf(process.platform !== "darwin")("its osascript ends with the session", async () => {
-    const helpers = () =>
-      spawnSync("pgrep", ["-P", String(process.pid), "osascript"], { encoding: "utf8" }).stdout;
     const hands = new MacHands();
     // Asks macOS only whether Accessibility is on: nothing is parked, moved or typed.
     await hands.prepare();

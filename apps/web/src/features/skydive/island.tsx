@@ -16,6 +16,9 @@ import { type ReactNode, type Ref, type RefObject, useEffect, useRef, useState }
 import { cn } from "@/lib/utils";
 import { Arrow } from "./overlay";
 
+/** The longest request the server takes: a longer one would fail the exchange, and the session with it. */
+const MAX_REQUEST_CHARS = 4000;
+
 /** The island's pointer handlers: over them, its window takes clicks. */
 export interface Hover {
   readonly onPointerEnter: () => void;
@@ -179,8 +182,11 @@ export function Composer({
       <Orb size="mark" mode={mark} />
       <input
         value={text}
+        maxLength={MAX_REQUEST_CHARS}
         onChange={(event) => onText(event.target.value)}
         onKeyDown={(event) => {
+          // An Esc while an IME composes dismisses its candidates alone.
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key !== "Escape") return;
           // Esc clears what was typed, then gives the keyboard up.
           if (text !== "") onText("");

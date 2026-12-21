@@ -43,6 +43,8 @@ let parked = null;
 let hides = 0;
 let hiddenFront = null;
 let hiddenAt = 0;
+const keysDown = new Set();
+let buttonDown = null;
 function send(value) {
   output.writeData($(JSON.stringify(value) + "\n").dataUsingEncoding($.NSUTF8StringEncoding));
 }
@@ -64,8 +66,10 @@ function type(text) {
   const data = $(text).dataUsingEncoding($.NSUTF16LittleEndianStringEncoding);
   const units = data.length / 2;
   // At most 20 UTF-16 units an event, which macOS keeps; a gap between them, as Skydive's 0.25 ms.
-  for (let at = 0; at < units; at += 20) {
-    const count = Math.min(20, units - at);
+  for (let at = 0, count = 0; at < units; at += count) {
+    count = Math.min(20, units - at);
+    // Never half an emoji: an app takes each event's text on its own.
+    if (at + count < units && (text.charCodeAt(at + count - 1) & 0xfc00) === 0xd800) count--;
     const chunk = data.subdataWithRange($.NSMakeRange(at * 2, count * 2));
     for (const down of [true, false]) {
       const event = $.CGEventCreateKeyboardEvent(null, 0, down);
@@ -75,8 +79,13 @@ function type(text) {
     $.NSThread.sleepForTimeInterval(0.00025);
   }
 }
+function front() {
+  // NSWorkspace learns of a change only as the run loop runs, which waiting on stdin never does.
+  $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.001));
+  return $.NSWorkspace.sharedWorkspace.frontmostApplication;
+}
 function frontmost() {
-  const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+  const app = front();
   return app.isNil() ? null : Number(app.processIdentifier);
 }
 function hide() {
@@ -117,7 +126,7 @@ function handle(m) {
     case "where":
       return where();
     case "front": {
-      const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+      const app = front();
       return { bundle: ObjC.unwrap(app.bundleIdentifier) || null };
     }
     case "park":
@@ -134,6 +143,7 @@ function handle(m) {
     case "up": {
       const b = BUTTONS[m.button];
       post(mouse(m.op === "down" ? b[0] : b[1], m, b[3], m.clicks), m.flags);
+      buttonDown = m.op === "down" ? b : null;
       return {};
     }
     case "scroll":
@@ -141,6 +151,8 @@ function handle(m) {
       return {};
     case "key":
       post($.CGEventCreateKeyboardEvent(null, m.code, m.down), m.flags);
+      if (m.down) keysDown.add(m.code);
+      else keysDown.delete(m.code);
       return {};
     case "type":
       type(m.text);
@@ -168,6 +180,9 @@ for (;;) {
     }
   }
 }
+// The server went without letting go of what it held: nothing else would.
+if (buttonDown !== null) post(mouse(buttonDown[1], where(), buttonDown[3], 1), 0);
+for (const code of keysDown) post($.CGEventCreateKeyboardEvent(null, code, false), 0);
 unpark(true);
 `;
 
@@ -224,6 +239,9 @@ class MacHelper {
       stderr: "pipe",
     });
     this.#child = child;
+    // A write to one that just died errors on the stream, which with no listener would end the
+    // server; its exit rejects what waits on it.
+    child.stdin?.on("error", () => {});
     void this.#read(child);
     void child.exited.then((code) => {
       if (this.#child === child) this.#child = null;
@@ -360,7 +378,7 @@ export class MacHands implements HandsExecutor {
           return { ok: true };
         }
         case "hold":
-          return await this.#hold(action, flags);
+          return await this.#hold(action, view, flags);
         case "release":
           await this.#letGo();
           return { ok: true };
@@ -494,14 +512,13 @@ export class MacHands implements HandsExecutor {
 
   async #hold(
     action: Extract<HandsAction, { kind: "hold" }>,
+    view: HandsView,
     flags: number,
   ): Promise<ActionResult> {
     if (action.button !== null) {
-      await this.#park();
-      const at = this.#placed ?? (await this.#where());
+      const at = await this.#move(action.at, view, flags);
       await this.#helper.request("down", { ...at, button: action.button, clicks: 1, flags });
       this.#button = action.button;
-      this.#placed = at;
       return { ok: true };
     }
     const name = action.key?.toLowerCase() ?? "";

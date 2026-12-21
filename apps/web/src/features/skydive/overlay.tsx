@@ -21,6 +21,12 @@ const LABEL_WIDTH = 320;
 /** The commands that move Skydive's pointer, which the owner's pointer is parked for. */
 const POINTER = new Set(["move", "click", "scroll"]);
 
+/** Whether `command` puts Skydive's pointer somewhere: holding a button down does, a key doesn't. */
+function points(command: Record<string, unknown>): boolean {
+  const type = typeOf(command);
+  return POINTER.has(type) || (type === "hold" && typeof command.button === "string");
+}
+
 /** An arrowhead, its tip at (2.5, 2.5): Skydive's cursor, and its mark. */
 const ARROW =
   "M3.6 2.4 L22.4 10.1 C23.5 10.6 23.4 12.1 22.3 12.4 L14.9 14.9 L12.4 22.3 C12.1 23.4 10.6 23.5 10.1 22.4 L2.4 3.6 C2.1 2.8 2.8 2.1 3.6 2.4 Z";
@@ -164,7 +170,7 @@ export function useOverlay(frame: () => Size, onPointer: () => void) {
       const type = typeOf(command);
       const size = frame();
       const from = { x: at.current.x * size.width, y: at.current.y * size.height };
-      if (POINTER.has(type)) {
+      if (points(command)) {
         pointed.current();
         const to = placeOf(command.x, command.y, from, size);
         const first = resting.current;
@@ -232,7 +238,7 @@ export function useOverlay(frame: () => Size, onPointer: () => void) {
         if (typeof command === "object" && command !== null) {
           const each = command as Record<string, unknown>;
           queue.current.push(each);
-          if (POINTER.has(typeOf(each))) pointing = true;
+          if (points(each)) pointing = true;
         }
       }
       if (pointing) pointed.current();
