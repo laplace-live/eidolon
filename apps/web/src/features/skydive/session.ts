@@ -1,0 +1,255 @@
+// A Skydive session this page holds: the display main named as its video, captured with no picker,
+// and silence as its audio, or the owner's voice while they talk to it. Its data channel's messages
+// go to the server, which runs each command and answers what to send back; the page only carries
+// them, one exchange at a time, in order, and hands each batch to the overlay as it arrives.
+
+import { call, type HandsModel, type HandsState, type HandsView } from "@/lib/api";
+import type { SkydiveScreen } from "@/lib/desktop";
+
+const CHANNEL = "skydive_v1";
+/** Skydive takes no trickle: the offer goes once its candidates are all in, or after this long. */
+const GATHER_MS = 5000;
+/** How often the page asks how a request is going while nothing else comes back. */
+const POLL_MS = 1000;
+const STATS_MS = 2000;
+/** The video's longest side: a Retina display sent at its points, not its pixels. */
+const MAX_EDGE = 1920;
+
+export interface SkydiveLink {
+  /** Asks Skydive, in words, to do something on the screen. */
+  instruct(text: string): void;
+  /** The owner is about to type into the composer: the app in front is noted, to bring back after. */
+  note(): void;
+  /** The owner's mic track while they talk to Skydive; null sends silence again. */
+  talk(mic: MediaStreamTrack | null): void;
+  /** The encoded frame's size, which Skydive's coordinates are on. */
+  frame(): { readonly width: number; readonly height: number };
+  /** Stops what Skydive is doing now; the session stays for the next request. */
+  stop(): Promise<void>;
+  /** Lets the display, the mic and the connection go; the server hears of it from main. */
+  close(): void;
+}
+
+export interface SkydiveOptions {
+  readonly screen: SkydiveScreen;
+  readonly model: HandsModel;
+  readonly onState: (state: HandsState) => void;
+  /** Each batch of Skydive's commands, as it arrives, for the overlay to draw. */
+  readonly onCommands: (updates: readonly unknown[]) => void;
+  /** The session ended on its own: its connection or its server side went. */
+  readonly onLost: () => void;
+}
+
+/** A track of silence, for the audio Skydive expects while the owner isn't talking to it. */
+function silence(): { readonly track: MediaStreamTrack; readonly close: () => void } {
+  const context = new AudioContext();
+  const destination = context.createMediaStreamDestination();
+  const tone = context.createOscillator();
+  const mute = context.createGain();
+  mute.gain.value = 0;
+  tone.connect(mute).connect(destination);
+  tone.start();
+  const track = destination.stream.getAudioTracks()[0];
+  if (track === undefined) throw new Error("No silent track");
+  return { track, close: () => void context.close() };
+}
+
+/** H.264 first, Constrained Baseline in packetization mode 1 before the rest: Skydive's own. */
+function h264First(codecs: readonly RTCRtpCodec[]): RTCRtpCodec[] {
+  const h264 = codecs.filter((codec) => codec.mimeType === "video/H264");
+  const baseline = h264.filter(
+    (codec) =>
+      /packetization-mode=1/.test(codec.sdpFmtpLine ?? "") &&
+      /profile-level-id=42e01f/.test(codec.sdpFmtpLine ?? ""),
+  );
+  return [...baseline, ...h264.filter((codec) => !baseline.includes(codec))];
+}
+
+function gathered(pc: RTCPeerConnection): Promise<void> {
+  return new Promise((resolve) => {
+    if (pc.iceGatheringState === "complete") return resolve();
+    const timer = setTimeout(resolve, GATHER_MS);
+    pc.addEventListener("icegatheringstatechange", () => {
+      if (pc.iceGatheringState !== "complete") return;
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+/** The display as a video track, through Electron's desktop source: no picker asks the owner. */
+async function capture(screen: SkydiveScreen): Promise<MediaStreamTrack> {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    // Electron's own constraints for a desktopCapturer source.
+    video: {
+      mandatory: {
+        chromeMediaSource: "desktop",
+        chromeMediaSourceId: screen.source,
+        maxFrameRate: 15,
+      },
+    } as MediaTrackConstraints,
+  });
+  const track = stream.getVideoTracks()[0];
+  if (track === undefined) throw new Error("The display gave no video");
+  track.contentHint = "detail";
+  return track;
+}
+
+/** Opens a Skydive session on the display main named; rejects as the server refuses it. */
+export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink> {
+  const video = await capture(options.screen);
+  const quiet = silence();
+  const pc = new RTCPeerConnection();
+  const audio = pc.addTransceiver(quiet.track, { direction: "sendrecv" });
+  const sending = pc.addTransceiver(video, { direction: "sendrecv" });
+  const channel = pc.createDataChannel(CHANNEL, { ordered: true });
+  let closed = false;
+  let stats: ReturnType<typeof setInterval> | undefined;
+  let poll: ReturnType<typeof setTimeout> | undefined;
+  const settings = video.getSettings();
+  const captured = {
+    width: settings.width ?? options.screen.display.width,
+    height: settings.height ?? options.screen.display.height,
+  };
+  const scale = Math.max(1, Math.max(captured.width, captured.height) / MAX_EDGE);
+  let frame = {
+    width: Math.round(captured.width / scale),
+    height: Math.round(captured.height / scale),
+  };
+  const view = (): HandsView => ({ frame, display: options.screen.display });
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    clearInterval(stats);
+    clearTimeout(poll);
+    channel.close();
+    pc.close();
+    video.stop();
+    quiet.close();
+  };
+
+  try {
+    const codecs = h264First(RTCRtpSender.getCapabilities("video")?.codecs ?? []);
+    if (codecs.length === 0) throw new Error("This app can't send H.264 video");
+    sending.setCodecPreferences(codecs);
+    const parameters = sending.sender.getParameters();
+    parameters.degradationPreference = "maintain-resolution";
+    for (const encoding of parameters.encodings) encoding.scaleResolutionDownBy = scale;
+    await sending.sender.setParameters(parameters);
+    await pc.setLocalDescription(await pc.createOffer());
+    await gathered(pc);
+    const opened = await call("POST /api/local/skydive", {
+      body: { sdp: pc.localDescription?.sdp ?? "", model: options.model },
+    });
+    await pc.setRemoteDescription({ type: "answer", sdp: opened.sdp });
+  } catch (error) {
+    close();
+    throw error;
+  }
+
+  const received: string[] = [];
+  /** What goes to Skydive before its channel opens, sent once it does. */
+  const outbox: string[] = [];
+  let instruct: string | undefined;
+  let front: "note" | "restore" | undefined;
+  let noted = false;
+  let exchanging = false;
+
+  const show = (state: HandsState): void => {
+    options.onState(state);
+    clearTimeout(poll);
+    const working = state.turn !== null && state.turn.outcome === null;
+    if (working && !closed) poll = setTimeout(() => void ask(), POLL_MS);
+  };
+  const lost = (): void => {
+    if (closed) return;
+    close();
+    options.onLost();
+  };
+  const ask = async (): Promise<void> => {
+    if (closed || exchanging) return;
+    try {
+      show(await call("GET /api/local/skydive"));
+    } catch {
+      lost();
+    }
+  };
+  /** One exchange at a time, each carrying everything that came while the last was out. */
+  const flush = async (): Promise<void> => {
+    if (closed || exchanging) return;
+    if (received.length === 0 && instruct === undefined && front === undefined) return;
+    exchanging = true;
+    const body = { received: received.splice(0), view: view(), instruct, front };
+    instruct = undefined;
+    front = undefined;
+    const answer = await call("POST /api/local/skydive/exchange", { body }).catch(() => null);
+    exchanging = false;
+    if (answer === null) return lost();
+    if (closed) return;
+    for (const message of answer.send) {
+      if (channel.readyState === "open") channel.send(message);
+      else outbox.push(message);
+    }
+    show(answer.state);
+    void flush();
+  };
+
+  channel.onmessage = (event) => {
+    if (typeof event.data !== "string") return;
+    try {
+      const parsed: { type?: unknown; updates?: unknown } | null = JSON.parse(event.data);
+      if (parsed?.type === "computer.commands") {
+        options.onCommands(Array.isArray(parsed.updates) ? parsed.updates : []);
+      }
+    } catch {
+      // The server reads it whole, as it is.
+    }
+    received.push(event.data);
+    void flush();
+  };
+  channel.onopen = () => {
+    for (const message of outbox.splice(0)) channel.send(message);
+  };
+  channel.onclose = lost;
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === "failed" || pc.connectionState === "closed") lost();
+  };
+  // The size the encoder settled on, which Skydive's coordinates are on.
+  stats = setInterval(() => {
+    void sending.sender.getStats().then((report) => {
+      report.forEach((entry: { type?: string; frameWidth?: number; frameHeight?: number }) => {
+        if (entry.type === "outbound-rtp" && entry.frameWidth && entry.frameHeight) {
+          frame = { width: entry.frameWidth, height: entry.frameHeight };
+        }
+      });
+    });
+  }, STATS_MS);
+
+  return {
+    instruct(text) {
+      instruct = text;
+      if (noted) front = "restore";
+      noted = false;
+      void flush();
+    },
+    note() {
+      if (noted) return;
+      noted = true;
+      front = "note";
+      void flush();
+    },
+    talk(mic) {
+      void audio.sender.replaceTrack(mic ?? quiet.track);
+    },
+    frame: () => frame,
+    async stop() {
+      try {
+        show(await call("POST /api/local/skydive/stop"));
+      } catch {
+        lost();
+      }
+    },
+    close,
+  };
+}

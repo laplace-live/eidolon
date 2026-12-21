@@ -1,10 +1,16 @@
 // Runs sandboxed before each page in the app's windows. It marks the page before its first paint:
 // in the main window with the window controls it sits beside, for apps/web's [data-shell] styles,
-// and in the desktop companion's as hers. It gives each page its own bridge to main, and hands the
-// app page and hers the port main pairs them with.
+// and in the desktop companion's and Skydive's as theirs. It gives each page its own bridge to main,
+// and hands the app page and hers the port main pairs them with.
 import { contextBridge, ipcRenderer } from "electron";
 import { BRIDGE, hasGlassSwitch, versionsOf, windowKindOf } from "../shared/bridge.ts";
-import { bridgeFor, companionBridge, desktopBridge, shellBridge } from "./bridges.ts";
+import {
+  bridgeFor,
+  companionBridge,
+  desktopBridge,
+  shellBridge,
+  skydiveBridge,
+} from "./bridges.ts";
 
 const kind = windowKindOf(process.argv);
 const marks = {
@@ -14,9 +20,10 @@ const marks = {
 };
 
 function mark(root: HTMLElement): void {
-  // Never the shell's marks on hers: a drag region swallows clicks, whatever their alpha.
-  if (kind === "companion") {
-    root.toggleAttribute("data-companion", true);
+  // data-companion or data-skydive, never the shell's marks: a drag region swallows clicks, whatever
+  // their alpha.
+  if (kind !== "main") {
+    root.toggleAttribute(`data-${kind}`, true);
     return;
   }
   root.dataset.shell = marks.shell;
@@ -52,6 +59,8 @@ if (page === "app") {
     "eidolonCompanion",
     companionBridge(ipcRenderer, process.platform),
   );
+} else if (page === "skydive") {
+  contextBridge.exposeInMainWorld("eidolonSkydive", skydiveBridge(ipcRenderer));
 } else if (page === "shell") {
   contextBridge.exposeInMainWorld("eidolonShell", shellBridge(ipcRenderer));
 }

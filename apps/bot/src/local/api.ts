@@ -24,6 +24,16 @@ export const LOCAL_ROUTES = [
   "GET /api/local/credentials",
   "PUT /api/local/credentials",
   "POST /api/local/credentials/check",
+  "GET /api/local/chatgpt",
+  "DELETE /api/local/chatgpt",
+  "POST /api/local/chatgpt/sign-in",
+  "POST /api/local/chatgpt/sign-in/finish",
+  "DELETE /api/local/chatgpt/sign-in",
+  "GET /api/local/skydive",
+  "POST /api/local/skydive",
+  "POST /api/local/skydive/exchange",
+  "POST /api/local/skydive/stop",
+  "DELETE /api/local/skydive",
   "GET /api/local/accounts",
   "POST /api/local/accounts",
   "POST /api/local/accounts/check",
@@ -188,6 +198,12 @@ export const ERROR_CODES = [
   "realtime-in-group",
   "no-call",
   "screen-unseen",
+  "skydive-closed",
+  "skydive-unavailable",
+  "skydive-accessibility",
+  "chatgpt-signed-out",
+  "skydive-forbidden",
+  "skydive-rate-limited",
   "assistant-off",
   "assistant-not-ready",
   "unknown-task",
@@ -609,6 +625,129 @@ export type CredentialsResponse = Readonly<Record<string, CredentialState>>;
 
 /** PUT credentials: a value to save, or null to remove it from credentials.json. */
 export type CredentialsUpdate = Readonly<Record<string, string | null>>;
+
+/** The ChatGPT account signed in: never a token. */
+export interface ChatGptAccount {
+  readonly email: string | null;
+  /** ChatGPT's own name for it: `plus`, `pro`, `promax`, `team`. */
+  readonly plan: string | null;
+}
+
+/**
+ * Why a sign-in ended without an account: the browser said no or came back from another sign-in
+ * (`denied`, `mismatch`), the code wasn't taken, the account isn't a ChatGPT one, or it took
+ * longer than ten minutes.
+ */
+export type ChatGptSignInFailure = "denied" | "mismatch" | "exchange" | "no-account" | "timeout";
+
+/**
+ * A sign-in under way opens `url`; `callback` is whether the browser comes straight back, which
+ * it can't while the Codex CLI's own sign-in holds the port: its address is pasted then.
+ */
+export type ChatGptSignIn =
+  | { readonly state: "idle" }
+  | { readonly state: "waiting"; readonly url: string; readonly callback: boolean }
+  | { readonly state: "failed"; readonly reason: ChatGptSignInFailure };
+
+export interface ChatGptStatus {
+  readonly account: ChatGptAccount | null;
+  readonly signIn: ChatGptSignIn;
+}
+
+/** The address the browser ended on, or its query, for a sign-in whose callback didn't answer. */
+export interface ChatGptFinishRequest {
+  readonly url: string;
+}
+
+/** Skydive's models: `sd-ultrafast` answers sooner and spends the plan's quota up to 10× faster. */
+export const HANDS_MODELS = ["sd-fast", "sd-ultrafast"] as const;
+export type HandsModel = (typeof HANDS_MODELS)[number];
+
+/**
+ * How long Skydive's cursor takes to glide to a new place on the page's overlay: the server waits
+ * this long before each command that moves the pointer, so the click lands as the cursor arrives.
+ */
+export const HANDS_GLIDE_MS = 240;
+/** After the owner stops Skydive or takes the pointer back, how long its commands are refused. */
+export const HANDS_QUIET_MS = 2000;
+
+/** The screen Skydive sees: the video frame it receives, and the display it was captured from. */
+export interface HandsView {
+  /** The encoded frame, in pixels: what Skydive's coordinates are on. */
+  readonly frame: { readonly width: number; readonly height: number };
+  /** The captured display's bounds, in global points, as the desktop app reads them. */
+  readonly display: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+}
+
+/** Who asked Skydive for something: typed into its composer, or said into the mic. */
+export type HandsSource = "typed" | "voice";
+
+/**
+ * How a request ended: done, nothing to do, stopped by the owner, the owner took the pointer, a
+ * refused command (`refused`), the session gone (`lost`), or the plan's Skydive quota spent.
+ */
+export type HandsOutcome =
+  | "done"
+  | "nothing"
+  | "stopped"
+  | "takeover"
+  | "refused"
+  | "lost"
+  | "rate-limited";
+
+export interface HandsTurn {
+  readonly source: HandsSource;
+  /** What was typed; null for a spoken request, which only Skydive heard. */
+  readonly text: string | null;
+  /** Mouse and key actions run so far. */
+  readonly actions: number;
+  /** What Skydive wrote for the owner to read, in order. */
+  readonly labels: readonly string[];
+  /** Null while it goes on. */
+  readonly outcome: HandsOutcome | null;
+}
+
+export interface HandsState {
+  /** `opening` until Skydive's session is up on the page's connection. */
+  readonly phase: "opening" | "open" | "closed";
+  /** The latest request. */
+  readonly turn: HandsTurn | null;
+}
+
+export interface HandsOpenRequest {
+  /** The page's offer, its ICE gathered whole. */
+  readonly sdp: string;
+  readonly model: HandsModel;
+}
+
+export interface HandsOpenResponse {
+  /** Skydive's answer. */
+  readonly sdp: string;
+}
+
+export interface HandsExchangeRequest {
+  /** The data channel's messages since the last exchange, as received. */
+  readonly received: readonly string[];
+  /** A request the owner typed. */
+  readonly instruct?: string;
+  /**
+   * `note` as the owner is about to type into the composer: the app in front is noted.
+   * `restore` with the typed request: that app is brought forward again, for Skydive's keys.
+   */
+  readonly front?: "note" | "restore";
+  readonly view: HandsView;
+}
+
+export interface HandsExchangeResponse {
+  /** What the page sends Skydive, in order. */
+  readonly send: readonly string[];
+  readonly state: HandsState;
+}
 
 /**
  * What a check can ask about: a role's endpoint and key (`embeddings`, `rerank`, `refine`) or a
@@ -1273,6 +1412,22 @@ export interface LocalApi {
   "GET /api/local/credentials": Endpoint<undefined, CredentialsResponse>;
   "PUT /api/local/credentials": Endpoint<CredentialsUpdate, CredentialsResponse>;
   "POST /api/local/credentials/check": Endpoint<CheckRequest, CheckResult>;
+  "GET /api/local/chatgpt": Endpoint<undefined, ChatGptStatus>;
+  /** Signs out: the tokens are deleted. */
+  "DELETE /api/local/chatgpt": Endpoint<undefined, ChatGptStatus>;
+  /** Starts a sign-in, ending any under way. */
+  "POST /api/local/chatgpt/sign-in": Endpoint<undefined, ChatGptStatus>;
+  "POST /api/local/chatgpt/sign-in/finish": Endpoint<ChatGptFinishRequest, ChatGptStatus>;
+  /** Ends the sign-in under way. */
+  "DELETE /api/local/chatgpt/sign-in": Endpoint<undefined, ChatGptStatus>;
+  "GET /api/local/skydive": Endpoint<undefined, HandsState>;
+  /** Opens a Skydive session for the page's offer, ending the one there was. */
+  "POST /api/local/skydive": Endpoint<HandsOpenRequest, HandsOpenResponse>;
+  "POST /api/local/skydive/exchange": Endpoint<HandsExchangeRequest, HandsExchangeResponse>;
+  /** Stops what Skydive is doing; the session stays for the next request. */
+  "POST /api/local/skydive/stop": Endpoint<undefined, HandsState>;
+  /** Stops Skydive and forgets its session; the page closes its connection. */
+  "DELETE /api/local/skydive": Endpoint<undefined, HandsState>;
   "GET /api/local/accounts": Endpoint<undefined, AccountsResponse>;
   "POST /api/local/accounts": Endpoint<AccountCreate, AccountView>;
   "POST /api/local/accounts/check": Endpoint<AccountCheckRequest, CheckResult>;

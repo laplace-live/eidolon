@@ -1,11 +1,12 @@
 // The window never leaves eidolon-app://: a web link opens in the default browser, a
 // link to the app's own files saves through a download, no window ever opens, and a navigation or a
-// redirect anywhere else is cancelled. The desktop companion's window never leaves her one page,
-// and opens nothing. A packaged app also refuses the switches that open CDP.
+// redirect anywhere else is cancelled. The desktop companion's window and Skydive's never leave
+// their one page, and open nothing. A packaged app also refuses the switches that open CDP.
 // instance.ts runs that refusal before the profile and the logs exist, so this loads no logger.
 import { app, type WebContents } from "electron";
 import {
   isCompanionPage,
+  isSkydivePage,
   leftTheApp,
   loggedUrl,
   mayRedirect,
@@ -76,24 +77,35 @@ export interface CompanionGuard {
  * Her window never leaves COMPANION_PAGE, and nothing opens from it, not even the browser:
  * guardNavigation would let her reach every app path.
  */
-export function guardCompanionNavigation(
+export function guardCompanionNavigation(contents: WebContents, guard: CompanionGuard): void {
+  guardOnePage(contents, "the companion", isCompanionPage, guard);
+}
+
+/** Skydive's window never leaves SKYDIVE_PAGE, as hers never leaves her page. */
+export function guardSkydiveNavigation(contents: WebContents, guard: CompanionGuard): void {
+  guardOnePage(contents, "Skydive", isSkydivePage, guard);
+}
+
+function guardOnePage(
   contents: WebContents,
+  who: string,
+  isPage: (url: string) => boolean,
   { log, strayed }: CompanionGuard,
 ): void {
   contents.setWindowOpenHandler(() => {
-    log.info("Eidolon: the companion refused to open a window");
+    log.info(`Eidolon: ${who} refused to open a window`);
     return { action: "deny" };
   });
   const cancel = (event: { readonly url: string; preventDefault(): void }): void => {
-    if (isCompanionPage(event.url)) return;
+    if (isPage(event.url)) return;
     event.preventDefault();
-    log.warn(`Eidolon: cancelled the companion's navigation to ${loggedUrl(event.url)}`);
+    log.warn(`Eidolon: cancelled ${who}'s navigation to ${loggedUrl(event.url)}`);
   };
   contents.on("will-navigate", cancel);
   contents.on("will-redirect", cancel);
   const landed = (url: string): void => {
-    if (isCompanionPage(url)) return;
-    log.warn(`Eidolon: the companion left its page for ${loggedUrl(url)}; loading it again`);
+    if (isPage(url)) return;
+    log.warn(`Eidolon: ${who} left its page for ${loggedUrl(url)}; loading it again`);
     strayed();
   };
   contents.on("did-navigate", (_event, url) => landed(url));

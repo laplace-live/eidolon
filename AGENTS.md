@@ -38,6 +38,7 @@ Read the entry for what you are about to touch. **Adding a subsystem means addin
 - Mobile app (`apps/mobile`) → [mobile.md](docs/mobile.md)
 - Assistant tasks, `FolderPolicy`, approvals, commands, skills, MCP servers, `laplace-task` → [assistant.md](docs/assistant.md)
 - Voice engine (`packages/voice`, `packages/webrtc`, `packages/runtime`), Floor, RTVI, real calls → [voice-engine.md](docs/voice-engine.md) · [frontend-loading-state.md](docs/frontend-loading-state.md)
+- Skydive in the desktop app, ChatGPT sign-in → [skydive.md](docs/skydive.md)
 - Chats, JSONL store, `runTurn`, group chat director, voice messages, viewer attachments, follow-ups, `/api/chat/*` → [chat.md](docs/chat.md)
 - Providers, roles, accounts, model lists, realtime models, usage ledger → [providers.md](docs/providers.md)
 - Personas, `persona.yaml`, `settings.yaml`, credentials, data home, deploying indexes → [personas.md](docs/personas.md) · `personas/milky-green/prompt.md`, `persona.yaml`, `glossary.toml`
@@ -78,7 +79,7 @@ Match the gate to what you touched; don't reflexively run paid or full-stack sui
 - **Any code under `apps/` or `packages/`** → `pnpm typecheck && pnpm lint && pnpm test [paths]`.
 - **Any `.env` variable** → document in `.env.example` (and `docs/personas.md` if in `SETTINGS`) in the same commit.
 - **`AGENTS.md`, `README.md`, `docs/`, `.changeset/`, or `package.json` scripts** → `pnpm doc-check`.
-- **`apps/web`** → `pnpm typecheck && pnpm lint && pnpm test apps/web && pnpm build:web`; after changing UI strings, run `pnpm i18n` and fill `zh-Hans.po` ([web-app.md](docs/web-app.md#strings-and-languages)).
+- **`apps/web`** → `pnpm typecheck && pnpm lint && pnpm test apps/web && pnpm build:web`, and `pnpm i18n` for UI strings.
 - **Local mode / chats (`apps/bot/src/local`, `packages/chat`, `packages/engine`)** → `pnpm test apps/bot/test/local` + `node apps/bot/scripts/local-smoke.ts --headful` (free browser walk; [web-app.md](docs/web-app.md#the-browser-smoke-test)). Changes to her task tools/hints also need the billed OpenRouter chat check ([assistant.md](docs/assistant.md#checking-her-side)).
 - **`apps/desktop` or staged backend payload** → `pnpm test apps/desktop`, `pnpm build:desktop && pnpm package:desktop`, `EIDOLON_REQUIRE_STAGE=1 pnpm test apps/desktop/test/stage.test.ts`, `pnpm smoke:desktop`, `pnpm smoke:desktop:dev` (macOS), plus `node apps/desktop/scripts/test-on-electron.ts` when changing `jsRuntime()` or the node shim ([desktop.md](docs/desktop.md#testing)).
 - **`apps/eidolon` / `packages/sdk`** → `pnpm pack:npm && node apps/eidolon/scripts/ci-install-check.ts apps/eidolon/*.tgz`; for SDK/avatars also `pnpm pack:sdk`, `packages/sdk/test/parity.test.ts`, and `apps/bot/test/local/static.test.ts` ([client-sdk.md](docs/client-sdk.md), [avatar.md](docs/avatar.md#testing)).

@@ -36,6 +36,9 @@ function recordingActions(): { actions: TrayActions; calls: string[] } {
       open: act("open"),
       about: act("about"),
       checkForUpdates: act("checkForUpdates"),
+      skydive: (on) => {
+        calls.push(`skydive ${on}`);
+      },
       companion: (on) => {
         calls.push(`companion ${on}`);
       },

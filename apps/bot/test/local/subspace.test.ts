@@ -1,11 +1,11 @@
 import "../../../../packages/config/test/isolated-guard.ts";
 import { createSocket } from "node:dgram";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatSummary } from "@eidolon/chat";
-import { killTree, newId, spawnProcess } from "@eidolon/config";
+import { dataHome, killTree, newId, spawnProcess } from "@eidolon/config";
 import { uiDir } from "@eidolon/config/ui";
 import { writeTheme } from "@eidolon/config/ui-theme";
 import {
@@ -199,6 +199,15 @@ describe("Local server Subspace proxy & host switching", () => {
     const uiRes = await fetch(`${local.base}/api/local/ui`, { headers: local.session });
     expect(uiRes.status).toBe(200);
     expect(((await uiRes.json()) as UiState).theme?.light).toEqual({ primary: "#111111" });
+
+    // 3c. So is the ChatGPT sign-in, which only this computer's Skydive uses.
+    const tokens = { accessToken: "a", refreshToken: "r", accountId: "acct", expiresAt: 1 };
+    writeFileSync(
+      join(dataHome(), "chatgpt.json"),
+      JSON.stringify({ ...tokens, email: "here@example.com" }),
+    );
+    const chatgptRes = await fetch(`${local.base}/api/local/chatgpt`, { headers: local.session });
+    expect(await chatgptRes.json()).toMatchObject({ account: { email: "here@example.com" } });
 
     // 4. X-Eidolon-Target: local bypasses the active Subspace proxy.
     const bypassedChatsRes = await fetch(`${local.base}/api/local/chats`, {

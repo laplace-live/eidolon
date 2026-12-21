@@ -48,6 +48,7 @@ const UsageRoute = lazyRoute(() => import("@/features/usage/route"));
 const ChatsRoute = lazyRoute(() => import("@/features/chats/route"));
 const CallRoute = lazyRoute(() => import("@/features/call/route"));
 const CompanionRoute = lazyRoute(() => import("@/features/companion/route"));
+const SkydiveRoute = lazyRoute(() => import("@/features/skydive/route"));
 
 interface RouterDeps {
   readonly queryClient: QueryClient;
@@ -318,6 +319,15 @@ function RouterView({ store }: { readonly store: SessionStore }) {
           </RouteBoundary>
         )}
       </Route>
+      <Route path="/skydive">
+        {() => (
+          <RouteBoundary fallback={() => <Nothing />}>
+            <Suspense fallback={<Nothing />}>
+              <SkydiveRoute />
+            </Suspense>
+          </RouteBoundary>
+        )}
+      </Route>
       <Route>
         {() => (
           <>
@@ -353,7 +363,11 @@ function RouterRoot({
 export function createRouter({ queryClient, exchanged }: RouterDeps): AppRouter {
   const history = createBrowserHistory();
   const store = createSessionStore({ queryClient, exchanged });
-  if (typeof window !== "undefined" && window.location.pathname !== "/companion") {
+  if (
+    typeof window !== "undefined" &&
+    window.location.pathname !== "/companion" &&
+    window.location.pathname !== "/skydive"
+  ) {
     void store.revalidate();
   }
 

@@ -23,7 +23,7 @@ export const PERMISSION_DESCRIPTIONS: Readonly<Record<PermissionId, MessageDescr
   notifications: msg`Alerts when she replies or an assistant task needs you while the window is in the background.`,
   "local-network": msg`Direct Subspace connections to remote servers on your LAN, plus local-network tools and MCP servers.`,
   screen: msg`Screenshots or screen inspection requested by an Assistant Mode skill or MCP server.`,
-  accessibility: msg`Window control or input automation requested by an Assistant Mode skill or MCP server.`,
+  accessibility: msg`Skydive, which clicks and types on your screen, and window control or input automation an Assistant Mode skill or MCP server asks for.`,
 };
 
 export const LOCAL_NETWORK_STORAGE_KEY = "eidolon.permissions.localNetworkVerified";

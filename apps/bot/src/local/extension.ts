@@ -26,9 +26,11 @@ import {
   SUBSPACE_REMOTE_HEADER,
   TARGET_HEADER,
 } from "./api.ts";
+import { ChatGptAuth } from "./chatgpt.ts";
 import { modFollowUps } from "./chats/mod-follow-ups.ts";
 import type { ChatRunner } from "./chats/runner.ts";
 import { allowedHosts, guardRequest, isApiPath, listedOrigin } from "./guard.ts";
+import { skydiveHere } from "./hands/host.ts";
 import { identityHandlers } from "./identity.ts";
 import { ModServers } from "./mods/servers.ts";
 import { PushNotifier } from "./push/notifier.ts";
@@ -45,6 +47,7 @@ import {
 import { accountsRoutes } from "./routes/accounts.ts";
 import { appearanceRoutes } from "./routes/appearance.ts";
 import { callSoundRoutes } from "./routes/call-sound.ts";
+import { chatgptRoutes } from "./routes/chatgpt.ts";
 import { chatRunner, chatsRoutes } from "./routes/chats.ts";
 import { credentialsRoutes } from "./routes/credentials.ts";
 import { followUpsRoutes } from "./routes/follow-ups.ts";
@@ -56,6 +59,7 @@ import { personasRoutes } from "./routes/personas.ts";
 import { type PushRoutesDeps, pushRoutes } from "./routes/push.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { skillsRoutes } from "./routes/skills.ts";
+import { skydiveRoutes } from "./routes/skydive.ts";
 import { statusRoutes } from "./routes/status.ts";
 import { subspaceRoutes } from "./routes/subspace.ts";
 import { addAssistantFolder, tasksRoutes } from "./routes/tasks.ts";
@@ -79,10 +83,18 @@ export function localRouteModules(
   servers?: ModServers,
   push?: PushRoutesDeps,
 ): LocalRouteSpec[] {
+  const chatgpt = new ChatGptAuth();
+  const skydive = skydiveHere(chatgpt);
+  app.onStop(async () => {
+    skydive.close();
+    chatgpt.cancel();
+  });
   return [
     ...statusRoutes(app, defaultStatusDeps, tasks),
     ...settingsRoutes(app, (enabled) => tasks.modeChanged(enabled)),
     ...credentialsRoutes(app),
+    ...chatgptRoutes(chatgpt),
+    ...skydiveRoutes(skydive),
     ...accountsRoutes(app),
     ...personasRoutes(app),
     ...appearanceRoutes(app),
@@ -139,7 +151,13 @@ function isLocalOnlySubspacePath(pathname: string): boolean {
     pathname === "/api/local/subspace" ||
     pathname.startsWith("/api/local/subspace/") ||
     pathname === "/api/local/ui" ||
-    pathname.startsWith("/api/local/ui/")
+    pathname.startsWith("/api/local/ui/") ||
+    // Skydive clicks on this computer's screen, which only its own desktop app captures, with the
+    // ChatGPT sign-in this computer holds.
+    pathname === "/api/local/skydive" ||
+    pathname.startsWith("/api/local/skydive/") ||
+    pathname === "/api/local/chatgpt" ||
+    pathname.startsWith("/api/local/chatgpt/")
   );
 }
 
@@ -359,7 +377,7 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
             return localError(
               403,
               "forbidden",
-              "Remote peers cannot access this computer's Subspace, session, theme, layout or mods settings",
+              "Remote peers cannot access this computer's Subspace, session, theme, layout, mods settings, ChatGPT sign-in or Skydive",
             );
           }
           const headers = new Headers(request.headers);

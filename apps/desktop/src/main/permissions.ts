@@ -23,6 +23,8 @@ import type { Strings } from "./strings.ts";
 export interface PermissionContext {
   /** Whether `contents` is the app window's. */
   readonly isWindow: (contents: WebContents | null) => boolean;
+  /** Whether `contents` is Skydive's window's. */
+  readonly isSkydive: (contents: WebContents | null) => boolean;
   readonly strings: () => Strings;
 }
 
@@ -63,12 +65,14 @@ async function windowScreen(contents: WebContents): Promise<DesktopCapturerSourc
 export function guardPermissions(session: Session, context: PermissionContext): void {
   session.setPermissionRequestHandler((contents, permission, callback, details) => {
     const window = context.isWindow(contents);
-    // A screen to share would open macOS's picker, or record the owner's screen.
+    const skydive = context.isSkydive(contents);
+    // A screen to share would open macOS's picker or record the owner's screen, as Skydive's would.
     const action =
-      background && permission === "display-capture"
+      background && (permission === "display-capture" || skydive)
         ? "deny"
         : requestAction(permission, {
             window,
+            skydive,
             mainFrame: details.isMainFrame,
             mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined,
             securityOrigin: "securityOrigin" in details ? details.securityOrigin : undefined,
@@ -79,7 +83,11 @@ export function guardPermissions(session: Session, context: PermissionContext): 
       return;
     }
     if (action === "deny") {
-      mainLog.info(`Eidolon: denied the page ${permission}`);
+      const types = "mediaTypes" in details ? (details.mediaTypes ?? []).join("+") : "";
+      const who = skydive ? " (Skydive)" : "";
+      mainLog.info(
+        `Eidolon: denied the page${who} ${permission}${types === "" ? "" : ` ${types}`}`,
+      );
       callback(false);
       return;
     }
@@ -117,6 +125,7 @@ export function guardPermissions(session: Session, context: PermissionContext): 
   session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) =>
     checkAllows(permission, requestingOrigin, {
       window: context.isWindow(contents),
+      skydive: context.isSkydive(contents),
       mediaType: details.mediaType,
     }),
   );

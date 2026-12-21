@@ -8,17 +8,24 @@ import type { Strings } from "./strings.ts";
 
 /**
  * Sets the application menu; again whenever the shell's language, Check for Updates… or the desktop
- * companion's being on changes.
+ * companion's or Skydive's being on changes. `skydive` is null where it isn't offered.
  */
 export function setApplicationMenu(
   strings: Strings,
   actions: MenuActions,
   updates: UpdatesItem,
   companion: boolean,
+  skydive: boolean | null,
 ): void {
   const template =
     process.platform === "darwin"
-      ? macMenu(strings, actions, { packaged: app.isPackaged, background, updates, companion })
+      ? macMenu(strings, actions, {
+          packaged: app.isPackaged,
+          background,
+          updates,
+          companion,
+          skydive,
+        })
       : windowsMenu(strings);
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

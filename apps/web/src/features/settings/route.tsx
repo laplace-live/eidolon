@@ -30,6 +30,7 @@ import { studioPath } from "@/lib/paths";
 import { statusQuery } from "@/lib/query";
 import { AccountsCard } from "./accounts-card";
 import { AssistantCard, KindsCard } from "./assistant";
+import { ChatGptCard } from "./chatgpt-card";
 import { AllowedCommandsCard } from "./commands-card";
 import { DesktopCard } from "./desktop-card";
 import { DeveloperCard } from "./developer-card";
@@ -133,7 +134,12 @@ function Section({ section }: { readonly section: SectionId }) {
     default:
       return (
         <>
-          {section === "providers" && <AccountsCard />}
+          {section === "providers" && (
+            <>
+              <AccountsCard />
+              <ChatGptCard />
+            </>
+          )}
           {section === "subspace" && <SubspaceSection />}
           {CARDS[section].map((card) => {
             const labels = {

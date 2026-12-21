@@ -25,6 +25,8 @@ export interface MenuActions {
   readonly about: () => void;
   /** Turns the desktop companion on or off. */
   readonly companion: (on: boolean) => void;
+  /** Turns Skydive on or off. */
+  readonly skydive: (on: boolean) => void;
   /** Loads the window's page again in safe mode, which runs no mods, even while one has it frozen. */
   readonly reloadWithoutMods: () => void;
 }
@@ -74,18 +76,13 @@ export interface ContextParams {
 
 const separator = (): MenuItemConstructorOptions => ({ type: "separator" });
 
-/** The desktop companion's checkbox, on as she is. */
-function companionItem(
-  { label }: Strings,
-  actions: MenuActions,
-  companion: boolean,
+/** The desktop companion's checkbox or Skydive's, checked while it is on. */
+function switchItem(
+  label: string,
+  on: boolean,
+  set: (on: boolean) => void,
 ): MenuItemConstructorOptions {
-  return {
-    type: "checkbox",
-    label: label.desktopCompanion,
-    checked: companion,
-    click: () => actions.companion(!companion),
-  };
+  return { type: "checkbox", label, checked: on, click: () => set(!on) };
 }
 
 /**
@@ -101,12 +98,15 @@ export function macMenu(
     background,
     updates,
     companion,
+    skydive = null,
   }: {
     readonly packaged: boolean;
     readonly background: boolean;
     readonly updates: UpdatesItem;
     /** The desktop companion is on. */
     readonly companion: boolean;
+    /** Skydive is on; null where it isn't offered. */
+    readonly skydive?: boolean | null;
   },
 ): MenuItemConstructorOptions[] {
   const { label } = strings;
@@ -168,7 +168,8 @@ export function macMenu(
         separator(),
         { role: "close", label: label.closeWindow },
         separator(),
-        companionItem(strings, actions, companion),
+        switchItem(label.desktopCompanion, companion, actions.companion),
+        ...(skydive === null ? [] : [switchItem(label.skydive, skydive, actions.skydive)]),
         separator(),
         { role: "front", label: label.bringAllToFront },
       ],
@@ -212,7 +213,7 @@ export function trayMenu(
   const { label } = strings;
   return [
     { label: label.openEidolon, click: () => actions.open() },
-    companionItem(strings, actions, companion),
+    switchItem(label.desktopCompanion, companion, actions.companion),
     { label: label.settings, click: () => actions.settings() },
     ...checkForUpdates(strings, actions, updates),
     separator(),

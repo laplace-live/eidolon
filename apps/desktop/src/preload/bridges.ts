@@ -13,6 +13,7 @@ import {
   type EidolonCompanion,
   type EidolonDesktop,
   type EidolonShell,
+  type EidolonSkydive,
   folderOf,
   isCommandAction,
   isCompanionCallPick,
@@ -29,6 +30,7 @@ import {
   pageAt,
   permissionRequestResultOf,
   permissionsStateOf,
+  skydiveScreenOf,
   updateCheckOutcomeOf,
   updateStateOf,
   type WindowKind,
@@ -46,16 +48,17 @@ export interface PreloadIpc {
 
 /**
  * The bridge a page gets, if any: only a main frame's; at the app's address the companion's in her
- * window and the app's in the main one, and at the shell's address the shell's, in the main window.
+ * window, Skydive's in its own, and the app's in the main one, and at the shell's address the
+ * shell's, in the main window.
  */
 export function bridgeFor(
   url: string,
   mainFrame: boolean,
   kind: WindowKind,
-): "app" | "companion" | "shell" | null {
+): "app" | "companion" | "skydive" | "shell" | null {
   if (!mainFrame) return null;
   const page = pageAt(url);
-  if (page === "app") return kind === "companion" ? "companion" : "app";
+  if (page === "app") return kind === "main" ? "app" : kind;
   return page === "shell" && kind === "main" ? "shell" : null;
 }
 
@@ -157,6 +160,22 @@ export function shellBridge(ipc: Pick<PreloadIpc, "send">): EidolonShell {
     retry: () => ipc.send(BRIDGE.retry),
     showLogs: () => ipc.send(BRIDGE.showLogs),
     quit: () => ipc.send(BRIDGE.quit),
+  };
+}
+
+/** `window.eidolonSkydive`: sends only values main takes, and hands the page main's answers in their shapes. */
+export function skydiveBridge(ipc: PreloadIpc): EidolonSkydive {
+  return {
+    screen: async () => {
+      const screen = skydiveScreenOf(await ipc.invoke(BRIDGE.skydiveScreen));
+      if (screen === null) throw new Error("main answered no screen for Skydive");
+      return screen;
+    },
+    hit: (over) => ipc.send(BRIDGE.skydiveHit, over === true),
+    off: () => ipc.send(BRIDGE.skydiveOff),
+    onTalk: (callback) => {
+      ipc.on(BRIDGE.skydiveTalk, () => callback());
+    },
   };
 }
 

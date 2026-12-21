@@ -193,11 +193,11 @@ describe("the local entries", () => {
     }
   });
 
-  test("hash no key: only token.ts digests, to compare its random secret in constant time", () => {
+  test("hash no key: token.ts digests its random secret to compare it in constant time, chatgpt.ts its sign-in's random PKCE verifier", () => {
     const hashing = sources(LOCAL_SRC)
       .filter((file) => /\b(createHash|CryptoHasher)\b/.test(readFileSync(file, "utf8")))
       .map((file) => relative(LOCAL_SRC, file));
-    expect(hashing).toEqual(["token.ts"]);
+    expect(hashing).toEqual(["chatgpt.ts", "token.ts"]);
   });
 });
 

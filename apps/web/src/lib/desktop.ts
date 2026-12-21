@@ -308,9 +308,37 @@ export interface EidolonCompanion {
   readonly menu: (state: CompanionMenuState) => Promise<CompanionPick | null>;
 }
 
+/** The display Skydive captures and draws over: its capture source, and its bounds in points. */
+export interface SkydiveScreen {
+  /** desktopCapturer's source id, for getUserMedia's chromeMediaSourceId. */
+  readonly source: string;
+  readonly display: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  /** How far down the display its work area starts, in points: the menu bar's height, or 0. */
+  readonly menuBar: number;
+  /** Skydive's shortcut, as the page shows it. */
+  readonly shortcut: string;
+}
+
+/** `window.eidolonSkydive`, on Skydive's page alone. */
+export interface EidolonSkydive {
+  readonly screen: () => Promise<SkydiveScreen>;
+  /** Whether the island takes the clicks under the pointer; elsewhere they go to the app beneath. */
+  readonly hit: (over: boolean) => void;
+  /** Turns Skydive off, closing its window. */
+  readonly off: () => void;
+  /** `callback` hears each press of Skydive's shortcut. */
+  readonly onTalk: (callback: () => void) => void;
+}
+
 declare global {
   var eidolonDesktop: EidolonDesktop | undefined;
   var eidolonCompanion: EidolonCompanion | undefined;
+  var eidolonSkydive: EidolonSkydive | undefined;
 }
 
 /** The bridge, or null in a browser. */
@@ -321,6 +349,11 @@ export function desktop(): EidolonDesktop | null {
 /** The desktop companion's bridge: only her own page has one. */
 export function companion(): EidolonCompanion | null {
   return globalThis.eidolonCompanion ?? null;
+}
+
+/** Skydive's bridge: only its own page, in its window over a display, has one. */
+export function skydiveBridge(): EidolonSkydive | null {
+  return globalThis.eidolonSkydive ?? null;
 }
 
 /** Whether the app offers Pop Out, which hands a call to the desktop companion. */

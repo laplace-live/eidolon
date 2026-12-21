@@ -9,16 +9,19 @@ export const SCHEME = "eidolon-app";
 /** The window's two kinds of page: the app's own, from the backend, and the shell's. */
 export type Page = "app" | "shell";
 
-/** The app's two windows: the main one, and the desktop companion's. */
-export type WindowKind = "main" | "companion";
+/** The app's windows: the main one, the desktop companion's, and Skydive's over a display. */
+export type WindowKind = "main" | "companion" | "skydive";
 
 /** The switch main gives her renderer (additionalArguments), which her preload finds in process.argv. */
 export const COMPANION_SWITCH = "--eidolon-window=companion";
+/** The switch main gives Skydive's renderer. */
+export const SKYDIVE_SWITCH = "--eidolon-window=skydive";
 /** The switch main gives the window's renderer when native OS glass (vibrancy or Mica) backs it. */
 export const GLASS_SWITCH = "--eidolon-glass";
 
 /** Which window a preload runs in, by its renderer's arguments. */
 export function windowKindOf(argv: readonly string[]): WindowKind {
+  if (argv.includes(SKYDIVE_SWITCH)) return "skydive";
   return argv.includes(COMPANION_SWITCH) ? "companion" : "main";
 }
 
@@ -209,11 +212,19 @@ export const BRIDGE = {
   companionCursor: "eidolon:companion-cursor",
   /** Main → companion page: her CompanionPlace, at each shape and each change. */
   companionPlace: "eidolon:companion-place",
+  /** Skydive page → main, invoked with nothing: the SkydiveScreen it captures and draws over. */
+  skydiveScreen: "eidolon:skydive-screen",
+  /** Skydive page → main: a boolean, whether its island takes the clicks under the pointer now. */
+  skydiveHit: "eidolon:skydive-hit",
+  /** Skydive page → main, with nothing: Skydive goes off, and its window with it. */
+  skydiveOff: "eidolon:skydive-off",
+  /** Main → Skydive page, with nothing: the owner pressed Skydive's shortcut, to talk or to stop. */
+  skydiveTalk: "eidolon:skydive-talk",
 } as const;
 
 /**
  * The channels main listens on, each with the one window and page whose main frame may send on it.
- * Both windows' pages are at the app's address: only the window tells them apart.
+ * Every window has a page at the app's address: only the window tells them apart.
  */
 const SENDERS = {
   [BRIDGE.theme]: ["main", "app"],
@@ -253,6 +264,9 @@ const SENDERS = {
   [BRIDGE.companionDrawn]: ["companion", "app"],
   [BRIDGE.companionFollow]: ["companion", "app"],
   [BRIDGE.companionMenu]: ["companion", "app"],
+  [BRIDGE.skydiveScreen]: ["skydive", "app"],
+  [BRIDGE.skydiveHit]: ["skydive", "app"],
+  [BRIDGE.skydiveOff]: ["skydive", "app"],
 } as const satisfies Record<string, readonly [WindowKind, Page]>;
 
 export type PageChannel = keyof typeof SENDERS;
@@ -961,4 +975,37 @@ export interface EidolonCompanion {
   readonly onCursor: (callback: (cursor: CompanionCursor) => void) => void;
   readonly onPlace: (callback: (place: CompanionPlace) => void) => void;
   readonly menu: (state: CompanionMenuState) => Promise<CompanionPick | null>;
+}
+
+/** The display Skydive captures and draws over: its capture source, and its bounds in points. */
+export interface SkydiveScreen {
+  /** desktopCapturer's source id, for getUserMedia's chromeMediaSourceId. */
+  readonly source: string;
+  readonly display: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  /** How far down the display its work area starts, in points: the menu bar's height, or 0. */
+  readonly menuBar: number;
+  /** Skydive's shortcut, as the page shows it. */
+  readonly shortcut: string;
+}
+
+export function skydiveScreenOf(value: unknown): SkydiveScreen | null {
+  const { source, display, menuBar, shortcut } = fields(value);
+  const { x, y, width, height } = fields(display);
+  if (typeof source !== "string" || typeof shortcut !== "string") return null;
+  if (!within(menuBar, 0, SIDE_LIMIT)) return null;
+  if (!isCoordinate(x) || !isCoordinate(y) || !isSide(width) || !isSide(height)) return null;
+  return { source, display: { x, y, width, height }, menuBar, shortcut };
+}
+
+/** `window.eidolonSkydive`, on Skydive's page alone. */
+export interface EidolonSkydive {
+  readonly screen: () => Promise<SkydiveScreen>;
+  readonly hit: (over: boolean) => void;
+  readonly off: () => void;
+  readonly onTalk: (callback: () => void) => void;
 }

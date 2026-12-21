@@ -211,6 +211,33 @@ describe("permission requests", () => {
     }
   });
 
+  test("Skydive's window gets the microphone and its display's video, each alone, and nothing else", () => {
+    const skydive: PermissionAsker = { ...microphone, window: false, skydive: true };
+    expect(requestAction("media", skydive)).toBe("microphone");
+    // Electron 45 asks for a desktopCapturer source's video as display-capture.
+    expect(requestAction("display-capture", { ...skydive, mediaTypes: ["video"] })).toBe("grant");
+    for (const [why, permission, asker] of [
+      ["video as media", "media", { ...skydive, mediaTypes: ["video"] }],
+      ["both at once", "display-capture", { ...skydive, mediaTypes: ["audio", "video"] }],
+      ["subframe", "display-capture", { ...skydive, mainFrame: false, mediaTypes: ["video"] }],
+      [
+        "another host",
+        "display-capture",
+        { ...skydive, mediaTypes: ["video"], securityOrigin: "eidolon-app://other" },
+      ],
+    ] as const) {
+      expect([why, requestAction(permission, asker)]).toEqual([why, "deny"]);
+    }
+    expect(requestAction("clipboard-sanitized-write", skydive)).toBe("deny");
+    expect(
+      checkAllows("media", "eidolon-app://app", {
+        window: false,
+        skydive: true,
+        mediaType: "video",
+      }),
+    ).toBe(true);
+  });
+
   test("clipboard writes for the same frame at the app's origin, by origin rather than URL", () => {
     expect(requestAction("clipboard-sanitized-write", microphone)).toBe("grant");
     expect(requestAction("clipboard-sanitized-write", { ...microphone, frameOrigin: "null" })).toBe(

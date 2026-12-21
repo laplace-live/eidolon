@@ -1248,6 +1248,10 @@ msgstr "在聊天里请她在这台电脑上真正动手，比如写入和编辑
 msgid "Ask her in a chat to do something on this computer, and the task shows here while she works on it."
 msgstr "在聊天里请她在这台电脑上做点什么，她处理时任务会显示在这里。"
 
+#: src/features/skydive/island.tsx
+msgid "Ask Skydive"
+msgstr "让 Skydive 做点什么"
+
 #: src/components/settings-form/model-picker.tsx
 msgid "Asking the provider for its models…"
 msgstr "正在向服务商获取模型列表…"
@@ -1605,6 +1609,7 @@ msgstr "无法连接亚空间中继服务器。请确认中继服务正在运行
 #: src/features/chats/chat-menu.tsx
 #: src/features/jobs/parts.tsx
 #: src/features/settings/accounts-card.tsx
+#: src/features/settings/chatgpt-card.tsx
 #: src/features/settings/new-skill-dialog.tsx
 #: src/features/setup/new-persona.tsx
 #: src/features/studio/model-list.tsx
@@ -1712,6 +1717,14 @@ msgstr "聊天设置"
 #: src/features/chats/chat-list.tsx
 msgid "Chat With"
 msgstr "和谁聊天"
+
+#: src/features/settings/chatgpt-card.tsx
+msgid "ChatGPT"
+msgstr "ChatGPT"
+
+#: src/features/settings/chatgpt-card.tsx
+msgid "ChatGPT didn't take the sign-in. Start again."
+msgstr "ChatGPT 没有接受这次登录，请重新开始。"
 
 #: src/features/chats/chat-list.tsx
 #: src/features/chats/route.tsx
@@ -1904,6 +1917,10 @@ msgstr "请连接麦克风，然后再试一次。"
 #: src/features/subspace/servers-card.tsx
 msgid "Connected"
 msgstr "已连接"
+
+#: src/features/skydive/island.tsx
+msgid "Connecting to Skydive…"
+msgstr "正在连接 Skydive…"
 
 #: src/features/subspace/share-card.tsx
 msgid "Connecting to Subspace Relay for fallback…"
@@ -2249,6 +2266,10 @@ msgstr "已完成"
 msgctxt "tool call"
 msgid "Done"
 msgstr "完成"
+
+#: src/features/skydive/route.tsx
+msgid "Done."
+msgstr "完成了。"
 
 #: src/features/jobs/labels.ts
 #: src/features/studio/videos-section.tsx
@@ -2702,6 +2723,10 @@ msgstr "{time} 失败"
 msgid "Fans"
 msgstr "粉丝称呼"
 
+#: src/features/skydive/route.tsx
+msgid "Fast: Skydive's usual pace and quota"
+msgstr "快速：Skydive 平常的速度和额度消耗"
+
 #: src/features/home/readiness-labels.ts
 msgid "ffmpeg"
 msgstr "ffmpeg"
@@ -2733,6 +2758,14 @@ msgstr "在 {provider} 的<0>声音库</0>里找一个声音，然后把它的 I
 #: src/features/setup/keys-step.tsx
 msgid "Finds her memories and what she knows. Every persona shares it."
 msgstr "用来查找她的记忆和她知道的事。所有人设共用。"
+
+#: src/features/settings/chatgpt-card.tsx
+msgid "Finish"
+msgstr "完成"
+
+#: src/features/settings/chatgpt-card.tsx
+msgid "Finish signing in to ChatGPT in your browser."
+msgstr "请在浏览器里完成 ChatGPT 登录。"
 
 #: src/features/tasks/transcript-view.tsx
 msgid "Finished at {time}"
@@ -3319,6 +3352,10 @@ msgstr "如果再次出现，详情请在托盘图标菜单的「显示日志」
 #: src/features/settings/permissions-notes.ts
 msgid "If prompted, choose Allow. Otherwise open System Settings and turn on LAPLACE Eidolon under Privacy & Security → Local Network."
 msgstr "如果出现提示，请点击「允许」。如果没有弹出提示，请打开「系统设置」→「隐私与安全性」→「本地网络」，并打开 LAPLACE Eidolon。"
+
+#: src/features/settings/chatgpt-card.tsx
+msgid "If the browser ends on a page that won't load, paste its address here."
+msgstr "如果浏览器最后停在一个打不开的页面，把它的地址粘贴到这里。"
 
 #: src/lib/labels.ts
 msgid "Images"
@@ -3969,6 +4006,10 @@ msgstr "已检查的链接"
 msgid "Links to"
 msgstr "链接到"
 
+#: src/features/skydive/route.tsx
+msgid "Listening"
+msgstr "正在听"
+
 #: src/features/subspace/share-card.tsx
 msgid "Listening directly on port {port}."
 msgstr "正在端口 {port} 上直连监听。"
@@ -4036,6 +4077,10 @@ msgstr "用小写字母、数字和连字符。会保存为 {path}。"
 #: src/features/settings/permissions-notes.ts
 msgid "macOS does not report Local Network status to apps. Use Test Connection below to confirm LAN access works."
 msgstr "macOS 不会向应用提供「本地网络」权限状态。可以用下方的「测试连接」确认局域网是否畅通。"
+
+#: src/lib/labels.ts
+msgid "macOS hasn't let Eidolon control your computer. Turn it on under Privacy & Security → Accessibility."
+msgstr "macOS 还没允许 Eidolon 控制你的电脑。请在“隐私与安全性 → 辅助功能”里打开。"
 
 #: src/features/settings/permissions-notes.ts
 msgid "macOS no longer prompts once turned off. Enable LAPLACE Eidolon in System Settings, then quit and reopen if the OS asks."
@@ -4955,6 +5000,10 @@ msgstr "打开系统设置"
 msgid "Open Tasks"
 msgstr "打开任务"
 
+#: src/features/settings/chatgpt-card.tsx
+msgid "Open the Sign-In Page"
+msgstr "打开登录页面"
+
 #: src/components/persona-switcher.tsx
 #: src/features/home/hero.tsx
 #: src/features/jobs/list.tsx
@@ -5027,6 +5076,10 @@ msgstr "Opus 码率：最低"
 #: src/components/settings-form/labels.ts
 msgid "Opus Bitrate: Medium"
 msgstr "Opus 码率：中等"
+
+#: src/features/skydive/route.tsx
+msgid "Or press {shortcut} to talk."
+msgstr "或按 {shortcut} 说出来。"
 
 #: src/features/studio/voice-by-id.tsx
 msgid "Or Use a Voice by Its ID"
@@ -6128,6 +6181,7 @@ msgstr "自拍"
 
 #: src/features/call/call-controls.tsx
 #: src/features/chats/composer.tsx
+#: src/features/skydive/island.tsx
 msgid "Send"
 msgstr "发送"
 
@@ -6509,13 +6563,34 @@ msgstr "请先登录你的亚空间中继账号。"
 msgid "Sign In with Browser"
 msgstr "在浏览器中登录"
 
+#: src/features/settings/chatgpt-card.tsx
+msgid "Sign In with ChatGPT"
+msgstr "用 ChatGPT 登录"
+
+#: src/lib/labels.ts
+msgid "Sign in with ChatGPT in Settings → Providers first."
+msgstr "请先在“设置 → 服务商”里用 ChatGPT 登录。"
+
+#: src/features/settings/chatgpt-card.tsx
+msgid "Sign in with your ChatGPT plan to use OpenAI's Skydive from the desktop app: Window → Skydive, and it clicks and types on your screen as you ask. Eidolon signs in the way the Codex CLI does, and the sign-in stays on this computer."
+msgstr "用你的 ChatGPT 订阅登录，就能在桌面应用里使用 OpenAI 的 Skydive：在“窗口 → Skydive”打开，它会按你说的在屏幕上点按和打字。Eidolon 的登录方式和 Codex CLI 一样，登录信息只保存在这台电脑上。"
+
 #: src/features/subspace/relay-account-card.tsx
 msgid "Sign in with your LAPLACE ID in your browser to pair and reach your servers through the Subspace Relay without opening ports."
 msgstr "在浏览器中使用你的 LAPLACE ID 登录，即可通过亚空间中继配对并访问你的服务器，无需开放端口。"
 
+#: src/features/settings/chatgpt-card.tsx
 #: src/features/subspace/relay-account-card.tsx
 msgid "Sign Out"
 msgstr "退出登录"
+
+#: src/features/settings/chatgpt-card.tsx
+msgid "Signed in as {who}"
+msgstr "已登录：{who}"
+
+#: src/features/settings/chatgpt-card.tsx
+msgid "Signed in as {who} · {plan}"
+msgstr "已登录：{who} · {plan}"
 
 #: src/features/usage/route.tsx
 msgid "since recording began"
@@ -6562,6 +6637,30 @@ msgstr "已跳过"
 #: src/components/settings-form/labels.ts
 msgid "Skips the knowledge search on turns that don't ask about her."
 msgstr "对话内容与她无关时跳过知识检索。"
+
+#: src/features/skydive/route.tsx
+msgid "Skydive can't hear you: the microphone didn't start."
+msgstr "Skydive 听不到你：麦克风没能启动。"
+
+#: src/features/skydive/route.tsx
+msgid "Skydive found nothing to do."
+msgstr "Skydive 没找到要做的事。"
+
+#: src/lib/labels.ts
+msgid "Skydive isn't on."
+msgstr "Skydive 没有打开。"
+
+#: src/lib/labels.ts
+msgid "Skydive needs Eidolon to run on a Mac."
+msgstr "Skydive 需要 Eidolon 运行在 Mac 上。"
+
+#: src/features/settings/permissions-notes.ts
+msgid "Skydive, which clicks and types on your screen, and window control or input automation an Assistant Mode skill or MCP server asks for."
+msgstr "Skydive 在你的屏幕上点按和打字，以及助手模式的技能或 MCP 服务器请求的窗口控制或输入自动化。"
+
+#: src/features/skydive/route.tsx
+msgid "Skydive's connection dropped."
+msgstr "Skydive 的连接断了。"
 
 #: src/features/jobs/detail.tsx
 msgid "Some of the work failed"
@@ -6772,6 +6871,7 @@ msgid "Still waiting for {name}. If nothing comes, say it again."
 msgstr "还在等{name}回应。如果一直没有回应，请再说一遍。"
 
 #: src/features/chats/composer.tsx
+#: src/features/skydive/route.tsx
 #: src/features/studio/add-videos.tsx
 #: src/features/studio/model-controls.tsx
 #: src/features/tasks/stop-picker.tsx
@@ -6790,6 +6890,10 @@ msgstr "停止这个聊天里的任务"
 #: src/features/settings/mcp-card.tsx
 msgid "Stop Always Allowing {tool}"
 msgstr "不再始终允许 {tool}"
+
+#: src/features/skydive/route.tsx
+msgid "Stop Listening"
+msgstr "停止聆听"
 
 #: src/features/subspace/share-card.tsx
 msgid "Stop Sharing"
@@ -6832,6 +6936,14 @@ msgstr "被模型的服务商中止。"
 #: src/features/jobs/labels.ts
 msgid "Stopped unexpectedly"
 msgstr "意外停止"
+
+#: src/features/skydive/route.tsx
+msgid "Stopped: that is something Skydive never does here."
+msgstr "已停止：这是 Skydive 在这里绝不会做的事。"
+
+#: src/features/skydive/route.tsx
+msgid "Stopped."
+msgstr "已停止。"
 
 #: src/features/chats/labels.ts
 msgid "Stopping the task…"
@@ -7004,6 +7116,14 @@ msgstr "不需要密钥"
 #: src/features/chats/labels.ts
 msgid "Taking a selfie…"
 msgstr "正在自拍…"
+
+#: src/features/skydive/island.tsx
+msgid "Talk to Skydive"
+msgstr "对 Skydive 说话"
+
+#: src/features/skydive/island.tsx
+msgid "Talk to Skydive ({shortcut})"
+msgstr "对 Skydive 说话（{shortcut}）"
 
 #: src/components/settings-form/labels.ts
 msgid "Talkativeness"
@@ -7196,6 +7316,10 @@ msgstr "该服务暂时不可用。"
 msgid "That setting doesn't exist."
 msgstr "没有这项设置。"
 
+#: src/features/settings/chatgpt-card.tsx
+msgid "That sign-in has no ChatGPT account."
+msgstr "这个登录没有 ChatGPT 账号。"
+
 #: src/lib/labels.ts
 msgid "That Subspace server is no longer saved."
 msgstr "找不到该已保存的亚空间服务器。"
@@ -7268,6 +7392,10 @@ msgstr "应用的导航。"
 msgid "The archive is built."
 msgstr "回放库已构建。"
 
+#: src/features/settings/chatgpt-card.tsx
+msgid "The browser came back from a different sign-in. Start again."
+msgstr "浏览器返回的是另一次登录，请重新开始。"
+
 #: src/features/studio/appearance-labels.ts
 msgid "The browser stopped drawing her model to free up its graphics."
 msgstr "浏览器为了腾出显卡资源，停止了绘制她的模型。"
@@ -7295,6 +7423,10 @@ msgstr "无法执行检查。"
 #: src/features/studio/model-moods.tsx
 msgid "The clip each plays: idle all the time, talking while she speaks, and a nod or a head shake now and then. Without a clip, she still nods and shakes her head."
 msgstr "每种动作对应的动画：待机动画一直播放，说话时播放说话动画，偶尔点头或摇头。没有动画时，她也会自己点头和摇头。"
+
+#: src/features/settings/chatgpt-card.tsx
+msgid "The Codex CLI's sign-in holds the port the browser comes back to, so the last page won't load: paste its address here."
+msgstr "Codex CLI 的登录占用了浏览器返回时用的端口，所以最后一页打不开：请把它的地址粘贴到这里。"
 
 #: src/features/call/call-notices.tsx
 msgid "The connection dropped."
@@ -7582,6 +7714,14 @@ msgstr "服务器说这个工具会修改或删除东西。"
 msgid "The server says this tool only reads."
 msgstr "服务器说这个工具只读取。"
 
+#: src/features/settings/chatgpt-card.tsx
+msgid "The sign-in took longer than ten minutes. Start again."
+msgstr "登录超过了十分钟，请重新开始。"
+
+#: src/features/settings/chatgpt-card.tsx
+msgid "The sign-in was cancelled in the browser."
+msgstr "登录在浏览器里被取消了。"
+
 #: src/features/jobs/labels.ts
 msgid "The site refused yt-dlp, usually because it is out of date."
 msgstr "网站拒绝了 yt-dlp 的请求，通常是因为 yt-dlp 版本过旧。"
@@ -7730,6 +7870,10 @@ msgstr "这个聊天不存在"
 #: src/lib/labels.ts
 msgid "This chat is in a call. Hang up first."
 msgstr "这个聊天正在通话中，请先挂断。"
+
+#: src/lib/labels.ts
+msgid "This ChatGPT account can't use Skydive. It needs a paid plan."
+msgstr "这个 ChatGPT 账号不能使用 Skydive，需要付费订阅。"
 
 #: src/components/settings-form/check-result.tsx
 msgid "This checked the key from the environment, which wins over the one saved here."
@@ -8002,6 +8146,7 @@ msgstr "试一句"
 #: src/components/locked-screen.tsx
 #: src/components/route-error.tsx
 #: src/features/home/memory-panel.tsx
+#: src/features/skydive/island.tsx
 #: src/features/studio/model-preview.tsx
 msgid "Try Again"
 msgstr "重试"
@@ -8027,6 +8172,10 @@ msgstr "关闭"
 #: src/features/settings/assistant.tsx
 msgid "Turn off Assistant Mode?"
 msgstr "关闭助手模式？"
+
+#: src/features/skydive/island.tsx
+msgid "Turn Off Skydive"
+msgstr "关闭 Skydive"
 
 #: src/features/home/readiness-labels.ts
 msgid "Turn On"
@@ -8064,6 +8213,15 @@ msgstr "发消息"
 #: src/features/call/call-controls.tsx
 msgid "Type a message to {name}"
 msgstr "给{name}发消息"
+
+#: src/features/skydive/island.tsx
+msgid "Ultrafast"
+msgstr "极速"
+
+#: src/features/skydive/island.tsx
+#: src/features/skydive/route.tsx
+msgid "Ultrafast: answers sooner, spends the plan's quota up to 10× faster"
+msgstr "极速：反应更快，订阅额度的消耗最多快 10 倍"
 
 #: src/features/settings/permissions-notes.ts
 #: src/features/settings/yt-dlp-state.tsx
@@ -8587,6 +8745,10 @@ msgstr "她的简称。文字头像也取自这里。"
 msgid "What should she call you?"
 msgstr "她该怎么称呼你？"
 
+#: src/features/skydive/island.tsx
+msgid "What should Skydive do?"
+msgstr "Skydive 该做什么？"
+
 #: src/features/jobs/detail.tsx
 msgid "What the command printed. Its end usually says why a job stopped."
 msgstr "命令输出的内容。末尾通常会说明作业为什么停止。"
@@ -8711,10 +8873,6 @@ msgstr "{name}为什么回答"
 msgid "Wide"
 msgstr "横屏"
 
-#: src/features/settings/permissions-notes.ts
-msgid "Window control or input automation requested by an Assistant Mode skill or MCP server."
-msgstr "助手模式的技能或 MCP 服务器请求控制窗口或自动化输入时使用。"
-
 #: src/features/setup/memory-step.tsx
 msgid "With memory on, she remembers you from one call or chat to the next. Memories stay on this computer in your data home — no extra server or Docker container needed. It's on by default, and you can turn it off anytime."
 msgstr "开启记忆后，她会在一次次通话与聊天之间记住你。记忆保存在这台电脑的数据目录中，无需额外的服务器或 Docker 容器。默认开启，你可以随时关闭。"
@@ -8732,6 +8890,7 @@ msgid "Work she does on this computer when you ask her in a chat, such as writin
 msgstr "你在聊天里请她在这台电脑上做的工作，比如写网页或整理文件。点开一行会打开它所在的聊天并定位到这个任务，你在那里答复它的请求。"
 
 #: src/features/settings/permissions-card.tsx
+#: src/features/skydive/route.tsx
 #: src/features/tasks/transcript-view.tsx
 msgid "Working…"
 msgstr "工作中…"
@@ -8785,6 +8944,10 @@ msgstr "也可以在消息框里输入 /focus、/normal 或 /verbose。"
 msgid "You denied it when it asked to start."
 msgstr "它请求开始时你拒绝了。"
 
+#: src/features/skydive/route.tsx
+msgid "You took the pointer back."
+msgstr "你已收回指针。"
+
 #: src/features/setup/done-step.tsx
 msgid "You're all set"
 msgstr "设置完成"
@@ -8821,6 +8984,15 @@ msgstr "你的 API 密钥"
 #: src/features/call/call-notices.tsx
 msgid "Your browser is holding back {name}'s voice."
 msgstr "浏览器暂停了{name}的声音。"
+
+#: src/features/settings/chatgpt-card.tsx
+msgid "your ChatGPT account"
+msgstr "你的 ChatGPT 账号"
+
+#: src/features/skydive/route.tsx
+#: src/lib/labels.ts
+msgid "Your ChatGPT plan's Skydive quota is used up for now."
+msgstr "你的 ChatGPT 订阅暂时用完了 Skydive 额度。"
 
 #: src/components/settings-form/account-key-field.tsx
 #: src/features/settings/account-dialog.tsx
