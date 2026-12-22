@@ -13,7 +13,7 @@ const REFUSED_TEXT: readonly RegExp[] = [
   /:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/,
 ];
 /**
- * Refused where one line has the first and, after it, the second. Two searches stay linear in a
+ * Refused where the first comes and, anywhere after it, the second: two searches stay linear in a
  * text of any length, where one pattern with `.*` between them wouldn't.
  */
 const REFUSED_PAIRS: readonly (readonly [RegExp, RegExp])[] = [
@@ -22,12 +22,12 @@ const REFUSED_PAIRS: readonly (readonly [RegExp, RegExp])[] = [
 ];
 
 function refusedText(text: string): boolean {
-  if (REFUSED_TEXT.some((pattern) => pattern.test(text))) return true;
-  return text.split("\n").some((line) =>
+  return (
+    REFUSED_TEXT.some((pattern) => pattern.test(text)) ||
     REFUSED_PAIRS.some(([first, then]) => {
-      const at = line.search(first);
-      return at >= 0 && then.test(line.slice(at));
-    }),
+      const at = text.search(first);
+      return at >= 0 && then.test(text.slice(at));
+    })
   );
 }
 
@@ -42,23 +42,25 @@ const REFUSED_CHORDS: readonly (readonly [readonly string[], string])[] = [
 ];
 
 /**
- * What stands typed once `action` runs, after `typed`: Skydive can spread one command over several
- * texts and single keys. Any other key, or a click, starts afresh.
+ * What stands typed once `action` has run, after `typed`: Skydive can spread one command over texts,
+ * single keys and lines. Whatever else it does (a click, an arrow key, a shortcut) may have taken it
+ * elsewhere, so what it types next starts a new line.
  */
 export function typedAfter(action: HandsAction, held: readonly string[], typed: string): string {
   switch (action.kind) {
     case "text":
       return typed + action.text;
     case "press": {
+      if (held.some((name) => name !== "shift")) return `${typed}\n`;
       const key = action.key.toLowerCase();
-      if (key === "backspace") return typed.slice(0, -1);
-      if (held.some((name) => name !== "shift")) return "";
+      // Only what was typed since: elsewhere, there is none of the rest to take back.
+      if (key === "backspace") return typed.endsWith("\n") ? typed : typed.slice(0, -1);
       if (key === "space") return `${typed} `;
-      return [...action.key].length === 1 ? typed + action.key : "";
+      return typed + ([...action.key].length === 1 ? action.key : "\n");
     }
     case "click":
     case "hotkey":
-      return "";
+      return `${typed}\n`;
     default:
       return typed;
   }

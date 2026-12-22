@@ -138,8 +138,6 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
     let gone = false;
     let opened: SkydiveLink | null = null;
     let recording = true;
-    /** The server refuses what Skydive sends now, so none of it shows. */
-    let halted = false;
     setProblem(null);
     setState(null);
     void (async () => {
@@ -153,11 +151,10 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
           screen: shown,
           model,
           onState: (next) => {
-            halted = next.halted;
             if (!gone) setState(next);
           },
           onCommands: (updates) => {
-            if (!gone && !halted) overlay.take(updates);
+            if (!gone) overlay.take(updates);
           },
           onLost: () => {
             if (gone) return;

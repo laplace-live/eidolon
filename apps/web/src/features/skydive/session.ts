@@ -38,7 +38,7 @@ export interface SkydiveOptions {
   readonly screen: SkydiveScreen;
   readonly model: HandsModel;
   readonly onState: (state: HandsState) => void;
-  /** Each batch of Skydive's commands, as it arrives, for the overlay to draw. */
+  /** Each batch of commands the server will run, as it arrives, for the overlay to draw. */
   readonly onCommands: (updates: readonly unknown[]) => void;
   /** The session ended on its own: its connection or its server side went. */
   readonly onLost: () => void;
@@ -165,6 +165,10 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
   let noted = false;
   let exchanging = false;
   let working = false;
+  /** The server, by its last answer, runs nothing Skydive sends until the owner asks again. */
+  let halted = false;
+  /** They have, and the server's answer to that is still to come. */
+  let asking = false;
   /** How many states were shown: a poll's answer that one overtook is older than it. */
   let shows = 0;
 
@@ -186,6 +190,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
       return;
     }
     shows++;
+    halted = state.halted;
     working = state.turn !== null && state.turn.outcome === null;
     options.onState(state);
     askLater();
@@ -216,6 +221,8 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     exchanging = false;
     if (answer === null) return lost();
     if (closed) return;
+    // Answered, but for what they asked while it was out.
+    asking = instruct !== undefined || talking === true;
     for (const message of answer.send) {
       if (channel.readyState === "open") channel.send(message);
       else outbox.push(message);
@@ -228,7 +235,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     if (typeof event.data !== "string") return;
     try {
       const parsed: { type?: unknown; updates?: unknown } | null = JSON.parse(event.data);
-      if (parsed?.type === "computer.commands") {
+      if (parsed?.type === "computer.commands" && (asking || !halted)) {
         options.onCommands(Array.isArray(parsed.updates) ? parsed.updates : []);
       }
     } catch {
@@ -260,6 +267,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
 
   return {
     instruct(text) {
+      asking = true;
       instruct = text;
       if (noted) front = "restore";
       noted = false;
@@ -274,11 +282,16 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     talk(mic) {
       void audio.sender.replaceTrack(mic ?? quiet.track);
       if (mic === null) return;
+      asking = true;
       talking = true;
       void flush();
     },
     frame: () => frame,
     async stop() {
+      // What they asked for that has yet to go, too: heard after the stop, it would start.
+      asking = false;
+      instruct = undefined;
+      talking = undefined;
       try {
         show(await call("POST /api/local/skydive/stop"));
       } catch {

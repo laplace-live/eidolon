@@ -30,7 +30,7 @@ import {
 const IDLE_MS = 4000;
 /** A request it took and hasn't acted on by then needed nothing done. */
 const UNANSWERED_MS = 15_000;
-/** How much of what Skydive typed the floors look back over: a line's worth, and more. */
+/** How much of what Skydive typed the floors look back over: a few lines' worth. */
 const MAX_TYPED_CHARS = 4000;
 
 interface Turn {
@@ -65,7 +65,7 @@ export class HandsSession {
   #view: HandsView | null = null;
   /** The last request was cut short, and the owner has asked for nothing since. */
   #halted = false;
-  /** What Skydive has typed where it is typing, which the floors read as one line. */
+  /** What Skydive has typed, which the floors read as one text. */
   #typed = "";
 
   constructor(deps: HandsSessionDeps) {
@@ -232,7 +232,6 @@ export class HandsSession {
       this.#interrupt("refused");
       return this.#answer(id, refused);
     }
-    this.#typed = typedAfter(action, held, this.#typed).slice(-MAX_TYPED_CHARS);
     if (Math.hypot(cursor.at.x - from.x, cursor.at.y - from.y) >= 1) {
       // The page's cursor glides there meanwhile, from the same command.
       await abortableSleep(this.#deps.glideMs ?? HANDS_GLIDE_MS, turn.over.signal).catch(() => {});
@@ -240,8 +239,10 @@ export class HandsSession {
     }
     const started = this.#now();
     const ran = await this.#deps.executor.run(action, view);
-    if (ran.ok) turn.actions++;
-    else if (ran.code === "takeover") this.#end(turn, "takeover");
+    if (ran.ok) {
+      turn.actions++;
+      this.#typed = typedAfter(action, held, this.#typed).slice(-MAX_TYPED_CHARS);
+    } else if (ran.code === "takeover") this.#end(turn, "takeover");
     return this.#answer(id, ran.ok ? undefined : ran.code, started);
   }
 

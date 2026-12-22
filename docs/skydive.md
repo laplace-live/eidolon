@@ -138,11 +138,13 @@ have done.
 ## What keeps it safe
 
 - **Floors** (`apps/bot/src/local/hands/floors.ts`), whoever asked: typed text that wipes a disk,
-  runs as root or pipes a download into a shell, read as the line it makes however many texts and keys
-  it comes in, and the Force Quit, Lock Screen and Log Out chords, are refused, and the request ends
-  there (`refused`), as a stop ends one. They catch such a command typed plainly; they aren't a
-  sandbox. Pasted text, a shell's history or completion, and a line edited with the arrow keys pass
-  them, so what a request may do in a terminal is for the owner to watch. A request ending lets go of every key and button still held.
+  runs as root or pipes a download into a shell, however many texts, keys and lines it comes in, and
+  the Force Quit, Lock Screen and Log Out chords, are refused, and the request ends there
+  (`refused`), as a stop ends one. What follows a click, a shortcut or any key that types nothing
+  counts as typed elsewhere, on a line of its own. The floors catch such a command typed plainly;
+  they aren't a sandbox. Pasted text, a shell's history or completion, and a line edited with the
+  arrow keys pass them, so what a request may do in a terminal is for the owner to watch. A request
+  ending lets go of every key and button still held.
 - **Turning it on** is the owner's each time, and the island shows while it is on. Its display going
   away, moving or changing size turns it off, since its clicks would land in the wrong places, and
   so does its page dying or never coming up.
