@@ -1,6 +1,6 @@
 // Skydive's cursor over the display, played from its commands at the server's own pace: it glides to
 // each place it points, leaning into the move, presses as it clicks, and shows the lines Skydive
-// writes beside the place they name, while the owner's own pointer stays parked.
+// writes beside the place they name, while the owner's own arrow stays where they left it.
 
 import { useCallback, useId, useRef, useState } from "react";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
@@ -13,11 +13,13 @@ const LABEL_MS = 8000;
 const LABEL_FADE_MS = 250;
 const RIPPLE_MS = 600;
 const PRESS_MS = 140;
+/** A click shows this long after it lands: by then the page has heard of one the owner held back. */
+const CLICK_MS = 50;
 /** The furthest the cursor leans into a move, in degrees, and the glide that leans it all the way. */
 const LEAN_DEGREES = 28;
 const LEAN_PX = 180;
 const LABEL_WIDTH = 320;
-/** The commands that move Skydive's pointer, which the owner's pointer is parked for. */
+/** The commands that move Skydive's pointer, which it borrows the Mac's one pointer for. */
 const POINTER = new Set(["move", "click", "scroll"]);
 
 /** Whether `command` puts Skydive's pointer somewhere: holding a button down does, a key doesn't. */
@@ -188,14 +190,20 @@ export function useOverlay(frame: () => Size, onPointer: () => void) {
         if (run.current !== mine) return;
         change({ lean: 0 });
         if (type === "click") {
-          const id = ++next.current;
-          setRipples((shownRipples) => [...shownRipples.slice(-3), { id, ...point }]);
-          setTimeout(
-            () => setRipples((left) => left.filter((ripple) => ripple.id !== id)),
-            RIPPLE_MS,
-          );
-          change({ pressed: true });
-          setTimeout(() => change({ pressed: false }), PRESS_MS);
+          const here = at.current;
+          setTimeout(() => {
+            if (run.current !== mine) return;
+            const id = ++next.current;
+            setRipples((shownRipples) => [...shownRipples.slice(-3), { id, ...point }]);
+            setTimeout(
+              () => setRipples((left) => left.filter((ripple) => ripple.id !== id)),
+              RIPPLE_MS,
+            );
+            // The cursor may be on its way to the next place by now.
+            if (at.current !== here) return;
+            change({ pressed: true });
+            setTimeout(() => change({ pressed: false }), PRESS_MS);
+          }, CLICK_MS);
         }
       } else if (type === "label" && typeof command.text === "string") {
         const place = Array.isArray(command.at)
@@ -243,12 +251,22 @@ export function useOverlay(frame: () => Size, onPointer: () => void) {
     [play],
   );
 
-  /** What hasn't played yet won't happen: the request ended, or a new one took its place. */
-  const cut = useCallback(() => {
-    run.current++;
-    playing.current = false;
-    queue.current = [];
-  }, []);
+  /**
+   * What hasn't played yet won't happen: the request ended, a new one took its place, or the owner
+   * held it back, which leaves Skydive's pointer at `to` on the frame.
+   */
+  const cut = useCallback(
+    (to?: Spot) => {
+      run.current++;
+      playing.current = false;
+      queue.current = [];
+      if (to === undefined) return;
+      const size = frame();
+      at.current = { x: to.x / size.width, y: to.y / size.height };
+      setCursor((now) => now && { ...now, ...css(to), lean: 0 });
+    },
+    [css, frame],
+  );
 
   /** A new session: Skydive's pointer starts in the middle, as the server's does. */
   const restart = useCallback(() => {

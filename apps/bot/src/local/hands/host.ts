@@ -6,22 +6,17 @@ import type { ChatGptAuth } from "../chatgpt.ts";
 import { DryHands } from "./executor.ts";
 import { MacHands } from "./mac.ts";
 import { HandsSession } from "./session.ts";
-import { SkydiveRefused } from "./skydive.ts";
 
 export class SkydiveHost {
-  readonly #make: (() => HandsSession) | null;
+  readonly #make: () => HandsSession;
   #session: HandsSession | null = null;
 
-  /** `make` is null where nothing here can act on the screen, which off a Mac is everywhere. */
-  constructor(make: (() => HandsSession) | null) {
+  constructor(make: () => HandsSession) {
     this.#make = make;
   }
 
   /** Skydive's answer to `offer`, on a new session: the one there was ends, and so does a refused one. */
   async open(offer: string, model: HandsModel): Promise<string> {
-    if (this.#make === null) {
-      throw new SkydiveRefused("unavailable", "Nothing here can act on the screen");
-    }
     this.#session?.close();
     const session = this.#make();
     this.#session = session;
@@ -47,7 +42,6 @@ export class SkydiveHost {
 /** Skydive on this computer: a Mac's pointer and keys, or EIDOLON_SKYDIVE_DRY's log anywhere. */
 export function skydiveHere(auth: ChatGptAuth): SkydiveHost {
   const dry = envFlag("EIDOLON_SKYDIVE_DRY", false);
-  if (!dry && process.platform !== "darwin") return new SkydiveHost(null);
   return new SkydiveHost(
     () =>
       new HandsSession({

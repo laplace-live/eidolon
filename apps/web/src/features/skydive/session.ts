@@ -3,14 +3,25 @@
 // go to the server, which runs each command and answers what to send back; the page only carries
 // them, one exchange at a time, in order, and hands each batch to the overlay as it arrives.
 
-import { call, type HandsModel, type HandsState, type HandsView } from "@/lib/api";
+import {
+  call,
+  type HandsExchangeResponse,
+  type HandsModel,
+  type HandsRect,
+  type HandsState,
+  type HandsView,
+} from "@/lib/api";
 import type { SkydiveScreen } from "@/lib/desktop";
 
 const CHANNEL = "skydive_v1";
 /** Skydive takes no trickle: the offer goes once its candidates are all in, or after this long. */
 const GATHER_MS = 5000;
-/** How often the page asks how a request is going, while the server runs a batch included. */
-const POLL_MS = 1000;
+/**
+ * How often the page asks how a request is going, while the server runs a batch included, and tells
+ * it where Stop shows, which moves with the words beside it: the owner's click on it is one the
+ * server sees.
+ */
+const POLL_MS = 100;
 /** Between requests too: a session the server ended, as signing out does, must stop the video. */
 const IDLE_POLL_MS = 5000;
 const STATS_MS = 2000;
@@ -24,6 +35,8 @@ export interface SkydiveLink {
   note(): void;
   /** The owner's mic track while they talk to Skydive; null sends silence again. */
   talk(mic: MediaStreamTrack | null): void;
+  /** The window has just shown Stop: the server hears where at once. */
+  showsStop(): void;
   /** The encoded frame's size, which Skydive's coordinates are on. */
   frame(): { readonly width: number; readonly height: number };
   /** Stops what Skydive is doing now; the session stays for the next request. */
@@ -40,6 +53,10 @@ export interface SkydiveOptions {
   readonly onState: (state: HandsState) => void;
   /** Each batch of commands the server will run, as it arrives, for the overlay to draw. */
   readonly onCommands: (updates: readonly unknown[]) => void;
+  /** What the owner did held back what was left of them: Skydive's pointer stays at `at`. */
+  readonly onCut: (at: NonNullable<HandsExchangeResponse["cut"]>) => void;
+  /** Where the window shows Stop, null while it doesn't. */
+  readonly stopButton: () => HandsRect | null;
   /** The session ended on its own: its connection or its server side went. */
   readonly onLost: () => void;
 }
@@ -206,7 +223,8 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     if (closed) return;
     const before = shows;
     try {
-      const state = await call("GET /api/local/skydive");
+      const stop = options.stopButton();
+      const state = await call("POST /api/local/skydive/poll", { body: { stop } });
       if (shows === before && !closed) show(state);
     } catch {
       lost();
@@ -223,7 +241,14 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     // The server answers once the whole batch has run, and a spoken request is first heard of there:
     // asking meanwhile shows it, and lets it be stopped.
     askLater();
-    const body = { received: received.splice(0, count), view: view(), instruct, front, talking };
+    const body = {
+      received: received.splice(0, count),
+      view: view(),
+      instruct,
+      front,
+      talking,
+      stop: options.stopButton() ?? undefined,
+    };
     instruct = undefined;
     front = undefined;
     talking = undefined;
@@ -231,6 +256,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     exchanging = false;
     if (answer === null) return lost();
     if (closed) return;
+    if (answer.cut !== undefined) options.onCut(answer.cut);
     for (const message of answer.send) {
       if (channel.readyState === "open") channel.send(message);
       else outbox.push(message);
@@ -293,6 +319,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
       talking = true;
       void flush();
     },
+    showsStop: () => void ask(),
     frame: () => frame,
     async stop() {
       // Nothing runs from here until they ask again: not what Skydive sends, nor what has yet to go.

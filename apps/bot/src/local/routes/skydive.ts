@@ -2,7 +2,7 @@
 // its own code, so the page can say what to fix: the ChatGPT sign-in, macOS's Accessibility, or the
 // plan.
 import { isPlainObject } from "@eidolon/config";
-import { HANDS_MODELS, type HandsView } from "../api.ts";
+import { HANDS_MODELS, type HandsRect, type HandsView } from "../api.ts";
 import type { SkydiveHost } from "../hands/host.ts";
 import { MAX_OFFER_CHARS, SkydiveRefused } from "../hands/skydive.ts";
 import { localError, localJson, readJson } from "../responses.ts";
@@ -21,23 +21,31 @@ function isCoordinate(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= MAX_COORDINATE;
 }
 
-function viewOf(value: unknown): HandsView | null {
-  if (!isPlainObject(value) || !isPlainObject(value.frame) || !isPlainObject(value.display)) {
-    return null;
-  }
-  const { width, height } = value.frame;
-  const { x, y, width: across, height: down } = value.display;
-  if (!isSide(width) || !isSide(height)) return null;
+function rectOf(value: unknown): HandsRect | null {
+  if (!isPlainObject(value)) return null;
+  const { x, y, width, height } = value;
   if (!isCoordinate(x) || !isCoordinate(y)) return null;
-  if (!isCoordinate(across) || !isCoordinate(down) || across <= 0 || down <= 0) return null;
-  return { frame: { width, height }, display: { x, y, width: across, height: down } };
+  if (!isCoordinate(width) || !isCoordinate(height) || width <= 0 || height <= 0) return null;
+  return { x, y, width, height };
+}
+
+function viewOf(value: unknown): HandsView | null {
+  if (!isPlainObject(value) || !isPlainObject(value.frame)) return null;
+  const { width, height } = value.frame;
+  const display = rectOf(value.display);
+  if (!isSide(width) || !isSide(height) || display === null) return null;
+  return { frame: { width, height }, display };
 }
 
 function refusedOpen(error: unknown): Response {
   if (!(error instanceof SkydiveRefused)) throw error;
   switch (error.refusal) {
     case "unavailable":
-      return localError(409, "skydive-unavailable", "Skydive works on a Mac");
+      return localError(
+        409,
+        "skydive-unavailable",
+        "Only the server the Mac desktop app starts can act on the screen",
+      );
     case "accessibility":
       return localError(
         409,
@@ -58,13 +66,6 @@ function refusedOpen(error: unknown): Response {
 export function skydiveRoutes(host: SkydiveHost): LocalRouteSpec[] {
   const closed = () => localError(409, "skydive-closed", "Skydive isn't on");
   return [
-    {
-      route: "GET /api/local/skydive",
-      handler() {
-        const session = host.current();
-        return session === null ? closed() : localJson(200, session.state());
-      },
-    },
     {
       route: "POST /api/local/skydive",
       async handler(request) {
@@ -97,6 +98,7 @@ export function skydiveRoutes(host: SkydiveHost): LocalRouteSpec[] {
         const value = isPlainObject(body.value) ? body.value : {};
         const { received, instruct, front, talking } = value;
         const view = viewOf(value.view);
+        const stop = rectOf(value.stop) ?? undefined;
         if (!Array.isArray(received) || !received.every((item) => typeof item === "string")) {
           return localError(400, "bad-request", "`received` lists the data channel's messages");
         }
@@ -115,7 +117,31 @@ export function skydiveRoutes(host: SkydiveHost): LocalRouteSpec[] {
         if (talking !== undefined && typeof talking !== "boolean") {
           return localError(400, "bad-request", "`talking` is a boolean");
         }
-        return localJson(200, await session.exchange({ received, view, instruct, front, talking }));
+        if (stop === undefined && value.stop !== undefined) {
+          return localError(400, "bad-request", "`stop` is where Stop shows");
+        }
+        return localJson(
+          200,
+          await session.exchange({ received, view, instruct, front, talking, stop }),
+        );
+      },
+    },
+    {
+      route: "POST /api/local/skydive/poll",
+      // Ten a second while Skydive works.
+      quiet: true,
+      async handler(request) {
+        const session = host.current();
+        if (session === null) return closed();
+        const body = await readJson(request);
+        if (!body.ok) return body.response;
+        const value = isPlainObject(body.value) ? body.value.stop : undefined;
+        const stop = rectOf(value);
+        if (stop === null && value !== null) {
+          return localError(400, "bad-request", "`stop` is where Stop shows, or null");
+        }
+        if (stop !== null) session.stopButton(stop);
+        return localJson(200, session.state());
       },
     },
     {

@@ -6655,8 +6655,12 @@ msgid "Skydive isn't on."
 msgstr "Skydive 没有打开。"
 
 #: src/lib/labels.ts
-msgid "Skydive needs Eidolon to run on a Mac."
-msgstr "Skydive 需要 Eidolon 运行在 Mac 上。"
+msgid "Skydive needs the server this app starts. Quit the one you started yourself, then open Eidolon again."
+msgstr "Skydive 需要由这个应用启动的服务器。请先退出你自己启动的那个，再重新打开 Eidolon。"
+
+#: src/features/skydive/route.tsx
+msgid "Skydive stopped because you used the mouse or keyboard."
+msgstr "你动了鼠标或键盘，Skydive 就停下了。"
 
 #: src/features/settings/permissions-notes.ts
 msgid "Skydive, which clicks and types on your screen, and window control or input automation an Assistant Mode skill or MCP server asks for."
@@ -6879,13 +6883,17 @@ msgid "Still waiting for {name}. If nothing comes, say it again."
 msgstr "还在等{name}回应。如果一直没有回应，请再说一遍。"
 
 #: src/features/chats/composer.tsx
-#: src/features/skydive/route.tsx
+#: src/features/skydive/island.tsx
 #: src/features/studio/add-videos.tsx
 #: src/features/studio/model-controls.tsx
 #: src/features/tasks/stop-picker.tsx
 #: src/features/tasks/task-card.tsx
 msgid "Stop"
 msgstr "停止"
+
+#: src/features/skydive/island.tsx
+msgid "Stop (Esc twice)"
+msgstr "停止（连按两次 Esc）"
 
 #: src/features/studio/call-sound-card.tsx
 msgid "Stop {name}"
@@ -6899,7 +6907,7 @@ msgstr "停止这个聊天里的任务"
 msgid "Stop Always Allowing {tool}"
 msgstr "不再始终允许 {tool}"
 
-#: src/features/skydive/route.tsx
+#: src/features/skydive/island.tsx
 msgid "Stop Listening"
 msgstr "停止聆听"
 
@@ -8951,10 +8959,6 @@ msgstr "也可以在消息框里输入 /focus、/normal 或 /verbose。"
 #: src/features/tasks/task-card.tsx
 msgid "You denied it when it asked to start."
 msgstr "它请求开始时你拒绝了。"
-
-#: src/features/skydive/route.tsx
-msgid "You took the pointer back."
-msgstr "你已收回指针。"
 
 #: src/features/setup/done-step.tsx
 msgid "You're all set"

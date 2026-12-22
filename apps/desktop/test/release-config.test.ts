@@ -39,6 +39,7 @@ const MAC_LISTED = [
   "MacOS/LAPLACE Eidolon",
   "Resources/eidolon/node_modules/@zvec/bindings-darwin-arm64/zvec_node_binding.node",
   "Resources/native/mac_notify.node",
+  "Resources/native/skydive-hands",
 ];
 const LISTED = ["Eidolon_wer.dll", "ffmpeg.dll", "libvips-42.dll", "zvec_node_binding.node"];
 const MAC_STAGE = join(DESKTOP, ".stage", "darwin-arm64", "mac-sign.json");

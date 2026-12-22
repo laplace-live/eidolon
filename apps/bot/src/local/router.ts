@@ -57,6 +57,8 @@ export interface LocalRouteSpec {
   readonly image?: boolean;
   /** The Cache-Control of a 2xx answer, in place of no-store. */
   readonly cache?: string;
+  /** Asked too often for an access line each: only a failure gets one. */
+  readonly quiet?: boolean;
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD"]);
@@ -77,10 +79,10 @@ function finish(
   request: Request,
   server: RouteServer,
   response: Response,
-  cache?: string,
+  { cache, quiet }: Pick<LocalRouteSpec, "cache" | "quiet"> = {},
 ): Response {
   const sent = withCacheControl(response, cache !== undefined && response.ok ? cache : NO_STORE);
-  logAccess(request, server, sent);
+  if (quiet !== true || !response.ok) logAccess(request, server, sent);
   return sent;
 }
 
@@ -206,7 +208,7 @@ export function createLocalRouter(
       request,
       server,
       await respond(request, server, chosen.route, params, authenticate),
-      chosen.route.cache,
+      chosen.route,
     );
   };
 }

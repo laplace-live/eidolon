@@ -2,11 +2,13 @@
 // builds main, the preload and the shell pages into apps/desktop/dist.
 import { build } from "vite";
 import { buildMacNotify } from "./build-mac-notify.ts";
+import { buildSkydiveHands } from "./build-skydive-hands.ts";
 import { describeStage, hostTarget, stageBackend } from "./stage-backend.ts";
 import { mainBundle, preloadBundle, shellPages } from "./vite-common.ts";
 
 console.log(describeStage(await stageBackend(hostTarget())));
 for (const config of [mainBundle(), preloadBundle(), shellPages()]) await build(config);
-const macNotify = buildMacNotify();
-if (macNotify !== null) console.log(`built ${macNotify}`);
+for (const native of [buildMacNotify(), buildSkydiveHands()]) {
+  if (native !== null) console.log(`built ${native}`);
+}
 console.log("apps/desktop/dist built");

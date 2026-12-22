@@ -5,9 +5,9 @@ quota up to 10× faster) watch a display as live video and answer in mouse and k
 this Mac runs. It is a feature of the desktop app of its own, apart from calls and personas: Window
 → Skydive puts its composer over the display the pointer is on, the owner asks in words, typed
 into it or said after ⌃⌥Space, and Skydive's own cursor glides to each place it clicks while the
-owner's pointer stays parked, as in Skydive's own app. It is reached with the owner's ChatGPT plan,
-through Eidolon's own ChatGPT sign-in, and only on a Mac: production never loads the sign-in or the
-session (`apps/bot/src/local/`).
+owner's arrow stays where they left it, theirs to use, as in Skydive's own app. It is reached with
+the owner's ChatGPT plan, through Eidolon's own ChatGPT sign-in, and only on a Mac: production never
+loads the sign-in or the session (`apps/bot/src/local/`).
 
 ## The ChatGPT sign-in
 
@@ -53,14 +53,14 @@ Skydive (`skydiveOff`), and each press of the shortcut (`skydiveTalk`).
 - **Clicks go through while Skydive drives:** from each command that moves Skydive's pointer until
   the request ends, or for 4 s after the last when none is under way, the island takes no clicks,
   so Skydive's own clicks, and the pointer's moves that come with them, reach the apps beneath even
-  where the island is.
+  where the island is. The owner's click on Stop is then [the helper's](#the-pointer) to take.
 - **The shortcut,** ⌃⌥Space while Skydive is on, starts and stops the owner's voice to Skydive. It
   isn't registered while Skydive is off.
 - **Permissions:** the window gets the microphone, and the video of a desktop source, each alone
   (`requestAction`'s `skydive`); in background mode it captures nothing. The video needs Screen
-  Recording, which the island names when a capture fails without it. Clicks and keys need
-  Accessibility, which Settings → Permissions asks for; without it the session doesn't open
-  (`skydive-accessibility`).
+  Recording, which the island names when a capture fails without it. Clicks and keys, Skydive's and
+  seeing the owner's, need Accessibility, which Settings → Permissions asks for; without it the
+  session doesn't open (`skydive-accessibility`).
 - **Typing into the composer** takes the keyboard from the app the owner was in: that app is noted
   each time the pointer enters the composer, and as a session comes up, since the pointer may be
   there already, and the request brings it forward again (`open -b`) before Skydive's keys. Esc
@@ -78,8 +78,9 @@ are gathered. The page then carries the data channel's messages to the server an
 exchange at a time (`POST /api/local/skydive/exchange`), with the frame's size from `getStats` and
 the display's bounds, and the server decides what each means (`apps/bot/src/local/hands/session.ts`).
 One session at a time (`SkydiveHost`): opening another ends it, and so do signing out of ChatGPT and
-Skydive's window closing, however it closes, which main tells the server. The page looks at the
-session every 5 s between requests, so the video stops once a session has ended without it. Losing
+Skydive's window closing, however it closes, which main tells the server. The page polls the
+session every 100 ms while a request goes on, and every 5 s between requests, so the video stops
+once a session has ended without it. Losing
 the video or the connection ends the session on the server too, so a batch already sent stops
 clicking.
 
@@ -88,7 +89,9 @@ What live sessions showed (`apps/bot/test/local/hands-probe.ts`, on a drawn scre
 - **Events:** `session.created` (Skydive's keyboard: its key names and `en-US` layout),
   `input.accepted` for typed text, and `computer.commands`, batches of updates whose `ready` ones
   are run in order and answered in one `computer.command.results`, each with its `command_id`, a
-  status and an epoch-ms time: when an action started, or when anything else was answered. An update
+  status and an epoch-ms time: when an action started, or when anything else was answered. Each
+  update says when the picture it was planned on was taken (`input_video_capture_ntp_ms`, from
+  1900): 605–712 ms before it came. An update
   whose `op` is another (skyphone names `begin`, `delta` and `cancelled`) is a preview, never run or
   answered.
 - **Commands:** `move` and `click` (`{absolute}`, a bare number, or `{relative}` to the pointer),
@@ -106,33 +109,49 @@ What live sessions showed (`apps/bot/test/local/hands-probe.ts`, on a drawn scre
 
 ## The pointer
 
-As Skydive's own app does by default, the owner's pointer stays parked while Skydive works
-(`apps/bot/src/local/hands/mac.ts`, `MacHands`):
+macOS has one pointer, and Skydive's clicks are real events at its own place, so they reach any app.
+As its own app does by default, Skydive borrows the pointer, and the owner has it back the moment
+they reach for it:
 
 - **Skydive's cursor** is the overlay's: each command that moves the pointer waits 240 ms on the
   server (`HANDS_GLIDE_MS`) while the page's cursor glides there from the same command, so a click
   lands as the cursor arrives. The overlay is in the video Skydive sees, so it sees where its
   cursor is.
-- **The owner's pointer** is hidden where it was at a request's first pointer command, through the
-  private `CGSSetConnectionProperty(…, "SetsCursorInBackground", true)` that lets a process that
-  isn't frontmost hide it, as Skydive's own app does, and comes back there when the request ends.
-  That hide ends as soon as another app comes to the front, which Skydive's clicks do, so the
-  helper hides the pointer again whenever the front app changes and every 400 ms while it is
-  parked. The clicks are real events at Skydive's place, so they reach any app.
-- **Taking it back:** the owner moving the mouse more than 6 points while it is parked shows it
-  where it is at once and ends the request (`takeover`), and so does Stop in the island's pill,
-  keeping the session. What Skydive still sends then is refused (`halted`), and the overlay shows
-  none of it, until the owner asks again, typing or pressing to talk, since the mic goes off with it.
-  The page sends the server Skydive's messages and what the owner asked in the order they came, so
-  what Skydive sent before they asked stays refused. A request of keys alone parks nothing: moving
-  the mouse doesn't end it, but clicking anywhere does, since the keys would go where the owner
-  clicked.
-- **The helper** is a JavaScript for Automation script osascript keeps running, posting
-  CoreGraphics events, so nothing native is built or shipped: `bindFunction` gives it the private
-  call and a buffer for `CGEventKeyboardSetUnicodeString`, so text is typed as Unicode key events
-  20 UTF-16 units at a time, never through the pasteboard. Keys are the ANSI layout's codes; a held
-  modifier's flag rides on every event until it is released. A double click is two clicks within
-  500 ms and 4 points, counted as the system counts them.
+- **The owner's arrow** is a copy while Skydive has the pointer: the pointer itself is hidden, and
+  the copy stands where they left it, at their Accessibility settings' size and out of screen
+  captures, so Skydive sees one cursor, its own. A process that isn't frontmost may hide the pointer
+  through the private `CGSSetConnectionProperty(…, "SetsCursorInBackground", true)`, as Skydive's own
+  app does. That hide ends as soon as another app comes to the front, which Skydive's clicks do, so
+  the pointer is hidden again whenever the front app changes, and every 400 ms.
+- **Giving it back:** an event tap sees each mouse event before any app does. The owner's first
+  move, click or scroll puts the pointer back where the copy stood and lands there itself, so a
+  click without a move first goes where they aimed it, and one of Skydive's that was on its way then
+  leaves the pointer where the owner has it. The owner's events are those no process posted: a
+  program's, such as a mouse utility's, count for nothing but Stop.
+- **What the owner does holds Skydive off and ends no request.** Moving the mouse holds back its
+  clicks and drags until it has seen the screen as it was once they stopped; it types and points on.
+  A click, a scroll or a key of theirs also cuts short what it is in the middle of, lets go of all it
+  holds, and holds back whatever it planned on an older picture. macOS has one of each button too:
+  while Skydive holds one, the owner's press of it is no event, and their letting go of it is kept
+  from the apps, so what Skydive drags drops where Skydive had it. Skydive hears `skipped` with
+  `stale_context`, and its cursor stays where it was, or `interrupted` with `user_input`, as its own
+  app tells it, to go on from a new picture; a request it leaves there ends `takeover`, not done.
+  That it does go on is its own app's word: no live session here has shown it yet.
+- **Stop** ends the request and keeps the session: the island's, where the tap takes the owner's
+  click, since the window lets it through, or Esc twice. The page gives its place as it comes up,
+  with each poll, and with each exchange, so a spoken request has it before its first command. Once
+  stopped, the session is `halted`: what Skydive still sends is answered `failed` with `stopped`,
+  and the overlay shows none of it, until the owner asks again, typing or pressing to talk, since
+  the mic goes off with it. The page sends the server Skydive's messages and what the owner asked in
+  the order they came, so what Skydive sent before they asked stays refused.
+- **The helper,** `apps/desktop/native/skydive-hands.m`, does all of this on one thread that owns the
+  tap and posts every event, and `MacHands` (`apps/bot/src/local/hands/mac.ts`) runs it, a JSON line
+  each way. Only the desktop app ships it. The tap is on from a request's start until a second after
+  its end. Its stdin closing, as when the server goes, lets go of everything and gives the pointer
+  back. Text is typed as Unicode key events 20 UTF-16 units at a time, never through the pasteboard.
+  Keys are the ANSI layout's codes; a held modifier's flag rides on every event until it is
+  released. A double click is two clicks within 500 ms and 4 points, counted as the system counts
+  them.
 
 `EIDOLON_SKYDIVE_DRY=1` answers every command done without posting anything, logging what it would
 have done.
@@ -163,19 +182,23 @@ have done.
 | `POST /api/local/chatgpt/sign-in/finish` | The address the browser ended on, pasted |
 | `DELETE /api/local/chatgpt/sign-in`, `DELETE /api/local/chatgpt` | Ends the sign-in under way; signs out |
 | `POST /api/local/skydive` | Opens a session for the page's offer and model |
-| `POST /api/local/skydive/exchange` | The data channel's messages, a typed request, `front`; answers what to send |
+| `POST /api/local/skydive/exchange` | The data channel's messages, a typed request, `front`, where Stop shows; answers what to send |
+| `POST /api/local/skydive/poll` | Where Stop shows; answers how the request is going |
 | `POST /api/local/skydive/stop` | Stops the request under way; the session stays |
-| `GET`, `DELETE /api/local/skydive` | How the request is going; stops it and closes the session |
+| `DELETE /api/local/skydive` | Stops the request and closes the session |
 
 A refused open names what to fix: `chatgpt-signed-out`, `skydive-forbidden` (no Skydive on the
-account's plan), `skydive-rate-limited`, `skydive-accessibility`, or `skydive-unavailable` off a
-Mac.
+account's plan), `skydive-rate-limited`, `skydive-accessibility`, or `skydive-unavailable` where the
+server came without the helper, as one the owner started from npm does.
 
 ## Checking
 
 `pnpm test apps/bot/test/local/chatgpt.test.ts apps/bot/test/local/hands.test.ts
 apps/bot/test/local/skydive.test.ts apps/bot/test/local/skydive-routes.test.ts` covers the sign-in,
-the session and the handshake on recorded batches. A live check spends the plan's Skydive quota:
+the session and the handshake on recorded batches. On a Mac, `skydive-hands.test.ts` beside them
+compiles the helper over a pointer in memory (`skydive-hands.m` there) and plays both hands, the
+owner's and Skydive's; the real tap, hide and arrow are for a try by hand. A live check spends the
+plan's Skydive quota:
 `EIDOLON_HOME=<temp> node apps/bot/test/local/hands-probe.ts --scene notes --say "Type hello in the
 note, then click Save."` signs in on the temp home, opens Chrome on a drawn screen, and logs every
 message both ways to `hands-probe.jsonl` there; `--voice` speaks the request instead, and nothing

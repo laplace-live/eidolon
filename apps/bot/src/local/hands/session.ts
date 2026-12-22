@@ -10,6 +10,7 @@ import {
   type HandsExchangeResponse,
   type HandsModel,
   type HandsOutcome,
+  type HandsRect,
   type HandsSource,
   type HandsState,
   type HandsView,
@@ -32,6 +33,20 @@ const IDLE_MS = 4000;
 const UNANSWERED_MS = 15_000;
 /** How much of what Skydive typed the floors look back over: a few lines' worth. */
 const MAX_TYPED_CHARS = 4000;
+/** From NTP's epoch, 1900, to Unix's. */
+const NTP_EPOCH_MS = 2_208_988_800_000;
+/**
+ * How old the picture behind a command is as it comes, about; one older than a sleep it could have
+ * waited out is a clock's mistake.
+ */
+const PICTURE_AGE_MS = 1000;
+const MAX_PICTURE_AGE_MS = 60_000;
+
+/** How Skydive hears of a command the owner's own hand held back, or cut short, by its code. */
+const HELD_BACK: Readonly<Record<string, Pick<CommandResult, "status" | "code">>> = {
+  stale: { status: "skipped", code: "stale_context" },
+  interrupted: { status: "interrupted", code: "user_input" },
+};
 
 interface Turn {
   readonly id: number;
@@ -39,10 +54,19 @@ interface Turn {
   readonly text: string | null;
   actions: number;
   readonly labels: string[];
+  /** The owner held back what Skydive last planned, and it has done nothing since. */
+  heldBack: boolean;
   outcome: HandsOutcome | null;
   timer?: ReturnType<typeof setTimeout>;
   /** Ends a sleep or a glide once the request is over. */
   readonly over: AbortController;
+}
+
+/** One of Skydive's commands, and when the picture it was planned on was taken, in epoch ms. */
+interface Planned {
+  readonly id: string;
+  readonly command: Record<string, unknown>;
+  readonly seen: number;
 }
 
 export interface HandsSessionDeps {
@@ -63,16 +87,26 @@ export class HandsSession {
   #turns = 0;
   #cursor: Cursor | null = null;
   #view: HandsView | null = null;
+  /** Where the page showed Stop as the exchange under way came. */
+  #stopAt: HandsRect | undefined;
   /** The last request was cut short, and the owner has asked for nothing since. */
   #halted = false;
+  /**
+   * The owner held something back then: what was planned on a picture from before it counted on
+   * that being done, so none of it runs. In epoch ms.
+   */
+  #heldBackAt = 0;
   /** What Skydive has typed, which the floors read as one text. */
   #typed = "";
-  /** The same with what failed, which may be there all the same. */
+  /** The same with what failed or was cut short, which may be there all the same. */
   #tried = "";
 
   constructor(deps: HandsSessionDeps) {
     this.#deps = deps;
-    deps.executor.onTakeover(() => this.#interrupt("takeover"));
+    deps.executor.onStop(() => {
+      // Its Stop outlives a request by a moment, for a second click on it.
+      if (this.#turn?.outcome === null) void this.stop();
+    });
   }
 
   /** Skydive's answer to the page's `offer`, once the executor can act here. */
@@ -88,8 +122,10 @@ export class HandsSession {
   async exchange(input: HandsExchangeRequest): Promise<HandsExchangeResponse> {
     if (this.#phase === "closed") return { send: [], state: this.state() };
     this.#look(input.view);
+    this.#stopAt = input.stop;
     const send: string[] = [];
     const halted = this.#halted;
+    let cut: HandsExchangeResponse["cut"];
     if (input.front === "note") await this.#deps.executor.noteFront().catch(() => {});
     // Before what comes with the request runs: its keys are for that app too.
     if (input.front === "restore") await this.#deps.executor.restoreFront().catch(() => {});
@@ -100,12 +136,17 @@ export class HandsSession {
       } catch {
         continue;
       }
-      if (isPlainObject(event)) await this.#event(event, send);
+      if (!isPlainObject(event)) continue;
+      const results = await this.#event(event);
+      if (results.length > 0) send.push(JSON.stringify(commandResults(results)));
+      if (results.some(({ status }) => status === "skipped" || status === "interrupted")) {
+        cut = this.#cursor?.at;
+      }
     }
-    // The owner asked after all of that was sent, but before a stop, a takeover, a refusal or the
-    // session's end that came as it ran, which ends what they asked as well.
+    // The owner asked after all of that was sent, but before a stop, a refusal or the session's end
+    // that came as it ran, which ends what they asked as well.
     if (this.state().phase === "closed" || (this.#halted && !halted)) {
-      return { send, state: this.state() };
+      return { send, state: this.state(), cut };
     }
     const text = input.instruct?.trim() ?? "";
     if (text !== "" || input.talking === true) this.#halted = false;
@@ -114,7 +155,7 @@ export class HandsSession {
       this.#arm(turn, this.#deps.unansweredMs ?? UNANSWERED_MS);
       send.push(JSON.stringify(textAppend(text)));
     }
-    return { send, state: this.state() };
+    return { send, state: this.state(), cut };
   }
 
   state(): HandsState {
@@ -128,9 +169,14 @@ export class HandsSession {
     };
   }
 
+  /** Where the page shows Stop, which it may still say just after the request has ended. */
+  stopButton(at: HandsRect): void {
+    if (this.#turn?.outcome === null) this.#deps.executor.stopButton(at);
+  }
+
   /**
    * The owner stopped Skydive: the request ends, the pointer and keys are theirs again, and what
-   * Skydive still sends for it is refused until they ask for something, as after a takeover.
+   * Skydive still sends for it is refused until they ask for something.
    */
   async stop(): Promise<void> {
     this.#interrupt("stopped");
@@ -153,65 +199,71 @@ export class HandsSession {
     else this.#cursor.resize(view.frame);
   }
 
-  async #event(event: Record<string, unknown>, send: string[]): Promise<void> {
+  async #event(event: Record<string, unknown>): Promise<CommandResult[]> {
     switch (event.type) {
       case "session.created":
         this.#phase = "open";
-        return;
-      case "computer.commands": {
-        const results = await this.#batch(Array.isArray(event.updates) ? event.updates : []);
-        if (results.length > 0) send.push(JSON.stringify(commandResults(results)));
-        return;
-      }
+        break;
+      case "computer.commands":
+        return this.#batch(Array.isArray(event.updates) ? event.updates : []);
       case "error": {
         const error = isPlainObject(event.error) ? event.error : event;
         const code = typeof error.code === "string" ? error.code : "unknown";
         logger.warning(`[skydive] Skydive reported an error: ${code}`);
         // A spoken request it has no quota for never becomes commands: this is all there is of it.
         if (code === "rate_limit_exceeded") this.#end(this.#under(), "rate-limited");
-        return;
+        break;
       }
       case "closed":
         this.#phase = "closed";
         this.#end(this.#turn, "lost");
-        return;
     }
+    return [];
   }
 
   async #batch(updates: readonly unknown[]): Promise<CommandResult[]> {
-    const ready = updates.filter(
-      (update): update is { command_id: string; command: Record<string, unknown> } =>
-        isPlainObject(update) &&
-        (update.op === undefined || update.op === "" || update.op === "ready") &&
-        typeof update.command_id === "string" &&
-        isPlainObject(update.command),
-    );
-    if (ready.length === 0) return [];
+    const planned: Planned[] = [];
+    for (const update of updates) {
+      if (!isPlainObject(update) || !isPlainObject(update.command)) continue;
+      if (update.op !== undefined && update.op !== "" && update.op !== "ready") continue;
+      if (typeof update.command_id !== "string") continue;
+      const seen = this.#seen(update.input_video_capture_ntp_ms);
+      planned.push({ id: update.command_id, command: update.command, seen });
+    }
+    if (planned.length === 0) return [];
     // Closed while the exchange ran: nothing it still holds is run.
     if (this.#phase === "closed" || this.#halted) {
-      return ready.map((update) => this.#answer(update.command_id, "stopped"));
+      return planned.map(({ id }) => this.#answer(id, "stopped"));
     }
     const turn = this.#under();
     clearTimeout(turn.timer);
     const results: CommandResult[] = [];
-    for (const update of ready) {
-      results.push(await this.#command(turn, update.command_id, update.command));
-    }
+    for (const each of planned) results.push(await this.#command(turn, each));
     if (turn.outcome === null) this.#arm(turn, this.#deps.idleMs ?? IDLE_MS);
     return results;
   }
 
-  #answer(id: string, code?: string, timestamp = this.#now()): CommandResult {
-    return code === undefined
-      ? { command_id: id, status: "succeeded", timestamp }
-      : { command_id: id, status: "failed", timestamp, code };
+  /** When Skydive's picture was taken, from the NTP time it gives with a command. */
+  #seen(ntp: unknown): number {
+    const now = this.#now();
+    const at = Number(ntp) - NTP_EPOCH_MS;
+    return at <= now && now - at < MAX_PICTURE_AGE_MS ? at : now - PICTURE_AGE_MS;
   }
 
-  async #command(turn: Turn, id: string, command: Record<string, unknown>): Promise<CommandResult> {
+  #answer(id: string, code?: string, timestamp = this.#now()): CommandResult {
+    if (code === undefined) return { command_id: id, status: "succeeded", timestamp };
+    return { command_id: id, timestamp, ...(HELD_BACK[code] ?? { status: "failed", code }) };
+  }
+
+  async #command(turn: Turn, { id, command, seen }: Planned): Promise<CommandResult> {
     const cursor = this.#cursor;
     const view = this.#view;
     if (turn.outcome !== null || cursor === null || view === null)
       return this.#answer(id, "stopped");
+    if (seen <= this.#heldBackAt) {
+      turn.heldBack = true;
+      return this.#answer(id, "stale");
+    }
     const from = cursor.at;
     const action = actionOf(command, cursor);
     switch (action.kind) {
@@ -249,12 +301,23 @@ export class HandsSession {
     const typed = typedAfter(action, held, this.#typed).slice(-MAX_TYPED_CHARS);
     const tried = typedAfter(action, held, this.#tried).slice(-MAX_TYPED_CHARS);
     const started = this.#now();
-    const ran = await this.#deps.executor.run(action, view);
-    if (ran.ok) this.#typed = typed;
-    if (ran.ok || ran.code === "failed") this.#tried = tried;
-    if (ran.ok) turn.actions++;
-    else if (ran.code === "takeover") this.#end(turn, "takeover");
-    return this.#answer(id, ran.ok ? undefined : ran.code, started);
+    const ran = await this.#deps.executor.run(action, view, seen);
+    if (ran.ok) {
+      this.#typed = typed;
+      this.#tried = tried;
+      turn.actions++;
+      turn.heldBack = false;
+      return this.#answer(id, undefined, started);
+    }
+    if (ran.code === "failed" || ran.code === "interrupted") this.#tried = tried;
+    // Skipped, it never went there, as Skydive hears it.
+    if (ran.code === "stale") cursor.moveTo(from.x, from.y);
+    if (ran.code in HELD_BACK) {
+      logger.info(`[skydive] The owner used the mouse or keys: a ${action.kind} is ${ran.code}`);
+      this.#heldBackAt = this.#now();
+      turn.heldBack = true;
+    }
+    return this.#answer(id, ran.code, started);
   }
 
   /** The request under way; what Skydive sends with none typed, the owner said into the mic. */
@@ -272,10 +335,15 @@ export class HandsSession {
       text,
       actions: 0,
       labels: [],
+      heldBack: false,
       outcome: null,
       over: new AbortController(),
     };
     this.#turn = turn;
+    // One that fails leaves its actions to fail, each saying so.
+    void this.#deps.executor.begin().catch(() => {});
+    // The page's Stop Listening is this request's Stop from here on, before its first command.
+    if (this.#stopAt !== undefined) this.#deps.executor.stopButton(this.#stopAt);
     return turn;
   }
 
@@ -293,7 +361,8 @@ export class HandsSession {
 
   /** Skydive has nothing more to do for `turn`. */
   #finish(turn: Turn): void {
-    this.#end(turn, turn.actions > 0 ? "done" : "nothing");
+    if (turn.heldBack) this.#end(turn, "takeover");
+    else this.#end(turn, turn.actions > 0 ? "done" : "nothing");
   }
 
   #end(turn: Turn | null, outcome: HandsOutcome): void {
@@ -304,8 +373,7 @@ export class HandsSession {
     logger.info(
       `[skydive] A ${turn.source} request ended ${outcome} after ${turn.actions} actions`,
     );
-    // A key or button still down would stay down, and the owner's pointer parked; after a
-    // takeover, it frees the executor for the next request.
+    // A key or button still down would stay down, and the owner's pointer stay where Skydive had it.
     void this.#release();
   }
 

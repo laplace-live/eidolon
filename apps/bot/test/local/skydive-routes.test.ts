@@ -16,6 +16,7 @@ const VIEW = {
 const OFFER = { sdp: "v=0 offer", model: "sd-fast" };
 const OPEN = "POST /api/local/skydive";
 const EXCHANGE = "POST /api/local/skydive/exchange";
+const POLL = "POST /api/local/skydive/poll";
 const STOP = "POST /api/local/skydive/stop";
 const OFF = "DELETE /api/local/skydive";
 
@@ -96,6 +97,32 @@ describe("the Skydive routes", () => {
     expect(made.map((session) => session.state().phase)).toEqual(["closed", "opening"]);
   });
 
+  test("a poll answers how the request goes, and says where Stop shows, as the exchange it begins with does", async () => {
+    const shown: unknown[] = [];
+    const executor = () =>
+      Object.assign(new DryHands(() => {}), { stopButton: (at: unknown) => shown.push(at) });
+    const { host } = hostWith({ executor });
+    await hit(host, OPEN, OFFER);
+    const early = { x: -704, y: 140, width: 24, height: 24 };
+    const asked = { received: [], instruct: "Click Save.", view: VIEW, stop: early };
+    await hit(host, EXCHANGE, asked);
+    const stop = { x: -700, y: 140, width: 24, height: 24 };
+    expect(await hit(host, POLL, { stop })).toMatchObject({
+      status: 200,
+      body: { halted: false, turn: { text: "Click Save.", outcome: null } },
+    });
+    expect((await hit(host, POLL, { stop: null })).status).toBe(200);
+    expect(shown).toEqual([early, stop]);
+    // The page's next poll says it too, before it has heard that the request ended.
+    await hit(host, STOP);
+    expect((await hit(host, POLL, { stop })).status).toBe(200);
+    expect(shown).toEqual([early, stop]);
+    await hit(host, OFF);
+    expect((await hit(host, POLL, { stop: null })).body).toMatchObject({
+      error: { code: "skydive-closed" },
+    });
+  });
+
   test("bodies that aren't an offer, a model, sizes or a front are refused", async () => {
     const { host } = hostWith();
     for (const body of [
@@ -109,29 +136,26 @@ describe("the Skydive routes", () => {
       { received: [], view: { ...VIEW, display: { x: 0, y: 0, width: 0, height: 1 } } },
       { received: [], view: VIEW, front: "steal" },
       { received: [], view: VIEW, talking: "yes" },
+      { received: [], view: VIEW, stop: { x: 0, y: 0 } },
     ]) {
       expect((await hit(host, EXCHANGE, body)).status).toBe(400);
     }
+    expect((await hit(host, POLL, { stop: { x: 0, y: 0 } })).status).toBe(400);
   });
 
   test("each refusal names what to fix, and a refused open leaves no session behind", async () => {
     const refusing = (refusal: SkydiveRefusal) => ({
       open: () => Promise.reject(new SkydiveRefused(refusal, "x")),
     });
+    const unready = (refusal: SkydiveRefusal) => ({
+      executor: () => Object.assign(new DryHands(() => {}), { prepare: async () => refusal }),
+    });
     const cases: [Parameters<typeof hostWith>[0], number, string][] = [
       [refusing("signed-out"), 409, "chatgpt-signed-out"],
       [refusing("forbidden"), 403, "skydive-forbidden"],
       [refusing("rate-limited"), 429, "skydive-rate-limited"],
-      [
-        {
-          executor: () =>
-            Object.assign(new DryHands(() => {}), {
-              prepare: async () => "accessibility" as const,
-            }),
-        },
-        409,
-        "skydive-accessibility",
-      ],
+      [unready("accessibility"), 409, "skydive-accessibility"],
+      [unready("unavailable"), 409, "skydive-unavailable"],
     ];
     for (const [options, status, code] of cases) {
       const { host } = hostWith(options);
@@ -142,8 +166,5 @@ describe("the Skydive routes", () => {
       ]);
       expect(host.current()).toBeNull();
     }
-    expect((await hit(new SkydiveHost(null), OPEN, OFFER)).body).toMatchObject({
-      error: { code: "skydive-unavailable" },
-    });
   });
 });

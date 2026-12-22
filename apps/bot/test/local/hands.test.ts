@@ -1,7 +1,8 @@
 // Skydive's hands: its commands as actions on the frame it sees, mapped onto the screen that came
 // from, run through a session that answers every command, refuses what Skydive never does here, and
 // calls a request done once Skydive goes quiet. The batches are as a live session sent them.
-import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { HandsOutcome, HandsView } from "../../src/local/api.ts";
 import { ChatGptAuth } from "../../src/local/chatgpt.ts";
@@ -9,7 +10,7 @@ import { actionOf, Cursor, type HandsAction } from "../../src/local/hands/comman
 import type { ActionResult, HandsExecutor } from "../../src/local/hands/executor.ts";
 import { refusal, typedAfter } from "../../src/local/hands/floors.ts";
 import { keyOf, shifted } from "../../src/local/hands/keys.ts";
-import { MacHands, screenPoint } from "../../src/local/hands/mac.ts";
+import { MacHands, MacHelper, screenPoint } from "../../src/local/hands/mac.ts";
 import { HandsSession } from "../../src/local/hands/session.ts";
 import type { SkydiveRefusal } from "../../src/local/hands/skydive.ts";
 
@@ -18,14 +19,19 @@ const VIEW: HandsView = {
   display: { x: 0, y: 0, width: 1280, height: 800 },
 };
 
-function batch(seq: number, commands: Record<string, unknown>[]): string {
+/** When the session's clock has Skydive's batches come, in epoch ms. */
+const NOW = 1797877607500;
+
+/** A batch planned on a picture taken at `seen`: about as long before it as a live session's was. */
+function batch(seq: number, commands: Record<string, unknown>[], seen = NOW - 663): string {
   return JSON.stringify({
     type: "computer.commands",
     batch_seq: seq,
     updates: commands.map((command, i) => ({
       op: "ready",
       command_id: `cmd_${seq}_${i}`,
-      input_video_capture_ntp_ms: 4006866406837,
+      // NTP counts from 1900.
+      input_video_capture_ntp_ms: seen + 2_208_988_800_000,
       command,
     })),
   });
@@ -220,26 +226,28 @@ describe("floors", () => {
     expect(refusal(text("sudo ls"), [], "terminal")).toBe("denied");
   });
 
-  test("a text that failed may be there all the same, and one refused for a held key isn't", async () => {
+  test("a text that failed or was cut short may be there all the same, and one that never went out isn't", async () => {
     const failed: ActionResult = { ok: false, code: "failed" };
+    const interrupted: ActionResult = { ok: false, code: "interrupted" };
+    const stale: ActionResult = { ok: false, code: "stale" };
     const keysHeld: ActionResult = { ok: false, code: "keys_held" };
     const cases: [results: ActionResult[], texts: string[], outcome: HandsOutcome | null][] = [
       [[failed], ["su", "do ls"], "refused"],
+      [[interrupted], ["su", "do ls"], "refused"],
       [[{ ok: true }, failed], ["su", "x", "do ls"], "refused"],
       [[{ ok: true }, keysHeld], ["su", "x", "do ls"], "refused"],
       [[keysHeld], ["su", "do ls"], null],
+      [[stale], ["su", "do ls"], null],
     ];
     for (const [results, texts, outcome] of cases) {
-      const { hands, executor } = session({ idleMs: 5000 });
+      let now = NOW;
+      const { hands, executor } = session({ idleMs: 5000, now: () => now });
       executor.next = results;
-      const typed = await hear(
-        hands,
-        batch(
-          1,
-          texts.map((text) => ({ type: "computer.text", text })),
-        ),
-      );
-      expect(typed.state.turn).toMatchObject({ outcome });
+      for (const [i, text] of texts.entries()) {
+        now += 1000;
+        await hear(hands, batch(i, [{ type: "computer.text", text }], now - 663));
+      }
+      expect(hands.state().turn).toMatchObject({ outcome });
     }
   });
 
@@ -259,21 +267,25 @@ describe("floors", () => {
 });
 
 class FakeExecutor implements HandsExecutor {
-  readonly ran: { readonly action: HandsAction; readonly at: number }[] = [];
+  readonly ran: { readonly action: HandsAction; readonly seen: number; readonly at: number }[] = [];
   held: string[] = [];
   problem: SkydiveRefusal | null = null;
   next: ActionResult[] = [];
-  releases = 0;
-  /** Every call that brings an app forward or acts, in order. */
+  /** Every call that begins or ends a request, brings an app forward or acts, in order. */
   readonly order: string[] = [];
-  takeover: (() => void) | null = null;
+  /** The owner stops Skydive where only the executor sees it. */
+  stopped = () => {};
 
   async prepare(): Promise<SkydiveRefusal | null> {
     return this.problem;
   }
 
-  async run(action: HandsAction): Promise<ActionResult> {
-    this.ran.push({ action, at: performance.now() });
+  async begin(): Promise<void> {
+    this.order.push("begin");
+  }
+
+  async run(action: HandsAction, _view: HandsView, seen: number): Promise<ActionResult> {
+    this.ran.push({ action, seen, at: performance.now() });
     this.order.push(action.kind);
     if (action.kind === "hold" && action.key !== null) this.held.push(action.key);
     if (action.kind === "release") this.held = [];
@@ -281,12 +293,16 @@ class FakeExecutor implements HandsExecutor {
   }
 
   async release(): Promise<void> {
-    this.releases++;
+    this.order.push("end");
     this.held = [];
   }
 
-  onTakeover(listener: () => void): void {
-    this.takeover = listener;
+  onStop(listener: () => void): void {
+    this.stopped = listener;
+  }
+
+  stopButton(): void {
+    this.order.push("stop button");
   }
 
   async noteFront(): Promise<void> {
@@ -300,7 +316,7 @@ class FakeExecutor implements HandsExecutor {
   close(): void {}
 }
 
-function session(options: { idleMs?: number; glideMs?: number } = {}) {
+function session(options: { idleMs?: number; glideMs?: number; now?: () => number } = {}) {
   const executor = new FakeExecutor();
   const opened: string[] = [];
   const hands = new HandsSession({
@@ -310,7 +326,7 @@ function session(options: { idleMs?: number; glideMs?: number } = {}) {
       opened.push(offer);
       return { id: "rtc_1", sdp: "v=0 answer" };
     },
-    now: () => 1797877069926,
+    now: options.now ?? (() => NOW),
     idleMs: options.idleMs ?? 30,
     unansweredMs: 60,
     glideMs: options.glideMs ?? 0,
@@ -377,8 +393,8 @@ describe("the session", () => {
     const results = JSON.parse(answered.send[0] ?? "{}");
     expect(results.type).toBe("computer.command.results");
     expect(results.results).toEqual([
-      { command_id: "cmd_1_0", status: "succeeded", timestamp: 1797877069926 },
-      { command_id: "cmd_1_1", status: "succeeded", timestamp: 1797877069926 },
+      { command_id: "cmd_1_0", status: "succeeded", timestamp: NOW },
+      { command_id: "cmd_1_1", status: "succeeded", timestamp: NOW },
     ]);
     expect(answered.state).toMatchObject({ phase: "open", turn: { actions: 2, outcome: null } });
     await until(() => hands.state().turn?.outcome !== null);
@@ -432,22 +448,64 @@ describe("the session", () => {
       },
     ]);
     expect(state).toMatchObject({ halted: true, turn: { id: 1, outcome: "refused" } });
-    await until(() => executor.releases > 0);
+    expect(executor.order).toEqual(["begin", "end"]);
   });
 
-  test("the owner moving the pointer takes over: the request ends there", async () => {
-    const { hands, executor } = session();
-    executor.next = [{ ok: true }, { ok: false, code: "takeover" }];
-    const answered = await hear(
-      hands,
-      batch(1, [
-        { type: "computer.move", x: 10, y: 10 },
-        { type: "computer.click" },
-        { type: "computer.text", text: "hi" },
-      ]),
-    );
-    expect(answered.state.turn?.outcome).toBe("takeover");
+  test("what the owner did holds back all that Skydive planned before it, and it goes on once it has looked again", async () => {
+    let now = NOW;
+    const { hands, executor } = session({ idleMs: 100, now: () => now });
+    executor.next = [{ ok: true }, { ok: false, code: "stale" }];
+    const planned = batch(1, [
+      { type: "computer.move", x: 10, y: 10 },
+      { type: "computer.click", x: 700, y: 700 },
+      { type: "computer.text", text: "hi" },
+    ]);
+    const { send, state, cut } = await hands.exchange({ received: [planned], view: VIEW });
+    expect(JSON.parse(send[0] ?? "{}").results).toMatchObject([
+      { status: "succeeded" },
+      { status: "skipped", code: "stale_context" },
+      { status: "skipped", code: "stale_context" },
+    ]);
+    // Where the page's cursor goes back to, with none of the rest played.
+    expect(cut).toEqual({ x: 10, y: 10 });
+    expect(state).toMatchObject({ halted: false, turn: { outcome: null } });
+    // Sent before it could hear of that.
+    now += 400;
+    const enter = { type: "computer.press", key: "enter" };
+    const late = await hear(hands, batch(2, [enter], now - 663));
+    expect(late.results).toMatchObject([{ status: "skipped", code: "stale_context" }]);
     expect(executor.ran).toHaveLength(2);
+    now += 400;
+    const again = await hear(hands, batch(3, [{ type: "computer.click" }], now - 663));
+    expect(again.results).toMatchObject([{ status: "succeeded" }]);
+    expect(executor.ran.at(-1)?.action).toMatchObject({ kind: "click", at: { x: 10, y: 10 } });
+    await until(() => hands.state().turn?.outcome !== null);
+    expect(hands.state().turn).toMatchObject({ id: 1, actions: 2, outcome: "done" });
+  });
+
+  test("a request whose last step the owner cut short, and Skydive left there, isn't called done", async () => {
+    const { hands, executor } = session();
+    executor.next = [{ ok: true }, { ok: false, code: "interrupted" }];
+    const { results } = await hear(
+      hands,
+      batch(1, [{ type: "computer.click" }, { type: "computer.text", text: "Dear Sam" }]),
+    );
+    expect(results.at(-1)).toMatchObject({ status: "interrupted", code: "user_input" });
+    await until(() => hands.state().turn?.outcome !== null);
+    expect(hands.state()).toMatchObject({
+      halted: false,
+      turn: { actions: 1, outcome: "takeover" },
+    });
+  });
+
+  test("each action goes with when its picture was taken, or a second ago where Skydive can't say", async () => {
+    const { hands, executor } = session();
+    const click = { type: "computer.click" };
+    // The second waited out a sleep of the one before it.
+    for (const taken of [NOW - 663, NOW - 30_663, Number.NaN]) {
+      await hear(hands, batch(1, [click], taken));
+    }
+    expect(executor.ran.map(({ seen }) => seen)).toEqual([NOW - 663, NOW - 30_663, NOW - 1000]);
   });
 
   test("Stop ends a sleep Skydive asked for, and what the owner had asked by then", async () => {
@@ -519,17 +577,25 @@ describe("the session", () => {
     expect((far?.at ?? 0) - (click?.at ?? 0)).toBeGreaterThanOrEqual(55);
   });
 
-  test("the owner taking the pointer back ends the request, and nothing runs until they ask again", async () => {
+  test("a request begins with Stop where the page shows it, before anything runs", async () => {
+    const { hands, executor } = session();
+    const click = batch(1, [{ type: "computer.click" }]);
+    const stop = { x: 700, y: 60, width: 24, height: 24 };
+    await hands.exchange({ received: [click], view: VIEW, stop });
+    // The request under way has it from each poll.
+    await hands.exchange({ received: [click], view: VIEW, stop });
+    expect(executor.order).toEqual(["begin", "stop button", "click", "click"]);
+  });
+
+  test("a click on Stop that only the executor sees ends the request, and one after it is over ends nothing", async () => {
     const { hands, executor } = session({ idleMs: 5000 });
     await hear(hands, batch(1, [{ type: "computer.move", x: 1, y: 1 }]));
-    executor.takeover?.();
-    expect(hands.state().turn?.outcome).toBe("takeover");
-    const refused = await hear(hands, batch(2, [{ type: "computer.click", button: "left" }]));
-    expect(refused.results).toMatchObject([{ status: "failed", code: "stopped" }]);
-    expect(executor.ran).toHaveLength(1);
-    // A typed request is the owner's own, so it runs at once.
-    const typed = await ask(hands, "Click it.");
-    expect(typed.state.turn).toMatchObject({ source: "typed", outcome: null });
+    executor.stopped();
+    expect(hands.state()).toMatchObject({ halted: true, turn: { outcome: "stopped" } });
+    await ask(hands, "Click it.");
+    await hear(hands, JSON.stringify({ type: "error", error: { code: "rate_limit_exceeded" } }));
+    executor.stopped();
+    expect(hands.state()).toMatchObject({ halted: false, turn: { outcome: "rate-limited" } });
   });
 
   test("the owner stopping a request ends it, and what Skydive still sends for it is refused until they ask again", async () => {
@@ -560,10 +626,10 @@ describe("the session", () => {
   test("a session closed while an exchange runs runs nothing it still holds", async () => {
     const { hands, executor } = session();
     const run = executor.run.bind(executor);
-    executor.run = async (action) => {
+    executor.run = async (...asked) => {
       // As opening another session closes this one, here in the middle of its first batch.
       hands.close();
-      return run(action);
+      return run(...asked);
     };
     const click = { type: "computer.click", button: "left" };
     const { results } = await hear(hands, batch(1, [click]), batch(2, [click]));
@@ -581,143 +647,103 @@ describe("the session", () => {
       front: "restore",
       view: VIEW,
     });
-    expect(executor.order).toEqual(["note", "restore", "press"]);
+    expect(executor.order).toEqual(["note", "restore", "begin", "press", "end", "begin"]);
     expect(sent.send).toHaveLength(2);
     expect(sent.state.turn).toMatchObject({ id: 2, text: "Type hello.", outcome: null });
   });
 });
 
-/** In the osascript helper's place: each op it is asked, in order, and the pointer it moves. */
-function fakeHelper() {
-  const asked: string[] = [];
-  const pointer = { x: 100, y: 100, clicks: 7 };
+/** In the helper's place: all it was asked, in order, and what it answers first. */
+function fakeHelper(...answers: Record<string, unknown>[]) {
+  const asked: Record<string, unknown>[] = [];
   return {
     asked,
-    pointer,
     async request(op: string, args: Record<string, unknown> = {}) {
-      if (op !== "where")
-        asked.push(op === "unpark" ? `unpark ${args.warp ? "back" : "there"}` : op);
+      asked.push({ op, ...args });
       await new Promise((resolve) => setImmediate(resolve));
-      if (op === "move") Object.assign(pointer, { x: args.x, y: args.y });
-      return op === "where" ? { ...pointer } : { hidden: true };
+      return answers.shift() ?? {};
     },
+    onStop() {},
     close() {},
   };
 }
 
 describe("a Mac's pointer", () => {
   const click: HandsAction = { kind: "click", at: { x: 640, y: 400 }, button: "left" };
+  const hold = (key: string): HandsAction => ({ kind: "hold", key, button: null });
+
+  test("each action asks for its events at the screen's own point, with what is held", async () => {
+    const helper = fakeHelper();
+    const hands = new MacHands(helper);
+    const actions: HandsAction[] = [
+      hold("cmd"),
+      click,
+      { kind: "press", key: "A" },
+      { kind: "release" },
+      { kind: "hold", key: null, button: "left", at: { x: 10, y: 20 } },
+      { kind: "scroll", at: { x: 640, y: 400 }, dx: 30, dy: 120 },
+      { kind: "press", key: "你" },
+    ];
+    for (const action of actions) expect(await hands.run(action, VIEW, 7)).toEqual({ ok: true });
+    const [cmd, shift] = [0x100000, 0x20000];
+    expect(helper.asked).toEqual([
+      { op: "press", keys: [{ code: 55, down: true, flags: cmd }], seen: 7 },
+      { op: "click", x: 640.5, y: 400.5, button: "left", clicks: 1, flags: cmd, seen: 7 },
+      {
+        op: "press",
+        keys: [
+          { code: 0, down: true, flags: cmd | shift },
+          { code: 0, down: false, flags: cmd | shift },
+        ],
+        seen: 7,
+      },
+      { op: "release" },
+      { op: "down", x: 10.5, y: 20.5, button: "left", clicks: 1, flags: 0, seen: 7 },
+      // A wheel's own signs, which go up the page and to its left.
+      { op: "scroll", x: 640.5, y: 400.5, dx: -30, dy: -120, flags: 0, seen: 7 },
+      { op: "type", text: "你", seen: 7 },
+    ]);
+  });
 
   test("a stop in the middle of a click gives it back once the click has gone out", async () => {
     const helper = fakeHelper();
     const hands = new MacHands(helper);
-    const clicked = hands.run(click, VIEW);
+    const clicked = hands.run(click, VIEW, NOW);
     await hands.release();
     expect(await clicked).toEqual({ ok: true });
-    expect(helper.asked).toEqual(["park", "move", "down", "up", "unpark back"]);
+    expect(helper.asked.map(({ op }) => op)).toEqual(["click", "end"]);
   });
 
   test("the keys of a request that opens as another ends stay down", async () => {
     const helper = fakeHelper();
     const hands = new MacHands(helper);
-    await hands.run({ kind: "hold", key: "shift", button: null }, VIEW);
+    await hands.run(hold("shift"), VIEW, NOW);
     // As one batch ends its request with a key held, and the next opens another.
     const released = hands.release();
-    await hands.run({ kind: "hold", key: "cmd", button: null }, VIEW);
+    await hands.run(hold("cmd"), VIEW, NOW);
     await released;
     expect(hands.held).toEqual(["cmd"]);
-    await hands.release();
   });
 
-  test("a drag that opens a request starts at Skydive's pointer, not the owner's", async () => {
-    const helper = fakeHelper();
+  test("a click the owner held back lets go of the keys with it, and is no half of a double click", async () => {
+    const helper = fakeHelper({}, {}, { code: "stale" });
     const hands = new MacHands(helper);
-    await hands.run({ kind: "hold", key: null, button: "left", at: { x: 640, y: 400 } }, VIEW);
-    expect(helper.pointer).toMatchObject({ x: 640.5, y: 400.5 });
-    await hands.release();
-    expect(helper.asked).toEqual(["park", "move", "down", "up", "unpark back"]);
+    await hands.run(click, VIEW, NOW);
+    await hands.run(hold("cmd"), VIEW, NOW);
+    expect(await hands.run(click, VIEW, NOW)).toEqual({ ok: false, code: "stale" });
+    expect(hands.held).toEqual([]);
+    await hands.run(click, VIEW, NOW);
+    expect(helper.asked.map(({ clicks }) => clicks)).toEqual([1, undefined, 2, 1]);
   });
 
-  test("a key it can't let go of still gives the pointer back", async () => {
-    const helper = fakeHelper();
-    const hands = new MacHands({
-      ...helper,
-      request: (op, args) =>
-        op === "key" && args?.down === false
-          ? Promise.reject(new Error("no answer"))
-          : helper.request(op, args),
-    });
-    await hands.run({ kind: "hold", key: "cmd", button: null }, VIEW);
-    await hands.run(click, VIEW);
-    await expect(hands.release()).rejects.toThrow("no answer");
-    expect(helper.asked.at(-1)).toBe("unpark back");
+  test("a server without the helper can't act on the screen", async () => {
+    const hands = new MacHands(new MacHelper([join(tmpdir(), "no-skydive-hands-here")]));
+    expect(await hands.prepare()).toBe("unavailable");
   });
 
-  test("the owner moving the mouse has it where they moved it, and Skydive waits its turn", async () => {
-    const helper = fakeHelper();
-    const hands = new MacHands(helper);
-    let taken = false;
-    hands.onTakeover(() => {
-      taken = true;
-    });
-    await hands.run(click, VIEW);
-    helper.pointer.x += 40;
-    await until(() => taken);
-    expect(helper.asked.at(-1)).toBe("unpark there");
-    expect(await hands.run(click, VIEW)).toEqual({ ok: false, code: "takeover" });
-    await hands.release();
-    expect(await hands.run(click, VIEW)).toEqual({ ok: true });
-    await hands.release();
-  });
-
-  test("while it only types, the owner's click ends it, and moving the mouse doesn't", async () => {
-    const helper = fakeHelper();
-    const hands = new MacHands(helper);
-    let taken = false;
-    hands.onTakeover(() => {
-      taken = true;
-    });
-    await hands.run({ kind: "text", text: "Dear" }, VIEW);
-    helper.pointer.x += 400;
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(taken).toBe(false);
-    helper.pointer.clicks++;
-    await until(() => taken);
-    expect(await hands.run({ kind: "text", text: " Sam" }, VIEW)).toMatchObject({
-      code: "takeover",
-    });
-    expect(helper.asked).toEqual(["type"]);
-    await hands.release();
-  });
-
-  const helpers = () =>
-    spawnSync("pgrep", ["-P", String(process.pid), "osascript"], { encoding: "utf8" }).stdout;
-
-  test.skipIf(process.platform !== "darwin")(
-    "its osascript dying ends only what it was asked",
-    async () => {
-      const hands = new MacHands();
-      await hands.prepare();
-      const pid = Number(helpers());
-      // 0 would be this whole process group.
-      expect(pid).toBeGreaterThan(0);
-      process.kill(pid, "SIGKILL");
-      // Long enough for it to be gone, with this process not yet told.
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-      await expect(hands.prepare()).rejects.toThrow(/exited/);
-      // The next one asked starts another.
-      await hands.prepare();
-      hands.close();
-      await until(() => helpers() === "");
-    },
-  );
-
-  test.skipIf(process.platform !== "darwin")("its osascript ends with the session", async () => {
-    const hands = new MacHands();
-    // Asks macOS only whether Accessibility is on: nothing is parked, moved or typed.
-    await hands.prepare();
-    expect(helpers()).not.toBe("");
-    hands.close();
-    await until(() => helpers() === "");
+  test("a helper that was closed never starts again", async () => {
+    const helper = new MacHelper([process.execPath, "-e", ""]);
+    helper.close();
+    await expect(helper.request("begin")).rejects.toThrow("closed");
   });
 });
