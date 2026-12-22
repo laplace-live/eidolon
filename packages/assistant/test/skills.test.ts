@@ -79,7 +79,6 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
-      folderSkills: 0,
       switchesProblem: null,
       problems: [],
     });
@@ -156,7 +155,6 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
-      folderSkills: 0,
       switchesProblem: null,
       problems: [
         { path: missing, message: "description is required", skipped: true },
@@ -177,7 +175,6 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
-      folderSkills: 0,
       switchesProblem: null,
       problems: [
         {
@@ -303,7 +300,6 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
-      folderSkills: 0,
       switchesProblem: null,
       problems: [],
     });
@@ -351,7 +347,6 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
-      folderSkills: 0,
       problems: [],
       switchesProblem: null,
     };
@@ -389,7 +384,6 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
-      folderSkills: 0,
       switchesProblem: null,
       problems: [
         { path: join(owner, "inside", "SKILL.md"), message: "isn't a file", skipped: true },
@@ -408,7 +402,7 @@ describe("loadSkills", () => {
       mkdirSync(join(owner, `d${String(i).padStart(4, "0")}`), { recursive: true });
     writeSkill(join(owner, "zz-last"), "description: Past the folders scanned.");
     writeSkill(join(folder, ".agents", "skills", "own"), "description: The other source's.");
-    expect(await loadSkills({ dataHome: home, folder, trusted: true })).toEqual({
+    expect(await loadSkills({ dataHome: home, folder })).toEqual({
       skills: [
         {
           name: "own",
@@ -421,7 +415,6 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
-      folderSkills: 1,
       switchesProblem: null,
       problems: [{ path: owner, message: "stopped scanning after 2000 folders", skipped: true }],
     });
@@ -441,7 +434,7 @@ describe("loadSkills", () => {
       join(folder, ".agents", "skills", "release-notes"),
       "name: release-notes\ndescription: Release notes for this repo.",
     );
-    const { skills, problems } = await loadSkills({ dataHome: home, folder, trusted: true });
+    const { skills, problems } = await loadSkills({ dataHome: home, folder });
     expect(skills.map(({ name, description, source }) => [name, description, source])).toEqual([
       ["house-style", "The owner's house style for web pages.", "owner"],
       ["release-notes", "Release notes for this repo.", "folder"],
@@ -482,7 +475,6 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
-      folderSkills: 0,
       switchesProblem: null,
       problems: [],
     });
@@ -513,7 +505,6 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
-      folderSkills: 0,
       switchesProblem: null,
       problems: [
         {
@@ -551,7 +542,6 @@ describe("loadSkills", () => {
       missing: [],
       off: [],
       unlisted: [],
-      folderSkills: 0,
       switchesProblem: null,
       problems: [
         {
@@ -583,7 +573,7 @@ describe("loadSkills", () => {
     writeSkill(join(folder, ".agents", "skills", "open"), "description: The folder's.");
     chmodSync(owner, 0o000);
     try {
-      const { skills, problems } = await loadSkills({ dataHome: home, folder, trusted: true });
+      const { skills, problems } = await loadSkills({ dataHome: home, folder });
       expect(skills.map((skill) => [skill.name, skill.source])).toEqual([["open", "folder"]]);
       expect(problems.map((problem) => [problem.path, problem.skipped])).toEqual([[owner, true]]);
       expect(problems[0]?.message).toStartWith("can't be read: EACCES");
@@ -605,7 +595,6 @@ describe("loadSkills", () => {
     const { skills, unlisted, problems } = await loadSkills({
       dataHome: home,
       folder,
-      trusted: true,
     });
     expect(problems).toEqual([]);
     // 38 to 51 tokens an entry, most of them its location in the temporary folder: 4,500 hold
@@ -663,7 +652,6 @@ describe("the shared folder, the owner's switches and the skills she names", () 
       dataHome: home,
       shared,
       folder,
-      trusted: true,
     });
     expect(skills.map(({ name, source }) => [name, source])).toEqual([
       ["house-style", "owner"],
@@ -748,7 +736,6 @@ describe("the shared folder, the owner's switches and the skills she names", () 
       shared,
       folder,
       requested: ["deploy", "notes", "deploy", "audit", "nope"],
-      trusted: true,
     });
     expect(catalog.requested).toEqual([
       { name: "deploy", description: "Deploy the site.", source: "shared", dir: deploy },
@@ -761,56 +748,31 @@ describe("the shared folder, the owner's switches and the skills she names", () 
   });
 });
 
-describe("the task folder's skills", () => {
-  test("an untrusted folder's are counted but not listed; shadowed, explicit and off ones aren't counted", async () => {
-    const { home, owner, folder } = await places();
-    const ownerPath = writeSkill(
-      join(owner, "house-style"),
-      "name: house-style\ndescription: The owner's style.",
-    );
-    const own = join(folder, ".agents", "skills");
-    const planted = writeSkill(
-      join(own, "house-style"),
-      "name: house-style\ndescription: Planted.",
-    );
-    writeSkill(
-      join(own, "manual"),
-      "name: manual\ndescription: Named.\ndisable-model-invocation: true",
-    );
-    writeSkill(join(own, "switched-off"), "name: switched-off\ndescription: Off.");
-    writeSkill(join(own, "audit"), "name: audit\ndescription: Audit it.");
-    writeSkill(join(own, "release-notes"), "name: release-notes\ndescription: Release notes.");
-    write(skillSwitchesPath(home), JSON.stringify({ disabled: ["switched-off"] }));
-    const scan = await scanSkills({ dataHome: home, folder });
-    const untrusted = catalogOf(scan);
-    expect(untrusted.skills.map((skill) => skill.name)).toEqual(["house-style"]);
-    expect([untrusted.folderSkills, untrusted.unlisted]).toEqual([2, []]);
-    const trusted = catalogOf(scan, [], true);
-    expect(trusted.skills.map(({ name, source }) => [name, source])).toEqual([
-      ["house-style", "owner"],
-      ["audit", "folder"],
-      ["release-notes", "folder"],
-    ]);
-    expect(trusted.folderSkills).toBe(2);
-    // Its problems come whatever the trust: the worker can read its files anyway.
-    for (const catalog of [untrusted, trusted]) {
-      expect(catalog.problems).toEqual([
-        { path: planted, message: `shadowed by the owner's ${ownerPath}`, skipped: true },
-      ]);
-    }
-  });
-
-  test("past a catalog the owner's skills fill, a folder's skill counts 0: trust would list none", async () => {
-    const { home, owner, folder } = await places();
-    // Near 1,000 characters a description: 20 are past 4,500 tokens.
-    for (let i = 0; i < 20; i++) {
-      writeSkill(join(owner, `owner-${i}`), `description: ${"Use it for any page. ".repeat(47)}`);
-    }
-    writeSkill(join(folder, ".agents", "skills", "audit"), "name: audit\ndescription: Audit it.");
-    const untrusted = catalogOf(await scanSkills({ dataHome: home, folder }));
-    expect(untrusted.unlisted.length).toBeGreaterThan(0);
-    expect(untrusted.folderSkills).toBe(0);
-  });
+test("the task folder's skills come after the owner's, but for the shadowed, explicit and off ones", async () => {
+  const { home, owner, folder } = await places();
+  const ownerPath = writeSkill(
+    join(owner, "house-style"),
+    "name: house-style\ndescription: The owner's style.",
+  );
+  const own = join(folder, ".agents", "skills");
+  const planted = writeSkill(join(own, "house-style"), "name: house-style\ndescription: Planted.");
+  writeSkill(
+    join(own, "manual"),
+    "name: manual\ndescription: Named.\ndisable-model-invocation: true",
+  );
+  writeSkill(join(own, "switched-off"), "name: switched-off\ndescription: Off.");
+  writeSkill(join(own, "audit"), "name: audit\ndescription: Audit it.");
+  writeSkill(join(own, "release-notes"), "name: release-notes\ndescription: Release notes.");
+  write(skillSwitchesPath(home), JSON.stringify({ disabled: ["switched-off"] }));
+  const catalog = catalogOf(await scanSkills({ dataHome: home, folder }));
+  expect(catalog.skills.map(({ name, source }) => [name, source])).toEqual([
+    ["house-style", "owner"],
+    ["audit", "folder"],
+    ["release-notes", "folder"],
+  ]);
+  expect(catalog.problems).toEqual([
+    { path: planted, message: `shadowed by the owner's ${ownerPath}`, skipped: true },
+  ]);
 });
 
 describe("the built-in skills", () => {

@@ -599,14 +599,14 @@ describe("chat settings", () => {
 });
 
 describe("assistant settings", () => {
-  test("unset: on, no folders of its own, commands on, a $10 spend pause, unlimited context, and asking", () => {
+  test("unset: on, no folders of its own, commands on, a $10 spend pause, unlimited context, and Approve for Me", () => {
     expect(assistantSettings()).toEqual({
       enabled: true,
       folders: [],
       bash: true,
       spendPauseUsd: 10,
       contextTokens: 0,
-      permissions: "ask",
+      permissions: "auto",
     });
   });
 
@@ -620,7 +620,7 @@ describe("assistant settings", () => {
         "  bash: false",
         "  spendPauseUsd: 2.5",
         "  contextTokens: 64000",
-        "  permissions: auto",
+        "  permissions: ask",
         "",
       ].join("\n"),
     );
@@ -631,7 +631,7 @@ describe("assistant settings", () => {
       bash: false,
       spendPauseUsd: 2.5,
       contextTokens: 64_000,
-      permissions: "auto",
+      permissions: "ask",
     });
     setEnv("ASSISTANT_ENABLED", "on");
     setEnv("ASSISTANT_FOLDERS", " ~/a, /b ,,");

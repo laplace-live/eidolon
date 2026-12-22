@@ -1,17 +1,10 @@
 // What a task's prompt carries for the skills she named, read by read under the policy the task
-// runs with, its skills' folders granted.
+// runs with.
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { FolderPolicy, type FolderPolicyOptions } from "../src/policy.ts";
-import {
-  loadSkills,
-  SKILL_LEFT_TO_LOAD,
-  type SkillCatalog,
-  skillGrants,
-  skillsDir,
-  taskSkills,
-} from "../src/skills.ts";
+import { FolderPolicy } from "../src/policy.ts";
+import { loadSkills, SKILL_LEFT_TO_LOAD, skillsDir, taskSkills } from "../src/skills.ts";
 import { removeTempFolders, tempFolder } from "./tool-folder.ts";
 
 afterEach(removeTempFolders);
@@ -34,36 +27,20 @@ async function fixture() {
   const ownerDir = join(skillsDir(dataHome), "house-style");
   write(join(ownerDir, "SKILL.md"), HOUSE_STYLE);
   mkdirSync(folder, { recursive: true });
-  const options: FolderPolicyOptions = {
-    folder,
-    grants: [],
-    home,
-    dataHome,
-    appRoot: join(home, "Git", "laplace-eidolon"),
-  };
-  return { dataHome, folder, ownerDir, options };
-}
-
-/** The policy a run with `catalog` gets. */
-function runGuard(options: FolderPolicyOptions, catalog: SkillCatalog): FolderPolicy {
-  return new FolderPolicy({ ...options, skills: skillGrants(catalog) });
+  const guard = new FolderPolicy({ folder, grants: [], home, dataHome });
+  return { dataHome, folder, ownerDir, guard };
 }
 
 describe("taskSkills", () => {
   test("a skill she named is carried whole, as read reads it, though no catalog lists it", async () => {
-    const { dataHome, folder, ownerDir, options } = await fixture();
+    const { dataHome, folder, guard } = await fixture();
     const deployDir = join(skillsDir(dataHome), "deploy");
     const deploy =
       "---\nname: deploy\ndescription: Deploy the site.\ndisable-model-invocation: true\n---\n\nRun the deploy script.\n";
     write(join(deployDir, "SKILL.md"), deploy);
     const catalog = await loadSkills({ dataHome, folder, requested: ["deploy", "house-style"] });
     expect(catalog.skills.map((skill) => skill.name)).toEqual(["house-style"]);
-    expect(skillGrants(catalog)).toEqual([ownerDir, deployDir]);
-    const { requested, unreadable } = await taskSkills(
-      catalog,
-      runGuard(options, catalog),
-      128_000,
-    );
+    const { requested, unreadable } = await taskSkills(catalog, guard, 128_000);
     expect(unreadable).toEqual([]);
     expect(requested.map(({ skill, text }) => [skill.name, text])).toEqual([
       ["deploy", deploy],
@@ -72,7 +49,7 @@ describe("taskSkills", () => {
   });
 
   test("a long SKILL.md is carried cut where read cuts it, saying where to read on; past a quarter of the context, a skill is named to read", async () => {
-    const { dataHome, folder, options } = await fixture();
+    const { dataHome, folder, guard } = await fixture();
     const rules = Array.from({ length: 2105 }, (_, i) => `- Rule ${i + 1}.`).join("\n");
     write(
       join(skillsDir(dataHome), "long-rules", "SKILL.md"),
@@ -83,7 +60,6 @@ describe("taskSkills", () => {
       folder,
       requested: ["long-rules", "house-style"],
     });
-    const guard = runGuard(options, catalog);
     const roomy = await taskSkills(catalog, guard, 128_000);
     const [long, house] = roomy.requested;
     expect(long?.text.includes("- Rule 1995.")).toBe(true);
@@ -107,14 +83,10 @@ describe("taskSkills", () => {
   });
 
   test("a named skill whose SKILL.md is gone since the scan is unreadable, with read's own error", async () => {
-    const { dataHome, folder, ownerDir, options } = await fixture();
+    const { dataHome, folder, ownerDir, guard } = await fixture();
     const catalog = await loadSkills({ dataHome, folder, requested: ["house-style"] });
     renameSync(join(ownerDir, "SKILL.md"), join(ownerDir, "SKILL.md.old"));
-    const { requested, unreadable } = await taskSkills(
-      catalog,
-      runGuard(options, catalog),
-      128_000,
-    );
+    const { requested, unreadable } = await taskSkills(catalog, guard, 128_000);
     expect(requested).toEqual([]);
     const path = join(ownerDir, "SKILL.md");
     expect(unreadable).toEqual([

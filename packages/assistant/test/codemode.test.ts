@@ -4,12 +4,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import {
-  NESTED_NEEDS_OWNER,
-  type TaskNestedResult,
-  type TaskToolContext,
-  type TaskToolResult,
-} from "@eidolon/engine";
+import type { TaskToolContext, TaskToolResult } from "@eidolon/engine";
 import { afterAll, describe, expect, test } from "vitest";
 import {
   type AssistantTool,
@@ -35,6 +30,8 @@ const MCP: AssistantTool = {
   replay: "never",
   execute: async () => ({ content: "" }),
 };
+/** What a call that would ask the owner answers inside a script. */
+const NEEDS_OWNER = "This call needs the owner's OK: make it directly.";
 const search: WebSearcher = async () => ({ results: [], engine: "exa", searches: 1 });
 const spawned: number[] = [];
 
@@ -49,9 +46,9 @@ async function unexpected(name: string): Promise<never> {
   throw new Error(`unexpected call to ${name}`);
 }
 
-/** A nested call that ran and came to `content`. */
-function ran(content: string, more: Partial<TaskToolResult> = {}): TaskNestedResult {
-  return { ran: true, result: { content, ...more } };
+/** What a nested call came to. */
+function ran(content: string, more: Partial<TaskToolResult> = {}): TaskToolResult {
+  return { content, ...more };
 }
 
 /** codemode with `code` in `folder`, its tools.* answered by `call`. */
@@ -62,7 +59,7 @@ async function codemode(
   args: Record<string, unknown> = {},
 ): Promise<TaskToolResult & { readonly details: CodemodeDetails }> {
   const tools = createTaskTools(folderGuard(folder), {
-    web: { allows: () => false },
+    web: true,
     search,
     mcp: [MCP],
     codemode: true,
@@ -175,7 +172,7 @@ describe("a script's tools.* calls", () => {
     const call: Call = async (name, args) => {
       if (name === "read" && args.path === "notes.md") return ran("# Notes");
       if (name === "read") return ran(`${String(args.path)}: no such file`, { isError: true });
-      return { ran: false, result: { content: NESTED_NEEDS_OWNER, isError: true } };
+      return ran(NEEDS_OWNER, { isError: true });
     };
     const result = await codemode(
       folder,
@@ -189,7 +186,7 @@ describe("a script's tools.* calls", () => {
     expect(result).toMatchObject({
       isError: true,
       content:
-        `# Notes\ngone.md: no such file\nError: ${NESTED_NEEDS_OWNER}\n` +
+        `# Notes\ngone.md: no such file\nError: ${NEEDS_OWNER}\n` +
         `    at ${join(folder, "<script>")}:3:13\n\n\nThe script threw: its error is above.`,
     });
     expect(result.details.calls.map(({ tool, ok }) => [tool, ok])).toEqual([
@@ -259,29 +256,6 @@ describe("a script's tools.* calls", () => {
     });
   });
 
-  test("make it external once one that ran read outside content: web_fetch, web_search, or an MCP tool", async () => {
-    const folder = await tempFolder();
-    const external = async (code: string, answer: TaskNestedResult) =>
-      (await codemode(folder, code, async () => answer)).details.external;
-    const fetched = ran("Example Domain", { details: { url: "https://example.com", status: 200 } });
-    expect(await external('await tools.web_fetch({ url: "https://example.com" });', fetched)).toBe(
-      true,
-    );
-    expect(await external('await tools.web_search({ query: "zod" });', ran("1. Zod"))).toBe(true);
-    const failed = ran("notes's search failed: timed out", { isError: true });
-    expect(await external("await tools.mcp__notes__search({}).catch(() => {});", failed)).toBe(
-      true,
-    );
-    const unran: TaskNestedResult = {
-      ran: false,
-      result: { content: NESTED_NEEDS_OWNER, isError: true },
-    };
-    expect(
-      await external("await tools.mcp__notes__search({}).catch(() => {});", unran),
-    ).toBeUndefined();
-    expect(await external('await tools.read({ path: "a.md" });', ran("text"))).toBeUndefined();
-  });
-
   test("still running when it ends are stopped, and it says to await them", async () => {
     const folder = await tempFolder();
     const stopped: string[] = [];
@@ -289,7 +263,7 @@ describe("a script's tools.* calls", () => {
       new Promise((resolve) => {
         signal?.addEventListener("abort", () => {
           stopped.push(String(args.path));
-          resolve({ ran: true, result: { content: "Stopped before it finished.", isError: true } });
+          resolve(ran("Stopped before it finished.", { isError: true }));
         });
       });
     const result = await codemode(

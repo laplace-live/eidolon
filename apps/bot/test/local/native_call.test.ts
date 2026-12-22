@@ -26,7 +26,14 @@ import { FakeClock } from "../../../../packages/voice/test/input/clock.ts";
 import { SILERO_MODEL, SMART_TURN_MODEL } from "../../../../packages/voice/test/input/speech.ts";
 import type { TaskChat, TaskSnapshot } from "../../src/local/api.ts";
 import { ChatRunner, type ChatRunnerOptions, type ChatTurn } from "../../src/local/chats/runner.ts";
-import { START_TASK, taskEndedNudge, taskProgressNudge } from "../../src/local/tasks/tool.ts";
+import {
+  ANSWER_TASK,
+  CHECK_TASK,
+  START_TASK,
+  taskEndedNudge,
+  taskProgressNudge,
+  taskWaitingNudge,
+} from "../../src/local/tasks/tool.ts";
 import { type CapturedLogs, captureLogs } from "../fakes.ts";
 
 const PERSONA = "milky-green";
@@ -208,25 +215,26 @@ test("the screen the viewer shares on the call is what her next turn sees, and n
   expect(JSON.stringify((await runner.store.read(id)).events)).not.toContain("base64");
 }, 20_000);
 
+const none = async (): Promise<never> => {
+  throw new Error("not on this call");
+};
+/** What no test here has her do to a task. */
+const untouched = { message: none, approve: none, cancel: none, permissionsChanged: () => {} };
+
+const running: TaskSnapshot = {
+  v: 1,
+  id: "0190f5c8-0000-7000-8000-00000000a001",
+  createdAt: 1000,
+  status: "running",
+  brief: { goal: "写一个待办网页", folder: "/site" },
+  model: { account: "openrouter", model: "test/model" },
+  grants: [],
+  spendPauseUsd: 1,
+  spentUsd: 0,
+  files: { read: [], written: [] },
+};
+
 test("her answer on the call may start a task, which the chat stores, and she tells its end there", async () => {
-  const waiting: TaskSnapshot = {
-    v: 1,
-    id: "0190f5c8-0000-7000-8000-00000000a001",
-    createdAt: 1000,
-    status: "awaiting-approval",
-    pending: { kind: "start" },
-    brief: {
-      goal: "写一个待办网页",
-      deliverable: "写一个待办网页",
-      folder: "/site",
-      check: "Check it",
-    },
-    model: { account: "openrouter", model: "test/model" },
-    grants: [],
-    spendPauseUsd: 1,
-    spentUsd: 0,
-    files: { read: [], written: [] },
-  };
   const origins: TaskChat[] = [];
   const tasks: NonNullable<ChatRunnerOptions["tasks"]> = {
     ready: () => true,
@@ -234,13 +242,12 @@ test("her answer on the call may start a task, which the chat stores, and she te
     skillNames: () => [],
     start: async (_input, origin) => {
       origins.push(origin);
-      return waiting;
+      return running;
     },
     cancelChat: async () => {},
     list: async () => [],
     snapshotsOf: () => [],
-    steer: async () => waiting,
-    cancel: async () => waiting,
+    ...untouched,
   };
   let told = 0;
   const runner = new ChatRunner({
@@ -274,12 +281,12 @@ test("her answer on the call may start a task, which the chat stores, and she te
     { arguments: args, context, signal, callId: "call-1" },
     answer.request.effects,
   );
-  expect(result).toEqual({ task: waiting.id, status: "awaiting-approval" });
+  expect(result).toEqual({ task: running.id, status: "running" });
   answer.events({ type: "tool-result", ...call, result: result ?? {}, stage: "started" });
-  await speaks(answer, "交给我吧，你点一下允许");
+  await speaks(answer, "交给我吧");
   // The task ends while she is on the call: she tells it there, in a reply of its own.
   await runner.report({
-    ...waiting,
+    ...running,
     status: "succeeded",
     outcome: { status: "succeeded", report: "Done." },
     chat: { id, persona: PERSONA, call: "call-1" },
@@ -320,7 +327,7 @@ test("her answer on the call may start a task, which the chat stores, and she te
     ["user", "帮我写个网页", "call", null],
     ["tool-call", START_TASK],
     ["tool-result", "started"],
-    ["persona", "交给我吧，你点一下允许", "call", null],
+    ["persona", "交给我吧", "call", null],
     ["tool-result", "final"],
     ["persona", "网页做好啦", "call", null],
     ["call-ended", "hangup"],
@@ -331,18 +338,6 @@ test("her answer on the call may start a task, which the chat stores, and she te
 }, 20_000);
 
 test("in a verbose chat, a step of her task's plan done is told in a follow-up offered no task tools, which tells no end", async () => {
-  const running: TaskSnapshot = {
-    v: 1,
-    id: "0190f5c8-0000-7000-8000-00000000a001",
-    createdAt: 1000,
-    status: "running",
-    brief: { goal: "写一个待办网页", deliverable: "写一个待办网页", folder: "/site", check: "c" },
-    model: { account: "openrouter", model: "test/model" },
-    grants: [],
-    spendPauseUsd: 1,
-    spentUsd: 0,
-    files: { read: [], written: [] },
-  };
   let snapshots: TaskSnapshot[] = [];
   const tasks: NonNullable<ChatRunnerOptions["tasks"]> = {
     ready: () => true,
@@ -352,8 +347,7 @@ test("in a verbose chat, a step of her task's plan done is told in a follow-up o
     cancelChat: async () => {},
     list: async () => snapshots,
     snapshotsOf: () => snapshots,
-    steer: async () => running,
-    cancel: async () => running,
+    ...untouched,
   };
   let told = 0;
   const runner = new ChatRunner({
@@ -430,24 +424,86 @@ test("in a verbose chat, a step of her task's plan done is told in a follow-up o
   ).toEqual([]);
 }, 20_000);
 
+test("a question of her task's is put to the owner on the call, in a reply of its own, and their spoken yes settles it", async () => {
+  const asks: TaskSnapshot = {
+    ...running,
+    status: "waiting",
+    pending: {
+      kind: "approval",
+      id: "ask-1",
+      at: 1,
+      call: "b1",
+      action: { kind: "command", command: "npm publish" },
+    },
+    brief: { goal: "发布这个包", folder: "/site" },
+  };
+  let snapshots: TaskSnapshot[] = [];
+  const approved: unknown[] = [];
+  const tasks: NonNullable<ChatRunnerOptions["tasks"]> = {
+    ready: () => true,
+    offersCommands: () => true,
+    skillNames: () => [],
+    start: none,
+    cancelChat: async () => {},
+    list: async () => snapshots,
+    snapshotsOf: () => snapshots,
+    ...untouched,
+    approve: async (task, body) => {
+      approved.push([task, body]);
+      return { ...asks, status: "running", pending: undefined };
+    },
+  };
+  const runner = new ChatRunner({ root: ROOT(), turn: greets, tasks });
+  const id = await runner.create([PERSONA]);
+  await runner.live(id)?.ended;
+  const { transport, turns, speaks, done } = await onCall(runner, id);
+  await speaks(turns[0] as FakeTurn, "又见面了");
+  snapshots = [{ ...asks, chat: { id, persona: PERSONA, call: "call-1" } }];
+  runner.taskWaiting(snapshots[0] as TaskSnapshot);
+  await until(() => turns.length === 2);
+  const puts = turns[1] as FakeTurn;
+  expect(puts.request.nudge).toBe(taskWaitingNudge("call-1"));
+  expect(puts.request.tools).toBeUndefined();
+  // What it asks is in her view as a check_task of hers, never in the nudge.
+  expect(puts.request.chat.events.slice(-2)).toMatchObject([
+    { type: "tool-call", name: CHECK_TASK, arguments: { task: 1 } },
+    { type: "tool-result", result: { card: { asks: "run a command", command: "npm publish" } } },
+  ]);
+  recordsNudge(puts);
+  await speaks(puts, "它要把包发出去，行吗？");
+  transport.rtvi("send-text", { content: "行", options: { run_immediately: true } });
+  await until(() => turns.length === 3);
+  const answer = turns[2] as FakeTurn;
+  const answers = answer.request.tools?.find((tool) => tool.schema.name === ANSWER_TASK);
+  const context = { getMessages: () => [], setMessages: () => {}, setHiddenTools: () => {} };
+  await answers?.run(
+    { arguments: { allow: true }, context, signal: new AbortController().signal },
+    answer.request.effects,
+  );
+  expect(approved).toEqual([[asks.id, { answer: "allow", pending: "ask-1" }]]);
+  await speaks(answer, "好，它接着做了");
+  transport.leave();
+  await done;
+  await until(() => runner.callIn(id) === null);
+  await runner.shutdown();
+  // The check is the call's own: the chat keeps what was said.
+  expect((await runner.store.read(id)).events.map(brief)).toEqual([
+    ["persona", "你好", "text", null],
+    ["call-started", PERSONA],
+    ["persona", "又见面了", "call", null],
+    ["persona", "它要把包发出去，行吗？", "call", null],
+    ["user", "行", "call", null],
+    ["persona", "好，它接着做了", "call", null],
+    ["call-ended", "hangup"],
+  ]);
+}, 20_000);
+
 /**
  * A chat of hers alone on a call where her answer started a task, then the owner said goodbye: her
  * reply to that, about something else, is under way. The runner's report turns are counted by the
  * nudge each answers.
  */
 async function sayingGoodbye() {
-  const running: TaskSnapshot = {
-    v: 1,
-    id: "0190f5c8-0000-7000-8000-00000000a001",
-    createdAt: 1000,
-    status: "running",
-    brief: { goal: "写一个待办网页", deliverable: "写一个待办网页", folder: "/site", check: "c" },
-    model: { account: "openrouter", model: "test/model" },
-    grants: [],
-    spendPauseUsd: 1,
-    spentUsd: 0,
-    files: { read: [], written: [] },
-  };
   const tasks: NonNullable<ChatRunnerOptions["tasks"]> = {
     ready: () => true,
     offersCommands: () => true,
@@ -456,8 +512,7 @@ async function sayingGoodbye() {
     cancelChat: async () => {},
     list: async () => [],
     snapshotsOf: () => [],
-    steer: async () => running,
-    cancel: async () => running,
+    ...untouched,
   };
   const told: (string | undefined)[] = [];
   const runner = new ChatRunner({

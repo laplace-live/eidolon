@@ -82,8 +82,8 @@ interface StartOptions {
   readonly persona?: ParticipantId;
   /** A follow-up's: the personas still owed one keep their places. */
   readonly followUp?: boolean;
-  /** Rows 4 and 7: it answers the caller's line, and alone may take the plan's tools. */
-  readonly answers?: boolean;
+  /** Rows 4 and 7: it answers the caller's line, begun then, and alone may take the plan's tools. */
+  readonly answers?: number;
 }
 
 /** A group call's answer: the chat's to the caller's line, or one persona's turn, under one abort. */
@@ -133,7 +133,7 @@ export class Floor {
   readonly #o: FloorOptions;
   #call: "connecting" | "live" | "ended" = "connecting";
   /** USER: null while quiet. */
-  #user: { readonly interruptedBot: boolean } | null = null;
+  #user: { readonly interruptedBot: boolean; readonly since: number } | null = null;
   /** BOT: idle while null and no chain runs, else thinking, or speaking with `#speaking`. */
   #reply: Reply | null = null;
   /** A group call's answer while it runs: between its turns, BOT is thinking with no reply. */
@@ -270,7 +270,7 @@ export class Floor {
       emitter.userTyped(message.content, message.id);
       emitter.userLlmText(message.content);
       this.#append(line);
-      this.#start({ speech: message.audioResponse, answers: true });
+      this.#start({ speech: message.audioResponse, answers: Date.now() });
       return;
     }
     // Row 8: stored for her next turn, as pipedog's LLMMessagesAppendFrame with runLlm false.
@@ -317,7 +317,7 @@ export class Floor {
     emitter.botInterrupted();
     const interruptedBot = this.#busy() || this.#syncToolsRunning > 0;
     if (this.#busy()) this.#bargeIn(true);
-    this.#user = { interruptedBot };
+    this.#user = { interruptedBot, since: Date.now() };
     kit.active();
   }
 
@@ -334,7 +334,7 @@ export class Floor {
       // Row 4: her reply answers the line.
       this.#append(this.#userLine(text, "call"));
       this.#recoveries = 0;
-      this.#start({ answers: true });
+      this.#start({ answers: user.since });
     } else if (user.interruptedBot && this.#recoveries < 1 && this.#syncToolsRunning === 0) {
       this.#recoveries++;
       // In a group, the persona cut off goes on; a chain cut between turns has no one to.
@@ -383,7 +383,7 @@ export class Floor {
     const reply = this.#newReply(id, persona, abort, speech);
     this.#reply = reply;
     this.#replies.set(id, reply);
-    const extras = this.#extras(id, options.answers === true);
+    const extras = this.#extras(id, options.answers);
     // One offered the plan's tools leaves row 31's nudges for a follow-up after it.
     reply.nudges = offersTools(extras) ? [] : this.#nudges.splice(0).filter(isDue);
     const nudges = [
@@ -406,14 +406,15 @@ export class Floor {
 
   /**
    * What the plan adds to reply `id`, asked as it starts: its tools only when the reply answers the
-   * caller's line, its providers always. One that throws adds nothing.
+   * caller's line, begun at `since`, its providers always. One that throws adds nothing.
    */
-  #extras(id: string, answers: boolean): TurnExtras {
+  #extras(id: string, since: number | undefined): TurnExtras {
     const ask = this.#o.plan.extras;
     if (ask === undefined) return {};
+    const answers = since !== undefined;
     let extras: TurnExtras | null;
     try {
-      extras = ask(answers);
+      extras = ask(answers, since);
     } catch (error) {
       logger.error(`[voice] Reply ${id}'s extras failed: ${errorText(error)}`, error);
       return {};

@@ -9,14 +9,14 @@ import { createPowerShellTool } from "./tools/powershell.ts";
 import { createReadTool } from "./tools/read.ts";
 import { type CommandShell, commandShells } from "./tools/shell.ts";
 import { createTodoTool } from "./tools/todo.ts";
-import { createWebFetchTool, type WebAccess } from "./tools/web-fetch.ts";
+import { createWebFetchTool } from "./tools/web-fetch.ts";
 import { createWebSearchTool, type WebSearcher } from "./tools/web-search.ts";
 import { createWriteTool } from "./tools/write.ts";
 import type { AssistantTool, PathGuard } from "./types.ts";
 
 export interface TaskToolsOptions {
-  /** The sites web_fetch may reach; without it, the task has no web_fetch and no web_search. */
-  readonly web?: WebAccess;
+  /** Whether it reaches the web: without it, the task has no web_fetch and no web_search. */
+  readonly web?: boolean;
   /** How web_search searches; without it, the task has no web_search. */
   readonly search?: WebSearcher;
   /** The task's commands; without them, or with no shell, the task has no command tools. */
@@ -27,16 +27,11 @@ export interface TaskToolsOptions {
   readonly mcp?: readonly AssistantTool[];
   /** Whether it gets codemode: last, as its description lists the tools before it. */
   readonly codemode?: boolean;
-  /**
-   * Aborts when the server's stop leaves the run: a script running then is killed at once. Its
-   * call's own signal would wait on the run's next event, which a silent script never sends.
-   */
-  readonly left?: AbortSignal;
 }
 
 /** A task's tools, in the order its prompt lists them: each file tool inside what `guard` allows. */
 export function createTaskTools(guard: PathGuard, options: TaskToolsOptions = {}): AssistantTool[] {
-  const { web, search, bash, shells = commandShells(), mcp = [], codemode = false, left } = options;
+  const { web, search, bash, shells = commandShells(), mcp = [], codemode = false } = options;
   const tools = [
     createReadTool(guard),
     createWriteTool(guard),
@@ -52,10 +47,10 @@ export function createTaskTools(guard: PathGuard, options: TaskToolsOptions = {}
           createBashOutputTool(bash, shells),
           createBashKillTool(bash),
         ]),
-    ...(web === undefined ? [] : [createWebFetchTool({ web })]),
-    ...(web === undefined || search === undefined ? [] : [createWebSearchTool({ search })]),
+    ...(web ? [createWebFetchTool()] : []),
+    ...(web && search !== undefined ? [createWebSearchTool({ search })] : []),
     createTodoTool(),
     ...mcp,
   ];
-  return codemode ? [...tools, createCodemodeTool(guard, tools, left)] : tools;
+  return codemode ? [...tools, createCodemodeTool(guard, tools)] : tools;
 }

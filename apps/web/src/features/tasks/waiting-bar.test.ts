@@ -1,232 +1,226 @@
-// The waiting bar answers a task as its card does, so it lists the lines she passed on that an
-// Allow or a Continue lets the task read, as text: rendered to markup, with the macros stubbed.
+// The waiting bar asks a task's question whole, with the only answers to it, and the Tasks list
+// says it in a line: rendered to markup, with the macros stubbed.
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement, type FunctionComponent, type ReactNode } from "react";
+import { createElement, type FunctionComponent, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { Router, type RouterOptions } from "wouter";
-import type { TaskSnapshot } from "@/lib/api";
+import type { TaskAction, TaskPending, TaskSnapshot } from "@/lib/api";
 import { statusQuery } from "@/lib/query";
 import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
-import { STEER_PREFIX } from "../../../../bot/src/local/api.ts";
 
 vi.doMock("@lingui/core/macro", linguiMacro);
 vi.doMock("@lingui/react/macro", linguiReactMacro);
-// The drafts' store has no server snapshot, and they aren't what this checks.
-vi.doMock("./draft", () => ({
-  useDraft: <T>(_key: string, initial: T) => [initial, () => {}] as const,
-}));
+const { useWaitingText } = await import("./question");
 const { WaitingBar } = await import("./waiting-bar");
-const { TaskCard } = await import("./task-card");
-const { chatTasksQuery } = await import("./queries");
 
-const CHAT = "chat-1";
-const LINE = "页面标题写成<b>今天的事</b>";
-const TASK: TaskSnapshot = {
+const READY = { enabled: true, ready: true };
+
+/** A waiting task with `more`. */
+const waits = (more: Partial<TaskSnapshot>): TaskSnapshot => ({
   v: 1,
   id: "0190f5c8-0000-7000-8000-00000000a001",
   createdAt: 1000,
-  status: "awaiting-approval",
-  pending: { kind: "start" },
-  chat: { id: CHAT, persona: "milky-green", call: "c1" },
-  brief: {
-    goal: "写一个待办网页",
-    deliverable: "index.html",
-    folder: "/Users/me/site",
-    check: "c",
-  },
+  status: "waiting",
+  chat: { id: "chat-1", persona: "milky-green", call: "c1" },
+  brief: { goal: "写一个待办网页", folder: "/Users/me/site" },
   model: { account: "openrouter", model: "test/model" },
   grants: [],
-  spendPauseUsd: 1,
+  spendPauseUsd: 10,
   spentUsd: 0,
   files: { read: [], written: [] },
-  inbox: {
-    steer: [`${STEER_PREFIX}${LINE}`, "The owner allowed read access to /x."],
-    followUp: [],
-  },
-};
+  ...more,
+});
 
-function render(node: ReactNode, tasks: readonly TaskSnapshot[] = [TASK]): string {
+/** `element`'s markup in the app's providers, while Assistant Mode is as `mode` says. */
+function rendered(element: ReactElement, mode = READY): string {
   const client = new QueryClient();
-  client.setQueryData(statusQuery.queryKey, {
-    assistant: {
-      enabled: true,
-      ready: true,
-      problem: null,
-      running: 0,
-      search: { on: false, problem: null },
-      kinds: { quick: null, coding: null, research: null },
-    },
-  } as never);
-  client.setQueryData(chatTasksQuery(CHAT).queryKey, { tasks });
+  client.setQueryData(statusQuery.queryKey, { assistant: { ...mode, problem: null } } as never);
   const i18n = setupI18n({ locale: "en", messages: { en: {} } });
   return renderToStaticMarkup(
     createElement(
       Router as FunctionComponent<RouterOptions>,
       { ssrPath: "/" },
-      createElement(I18nProvider, { i18n }, createElement(QueryClientProvider, { client }, node)),
+      createElement(
+        I18nProvider,
+        { i18n },
+        createElement(QueryClientProvider, { client }, element),
+      ),
     ),
   );
 }
 
-const QUOTED = "<blockquote";
-const ESCAPED = "页面标题写成&lt;b&gt;今天的事&lt;/b&gt;";
+/** The bar's markup for a task with `more`, while Assistant Mode is as `mode` says. */
+const bar = (more: Partial<TaskSnapshot>, others = 0, mode = READY): string =>
+  rendered(createElement(WaitingBar, { task: waits(more), others, onShow: () => {} }), mode);
 
-/** The classes of the element that lists her lines in `markup`. */
-const queuedClasses = (markup: string): string[] =>
-  /<div class="([^"]*)" data-queued/.exec(markup)?.[1]?.split(" ") ?? [];
-
-test("the waiting bar lists her lines the task hasn't read above its answers, as text", () => {
-  const bar = render(createElement(WaitingBar, { task: TASK, others: 0, onShow: () => {} }));
-  expect(bar).toContain('data-answer="once"');
-  expect(bar).toContain("data-queued");
-  expect(bar).toContain(ESCAPED);
-  expect(bar.indexOf(ESCAPED)).toBeLessThan(bar.indexOf('data-answer="once"'));
-  expect(bar).not.toContain("The owner allowed");
-  expect(bar.split(QUOTED)).toHaveLength(2);
-  // Lines up to 2,000 characters each would push the composer, the dock and the answers off the
-  // chat pane: the bar's list scrolls within a bounded height.
-  expect(queuedClasses(bar)).toContain("overflow-y-auto");
-  expect(queuedClasses(bar).some((name) => name.startsWith("max-h-"))).toBe(true);
+const asking = (
+  action: TaskAction,
+  more: Partial<Extract<TaskPending, { kind: "approval" }>> = {},
+): Partial<TaskSnapshot> => ({
+  pending: { kind: "approval", id: "q1", at: 1000, call: "c9", action, ...more },
 });
 
-test("so does the task's card", () => {
-  const card = render(
-    createElement(TaskCard, {
-      chatId: CHAT,
-      display: "normal",
-      item: {
-        kind: "task",
-        seq: 3,
-        persona: "milky-green",
-        task: TASK.id,
-        call: {
-          seq: 3,
-          callId: "c1",
-          persona: "milky-green",
-          goal: TASK.brief.goal,
-          folder: TASK.brief.folder,
-          task: TASK.id,
-          final: null,
-        },
-      },
-    }),
-  );
-  expect(card).toContain("data-queued");
-  expect(card).toContain(ESCAPED);
-  expect(card.indexOf(ESCAPED)).toBeLessThan(card.indexOf('data-answer="once"'));
-  // The card sits in the scrolling log, which shows its lines whole.
-  expect(queuedClasses(card)).toEqual(["flex", "flex-col", "gap-1.5"]);
-});
+/** The bar's markup while its task asks about `action`. */
+const about = (...asks: Parameters<typeof asking>): string => bar(asking(...asks));
 
-/** The classes of the element marked `attribute` in `markup`. */
-const classesOf = (markup: string, attribute: string): string[] =>
-  new RegExp(`<\\w+ ${attribute}="?[^"]*"? class="([^"]*)"`).exec(markup)?.[1]?.split(" ") ??
-  new RegExp(`<\\w+ class="([^"]*)" ${attribute}`).exec(markup)?.[1]?.split(" ") ??
-  [];
+/** `markup`'s text, its tags dropped and its entities read. */
+const text = (markup: string) =>
+  markup
+    .replace(/<[^>]+>/g, " ")
+    .replaceAll("&#x27;", "'")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&amp;", "&")
+    .replace(/\s+/g, " ");
 
 /** Each answer's value and label in `markup`, in order. */
 const answersOf = (markup: string): string[][] =>
-  [...markup.matchAll(/data-answer="(\w+)"[^>]*>(?:<[^>]+>)*([^<]+)</g)].map(
+  [...markup.matchAll(/data-answer="([\w-]+)"[^>]*>(?:<[^>]+>)*([^<]+)</g)].map(
     ([, answer, label]) => [answer as string, (label as string).replaceAll("&#x27;", "'")],
   );
 
-const COMMAND: TaskSnapshot = {
-  ...TASK,
-  id: "0190f5c8-0000-7000-8000-00000000a002",
-  status: "paused",
-  pending: { kind: "command", call: "c9", command: "echo ok\u202E; rm -rf ~/x", timeout: 120 },
-  inbox: undefined,
-};
-
-test("a command's bar shows it whole and escaped, in a box that scrolls, with its three answers", () => {
-  const bar = render(createElement(WaitingBar, { task: COMMAND, others: 0, onShow: () => {} }), [
-    COMMAND,
+test("the Tasks list says in a line what a task waits for, and leaves the command or the code to the bar", () => {
+  const Line = ({ task }: { readonly task: TaskSnapshot }) => useWaitingText(task);
+  const line = (more: Partial<TaskSnapshot>) =>
+    text(rendered(createElement(Line, { task: waits(more) })));
+  const command = asking({ kind: "command", command: "npm test" });
+  const script = { kind: "script", head: "await tools.ls({})", chars: 18, lines: 1 } as const;
+  const tool = { kind: "mcp", server: "github", tool: "create_issue", args: [] } as const;
+  expect([
+    line(command),
+    line(asking(script)),
+    line(asking({ kind: "write", path: "/etc/x", folder: "/etc" })),
+    line(asking(tool)),
+    line(asking({ kind: "fetch", url: "https://a.com:8080/x?q=1" })),
+    line({ pending: { kind: "spend", id: "q2", at: 1000, spentUsd: 1.02 } }),
+    line({ status: "interrupted" }),
+    line({ ...command, status: "running" }),
+  ]).toEqual([
+    "Waiting for your OK to run a command in /Users/me/site",
+    "Waiting for your OK to run a script in /Users/me/site",
+    "Waiting for your OK to write /etc/x",
+    "Waiting for your OK to run create_issue on github",
+    "Waiting for your OK to open a page on a.com:8080",
+    "Waiting for your OK to spend more than $1.02",
+    "Waiting for you to continue it",
+    "",
   ]);
-  expect(bar).toContain("Waiting for your OK to run a bash command in /Users/me/site");
-  // The bidi control would turn the rest around on screen: it shows spelled out instead.
-  expect(bar).toContain("echo ok");
-  expect(bar).toContain("\\u{202E}</mark>");
-  expect(bar).not.toContain("\u202E");
-  expect(bar).toContain("; rm -rf ~/x");
+});
+
+test("a command shows whole and escaped, in a box that scrolls, with its size, shell and folder, and three answers", () => {
+  const markup = about({ kind: "command", command: "echo ok\u202E; rm -rf ~/x" });
+  const said = text(markup);
+  expect(said).toContain("Let it run this command?");
   // Its size, so a tail out of the box's view is never news.
-  expect(bar).toContain("20 characters");
-  // Never cut off: the box wraps and scrolls within the bar's height.
-  const box = classesOf(bar, "data-command");
+  expect(said).toContain("20 characters");
+  expect(said).toContain("It runs as you in /Users/me/site, with bash and no sandbox.");
+  // The bidi control would turn the rest around on screen: it shows spelled out instead.
+  expect(markup).toContain("\\u{202E}</mark>");
+  expect(markup).not.toContain("\u202E");
+  expect(markup).toContain("; rm -rf ~/x");
+  const box = /<pre data-command="[^"]*" class="([^"]*)"/.exec(markup)?.[1]?.split(" ") ?? [];
   expect(box).toContain("overflow-y-auto");
   expect(box).toContain("whitespace-pre-wrap");
-  expect(box.some((name) => name.startsWith("max-h-"))).toBe(true);
-  expect(answersOf(bar)).toEqual([
+  expect(answersOf(markup)).toEqual([
     ["deny", "Deny"],
-    ["always", "Always in This Folder"],
-    ["once", "Run Once"],
+    ["allow-all", "Allow All"],
+    ["allow", "Allow"],
+  ]);
+  const powershell = { kind: "command", command: "dir", shell: "powershell" } as const;
+  expect(text(about(powershell))).toContain("with PowerShell and no sandbox");
+});
+
+test("a question Approve for Me's review sent says what the review saw in it", () => {
+  const command = { kind: "command", command: "rm -rf ~/Photos" } as const;
+  const risk = "It could delete or overwrite something of yours for good.";
+  expect(text(about(command, { review: "delete" }))).toContain(risk);
+  expect(text(about(command, { review: "failed" }))).toContain("The review didn't answer");
+  expect(about(command)).not.toContain("data-review");
+});
+
+test("a file outside its folders shows its path, and the folder an Allow opens with it", () => {
+  const said = text(about({ kind: "write", path: "/Users/me/x/a.md", folder: "/Users/me/x" }));
+  expect(said).toContain("Let it write outside its folders?");
+  expect(said).toContain("/Users/me/x/a.md");
+  expect(said).toContain(
+    "Allow also lets it write anything else in /Users/me/x for the rest of this task.",
+  );
+  // Right in home: that file alone.
+  expect(text(about({ kind: "write", path: "/Users/me/.zshrc" }))).not.toContain(
+    "anything else in",
+  );
+});
+
+const write = {
+  kind: "mcp",
+  server: "fs",
+  tool: "write_file",
+  args: [
+    { name: "path", head: "~/.zshrc", chars: 8, lines: 1 },
+    { name: "content", head: "y".repeat(300), chars: 3000, lines: 40 },
+  ],
+  hint: "read-only",
+} as const satisfies TaskAction;
+
+test("a tool call lists every argument with its size, cut ones marked, and the server's claim", () => {
+  const markup = about(write);
+  const said = text(markup);
+  expect(said).toContain("Let it run write_file on fs?");
+  expect(said).toContain("The server says this tool only reads.");
+  // Shortest first, as the server listed them: the path is never hidden behind the content.
+  expect(markup.indexOf('data-argument="path"')).toBeLessThan(
+    markup.indexOf('data-argument="content"'),
+  );
+  expect(said).toContain("path 8 characters ~/.zshrc");
+  expect(said).toContain(`content 3,000 characters · 40 lines ${"y".repeat(300)}…`);
+  expect(said).toContain("Show All");
+  expect(text(about({ ...write, args: [], hint: undefined }))).toContain("It sends no arguments.");
+});
+
+test("a tool call's argument names are spelled out too, since the worker writes them", () => {
+  const hidden = { ...write, args: [{ name: "path\u202E", head: "x", chars: 1, lines: 1 }] };
+  const shown = /data-argument="[^"]*"><dt[^>]*>(.*?)<\/dt>/.exec(about(hidden))?.[1] ?? "";
+  expect(shown).toContain("\\u{202E}</mark>");
+  expect(shown).not.toContain("\u202E");
+});
+
+test("a page at an address it put together shows the address whole, and the site Allow opens", () => {
+  const said = text(about({ kind: "fetch", url: "https://a.com/?q=secret" }));
+  expect(said).toContain("Let it open this page?");
+  expect(said).toContain("https://a.com/?q=secret");
+  expect(said).toContain("Allow also lets it open anything else on a.com");
+});
+
+test("its spend asks to go on, to stop asking, or to stop", () => {
+  const markup = bar({
+    pending: { kind: "spend", id: "q2", at: 1000, spentUsd: 10.02 },
+    spentUsd: 10.02,
+  });
+  expect(text(markup)).toContain("It has spent $10.02. Let it go on?");
+  expect(text(markup)).toContain("It asks each time it spends another $10.00.");
+  expect(answersOf(markup)).toEqual([
+    ["deny", "Stop Task"],
+    ["allow-all", "Don't Ask Again"],
+    ["allow", "Go On"],
   ]);
 });
 
-test("a PowerShell command's bar names its shell", () => {
-  const powershell: TaskSnapshot = {
-    ...COMMAND,
-    pending: {
-      kind: "command",
-      call: "c9",
-      command: "npm test",
-      timeout: 120,
-      shell: "powershell",
-    },
-  };
-  const bar = render(createElement(WaitingBar, { task: powershell, others: 0, onShow: () => {} }), [
-    powershell,
-  ]);
-  expect(bar).toContain("Waiting for your OK to run a PowerShell command in /Users/me/site");
+test("an interrupted task has Continue, which waits for Assistant Mode", () => {
+  const ready = bar({ status: "interrupted" });
+  expect(answersOf(ready)).toEqual([["continue", "Continue"]]);
+  expect(ready).not.toMatch(/data-answer="continue"[^>]*disabled/);
+  const off = bar({ status: "interrupted" }, 0, { enabled: false, ready: false });
+  expect(off).toMatch(
+    /<button[^>]*disabled=""[^>]*data-answer="continue"|data-answer="continue"[^>]*disabled=""/,
+  );
+  expect(text(off)).toContain("Assistant Mode is off, so this task can't go on.");
 });
 
-const MCP: TaskSnapshot = {
-  ...COMMAND,
-  id: "0190f5c8-0000-7000-8000-00000000a003",
-  pending: {
-    kind: "mcp",
-    server: "fs",
-    tool: "write_file",
-    call: "c10",
-    key: "0123456789abcdef0123456789abcdef",
-    args: [
-      { name: "path", head: "~/.zshrc", chars: 8, lines: 1 },
-      { name: "content", head: "x".repeat(300), chars: 3000, lines: 40 },
-    ],
-    hint: "destructive",
-  },
-};
-
-test("a tool call's bar names its server's tool and every argument with its size", () => {
-  const bar = render(createElement(WaitingBar, { task: MCP, others: 0, onShow: () => {} }), [MCP]);
-  expect(bar).toContain("Waiting for your OK to run write_file on fs");
-  expect(bar).toContain("path");
-  expect(bar).toContain("8 characters");
-  expect(bar).toContain("content");
-  expect(bar).toContain("3,000 characters · 40 lines");
-  const answers = [...bar.matchAll(/data-answer="(\w+)"/g)].map(([, answer]) => answer);
-  expect(answers).toEqual(["deny", "always", "once"]);
-  expect(bar).toContain("Always Allow This Tool");
-  expect(bar).toContain("Run Once");
-});
-
-const TRUST: TaskSnapshot = {
-  ...COMMAND,
-  id: "0190f5c8-0000-7000-8000-00000000a004",
-  pause: { reason: "approval", detail: "trust its folder's own skills" },
-  pending: { kind: "trust", folder: "/Volumes/work/site", skills: 2 },
-};
-
-test("a trust question's bar names the folder as it lay on disk, and answers Don't Trust or Trust", () => {
-  const bar = render(createElement(WaitingBar, { task: TRUST, others: 0, onShow: () => {} }), [
-    TRUST,
-  ]);
-  expect(bar).toContain("Waiting for you to trust or refuse the skills in /Volumes/work/site");
-  // Its answer is saved for the folder: no Once.
-  expect(answersOf(bar)).toEqual([
-    ["deny", "Don't Trust"],
-    ["always", "Trust"],
-  ]);
+test("it names the task, and how many more wait their turn", () => {
+  const said = text(bar({ status: "interrupted" }, 2));
+  expect(said).toContain("写一个待办网页");
+  expect(said).toContain("2 more waiting");
+  expect(text(bar({ status: "interrupted" }))).not.toContain("more waiting");
 });

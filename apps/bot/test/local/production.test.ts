@@ -11,10 +11,10 @@ import { serveFetch } from "../../../../packages/config/test/http.ts";
 import { MIN_CHAT_SECRET_LENGTH } from "../../src/chat/sig.ts";
 import { TASKS_BLOCK_NAME } from "../../src/local/tasks/status.ts";
 import {
-  assistantPromptHint,
+  ANSWER_TASK,
   CHECK_TASK,
+  MESSAGE_TASK,
   START_TASK,
-  STEER_TASK,
   STOP_TASK,
 } from "../../src/local/tasks/tool.ts";
 import type { BotDeps, BotServer } from "../../src/server.ts";
@@ -182,12 +182,12 @@ describe("the production surface", () => {
       expect(sent.length).toBeGreaterThan(0);
       for (const request of sent) {
         const offered = (request.tools ?? []).map((tool) => tool.function.name);
-        for (const name of [START_TASK, STEER_TASK, STOP_TASK, CHECK_TASK]) {
+        for (const name of [START_TASK, MESSAGE_TASK, STOP_TASK, CHECK_TASK, ANSWER_TASK]) {
           expect(offered).not.toContain(name);
         }
         const said = JSON.stringify(request.messages);
-        expect(said).not.toContain(assistantPromptHint({ commands: true }));
-        expect(said).not.toContain(assistantPromptHint({ commands: false }));
+        // Every form of her hint names it.
+        expect(said).not.toContain(START_TASK);
         expect(said).not.toContain(TASKS_BLOCK_NAME);
       }
     } finally {

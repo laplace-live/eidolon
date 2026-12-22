@@ -308,7 +308,7 @@ export class BashJobs implements TaskBackground {
   readonly #pollMs: number;
   #lastId: number;
   #saving: Promise<void> = Promise.resolve();
-  /** killAll ran: the task ended or the server is stopping, and no command starts. */
+  /** killAll ran: the task ended or the server is stopping, and no command starts until a run. */
   #closed = false;
 
   private constructor(dir: string, runs: BashRun[], lastId: number, options: BashJobsOptions) {
@@ -618,7 +618,7 @@ export class BashJobs implements TaskBackground {
   }
 
   /**
-   * Kills every command still running and records how each ended, after which none starts:
+   * Kills every command still running and records how each ended; none starts before the next run:
    * `stopped` when its task ends, `shutdown` when the server stops, which the task's next run hears
    * about for each that ran in the background.
    */
@@ -663,10 +663,12 @@ export class BashJobs implements TaskBackground {
   }
 
   /**
-   * The registry as the run that `left` stops sees it: once that run is left, nothing runs for it
-   * and it takes no ends, so they wait for the next run rather than go to one that stores nothing.
+   * The registry as a new run, which `left` stops, sees it, its commands starting again after its
+   * task ended. Once that run is left, nothing runs for it and it takes no ends, so they wait for
+   * the next run rather than go to one that stores nothing.
    */
   forRun(left: AbortSignal): TaskBackground {
+    if (!left.aborted) this.#closed = false;
     return {
       running: () => !left.aborted && this.running(),
       takeEnded: () => (left.aborted ? [] : this.takeEnded()),

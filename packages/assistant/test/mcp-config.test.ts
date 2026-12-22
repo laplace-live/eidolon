@@ -319,25 +319,14 @@ describe("patchMcpServer", () => {
     expect(JSON.parse(off.text).mcpServers.old).toEqual({ command: "npx", enabled: false });
   });
 
-  test("adds an Always once and takes one back, dropping an empty list", () => {
-    const added = patchMcpServer(TEXT, "github", { allow: "search_issues" });
-    if (added.kind !== "patched") throw new Error(added.kind);
-    expect(JSON.parse(added.text).mcpServers.github.alwaysAllow).toEqual([
-      "get_issue",
-      "search_issues",
-    ]);
-    const again = patchMcpServer(added.text, "github", { allow: "search_issues" });
-    if (again.kind !== "patched") throw new Error(again.kind);
-    expect(JSON.parse(again.text).mcpServers.github.alwaysAllow).toEqual([
-      "get_issue",
-      "search_issues",
-    ]);
-    const revoked = patchMcpServer(TEXT, "github", { revoke: "get_issue" });
-    if (revoked.kind !== "patched") throw new Error(revoked.kind);
-    expect(JSON.parse(revoked.text).mcpServers.github).toEqual({
-      command: "docker",
-      enabled: false,
-    });
+  test("takes a tool out of alwaysAllow, dropping an empty list", () => {
+    const both = TEXT.replace('["get_issue"]', '["get_issue", "search_issues"]');
+    const one = patchMcpServer(both, "github", { revoke: "get_issue" });
+    if (one.kind !== "patched") throw new Error(one.kind);
+    expect(JSON.parse(one.text).mcpServers.github.alwaysAllow).toEqual(["search_issues"]);
+    const none = patchMcpServer(TEXT, "github", { revoke: "get_issue" });
+    if (none.kind !== "patched") throw new Error(none.kind);
+    expect(JSON.parse(none.text).mcpServers.github).toEqual({ command: "docker", enabled: false });
   });
 
   test("never writes over a file that doesn't parse, and knows only its own servers", () => {

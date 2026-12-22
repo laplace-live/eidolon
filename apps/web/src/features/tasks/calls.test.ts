@@ -2,7 +2,7 @@ import type { ChatEvent } from "@eidolon/chat";
 import { describe, expect, test } from "vitest";
 import type { StartTaskFinal } from "@/lib/api";
 import { taskEndedNudge } from "../../../../bot/src/local/tasks/tool.ts";
-import { reportStored, type TaskCall, taskCalls } from "./calls";
+import { latestCall, reportStored, type TaskCall, taskCalls } from "./calls";
 
 const TASK = "0196a3c0-0000-7000-8000-000000000001";
 
@@ -125,13 +125,40 @@ describe("taskCalls", () => {
     expect(calls).toEqual([]);
   });
 
+  test("a message_task that took a task up again is a call of it too, with its start's goal", () => {
+    const message = (seq: number, callId: string): ChatEvent =>
+      ({
+        ...call(seq, callId),
+        name: "message_task",
+        arguments: { task: 1, text: "Make the title red" },
+      }) as ChatEvent;
+    const calls = taskCalls([
+      call(1, "c1"),
+      result(2, "c1", { task: TASK, status: "running" }, "started"),
+      // To a task still going, its plain result: the call set nothing going.
+      message(3, "c2"),
+      result(4, "c2", { ok: true }),
+      result(5, "c1", final, "final"),
+      message(6, "c3"),
+      result(7, "c3", { task: TASK, status: "running" }, "started"),
+    ]);
+    expect(calls.map((entry) => [entry.callId, entry.goal, entry.folder, entry.task])).toEqual([
+      ["c1", "Write a TodoMVC", "/Users/me/todo", TASK],
+      ["c2", null, null, null],
+      ["c3", "Write a TodoMVC", "/Users/me/todo", TASK],
+    ]);
+    expect(latestCall(calls, TASK)?.callId).toBe("c3");
+    expect(latestCall(calls, TASK)?.final).toBeNull();
+    expect(latestCall(calls, "other")).toBeUndefined();
+  });
+
   test("a call id used again belongs to the newest call with it", () => {
     const other = "0196a3c0-0000-7000-8000-000000000002";
     const calls = taskCalls([
       call(1, "c1"),
       result(2, "c1", { task: TASK, status: "running" }, "started"),
       call(3, "c1", { goal: "Sort my photos" }),
-      result(4, "c1", { task: other, status: "awaiting-approval" }, "started"),
+      result(4, "c1", { task: other, status: "running" }, "started"),
       result(5, "c1", final, "final"),
     ]);
     expect(calls.map((entry) => [entry.goal, entry.task, entry.final?.seq ?? null])).toEqual([

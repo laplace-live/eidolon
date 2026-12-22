@@ -292,7 +292,9 @@ const NO_TASKS = {
   start: () => Promise.reject(new Error("no tasks here")),
   cancelChat: async () => {},
   list: async () => [],
-  steer: () => Promise.reject(new Error("no tasks here")),
+  message: () => Promise.reject(new Error("no tasks here")),
+  approve: () => Promise.reject(new Error("no tasks here")),
+  permissionsChanged: () => {},
   cancel: () => Promise.reject(new Error("no tasks here")),
   snapshotsOf: () => [],
 } satisfies Pick<
@@ -303,7 +305,9 @@ const NO_TASKS = {
   | "start"
   | "cancelChat"
   | "list"
-  | "steer"
+  | "message"
+  | "approve"
+  | "permissionsChanged"
   | "cancel"
   | "snapshotsOf"
 >;

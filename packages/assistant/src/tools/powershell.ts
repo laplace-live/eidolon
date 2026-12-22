@@ -89,15 +89,14 @@ const POWERSHELL_TOOL: ShellToolConfig = {
   label: "PowerShell command",
   description:
     "Run a command with PowerShell in the task's folder and return what it printed, all of its " +
-    "output together. Each command can wait for the owner's OK before it runs; one they refuse " +
-    "returns an error saying so. It runs in a fresh, non-interactive PowerShell, PowerShell 7 " +
-    "where it is installed and Windows PowerShell 5.1 otherwise, with no profile, no input and " +
-    "no terminal: a command that asks a question or for confirmation fails, so pass flags such " +
-    `as -Force or -Confirm:$false. ${COMMAND_LIMITS}`,
+    "output together. It runs in a fresh, non-interactive PowerShell, PowerShell 7 where it is " +
+    "installed and Windows PowerShell 5.1 otherwise, with no profile, no input and no terminal: a " +
+    "command that asks a question or for confirmation fails, so pass flags such as -Force or " +
+    `-Confirm:$false. ${COMMAND_LIMITS}`,
   commandDescription: "The PowerShell command line to run",
   snippet: "Run commands with PowerShell: tests, builds, git, package managers",
   guidelines: [
-    "Use read, ls, find and grep to look at files, and write and edit to change them: a PowerShell command may have to wait for the owner's OK. Use powershell to run programs.",
+    "Use read, ls, find and grep to look at files, write and edit to change them, and powershell to run programs.",
     "Each PowerShell command starts in the task's folder in a fresh session with no profile: a Set-Location or an $env: change lasts only for that command.",
     `Don't start a program with Start-Process to leave it running: on Windows what a command leaves running when it exits isn't stopped, and outlives the task. A command still running after ${SECONDS} moves to the background on its own.`,
     ...COMMAND_GUIDELINES,

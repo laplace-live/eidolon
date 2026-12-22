@@ -137,9 +137,10 @@ export interface CallDeps {
 
 /**
  * What a reply of hers adds to her turn, asked as the reply starts: `answers` when it answers the
- * caller's line, which alone may take its tools.
+ * caller's line, which alone may take its tools, and `since` when they began that line, ms since
+ * the epoch.
  */
-export type ReplyExtras = (answers: boolean) => TurnExtras | null;
+export type ReplyExtras = (answers: boolean, since?: number) => TurnExtras | null;
 
 /** What reaches a call from outside it: lines its log stores, and a prompt she answers. */
 export interface OutsideResult {

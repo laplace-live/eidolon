@@ -16,9 +16,8 @@ That batch is the deliverable; nothing goes into the task's folder.
 
 - **A command tool, `bash` or `powershell`.** Without one, stop and report that this needs
   commands, and that the persona's Videos tab in Eidolon's Studio adds videos by link.
-- **`eidolon`**, on your commands' PATH: Eidolon's own command line, run as the owner. Each
-  command you run waits for the owner's OK on the task's card, so run few. `eidolon discover`
-  prints JSON.
+- **`eidolon`**, on your commands' PATH: Eidolon's own command line, run as the owner.
+  `eidolon discover` prints JSON.
 - **The persona's id.** `$EIDOLON_TASK_PERSONA`, `$env:EIDOLON_TASK_PERSONA` in PowerShell, holds
   the id of the persona whose chat started this task. When the brief is about another persona, use
   her id; a wrong one makes `discover` list the ids there are.

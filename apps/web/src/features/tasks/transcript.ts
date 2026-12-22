@@ -1,8 +1,14 @@
 // A task's transcript, as its events stream gives the stored entries, laid out as the rows its
 // page shows. Pure: replaying the file from offset 0 gives the view the live stream built.
-import type { TaskBrief, TaskEntry, TaskOutcome, TaskPauseReason, TaskToolCall } from "@/lib/api";
+import type {
+  STEER_PREFIX as SteerPrefix,
+  TaskBrief,
+  TaskEntry,
+  TaskOutcome,
+  TaskToolCall,
+} from "@/lib/api";
 
-type EntryOf<Type extends TaskEntry["type"]> = Extract<TaskEntry, { type: Type }>;
+const STEER_PREFIX: typeof SteerPrefix = "The assistant updates the brief: ";
 
 /** A codemode script's call to one of the task's tools, as its result's details list it. */
 export interface NestedCall {
@@ -19,8 +25,6 @@ export interface ToolResultView {
   readonly isError: boolean;
   /** An edit's display diff. */
   readonly diff: string | null;
-  /** The path a refused call asked for. */
-  readonly refused: EntryOf<"tool-result">["refused"] | null;
   /** A script's calls to the task's tools, in the order made; null for any other tool. */
   readonly calls: readonly NestedCall[] | null;
   /** How many calls it made past those its details kept. */
@@ -57,8 +61,11 @@ export type TranscriptRow =
     }
   | ToolRow
   | {
-      /** A notice is the runtime's, such as a command in the background ending. */
-      readonly kind: "steer" | "follow-up" | "notice";
+      /**
+       * What she wrote to it, as she put it; a notice is the runtime's, such as a command in the
+       * background ending.
+       */
+      readonly kind: "steer" | "notice";
       readonly key: string;
       readonly at: number;
       readonly text: string;
@@ -70,15 +77,8 @@ export type TranscriptRow =
       readonly summary: string;
       readonly tokensBefore: number;
     }
-  | {
-      readonly kind: "pause";
-      readonly key: string;
-      readonly at: number;
-      readonly reason: TaskPauseReason;
-      /** The runtime's English. */
-      readonly detail: string;
-    }
-  | { readonly kind: "resume"; readonly key: string; readonly at: number }
+  /** `pause` is an earlier version's, which ended a run each time it had to ask. */
+  | { readonly kind: "pause" | "resume"; readonly key: string; readonly at: number }
   | {
       readonly kind: "end";
       readonly key: string;
@@ -223,11 +223,7 @@ export function reduceTranscript(
   if (entries.length === 0) return view;
   const rows = [...view.rows];
   const calls = new Map(view.calls);
-  const toolAt = (callId: string): ToolRow | null => {
-    const at = calls.get(callId);
-    const row = at === undefined ? undefined : rows[at];
-    return row?.kind === "tool" ? row : null;
-  };
+  const toolAt = (callId: string) => callOf({ rows, calls }, callId);
   const update = (callId: string, change: Partial<ToolRow>) => {
     const at = calls.get(callId);
     const row = toolAt(callId);
@@ -274,7 +270,6 @@ export function reduceTranscript(
           content: entry.content,
           isError: entry.isError,
           diff: diffOf(entry.details),
-          refused: entry.refused ?? null,
           ...nestedCallsOf(entry.name, entry.details),
         };
         const label = toolLabel(entry.name, entry.details);
@@ -300,10 +295,14 @@ export function reduceTranscript(
         }
         break;
       }
-      case "steer":
-      case "follow-up":
+      case "steer": {
+        const { text } = entry;
+        const hers = text.startsWith(STEER_PREFIX) ? text.slice(STEER_PREFIX.length) : text;
+        rows.push({ kind: "steer", key, at: entry.at, text: hers });
+        break;
+      }
       case "notice":
-        rows.push({ kind: entry.type, key, at: entry.at, text: entry.text });
+        rows.push({ kind: "notice", key, at: entry.at, text: entry.text });
         break;
       case "compaction":
         rows.push({
@@ -315,10 +314,8 @@ export function reduceTranscript(
         });
         break;
       case "pause":
-        rows.push({ kind: "pause", key, at: entry.at, reason: entry.reason, detail: entry.detail });
-        break;
       case "resume":
-        rows.push({ kind: "resume", key, at: entry.at });
+        rows.push({ kind: entry.type, key, at: entry.at });
         break;
       case "end":
         rows.push({ kind: "end", key, at: entry.at, outcome: entry.outcome });
@@ -332,6 +329,11 @@ export function reduceTranscript(
 export function scriptCodeOf(call: Pick<ToolRow, "name" | "arguments">): string | null {
   const { code } = call.arguments;
   return call.name === CODEMODE && typeof code === "string" ? code : null;
+}
+
+/** An argument's value whole: a string as it is, anything else as indented JSON. */
+export function wholeText(value: unknown): string {
+  return typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? String(value));
 }
 
 /** The latest call with id `callId`, as its reply sent it; null until that reply is read. */

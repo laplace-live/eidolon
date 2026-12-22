@@ -98,17 +98,7 @@ describe("ls in a task's folder", () => {
     expect(details.truncation?.outputLines).toBe(256);
   });
 
-  it("refuses a folder outside the task's, naming it for an approval", async () => {
-    const outside = await tempFolder();
-
-    const result = await ls({ path: outside });
-
-    expect(result.isError).toBe(true);
-    expect(result.refused).toEqual({ path: outside, access: "read" });
-    expect(result.content).toContain(outside);
-  });
-
-  it("refuses a denied folder with nothing to ask for", async () => {
+  it("refuses a folder the guard denies", async () => {
     const secret = join(testDir, "secret");
     mkdirSync(secret);
     const tool = createLsTool(folderGuard(testDir, [secret]));
@@ -116,7 +106,6 @@ describe("ls in a task's folder", () => {
     const result = await tool.execute({ path: "secret" }, toolContext());
 
     expect(result.isError).toBe(true);
-    expect(result.refused).toBeUndefined();
     expect(result.content).toContain(secret);
   });
 

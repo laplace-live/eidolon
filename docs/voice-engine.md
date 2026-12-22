@@ -285,9 +285,9 @@ In a call, the engine runs her turn in call mode (`CallHooks`, [chat.md](chat.md
 - `ASYNC_TOOL_INSTRUCTIONS` joins her system instruction while one of her own tools is async, as
   pipedog's call prompt had it, never for a tool a reply is handed;
 - her rounds are a chat's ([chat.md](chat.md#a-turn-runturn), step 5): `chat.maxRounds` of them
-  may call her tools, then an answer round offers `start_task` alone to a reply handed it, and to
-  any other reply her tools with `tool_choice: "none"`, so a reply that reaches the limit still
-  speaks;
+  may call her tools, then an answer round offers the background tools alone when the reply was
+  handed some and has called none, and otherwise her tools with `tool_choice: "none"`, so a reply
+  that reaches the limit still speaks;
 - within the turn, the words she wrote before a call sit on that call's message, as in a chat, but
   a call's turns store no `said`: her line is what was heard, which her written words may not have
   reached when the call is stored.
@@ -298,15 +298,15 @@ Her tools act on the call through effects: a voice switch reaches her speech, an
 **What a reply is handed,** the plan's `extras` (a bound single cascade call's alone,
 [chat.md](chat.md#the-binding)), is asked synchronously as each reply actually starts, after any
 wait for a cut reply to store its message. `answers` is true only for a reply to the caller's line
-(rows 4 and 7), and only such a reply takes its `background` and `tools`; every reply, her
-greeting, a recovery and a follow-up included, takes its `providers`. One that throws is logged as
-`[voice] Reply <id>'s extras failed: …` and adds nothing. The local app hands her tasks this way
-([assistant.md](assistant.md#calls)):
-- **Background tools** (`start_task`) run as in a chat: the started result is stored with its
-  value, her next round reads it, and the turn's `tool` lines for it are a sync tool's
-  (`async: false`), counted in `syncToolsRunning`. Its `final` never comes through
-  `onAsyncResult`, but from outside (row 31).
-- **Request tools** (`steer_task`, `stop_task`, `check_task`) run as sync tools.
+(rows 4 and 7), and only such a reply takes its `background` and `tools`; `since` is when they
+began that line. Every reply, her greeting, a recovery and a follow-up included, takes its
+`providers`. One that throws is logged as `[voice] Reply <id>'s extras failed: …` and adds nothing.
+The local app hands her tasks this way ([assistant.md](assistant.md#calls)):
+- **Background tools** (`start_task`, `message_task`) run as in a chat: the result is stored with
+  its value, her next round reads it, and the turn's `tool` lines for it are a sync tool's
+  (`async: false`), counted in `syncToolsRunning`. The `final` of one that started a task never
+  comes through `onAsyncResult`, but from outside (row 31).
+- **Request tools** (`stop_task`, `check_task`, `answer_task`) run as sync tools.
 - **Request providers** (the status block) run after hers.
 - **Only her own async tools** (`take_selfie`) take pipedog's async path.
 - **A barge-in** during a background tool's start, or during a request tool not cancelled on
@@ -328,13 +328,12 @@ a blank line.
   her answer to a line the caller said as a task ended, leaves the nudge waiting for a follow-up
   after it, so the reply that tells of a task's end is offered none of the plan's tools. A later
   answer to the caller's line still reads the result at tool level and may act, as a text chat's
-  does ([assistant.md](assistant.md#steer_task)).
+  does ([assistant.md](assistant.md#the-report)).
 - **`due`,** when the result has one, is asked as a reply would take the nudge, and as the floor
-  decides whether a follow-up is owed for it: one no longer due is dropped. The local app's pointer
-  to a task's card lapses this way once the card is answered or the task ends, and its line on how
-  far a task's plan has got, in a verbose chat, once a newer one of the task is handed, the task
-  stops running, or the caller's next line is stored
-  ([assistant.md](assistant.md#milestones-on-a-call)).
+  decides whether a follow-up is owed for it: one no longer due is dropped. The local app's line on
+  a task's question lapses this way once the question is settled, and its line on how far a task's
+  plan has got, in a verbose chat, once a newer one of the task is handed, the task stops running,
+  or the caller's next line is stored ([assistant.md](assistant.md#milestones-on-a-call)).
 - **A reply cut before its turn records the nudges it took,** such as a greeting the caller speaks
   over while it reads her memories, leaves them waiting for her next reply without the plan's tools.
   One whose turn fails uncut drops them, so a turn that can't start isn't started again and again.

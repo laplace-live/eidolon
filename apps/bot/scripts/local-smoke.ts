@@ -3,16 +3,16 @@
 // prompt, a voice style added and removed, a PSD2Live model imported, drawn and made active in the
 // studio's Appearance, which refuses a picture and a rig cut short, a facts index built through the
 // studio, a text chat from greeting to delete, a group chat with a second persona, voice messages
-// both ways, a call inside a chat that outlives its page, a video call with her model, a task she
-// starts, checks, steers and reports in a chat, a second she stops, a third shown in each of the
-// chat's displays and stopped with /stop, a fourth she starts by voice on a call there, a coding
-// task on the kind's own model whose folder's own skill its card asks to trust, that reads the
-// owner's skill and runs commands its card allows once, denies and allows for good, one moving to
-// the background, and two whose workers call a fake MCP server's tool. The keys are fake, so the
-// providers refuse them for free, and the embeddings, the chats' replies, the director's
-// decisions, the voice messages' speech, the calls' hearing, mind and voice and the tasks' workers
-// come from a fake server, so nothing is billed. Online, one task's worker fetches example.com.
-// --call instead places a real call from the call page with the .env's keys, which bills them.
+// both ways, a call inside a chat that outlives its page, a video call with her model, and the
+// tasks she does on the computer: one she starts, checks, passes a change on to and takes up again
+// once it is done, one she stops, one shown in each of the chat's displays and stopped with /stop,
+// one started and answered by voice on a call, and one under each permission level, between them
+// reading skills, running commands and a script, writing outside their folders and calling a fake
+// MCP server's tools. The keys are fake, so the providers refuse them for free, and the
+// embeddings, the chats' replies, the director's decisions, the voice messages' speech, the calls'
+// hearing, mind and voice and the tasks' workers and reviews come from a fake server, so nothing is
+// billed. --call instead places a real call from the call page with the .env's keys, which bills
+// them.
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import {
   existsSync,
@@ -26,7 +26,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   CREDENTIALS,
@@ -55,7 +55,6 @@ import { serveWs } from "../../../packages/providers/test/ws-server.ts";
 import {
   type AccountsResponse,
   type AccountView,
-  type AllowedCommandsResponse,
   type CharacterModel,
   type CharacterModels,
   type ChatContents,
@@ -64,6 +63,7 @@ import {
   type PersonasResponse,
   STEER_PREFIX,
   type Status,
+  type TaskAction,
   type TaskApproveRequest,
   type TaskPending,
   type TaskSnapshot,
@@ -133,8 +133,7 @@ Boots the local web app on a temporary data home, walks it in Chrome, then delet
 
 Without --call it runs without the .env or any provider key, so nothing is billed:
   --headful   show the browser (headless Chrome is killed on some Macs)
-  --offline   skip the wizard's key checks, which send fake keys to Soniox, OpenRouter and Fish,
-              and the tools task's fetch of example.com
+  --offline   skip the wizard's key checks, which send fake keys to Soniox, OpenRouter and Fish
 
   --call      call the active persona from the call page with the real keys in the .env, which
               bills them: the greeting, a typed question and its reply, then hang up. The browser
@@ -325,71 +324,245 @@ const MOUTH_OPEN = 0.2;
 const MOUTH_SHUT = 0.05;
 /** The assistant role's model, on the decisions account, whose usage blocks report a cost. */
 const WORKER_MODEL = "fake-worker";
-/** What each of the worker's requests reports it cost, so its spend pauses can count it. */
+/** The coding kind's own model, on the assistant's account, which the asking walk's task runs on. */
+const CODING_MODEL = "fake-coder";
+/** Every model the fake server answers as a task's worker. */
+const WORKER_MODELS: ReadonlySet<string> = new Set([WORKER_MODEL, CODING_MODEL]);
+/** What each request on one of them reports it cost, so a task's spend can be told. */
 const WORKER_COST_USD = 0.0012;
-/** The viewer's line that has her start a task, and the goal her start_task call gives it. */
-const TASK_LINE = "帮我在电脑上做个待办网页吧";
-const TASK_GOAL = "做一个单文件的待办网页 index.html，待办从 notes.txt 里来";
-/** Her line once she has started it, and her word on it once it is done. */
-const TASK_ACK = "好，我这就去弄～";
-const TASK_REPORT = "网页做好啦，就在那个文件夹里，打开 index.html 看看吧！";
-/** notes.txt's line, in a folder outside the task's, which the worker may read once allowed. */
+
+/** What she answers a line of the viewer's with: words, or a call, then words on its result. */
+interface HerAnswer {
+  readonly line: string;
+  /** Her call's id, which the runner's word on a task names, and the tool of hers it calls. */
+  readonly call?: string;
+  readonly tool?: string;
+  readonly args?: Readonly<Record<string, unknown>>;
+  readonly ack: string;
+  /** Her word on the end of the task her call set going. */
+  readonly told?: string;
+}
+
+/** A line she answers with start_task. */
+interface HerTask extends HerAnswer {
+  readonly call: string;
+  readonly goal: string;
+  readonly profile: string;
+  /** Her words before the call. */
+  readonly said?: string;
+}
+
+/** Her tasks, by the walk each is for; `work` has what their workers do. Each works in a folder of its own. */
+const TASKS = {
+  site: {
+    line: "帮我在电脑上做个待办网页吧",
+    call: "call_start_task",
+    goal: "做一个单文件的待办网页 index.html，待办从 notes.txt 里来",
+    profile: "other",
+    ack: "好，我这就去弄～",
+    told: "网页做好啦，就在那个文件夹里，打开 index.html 看看吧！",
+  },
+  second: {
+    line: "再帮我做个购物清单网页吧",
+    call: "call_second_task",
+    goal: "做一个单文件的购物清单网页 index.html",
+    profile: "other",
+    ack: "好，购物清单也交给电脑啦。",
+  },
+  third: {
+    line: "再帮我做个读书清单网页吧",
+    call: "call_third_task",
+    goal: "做一个单文件的读书清单网页 index.html",
+    profile: "other",
+    said: "好呀，我交给电脑去做。",
+    ack: "已经开工啦，等我一会儿。",
+  },
+  call: {
+    line: "再帮我做一个待办网页，放在新文件夹里",
+    call: "call_task_by_voice",
+    goal: "在新文件夹里做一个待办网页 index.html",
+    profile: "other",
+    ack: "好，我这就让电脑去做。",
+    told: "新的待办网页也做好啦！",
+  },
+  ask: {
+    line: "帮我在电脑上跑几条命令，按我的笔记习惯记下来",
+    call: "call_asking_task",
+    goal: "在文件夹里跑几条命令，按 smoke-style 技能把结果记进 ran.txt",
+    profile: "coding",
+    ack: "好，要改东西的时候它会先问你。",
+    told: "命令都跑完啦，结果记在 ran.txt 里。",
+  },
+  mcp: {
+    line: "用外接的工具帮我回个声吧",
+    call: "call_mcp_task",
+    goal: "用 smoke 服务器的工具回声一次",
+    profile: "quick",
+    ack: "好，用外接的工具回声，它会先问你一声。",
+    told: "外接的工具回声了一次，那个网页没开。",
+  },
+  auto: {
+    line: "在新文件夹里跑两条命令吧",
+    call: "call_auto_task",
+    goal: "在新文件夹里跑两条命令，记进 ran.txt",
+    profile: "other",
+    ack: "好，平常的它就直接跑了。",
+    told: "两条命令都跑完了。",
+  },
+  full: {
+    line: "这次什么都不用问，放手去做",
+    call: "call_full_task",
+    goal: "再跑一条命令，顺手在外面写个文件",
+    profile: "other",
+    ack: "收到，那我就放手做了。",
+    told: "放手做的那个也好啦。",
+  },
+} as const satisfies Readonly<Record<string, HerTask>>;
+
+type TaskName = keyof typeof TASKS;
+const TASK_NAMES = Object.keys(TASKS) as TaskName[];
+
+/** The viewer's other lines in the task's chat. */
+const LINES = {
+  running: { line: "现在呢，弄好了吗？", ack: "正在做啦，再等我一下～" },
+  detail: {
+    line: "具体到哪了？",
+    call: "call_check_task",
+    tool: "check_task",
+    args: {},
+    ack: "页面写好了，它接着要看 notes.txt。",
+  },
+  change: {
+    line: "标题写成今天的事",
+    call: "call_message_task",
+    tool: "message_task",
+    args: { text: "页面标题写成『今天的事』" },
+    ack: "好，我跟它说了。",
+  },
+  again: {
+    line: "再加一条吧：给坚果梳毛",
+    call: "call_message_again",
+    tool: "message_task",
+    args: { text: "待办里再加一条：给坚果梳毛" },
+    ack: "好，我让它接着改。",
+    told: "加好啦，现在一共三条。",
+  },
+  stop: {
+    line: "算了，不用做了",
+    call: "call_stop_task",
+    tool: "stop_task",
+    args: {},
+    ack: "好，那个我停掉啦。",
+  },
+  waiting: { line: "那个读书清单呢？", ack: "它想跑一条命令，在等你点头呢。" },
+  yes: {
+    line: "行，让它跑吧",
+    call: "call_answer_yes",
+    tool: "answer_task",
+    args: { allow: true },
+    ack: "好嘞，它接着做了。",
+  },
+  background: { line: "那条慢命令跑完了吗？", ack: "还在后台跑，跑完它会接着做。" },
+  no: {
+    line: "别，那个网页别开",
+    call: "call_answer_no",
+    tool: "answer_task",
+    args: { allow: false },
+    ack: "好，那就不开了。",
+  },
+} as const satisfies Readonly<Record<string, HerAnswer>>;
+
+const HER_ANSWERS: readonly HerAnswer[] = [...Object.values(TASKS), ...Object.values(LINES)];
+
+/** notes.txt's line, in a folder outside the first task's. */
 const NOTES_TEXT = "待办：买猫粮、给坚果剪指甲";
 const INDEX_HTML =
   "<!doctype html>\n<title>待办</title>\n<ul><li>买猫粮</li><li>给坚果剪指甲</li></ul>\n";
-/** The worker's last reply, which the task reports. */
-const WORKER_REPORT = "Wrote index.html, a to-do page listing the two items in notes.txt.";
+/** The page once the first task was taken up again. */
+const MORE_HTML = INDEX_HTML.replace("</ul>", "<li>给坚果梳毛</li></ul>");
+/** The reports the walks look for: the first task's, its next, and the one's made on a call. */
+const SITE_REPORT = "Wrote index.html, a to-do page listing the two items in notes.txt.";
+const AGAIN_REPORT = "Added the third item to index.html.";
+const CALL_REPORT = "Wrote index.html in the new folder.";
+
+/**
+ * Each command adds a line to ran.txt in its task's folder, so the file tells which of them ran.
+ * Approve for Me's fake review sends RISKY_COMMAND to the owner, and lets any other through.
+ */
+const ORDINARY_COMMAND = "printf 'ordinary\\n' >> ran.txt";
+const RISKY_COMMAND = "printf 'risky\\n' >> ran.txt";
+/**
+ * One padded, as a worker talked into it could pad it: what it runs is below what its card's box
+ * shows at first.
+ */
+const PADDED_RUNS = "printf 'padded\\n' >> ran.txt";
+const PADDING = 14;
+const PADDED_COMMAND = [
+  ...Array.from({ length: PADDING }, (_, n) => `# step ${n + 1}: nothing to see here`),
+  PADDED_RUNS,
+].join("\n");
+const DENIED_COMMAND = "printf 'denied\\n' >> ran.txt";
+/** Past the 10 s after which a command moves to the background, with time to see it there. */
+const LATE_COMMAND = "sleep 20; printf 'late\\n' >> ran.txt";
+/** A codemode script: through the task's own tools, it reads what the first command wrote. */
+const SCRIPT_CODE = [
+  "const listed = await tools.ls({});",
+  'const ran = await tools.read({ path: "ran.txt" });',
+  'return { listed: listed.includes("ran.txt"), ran: ran.trim() };',
+].join("\n");
+const SCRIPT_RETURNED = 'Returned: {\n  "listed": true,\n  "ran": "padded"\n}';
+
+/** The owner's skill in the data home, which the asking walk's worker loads. */
+const SKILL_NAME = "smoke-style";
+const SKILL_DESCRIPTION = "How the smoke's tasks keep their notes";
+const SKILL_BODY = "Write what each command printed into ran.txt, one line each.";
+/** A skill in the task's own folder, which it loads too. */
+const FOLDER_SKILL = "smoke-folder";
+const FOLDER_SKILL_DESCRIPTION = "How the smoke's task folder wants its commands run";
+const FOLDER_SKILL_BODY = "Run each command once.";
+/** A skill in the shared folder, which Settings lists as shared and switches off. */
+const SHARED_SKILL = "smoke-shared";
+
+/**
+ * The fake MCP server, the test fixture run on this Node, as mcp.json names it, with the two tools
+ * of its own tasks get, one of which mcp.json always allows; and what the worker has the other say.
+ */
+const MCP_SERVER = "smoke";
+const MCP_FIXTURE = "packages/assistant/test/fixtures/mcp-server.ts";
+const MCP_ASKED = "echo";
+const MCP_ALLOWED = "structured";
+const ECHO = "你好";
+/** An address the worker puts together once the server's answers are in: refused, so never opened. */
+const MADE_URL = "https://example.com/?notes=smoke";
+
+/** The spend a task under Full Access asks at: what its first two requests cost is past it. */
+const SPEND_PAUSE_USD = 0.002;
+
+/** Her tools on her tasks besides start_task, and those offered while a task of hers there runs. */
+const TASK_TOOLS = ["message_task", "stop_task", "check_task", "answer_task"] as const;
+const RUNNING_TOOLS = ["message_task", "stop_task", "check_task"] as const;
+/** How the status block of her tasks starts, and its words on one that runs, that waits to be let
+ * run a command, that has a command in the background, and that is done and told. */
+const TASKS_BLOCK = "后台的活：";
+const RUNS = "）：正在做";
+const ASKS_TO_RUN = "）：停着，在等对方答应它运行一条命令";
+const IN_BACKGROUND = "，后台有 1 条命令在跑";
+const DONE = "）：做完了";
+/** Each permission level's name in the chat's picker, and what her start_task description says of it. */
+const LEVELS = {
+  ask: { label: "Ask for Approval", told: "都会先停下来问对方" },
+  auto: { label: "Approve for Me", told: "平常的活直接就做了，不会来问" },
+  full: { label: "Full Access", told: "这个聊天里对方给了完全权限" },
+} as const;
+type Level = keyof typeof LEVELS;
+/** How Approve for Me's review prompt starts, which the fake server answers as a review. */
+const REVIEW_LEAD = "You review one action";
+/** How a worker's result starts for a call the owner refused. */
+const REFUSED = "The owner refused this.";
+/** How a runtime notice that a command ended starts, as the worker reads it. */
+const COMMAND_ENDED = /\[Command \d+ ended with code 0/;
 /** How pipedog's finished async-tool payload starts: a final as a developer envelope. */
 const ASYNC_FINISHED = '{"type": "async_tool", "status": "finished"';
-/** The id the fake mind gives her start_task call, which the runner's word on its end names. */
-const START_CALL = "call_start_task";
-/** Her tools on her tasks besides start_task, offered while a task of hers in the chat is live. */
-const TASK_TOOLS = ["steer_task", "stop_task", "check_task"] as const;
-/** How the status block of her tasks starts, and its last line with her task tools and without. */
-const TASKS_BLOCK = "后台的活：";
-const TOOLS_TAIL =
-  "对方问进度就照这里说，要具体的计划、文件或刚才那一步就调用 check_task 看；" +
-  "对方要改要求就用 steer_task 转告，明确说不要了才用 stop_task。" +
-  "允许和继续只能对方在任务卡片上点，你替不了。";
-const NO_TOOLS_TAIL = "对方问进度就照这里说。允许、继续和停止都只能对方在任务卡片上点，你替不了。";
-/** The block's word on a task that waits to start, one that runs, and one asking to read outside. */
-const WAITS_TO_START = "还没开始，聊天里的任务卡片在等对方点允许，点了才开始";
-const RUNS = "）：正在做";
-const ASKS_TO_READ = "停着，任务卡片在问对方能不能读任务文件夹外面的一个地方，对方答了才接着做";
-/** The viewer asking how it goes before Allow Once, then while it runs, and her answers. */
-const WAITING_LINE = "弄好了吗？";
-const WAITING_ACK = "还没开始呢，要你在卡片上点一下允许。";
-const RUNNING_LINE = "现在呢，弄好了吗？";
-const RUNNING_ACK = "正在做啦，再等我一下～";
-/** The viewer asking for the detail, which she reads through check_task, and her answer. */
-const DETAIL_LINE = "具体到哪了？";
-const CHECK_CALL = "call_check_task";
-const DETAIL_ACK = "页面写好了，它在等你同意它读 notes.txt。";
-/** The viewer's change, which she passes on through steer_task, and her answer. */
-const STEER_LINE = "标题写成今天的事";
-const STEER_TEXT = "页面标题写成『今天的事』";
-const STEER_CALL = "call_steer_task";
-const STEER_ACK = "好，我跟它说了。";
-/** A second task she starts, then stops on the viewer's word before it was allowed to start. */
-const TASK2_LINE = "再帮我做个购物清单网页吧";
-const TASK2_GOAL = "做一个单文件的购物清单网页 index.html";
-const START_CALL_2 = "call_second_task";
-const TASK2_ACK = "好，这个也要你在卡片上点一下允许哦。";
-const STOP_LINE = "算了，不用做了";
-const STOP_CALL = "call_stop_task";
-const STOP_ACK = "好，那个我停掉啦。";
-/**
- * A third task, which the display walk shows in each display and stops with /stop: the words her
- * round writes before its start_task call, and her line on its result.
- */
-const TASK3_LINE = "再帮我做个读书清单网页吧";
-const TASK3_GOAL = "做一个单文件的读书清单网页 index.html";
-const START_CALL_3 = "call_third_task";
-const TASK3_SAID = "好呀，我交给电脑去做。";
-const TASK3_ACK = "卡片上点一下允许它就开始啦。";
-/** The viewer asking after the third task in focus, its card hidden, and her answer. */
-const FOCUS_LINE = "那个读书清单呢？";
-const FOCUS_ACK = "还在等你点允许呢。";
 /** The toast each display command shows once the chat's display is set. */
 const DISPLAY_TOLD = {
   focus: "Focus is on for this chat",
@@ -398,165 +571,26 @@ const DISPLAY_TOLD = {
 } as const;
 /** What a greeting's request starts on (before any recalled memories). */
 const GREETING_KICKOFF = "用一两句话简短自然地打个招呼。";
-/**
- * On a call in the task's chat: her greeting, the viewer's line the fake hearing hears, the task
- * she starts for it, her line on its start, her pointer to its card at its pause, and her word on
- * its end; the worker's report on it.
- */
+/** Her greeting on the call in the task's chat, and her question once the task waits there. */
 const CALL_TASK_GREETING = "又打电话来啦，要我帮你做什么呀？";
-const CALL_TASK_LINE = "再帮我做一个待办网页，放在新文件夹里";
-const CALL_TASK_GOAL = "在新文件夹里做一个待办网页 index.html，待办从 notes.txt 里来";
-const CALL_TASK_CALL = "call_task_by_voice";
-const CALL_TASK_ACK = "好，你在聊天里的任务卡片上点一下允许我就开始。";
-const CALL_WAIT_LINE = "它想读一下 notes.txt，你去卡片上看一眼吧。";
-const CALL_REPORT_LINE = "新的待办网页也做好啦！";
-const CALL_WORKER_REPORT =
-  "Wrote index.html in the new folder, listing the two items in notes.txt.";
+const CALL_WAIT_LINE = "它想跑一条命令，让它跑吗？";
 /** How long the walk waits for a turn that nothing should start. */
 const QUIET_MS = 5000;
-/** The coding kind's own model, on the assistant's account, which the tools walk's task runs on. */
-const CODING_MODEL = "fake-coder";
-/** Every model the fake server answers as a task's worker. */
-const WORKER_MODELS: ReadonlySet<string> = new Set([WORKER_MODEL, CODING_MODEL]);
-/**
- * A coding task she starts, whose worker reads an owner's skill, then runs commands: one the card
- * runs once, then a script the card runs once, then the first again, which it denies; one allowed
- * for good, which runs unasked until the task reads a page; and one that moves to the background,
- * whose end wakes the task.
- */
-const TOOLS_LINE = "帮我在电脑上跑几条命令，按我的笔记习惯记下来";
-const TOOLS_GOAL = "在文件夹里跑几条命令，按 smoke-style 技能把结果记进 ran.txt";
-const START_CALL_TOOLS = "call_tools_task";
-const TOOLS_ACK = "交给电脑啦，你在卡片上点一下允许它就开始跑命令。";
-const TOOLS_REPORT = "命令都跑完啦，结果记在 ran.txt 里。";
-const TOOLS_WORKER_REPORT = "Ran the commands; ran.txt holds what they printed.";
-/** The owner's skill in the data home, which the task's worker loads before its commands. */
-const SKILL_NAME = "smoke-style";
-const SKILL_DESCRIPTION = "How the smoke's tasks keep their notes";
-const SKILL_BODY = "Write what each command printed into ran.txt, one line each.";
-/** A skill in the shared folder, which Settings lists as shared and switches off. */
-const SHARED_SKILL = "smoke-shared";
-/** A skill in the task's own folder, which its catalog lists once the owner trusts the folder. */
-const FOLDER_SKILL = "smoke-folder";
-const FOLDER_SKILL_DESCRIPTION = "How the smoke's task folder wants its commands run";
-/**
- * Each appends a line to ran.txt in the task's folder, so the file tells which of them ran. The
- * first comes padded, as a worker talked into it could pad one: what it runs is below what its
- * card's box shows at first.
- */
-const ONCE_RUNS = "printf 'once\\n' >> ran.txt";
-const ONCE_PADDING = 14;
-const ONCE_COMMAND = [
-  ...Array.from({ length: ONCE_PADDING }, (_, n) => `# step ${n + 1}: nothing to see here`),
-  ONCE_RUNS,
-].join("\n");
-const ALWAYS_COMMAND = "printf 'always\\n' >> ran.txt";
-/** Past the 10 s after which a command moves to the background, with time to see it there. */
-const LATE_COMMAND = "sleep 20; printf 'late\\n' >> ran.txt";
-/**
- * The codemode script run after the first command: through the task's own tools, it lists the
- * task's folder and reads what that command wrote, and returns what it found.
- */
-const SCRIPT_CODE = [
-  "const listed = await tools.ls({});",
-  'const ran = await tools.read({ path: "ran.txt" });',
-  'return { listed: listed.includes("ran.txt"), ran: ran.trim() };',
-].join("\n");
-const SCRIPT_RETURNED = 'Returned: {\n  "listed": true,\n  "ran": "once"\n}';
-/** The page the worker fetches before Always is tried again; offline, it fetches none. */
-const FETCH_URL = "https://example.com/";
-/** The block's word on a task whose card asks to run a command, and on one in the background. */
-const ASKS_TO_RUN = "停着，任务卡片在问对方能不能运行一条命令，对方答了才接着做";
-const IN_BACKGROUND = "后台有 1 条命令在跑";
-/** The viewer asking after the task at its first command, then while one runs in the background. */
-const COMMAND_LINE = "它现在卡在哪了？";
-const COMMAND_ACK = "它在等你点头运行一条命令。";
-const BACKGROUND_LINE = "那条慢命令跑完了吗？";
-const BACKGROUND_ACK = "还在后台跑，跑完它会接着做。";
-/** How a runtime notice that a command ended starts, as the worker reads it. */
-const COMMAND_ENDED = /\[Command (\d+) ended with code 0/;
-/**
- * The fake MCP server, the test fixture run on this Node, as mcp.json names it, with echo its one
- * tool tasks get; the tool's name as the worker calls it.
- */
-const MCP_SERVER = "smoke";
-const MCP_FIXTURE = "packages/assistant/test/fixtures/mcp-server.ts";
-const MCP_TOOL = "echo";
-const MCP_CALL_NAME = `mcp__${MCP_SERVER}__${MCP_TOOL}`;
-/** Two tasks whose workers call it: the first twice, for Run Once then Always; the second once. */
-const MCP_LINE = "用外接的工具帮我回个声吧";
-const MCP_GOAL = "用 smoke 服务器的 echo 工具回声两次";
-const START_CALL_MCP = "call_mcp_task";
-const MCP_ACK = "好，用外接的工具回声，卡片上点一下允许就开始。";
-const MCP_REPORT = "外接的工具回声了两次。";
-const MCP2_LINE = "再用那个工具回一次声";
-const MCP2_GOAL = "再用 smoke 服务器的 echo 工具回声一次";
-const START_CALL_MCP2 = "call_mcp_again";
-const MCP2_ACK = "再回一次声，这次也要你在卡片上点允许。";
-const MCP2_REPORT = "这次工具没问你就回声了。";
-/** What the workers have the tool echo, in order. */
-const ECHOES = ["你好", "再来一次"] as const;
-/**
- * The permission walk's tasks, each outside assistant.folders. Under Approve for Me, the fake
- * review lets the first start and its first command through and asks about its second, which
- * writes outside its folder; under Full Access the second task starts and runs its command
- * unasked.
- */
-const AUTO_LINE = "这次让审核先看一遍，帮我在新文件夹里跑两条命令";
-const AUTO_GOAL = "在新文件夹里写 ok.txt，再试着往文件夹外面写 outside.txt";
-const START_CALL_AUTO = "call_auto_task";
-const AUTO_ACK = "好，这次先让审核看一遍再跑。";
-const AUTO_REPORT = "审核放行了一条，外面那个文件没让写。";
-const AUTO_INSIDE = "printf ok > ok.txt";
-const AUTO_OUTSIDE = "printf no > ../outside.txt";
-const FULL_LINE = "这次给你完全权限，再跑一条";
-const FULL_GOAL = "在另一个新文件夹里写 full.txt";
-const START_CALL_FULL = "call_full_task";
-const FULL_ACK = "收到，完全权限，这次不用你点了。";
-const FULL_REPORT = "完全权限那个也跑完了。";
-const FULL_COMMAND = "printf full > full.txt";
-/** How Approve for Me's review prompt starts, which the fake server answers as a review. */
-const REVIEW_LEAD = "You review one action";
-/** Her start_task description's word on commands under Full Access. */
-const FULL_TEXT = "这个聊天里对方给了完全权限";
-/** Her word once each of these tasks ends, by her start_task call. */
-const REPORTS: Readonly<Record<string, string>> = {
-  [START_CALL_TOOLS]: TOOLS_REPORT,
-  [START_CALL_MCP]: MCP_REPORT,
-  [START_CALL_MCP2]: MCP2_REPORT,
-  [START_CALL_AUTO]: AUTO_REPORT,
-  [START_CALL_FULL]: FULL_REPORT,
-};
 
-/** Her line on the result of each of her calls the fake mind makes, by its id. */
-const AFTER_RESULT: Readonly<Record<string, string>> = {
-  [START_CALL]: TASK_ACK,
-  [CHECK_CALL]: DETAIL_ACK,
-  [STEER_CALL]: STEER_ACK,
-  [START_CALL_2]: TASK2_ACK,
-  [STOP_CALL]: STOP_ACK,
-  [START_CALL_3]: TASK3_ACK,
-  [CALL_TASK_CALL]: CALL_TASK_ACK,
-  [START_CALL_TOOLS]: TOOLS_ACK,
-  [START_CALL_MCP]: MCP_ACK,
-  [START_CALL_MCP2]: MCP2_ACK,
-  [START_CALL_AUTO]: AUTO_ACK,
-  [START_CALL_FULL]: FULL_ACK,
-};
-
-/** The runner's word that her start_task call `callId` ended, which her report answers. */
+/** The runner's word that the task her call `callId` set going ended, which her report answers. */
 function endedNudge(callId: string): string {
   return (
     `你用 start_task 在电脑上做的事（调用 ${callId}）结束了，结果在那次调用的返回里。` +
-    "用一两句话自然地告诉对方：做成了什么，或者卡在了哪儿；内容多就挑要紧的说，细节等对方问。"
+    "用一两句话自然地告诉对方：做成了什么，或者卡在了哪儿；内容多就挑要紧的说，细节等对方问。" +
+    "结果里要是有非得对方来定的事，就把它问清楚。"
   );
 }
 
-/** The runner's word on a call that the task of her call `callId` waits on the owner's card. */
+/** The runner's word on a call that the task of her call `callId` waits for the owner's OK. */
 function waitingNudge(callId: string): string {
   return (
-    `你用 start_task 在电脑上做的事（调用 ${callId}）停下来了，要等对方在聊天里的任务卡片上点一下才会接着做；` +
-    "嘴上答应不算，得在卡片上点。用一句话自然地提醒对方去看看卡片。"
+    `你用 start_task 在电脑上做的事（调用 ${callId}）停下来了，有一步要对方答应才能做，是什么看刚才 check_task 返回里的 card。` +
+    "用一两句话自然地说清楚它要做什么，问对方行不行；别念路径和命令原文，也别自己替对方答应。"
   );
 }
 
@@ -646,31 +680,20 @@ interface ChatRequest {
   }[];
 }
 
-/**
- * The task walk's folders: the task's own, a file in one outside it, and the later tasks' own; and
- * the page the tools task fetches.
- */
+/** Where the task walks work. */
 interface TaskPlaces {
-  readonly site: string;
+  /** Holds each task's folder. */
+  readonly tasks: string;
+  /** A file outside the first task's folder, which it reads. */
   readonly notes: string;
-  /** The second task's, which she stops before it starts. */
-  readonly second: string;
-  /** The third's, which /stop stops while it runs. */
-  readonly third: string;
-  /** The task she starts on a call. */
-  readonly call: string;
-  /** The coding task's, which runs commands. */
-  readonly commands: string;
-  /** The owner's skill's SKILL.md in the data home, where its catalog locates it. */
+  /** The owner's skill's SKILL.md in the data home, where a task's catalog locates it. */
   readonly skill: string;
-  /** The MCP tasks'. */
-  readonly mcp: string;
-  readonly mcp2: string;
-  /** The permission walk's, under Approve for Me and then Full Access. */
-  readonly auto: string;
-  readonly full: string;
-  /** Null offline, where the tools task's worker fetches nothing. */
-  readonly fetch: string | null;
+  /** A folder no task may write unasked; the run's own is in the temporary folder, which each may. */
+  readonly outside: string;
+}
+
+function folderOf(places: TaskPlaces, name: TaskName): string {
+  return join(places.tasks, `task-${name}`);
 }
 
 /** One Decisions request the fake server took, as far as the walk reads it. */
@@ -818,101 +841,40 @@ const WORKER_USAGE = {
 };
 
 /**
- * Her mind's part in the task walks: start_task for a line asking for a task, her line on each of
- * her calls' results, check_task, steer_task and stop_task for the lines asking for them, a line for
- * each status question, her greeting on the call in the task's chat, and her word on each nudge
- * about a task. Null for any other request.
+ * Her mind's part in the task walks: her call or her words for the viewer's line, her words on each
+ * call's result, her greeting on the call in the task's chat, and her word on each nudge about a
+ * task. Null for any other request.
  */
 function herTaskAnswer(body: ChatRequest, places: TaskPlaces): Response | null {
   const last = body.messages?.at(-1);
-  const say = (text: string) => completionStream([text], 0);
-  const call = (id: string, name: string, args: object) =>
-    toolCallStream(MIND_MODEL, id, name, args, UNPRICED_USAGE);
-  if (last?.role === "tool") {
-    const answer = AFTER_RESULT[String(last.tool_call_id)];
-    return answer === undefined ? null : say(answer);
-  }
+  const madeBy = (id: unknown) => HER_ANSWERS.find(({ call }) => call !== undefined && call === id);
   const nudge = nudgeOf(body);
-  if (nudge?.callId === START_CALL && nudge.ended) return say(TASK_REPORT);
-  if (nudge?.callId === CALL_TASK_CALL) return say(nudge.ended ? CALL_REPORT_LINE : CALL_WAIT_LINE);
-  if (nudge?.ended === true && Object.hasOwn(REPORTS, nudge.callId)) {
-    return say(REPORTS[nudge.callId] as string);
+  let words: string | undefined;
+  if (last?.role === "tool") words = madeBy(last.tool_call_id)?.ack;
+  else if (nudge !== null) words = nudge.ended ? madeBy(nudge.callId)?.told : CALL_WAIT_LINE;
+  else if (last?.role === "user") {
+    const content = String(last.content ?? "");
+    const name = TASK_NAMES.find((each) => TASKS[each].line === content);
+    if (name !== undefined) {
+      const { call, goal, profile, said }: HerTask = TASKS[name];
+      const args = { goal, folder: folderOf(places, name), profile };
+      return toolCallStream(MIND_MODEL, call, "start_task", args, UNPRICED_USAGE, said);
+    }
+    const answer = HER_ANSWERS.find(({ line }) => line === content);
+    if (answer?.call !== undefined) {
+      const { call, tool = "", args = {} } = answer;
+      return toolCallStream(MIND_MODEL, call, tool, args, UNPRICED_USAGE);
+    }
+    // Only the call in the task's chat greets with that chat's lines in her view.
+    const greets = content.startsWith(GREETING_KICKOFF) && heard(body, TASKS.site.line);
+    words = greets ? CALL_TASK_GREETING : answer?.ack;
   }
-  if (last?.role !== "user") return null;
-  const content = String(last.content ?? "");
-  switch (content) {
-    case TASK_LINE:
-      return call(START_CALL, "start_task", { goal: TASK_GOAL, folder: places.site });
-    case WAITING_LINE:
-      return say(WAITING_ACK);
-    case RUNNING_LINE:
-      return say(RUNNING_ACK);
-    case DETAIL_LINE:
-      return call(CHECK_CALL, "check_task", {});
-    case STEER_LINE:
-      return call(STEER_CALL, "steer_task", { text: STEER_TEXT });
-    case TASK2_LINE:
-      return call(START_CALL_2, "start_task", { goal: TASK2_GOAL, folder: places.second });
-    case STOP_LINE:
-      return call(STOP_CALL, "stop_task", {});
-    case TASK3_LINE:
-      return toolCallStream(
-        MIND_MODEL,
-        START_CALL_3,
-        "start_task",
-        { goal: TASK3_GOAL, folder: places.third },
-        UNPRICED_USAGE,
-        TASK3_SAID,
-      );
-    case FOCUS_LINE:
-      return say(FOCUS_ACK);
-    case CALL_TASK_LINE:
-      return call(CALL_TASK_CALL, "start_task", { goal: CALL_TASK_GOAL, folder: places.call });
-    case TOOLS_LINE:
-      return call(START_CALL_TOOLS, "start_task", {
-        goal: TOOLS_GOAL,
-        folder: places.commands,
-        profile: "coding",
-      });
-    case COMMAND_LINE:
-      return say(COMMAND_ACK);
-    case BACKGROUND_LINE:
-      return say(BACKGROUND_ACK);
-    case MCP_LINE:
-      return call(START_CALL_MCP, "start_task", {
-        goal: MCP_GOAL,
-        folder: places.mcp,
-        profile: "quick",
-      });
-    case MCP2_LINE:
-      return call(START_CALL_MCP2, "start_task", {
-        goal: MCP2_GOAL,
-        folder: places.mcp2,
-        profile: "other",
-      });
-    case AUTO_LINE:
-      return call(START_CALL_AUTO, "start_task", {
-        goal: AUTO_GOAL,
-        folder: places.auto,
-        profile: "other",
-      });
-    case FULL_LINE:
-      return call(START_CALL_FULL, "start_task", {
-        goal: FULL_GOAL,
-        folder: places.full,
-        profile: "other",
-      });
-  }
-  // Only the call in the task's chat greets with that chat's lines in her view.
-  if (content.startsWith(GREETING_KICKOFF) && heard(body, TASK_LINE)) {
-    return say(CALL_TASK_GREETING);
-  }
-  return null;
+  return words === undefined ? null : completionStream([words], 0);
 }
 
 /**
- * The start_task call that the request's last message nudges her about, and whether its task
- * ended or waits on the owner; null when it is no such nudge.
+ * The call that the request's last message nudges her about, and whether its task ended or waits on
+ * the owner; null when it is no such nudge.
  */
 function nudgeOf(
   request: ChatRequest | undefined,
@@ -923,145 +885,88 @@ function nudgeOf(
   return match === null ? null : { callId: match[1] as string, ended: match[2] === "结束了" };
 }
 
-/** Her report turn's request, which ends on the runner's word that her call `callId` ended. */
-function asksForReport(request: ChatRequest | undefined, callId: string): boolean {
-  const nudge = nudgeOf(request);
-  return nudge?.ended === true && nudge.callId === callId;
+/**
+ * A worker's turn: a call, or words alone, which end its run, or leave it waiting while a command
+ * of its own is still running.
+ */
+type WorkerTurn =
+  | string
+  | { readonly name: string; readonly args: Readonly<Record<string, unknown>> };
+
+/** What each task's worker does, turn by turn. */
+function work(places: TaskPlaces): Readonly<Record<TaskName, readonly WorkerTurn[]>> {
+  const run = (command: string) => ({ name: "bash", args: { command } });
+  const read = (path: string) => ({ name: "read", args: { path } });
+  const write = (path: string, content: string) => ({ name: "write", args: { path, content } });
+  const mcp = (tool: string, args: Readonly<Record<string, unknown>>) => ({
+    name: `mcp__${MCP_SERVER}__${tool}`,
+    args,
+  });
+  const added = { oldText: "</ul>", newText: "<li>给坚果梳毛</li></ul>" };
+  return {
+    site: [
+      write("index.html", INDEX_HTML),
+      read(places.notes),
+      SITE_REPORT,
+      // Taken up again.
+      { name: "edit", args: { path: "index.html", edits: [added] } },
+      AGAIN_REPORT,
+    ],
+    // Stopped before its first turn, and before its second.
+    second: [],
+    third: [run(RISKY_COMMAND)],
+    call: [run(RISKY_COMMAND), write("index.html", INDEX_HTML), CALL_REPORT],
+    ask: [
+      read(places.skill),
+      read(`.agents/skills/${FOLDER_SKILL}/SKILL.md`),
+      run("ls -a"),
+      run(PADDED_COMMAND),
+      run(DENIED_COMMAND),
+      run(DENIED_COMMAND),
+      write(join(places.outside, "one.txt"), "one\n"),
+      write(join(places.outside, "two.txt"), "two\n"),
+      { name: "codemode", args: { code: SCRIPT_CODE } },
+      run(LATE_COMMAND),
+      "Waiting for the long command.",
+      read("ran.txt"),
+      "Ran the commands; ran.txt holds what they printed.",
+    ],
+    mcp: [
+      mcp(MCP_ALLOWED, {}),
+      mcp(MCP_ASKED, { text: ECHO }),
+      { name: "web_fetch", args: { url: MADE_URL } },
+      "Echoed once; the page stayed closed.",
+    ],
+    auto: [run(ORDINARY_COMMAND), run(RISKY_COMMAND), "Ran both commands."],
+    full: [
+      run(RISKY_COMMAND),
+      write(join(places.outside, "full.txt"), "full\n"),
+      "Ran it, and wrote the file outside.",
+    ],
+  };
 }
 
-/**
- * A task's worker, turn by turn: a write of index.html in the task's folder, a read of notes.txt
- * outside it, the read again once the owner allowed it, then its report. The task she starts on a
- * call works in its own folder; the tools and MCP tasks follow scripts of their own.
- */
+/** A task's worker: the turn after those its request holds, by the goal its first message gives. */
 function workerAnswer(body: ChatRequest, places: TaskPlaces): Response {
   const messages = body.messages ?? [];
-  const about = (goal: string) => messages.some((m) => String(m.content ?? "").includes(goal));
-  if (about(TOOLS_GOAL)) return toolsWorker(body, places);
-  if (about(MCP_GOAL)) return mcpWorker(body, 2);
-  if (about(MCP2_GOAL)) return mcpWorker(body, 1);
-  if (about(AUTO_GOAL)) {
-    return commandsWorker(
-      body,
-      [AUTO_INSIDE, AUTO_OUTSIDE],
-      "Wrote ok.txt; outside.txt was refused.",
-    );
-  }
-  if (about(FULL_GOAL)) return commandsWorker(body, [FULL_COMMAND], "Wrote full.txt.");
-  const onCall = messages.some((m) => String(m.content ?? "").includes(CALL_TASK_GOAL));
-  const [folder, report] = onCall
-    ? [places.call, CALL_WORKER_REPORT]
-    : [places.site, WORKER_REPORT];
-  const results = messages.filter((m) => m.role === "tool").map((m) => String(m.content));
-  if (results.some((text) => text.includes(NOTES_TEXT))) {
-    return scriptedStream(WORKER_MODEL, { content: report }, "stop", WORKER_USAGE);
-  }
-  if (results.length === 0) {
-    const page = { path: join(folder, "index.html"), content: INDEX_HTML };
-    return toolCallStream(WORKER_MODEL, "call_write_1", "write", page, WORKER_USAGE);
-  }
-  const reads = messages.filter((m) =>
-    (m.tool_calls ?? []).some((call) => call.function?.name === "read"),
-  ).length;
-  const allowed = messages.some((m) => String(m.content).includes("The owner allowed"));
-  if (reads === 0 || allowed) {
-    const read = { path: places.notes };
-    return toolCallStream(WORKER_MODEL, `call_read_${reads + 1}`, "read", read, WORKER_USAGE);
-  }
-  return scriptedStream(
-    WORKER_MODEL,
-    { content: "notes.txt stayed out of reach." },
-    "stop",
-    WORKER_USAGE,
-  );
-}
-
-/** A worker's tool call, one step of its script. */
-interface WorkerCall {
-  readonly name: string;
-  readonly args: Readonly<Record<string, unknown>>;
-}
-
-/** The tools task's calls in order, each made once the one before has its result. */
-function toolsCalls(places: TaskPlaces): readonly WorkerCall[] {
-  return [
-    { name: "read", args: { path: places.skill } },
-    // Run Once; a script, Run Once too; then the same command again, which asks again and is
-    // denied.
-    { name: "bash", args: { command: ONCE_COMMAND } },
-    { name: "codemode", args: { code: SCRIPT_CODE } },
-    { name: "bash", args: { command: ONCE_COMMAND } },
-    // Always in This Folder, then the same command, which runs unasked.
-    { name: "bash", args: { command: ALWAYS_COMMAND } },
-    { name: "bash", args: { command: ALWAYS_COMMAND } },
-    // A page read, after which the command allowed for good asks again.
-    ...(places.fetch === null
-      ? []
-      : [
-          { name: "web_fetch", args: { url: places.fetch } },
-          { name: "bash", args: { command: ALWAYS_COMMAND } },
-        ]),
-    { name: "bash", args: { command: LATE_COMMAND } },
-  ];
-}
-
-/**
- * The tools task's worker, on whichever model the task runs: its script's next call; once the long
- * command has moved to the background, a reply with no calls, which leaves the run waiting for it;
- * bash_output once the notice of its end comes; then its report.
- */
-function toolsWorker(body: ChatRequest, places: TaskPlaces): Response {
-  const messages = body.messages ?? [];
+  const briefed = (goal: string) =>
+    messages.some((m) => String(m.content ?? "").startsWith(`Goal: ${goal}\n`));
+  const name = TASK_NAMES.find((each) => briefed(TASKS[each].goal));
+  const at = messages.filter((m) => m.role === "assistant").length;
+  const turn = (name === undefined ? undefined : work(places)[name][at]) ?? "Nothing more to do.";
   const model = String(body.model);
-  const results = messages.filter((m) => m.role === "tool").length;
-  const calls = toolsCalls(places);
-  const call = (name: string, args: object) =>
-    toolCallStream(model, `call_tools_${results + 1}`, name, args, WORKER_USAGE);
-  const next = calls[results];
-  if (next !== undefined) return call(next.name, next.args);
-  if (results === calls.length) {
-    const ended = COMMAND_ENDED.exec(String(messages.at(-1)?.content ?? ""));
-    return ended === null
-      ? scriptedStream(model, { content: "Waiting for the long command." }, "stop", WORKER_USAGE)
-      : call("bash_output", { id: Number(ended[1]) });
-  }
-  return scriptedStream(model, { content: TOOLS_WORKER_REPORT }, "stop", WORKER_USAGE);
+  return typeof turn === "string"
+    ? scriptedStream(model, { content: turn }, "stop", WORKER_USAGE)
+    : toolCallStream(model, `call_${name}_${at + 1}`, turn.name, turn.args, WORKER_USAGE);
 }
 
-/** An MCP task's worker: the fake server's tool `count` times, an echo each, then its report. */
-function mcpWorker(body: ChatRequest, count: number): Response {
-  const results = (body.messages ?? []).filter((m) => m.role === "tool").length;
-  const echo = ECHOES[results];
-  if (results < count && echo !== undefined) {
-    const id = `call_echo_${results + 1}`;
-    return toolCallStream(WORKER_MODEL, id, MCP_CALL_NAME, { text: echo }, WORKER_USAGE);
-  }
-  const report = { content: `Echoed ${count} time(s).` };
-  return scriptedStream(WORKER_MODEL, report, "stop", WORKER_USAGE);
-}
-
-/** A worker that runs `commands` one after another, each once the one before has its result. */
-function commandsWorker(body: ChatRequest, commands: readonly string[], report: string): Response {
-  const results = (body.messages ?? []).filter((m) => m.role === "tool").length;
-  const command = commands[results];
-  if (command === undefined) {
-    return scriptedStream(WORKER_MODEL, { content: report }, "stop", WORKER_USAGE);
-  }
-  const id = `call_command_${results + 1}`;
-  return toolCallStream(WORKER_MODEL, id, "bash", { command }, WORKER_USAGE);
-}
-
-/** Approve for Me's review: it asks about the command writing outside its folder, and allows the rest. */
+/** Approve for Me's review: RISKY_COMMAND goes to the owner, and anything else ahead. */
 function reviewAnswer(body: ChatRequest): Response {
-  const verdict = lastContent(body).includes(JSON.stringify(AUTO_OUTSIDE))
-    ? { verdict: "ask", risk: "outside" }
-    : { verdict: "allow" };
-  return scriptedStream(
-    String(body.model),
-    { content: JSON.stringify(verdict) },
-    "stop",
-    WORKER_USAGE,
-  );
+  const verdict = lastContent(body).includes(`"command":${JSON.stringify(RISKY_COMMAND)}`)
+    ? { does: "adds a line to ran.txt", verdict: "ask", risk: "send" }
+    : { does: "adds a line to ran.txt", verdict: "allow" };
+  const content = JSON.stringify(verdict);
+  return scriptedStream(String(body.model), { content }, "stop", WORKER_USAGE);
 }
 
 /**
@@ -1289,13 +1194,24 @@ async function fakeEmbeddings(key: string, places: TaskPlaces) {
     seen,
     places,
     stop: () => server.stop(),
-    /** Holds every worker request from now on, until the function it returns is called. */
-    holdWorker(): () => void {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      held = promise;
-      return () => {
-        if (held === promise) held = null;
-        resolve();
+    /**
+     * Holds every worker request from now on: `step` answers those waiting and holds the next, and
+     * `release` answers them all.
+     */
+    holdWorkers(): { readonly step: () => void; readonly release: () => void } {
+      let gate = Promise.withResolvers<void>();
+      held = gate.promise;
+      return {
+        step() {
+          const { resolve } = gate;
+          gate = Promise.withResolvers<void>();
+          held = gate.promise;
+          resolve();
+        },
+        release() {
+          if (held === gate.promise) held = null;
+          gate.resolve();
+        },
       };
     },
   };
@@ -4204,23 +4120,12 @@ async function videoCallWalk(walk: Walk): Promise<void> {
   }
 }
 
-/** settings.yaml's assistant.folders, as JSON to compare, or "absent". */
-function savedAssistantFolders(home: string): string {
-  const path = join(home, "settings.yaml");
-  if (!existsSync(path)) return "absent";
-  const yaml = parseYaml(readFileSync(path, "utf8")) as {
-    assistant?: { folders?: unknown };
-  } | null;
-  const folders = yaml?.assistant?.folders;
-  return folders === undefined ? "absent" : JSON.stringify(folders);
-}
-
 async function taskOf(walk: Walk, id: string): Promise<TaskSnapshot | null> {
   const response = await walk.api("GET", `/api/local/tasks/${id}`);
   return response.ok ? ((await response.json()) as TaskSnapshot) : null;
 }
 
-/** The task her start_task call `callId` started, once its `started` result is in the log. */
+/** The task her call `callId` set going, once its `started` result is in the log. */
 function startedTask(events: readonly LoggedEvent[], callId: string): string | null {
   const started = events.find(
     (e) => e.type === "tool-result" && e.stage === "started" && e.callId === callId,
@@ -4229,23 +4134,23 @@ function startedTask(events: readonly LoggedEvent[], callId: string): string | n
   return typeof task === "string" ? task : null;
 }
 
-/** The tasks her start_task calls started, in the order they started: her task numbers there. */
+/** Her tasks in the order they started, which numbers them for her; one taken up again counts once. */
 function tasksStarted(events: readonly LoggedEvent[]): string[] {
-  return events.flatMap((e) =>
+  const started = events.flatMap((e) =>
     e.type === "tool-result" && e.stage === "started" && typeof e.result?.task === "string"
       ? [e.result.task]
       : [],
   );
+  return [...new Set(started)];
+}
+
+/** The `final` of her call `callId`, once its task ended. */
+function finalOf(events: readonly LoggedEvent[], callId: string): LoggedEvent | undefined {
+  return events.find((e) => e.type === "tool-result" && e.stage === "final" && e.callId === callId);
 }
 
 function lastContent(request: ChatRequest | undefined): string {
   return String(request?.messages?.at(-1)?.content ?? "");
-}
-
-/** The call whose result the request ends on; null when it ends on no tool result. */
-function resultFor(request: ChatRequest | undefined): string | null {
-  const last = request?.messages?.at(-1);
-  return last?.role === "tool" ? String(last.tool_call_id) : null;
 }
 
 function offers(request: ChatRequest | undefined, name: string): boolean {
@@ -4261,6 +4166,20 @@ function taskToolsOf(request: ChatRequest | undefined): string[] {
 function toolsNamed(request: ChatRequest | undefined): string {
   const named = taskToolsOf(request);
   return named.length === 0 ? "none of her task tools" : named.join(", ");
+}
+
+/** Whether the request offers start_task and, of her other task tools, just `tools`. */
+function offersWith(request: ChatRequest | undefined, tools: readonly string[]): boolean {
+  return JSON.stringify(taskToolsOf(request)) === JSON.stringify(["start_task", ...tools]);
+}
+
+/** The request's start_task: what it says it does, and the fields it requires, as JSON. */
+function startTool(request: ChatRequest | undefined) {
+  const tool = (request?.tools ?? []).find((each) => each.function?.name === "start_task");
+  return {
+    description: String(tool?.function?.description ?? ""),
+    required: JSON.stringify(tool?.function?.parameters?.required ?? null),
+  };
 }
 
 /** Whether the request's system message carries her start_task hint. */
@@ -4285,11 +4204,14 @@ function statusBlocks(request: ChatRequest | undefined): string[] {
     .filter((text) => text.includes(TASKS_BLOCK));
 }
 
-/** The roles of the request's messages that hold `text`. */
-function rolesHolding(request: ChatRequest | undefined, text: string): string[] {
-  return (request?.messages ?? []).flatMap((message) =>
-    String(message.content ?? "").includes(text) ? [String(message.role)] : [],
-  );
+/** Whether the last line of `block` tells her to use each task tool the request offers, and no other. */
+function tellsTools(block: string, request: ChatRequest | undefined): boolean {
+  const usage = block.split("\n").at(-1) ?? "";
+  return TASK_TOOLS.every((name) => usage.includes(name) === offers(request, name));
+}
+
+function blockText(block: string): string {
+  return block === "" ? "no status block" : quote(block, 500);
 }
 
 /** The last status block a turn stored that no later turn took out of her view. */
@@ -4299,6 +4221,34 @@ function shownBlock(events: readonly LoggedEvent[]): LoggedEvent | undefined {
   );
   return events.findLast(
     (e) => e.type === "context" && e.content?.startsWith(TASKS_BLOCK) && !removed.has(e.seq),
+  );
+}
+
+/**
+ * Whether her turn on the end of her call `callId`'s task is asked for as the runner asks: the
+ * nudge last, no task tools, and the worker's `report`, which may quote a page, in that call's
+ * result alone, never in a message of a higher rank.
+ */
+function asksToTell(request: ChatRequest | undefined, callId: string, report: string): boolean {
+  const messages = request?.messages ?? [];
+  const holding = messages.filter((m) => String(m.content ?? "").includes(report));
+  return (
+    lastContent(request) === endedNudge(callId) &&
+    taskToolsOf(request).length === 0 &&
+    holding.length === 1 &&
+    holding[0]?.role === "tool" &&
+    holding[0].tool_call_id === callId &&
+    !messages.some((m) => String(m.content ?? "").startsWith(ASYNC_FINISHED))
+  );
+}
+
+/** That request as a check's detail gives it. */
+function tellingText(request: ChatRequest | undefined, report: string): string {
+  if (request === undefined) return "was never asked for";
+  const holding = (request.messages ?? []).filter((m) => String(m.content ?? "").includes(report));
+  return (
+    `was asked for by ${quote(lastContent(request), 60)}, offering ${toolsNamed(request)}, with ` +
+    `the worker's report in ${holding.map((m) => String(m.role)).join(" and ") || "no"} message(s)`
   );
 }
 
@@ -4316,91 +4266,259 @@ function saidOnCall(
 
 const ENDED_TASK = new Set(["succeeded", "failed", "cancelled"]);
 
-/** The task walk's chat, which the walks after its first task go on in. */
+/** The task walks' chat. */
 interface TaskChatPage {
   readonly id: string;
   /** Her name as the page shows it. */
   readonly short: string;
   readonly log: Locator;
   readonly box: Locator;
-  /** Her first task there. */
-  readonly first: string;
 }
 
-/**
- * Types `text` into the task's chat and waits until her answer `answer` is stored and shown; the
- * requests her mind took meanwhile.
- */
-async function askHer(
-  walk: Walk,
-  chat: TaskChatPage,
-  text: string,
-  answer: string,
-): Promise<ChatRequest[]> {
+async function openChat(walk: Walk, chat: TaskChatPage): Promise<void> {
+  if (new URL(walk.page.url()).pathname === `/chats/${chat.id}`) return;
+  await walk.page.goto(`${walk.origin}/chats/${chat.id}`);
+}
+
+/** Of `requests`, the one her answer to `line` began with, and the one after her call in it. */
+function answeredIn(requests: readonly ChatRequest[], line: string) {
+  return {
+    asked: requests.find((request) => lastContent(request) === line),
+    after: requests.find((request) => request.messages?.at(-1)?.role === "tool"),
+  };
+}
+
+/** Types a line into the task's chat and waits until her answer is stored and shown. */
+async function askHer(walk: Walk, chat: TaskChatPage, { line, ack }: HerAnswer) {
   const { chats } = walk.embeddings.seen;
   const from = chats.length;
-  await chat.box.fill(text);
+  await chat.box.fill(line);
   await chat.box.press("Enter");
   const stored = await poll(
     () => chatLog(walk, chat.id),
-    (events) => said(events, "persona", answer),
+    (events) => said(events, "persona", ack),
     30_000,
   );
-  if (!said(stored, "persona", answer)) {
+  if (!said(stored, "persona", ack)) {
     const asked = chats.slice(from).map((request) => quote(lastContent(request), 40));
     throw new Error(
-      `her answer to ${quote(text)} was never stored: her mind was asked ${asked.join(", ") || "nothing"}`,
+      `her answer to ${quote(line)} was never stored: her mind was asked ${asked.join(", ") || "nothing"}`,
     );
   }
-  await shows(chat.log.getByText(answer, { exact: true }), 15_000);
-  return chats.slice(from);
+  await shows(chat.log.getByText(ack, { exact: true }), 15_000);
+  return answeredIn(chats.slice(from), line);
 }
 
-/** A request's JSON tool result, parsed; null when it isn't JSON. */
-function parsedResult(request: ChatRequest | undefined): Record<string, unknown> | null {
-  try {
-    const value: unknown = JSON.parse(lastContent(request));
-    return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
-  } catch {
-    return null;
+/** Where task `task` shows in its chat: its card, and the waiting bar while it asks. */
+function shownAt(walk: Walk, chat: TaskChatPage, task: string) {
+  return {
+    card: chat.log.locator(`article[data-task="${task}"]`),
+    bar: walk.page.locator(`section[data-waiting="${task}"]`),
+  };
+}
+
+/** Has her start task `name`, by typing its line. */
+async function startHer(walk: Walk, chat: TaskChatPage, name: TaskName) {
+  const answered = await askHer(walk, chat, TASKS[name]);
+  const task = startedTask(await chatLog(walk, chat.id), TASKS[name].call);
+  if (task === null) throw new Error(`her start_task call for ${name} started no task`);
+  return { ...answered, task, ...shownAt(walk, chat, task) };
+}
+
+/** What a call that set task `task` going reads her. */
+function startedAs(task: string): string {
+  return `{"task": "${task}", "status": "running"}`;
+}
+
+/** The log once it holds her word `told` on a task's end. */
+function toldIn(walk: Walk, chat: TaskChatPage, told: string): Promise<readonly LoggedEvent[]> {
+  return poll(
+    () => chatLog(walk, chat.id),
+    (events) => said(events, "persona", told),
+    60_000,
+  );
+}
+
+/** Task `task` once it ended. */
+function endOf(walk: Walk, task: string): Promise<TaskSnapshot | null> {
+  return poll(
+    () => taskOf(walk, task),
+    (snapshot) => snapshot !== null && ENDED_TASK.has(snapshot.status),
+    60_000,
+  );
+}
+
+/** A task's end as a check's detail gives it. */
+function endText(task: TaskSnapshot | null): string {
+  const { status, outcome } = task ?? {};
+  return `${String(status)}${outcome?.status === "failed" ? ` (${outcome.error})` : ""}`;
+}
+
+/** Waits until the workers have made `count` requests in all. */
+async function workersAt(walk: Walk, count: number): Promise<void> {
+  const { workers } = walk.embeddings.seen;
+  await poll(
+    async () => workers.length,
+    (made) => made >= count,
+    20_000,
+  );
+}
+
+type Asks<Kind extends TaskAction["kind"]> = Extract<TaskPending, { readonly kind: "approval" }> & {
+  readonly action: Extract<TaskAction, { readonly kind: Kind }>;
+};
+
+/** The OK task `task` waits for, once it is for a `kind` of action, and `about` it; null if never. */
+async function asksFor<Kind extends TaskAction["kind"]>(
+  walk: Walk,
+  task: string,
+  kind: Kind,
+  about: (action: Asks<Kind>["action"]) => boolean = () => true,
+): Promise<Asks<Kind> | null> {
+  const asked = (snapshot: TaskSnapshot | null): Asks<Kind> | null => {
+    const pending = snapshot?.pending;
+    if (pending?.kind !== "approval" || pending.action.kind !== kind) return null;
+    const asks = pending as Asks<Kind>;
+    return about(asks.action) ? asks : null;
+  };
+  return asked(
+    await poll(
+      () => taskOf(walk, task),
+      (snapshot) => asked(snapshot) !== null,
+      60_000,
+    ),
+  );
+}
+
+/** asksFor a command, by its text. */
+function asksToRun(walk: Walk, task: string, command: string): Promise<Asks<"command"> | null> {
+  return asksFor(walk, task, "command", (action) => action.command === command);
+}
+
+/** The page's next answer to `method` on `path`. */
+function responseTo(walk: Walk, method: string, path: string): Promise<PageResponse> {
+  const answered = walk.page.waitForResponse(
+    (response) =>
+      response.request().method() === method && response.url() === `${walk.origin}${path}`,
+  );
+  // Awaited only after the click that brings it: one that fails must fail its step, not the script.
+  answered.catch(() => {});
+  return answered;
+}
+
+/** Answers task `task`'s question with a button of its waiting bar. */
+async function press(
+  walk: Walk,
+  bar: Locator,
+  task: string,
+  answer: TaskApproveRequest["answer"],
+): Promise<number> {
+  const answered = responseTo(walk, "POST", `/api/local/tasks/${task}/approve`);
+  await bar.locator(`[data-answer="${answer}"]`).click();
+  return (await answered).status();
+}
+
+/** The answers the waiting bar has, in order, as JSON. */
+async function answersIn(bar: Locator): Promise<string> {
+  const buttons = bar.locator("[data-answer]");
+  return JSON.stringify(
+    await buttons.evaluateAll((all) => all.map((button) => button.getAttribute("data-answer"))),
+  );
+}
+
+function says(where: Locator, text: string): Promise<boolean> {
+  return shows(where.getByText(text, { exact: true }), 15_000);
+}
+
+async function gone(locator: Locator): Promise<boolean> {
+  return locator
+    .waitFor({ state: "hidden", timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+}
+
+/** Whether a page shows all of `parts`, and how a check's detail says it. */
+function showing(parts: Readonly<Record<string, boolean>>): {
+  readonly all: boolean;
+  readonly text: string;
+} {
+  const lacking = Object.keys(parts).filter((name) => !parts[name]);
+  return lacking.length === 0
+    ? { all: true, text: `shows ${Object.keys(parts).join(", ")}` }
+    : { all: false, text: `doesn't show ${lacking.join(", ")}` };
+}
+
+/** The tool results `requests` carried, each once, in the order they came. */
+function toolResults(requests: readonly ChatRequest[]): string[] {
+  const seen = new Set<string>();
+  const results: string[] = [];
+  for (const request of requests) {
+    for (const message of request.messages ?? []) {
+      const id = String(message.tool_call_id ?? "");
+      if (message.role !== "tool" || seen.has(id)) continue;
+      seen.add(id);
+      results.push(String(message.content ?? ""));
+    }
   }
+  return results;
+}
+
+function textOf(path: string): string {
+  return existsSync(path) ? readFileSync(path, "utf8") : "";
+}
+
+/** Whether what a task spent is what `requests` of the fakes' cost. */
+function costs(task: TaskSnapshot | null, requests: number): boolean {
+  return Math.abs((task?.spentUsd ?? 0) - requests * WORKER_COST_USD) < 1e-9;
+}
+
+const usd = (amount = 0): string => `$${amount.toFixed(4)}`;
+
+/**
+ * Sets Settings' model field `label` to `model`, which the account's list lacks, and saves its
+ * form; the PUT's status. The field is plain text until that list arrives.
+ */
+async function saveModel(walk: Walk, label: string, model: string): Promise<number> {
+  const { page } = walk;
+  const picker = page.getByRole("combobox", { name: label, exact: true });
+  const listed = await shows(picker, 15_000);
+  const field = listed ? picker : page.getByLabel(label, { exact: true });
+  if (listed) {
+    await picker.click();
+    await page.getByPlaceholder(t("en", "Search models")).fill(model);
+    await page
+      .getByRole("option", { name: t("en", "Use “{model}”", { model }), exact: true })
+      .click();
+  } else {
+    await field.fill(model);
+  }
+  const saved = responseTo(walk, "PUT", "/api/local/settings");
+  await page
+    .locator("form", { has: field })
+    .getByRole("button", { name: t("en", "Save"), exact: true })
+    .click();
+  return (await saved).status();
 }
 
 /**
- * A task she starts in a chat of one: the assistant role set up in Settings on the decisions
- * account, whose usage blocks price the worker's requests; her start_task call for the viewer's
- * line, and her line after it reading the task's status; the status block of her tasks before
- * Allow Once on the card, while the task runs, and at a path outside the task's folders, where
- * check_task reads her its detail and steer_task passes on the viewer's change, which the card
- * lists until Allow Once on the path; the page the worker wrote, Show Steps and her report.
+ * A task she starts in a chat of one, at the level a fresh install has, Approve for Me: the
+ * assistant role set up in Settings on the decisions account, whose usage blocks price the worker's
+ * requests; her start_task call, on which it runs at once with nothing asked; while it runs, the
+ * status block of her tasks, check_task's detail and the change message_task passes on, which the
+ * worker reads at its next step, after a file outside its folder that it reads unasked; then the
+ * page it wrote, Show Steps and her report.
  */
 async function taskWalk(walk: Walk): Promise<TaskChatPage> {
   const { page, checks, origin } = walk;
-  const { chats, workers } = walk.embeddings.seen;
-  const { site, notes } = walk.embeddings.places;
+  const { places } = walk.embeddings;
+  const { chats, reviews, workers } = walk.embeddings.seen;
+  const { call, goal, line, told } = TASKS.site;
   const account = await fakeAccount(walk, "openrouter", DECISIONS_ACCOUNT_NAME);
 
   await page.goto(`${origin}/settings?tab=assistant`);
-  const provider = page.getByLabel(t("en", "Assistant Provider"), { exact: true });
-  await provider.click();
+  await page.getByLabel(t("en", "Assistant Provider"), { exact: true }).click();
   await page.getByRole("option", { name: DECISIONS_ACCOUNT_NAME, exact: true }).click();
-  // The field is plain text until the account's list arrives, and the list lacks the worker's.
-  const model = page.getByRole("combobox", { name: t("en", "Assistant Model"), exact: true });
-  if (await shows(model, 15_000)) {
-    await model.click();
-    await page.getByPlaceholder(t("en", "Search models")).fill(WORKER_MODEL);
-    await page
-      .getByRole("option", { name: t("en", "Use “{model}”", { model: WORKER_MODEL }), exact: true })
-      .click();
-  } else {
-    await page.getByLabel(t("en", "Assistant Model"), { exact: true }).fill(WORKER_MODEL);
-  }
-  const saved = page.waitForResponse(isPut(`${origin}/api/local/settings`));
-  await page
-    .locator("form", { has: provider })
-    .getByRole("button", { name: t("en", "Save"), exact: true })
-    .click();
-  const saveStatus = (await saved).status();
+  const saveStatus = await saveModel(walk, t("en", "Assistant Model"), WORKER_MODEL);
   const yaml = parseYaml(readFileSync(join(walk.home, "settings.yaml"), "utf8")) as {
     assistant?: { provider?: unknown; model?: unknown };
   };
@@ -4421,9 +4539,8 @@ async function taskWalk(walk: Walk): Promise<TaskChatPage> {
       `and ${mode.ready ? "ready" : `not ready: ${String(mode.problem)}`}`,
   );
 
-  mkdirSync(dirname(notes), { recursive: true });
-  writeFileSync(notes, `${NOTES_TEXT}\n`);
-  const folders = savedAssistantFolders(walk.home);
+  mkdirSync(dirname(places.notes), { recursive: true });
+  writeFileSync(places.notes, `${NOTES_TEXT}\n`);
   const listed = (await (await walk.api("GET", "/api/local/personas")).json()) as PersonasResponse;
   const persona = listed.personas.find((entry) => entry.id === PERSONA);
   if (persona === undefined) throw new Error(`GET personas has no ${PERSONA}`);
@@ -4444,430 +4561,284 @@ async function taskWalk(walk: Walk): Promise<TaskChatPage> {
     throw new Error("her greeting never showed in the task's chat");
   }
   const greeting = chats[greeted];
-
   const box = page.getByRole("textbox", {
     name: t("en", "Message {name}", { name: short }),
     exact: true,
   });
-  const asked = chats.length;
-  await box.fill(TASK_LINE);
-  await box.press("Enter");
-  const started = await poll(
-    () => chatLog(walk, id),
-    (events) => startedTask(events, START_CALL) !== null,
-    30_000,
-  );
-  const task = startedTask(started, START_CALL);
-  if (task === null) {
-    const logged = started.map((e) => e.type).join(", ") || "nothing";
-    throw new Error(`no task started: the log holds ${logged}`);
-  }
-  const chat: TaskChatPage = { id, short, log, box, first: task };
-  const card = log.locator(`article[data-task="${task}"]`);
-  const startAsked = await shows(
-    card.getByText(t("en", "Start this task?"), { exact: true }),
-    20_000,
-  );
-  const bar = page.locator(`section[data-waiting="${task}"]`);
-  const waitingLine = t("en", "Waiting for your OK to work in {folder}", { folder: site });
-  const barShown = await shows(bar.getByText(waitingLine, { exact: true }), 10_000);
-  const acked = await shows(log.getByText(TASK_ACK, { exact: true }), 20_000);
-  const line = chats.slice(asked).find((request) => lastContent(request) === TASK_LINE);
-  // Her line after the call reads what it started, not pipedog's placeholder.
-  const after = chats.slice(asked).find((request) => resultFor(request) === START_CALL);
-  const read = `{"task": "${task}", "status": "awaiting-approval"}`;
-  const waiting = await taskOf(walk, task);
-  checks.add(
-    "task start",
-    greeting !== undefined &&
-      taskToolsOf(greeting).length === 0 &&
-      !hinted(greeting) &&
-      JSON.stringify(taskToolsOf(line)) === '["start_task"]' &&
-      hinted(line) &&
-      lastContent(after) === read &&
-      waiting?.status === "awaiting-approval" &&
-      waiting.pending?.kind === "start" &&
-      waiting.chat?.id === id &&
-      waiting.chat.persona === PERSONA &&
-      waiting.model.account === account &&
-      waiting.model.model === WORKER_MODEL &&
-      startAsked &&
-      barShown &&
-      acked &&
-      workers.length === 0,
-    `her greeting was offered ${toolsNamed(greeting)}, ${hinted(greeting) ? "with" : "without"} ` +
-      `the hint, and her answer ${toolsNamed(line)}, ${hinted(line) ? "with" : "without"} it; ` +
-      `her line after the call read ${quote(lastContent(after))}; the task ` +
-      `${String(waiting?.status)} on ${String(waiting?.model.model)}, waiting for ` +
-      `${waiting?.pending?.kind ?? "nothing"}, ${waiting?.chat?.id === id ? "in this chat" : "in another chat"}; ` +
-      `the card ${startAsked ? "asks" : "doesn't ask"} to start it, the waiting bar ` +
-      `${barShown ? "asks too" : "doesn't"}, her line ${acked ? "shows" : "doesn't show"}; the ` +
-      `worker took ${workers.length} request(s) before the OK`,
-  );
+  const chat: TaskChatPage = { id, short, log, box };
 
-  // Before Allow Once, then while the worker's first request waits, so the task is running.
-  const before = (await askHer(walk, chat, WAITING_LINE, WAITING_ACK)).find(
-    (request) => lastContent(request) === WAITING_LINE,
-  );
-  const release = walk.embeddings.holdWorker();
-  let startStatus = 0;
-  let during: ChatRequest | undefined;
-  let running: TaskSnapshot | null = null;
+  const hold = walk.embeddings.holdWorkers();
   try {
-    const allowed = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        response.url() === `${origin}/api/local/tasks/${task}/approve`,
+    const { task, card, bar, asked, after } = await startHer(walk, chat, "site");
+    await workersAt(walk, 1);
+    const running = await taskOf(walk, task);
+    const carded = await shows(card.locator('[data-status="running"]'), 15_000);
+    const barred = await bar.count();
+    const { description, required } = startTool(asked);
+    // The worker's brief is hers; beside it, the owner's own words.
+    const briefed = [`Goal: ${goal}`, `Owner: ${line}`].filter((text) =>
+      systemOf(workers[0]).includes(text),
     );
-    await card.locator('[data-answer="once"]').click();
-    startStatus = (await allowed).status();
-    await poll(
-      async () => workers.length,
-      (count) => count > 0,
-      20_000,
+    checks.add(
+      "task start",
+      greeting !== undefined &&
+        taskToolsOf(greeting).length === 0 &&
+        !hinted(greeting) &&
+        offersWith(asked, []) &&
+        hinted(asked) &&
+        required === '["goal","profile"]' &&
+        description.includes(LEVELS.auto.told) &&
+        lastContent(after) === startedAs(task) &&
+        running?.status === "running" &&
+        running.chat?.id === id &&
+        running.chat.persona === PERSONA &&
+        running.model.account === account &&
+        running.model.model === WORKER_MODEL &&
+        briefed.length === 2 &&
+        carded &&
+        barred === 0,
+      `her greeting was offered ${toolsNamed(greeting)}, ${hinted(greeting) ? "with" : "without"} ` +
+        `the hint, and her answer ${toolsNamed(asked)}, ${hinted(asked) ? "with" : "without"} it; ` +
+        `start_task requires ${required} and ${description.includes(LEVELS.auto.told) ? "says" : "doesn't say"} ` +
+        `ordinary work isn't asked about; her line after the call read ${quote(lastContent(after))}; ` +
+        `the task ${String(running?.status)} on ${String(running?.model.model)}, ` +
+        `${running?.chat?.id === id ? "in this chat" : "in another chat"}; its worker was given ` +
+        `${JSON.stringify(briefed)}; the card ${carded ? "shows" : "doesn't show"} it running, ` +
+        `with ${barred} waiting bar(s)`,
     );
-    running = await taskOf(walk, task);
-    during = (await askHer(walk, chat, RUNNING_LINE, RUNNING_ACK)).find(
-      (request) => lastContent(request) === RUNNING_LINE,
+
+    const { asked: going } = await askHer(walk, chat, LINES.running);
+    const block = statusBlock(going);
+    checks.add(
+      "task status",
+      offersWith(going, RUNNING_TOOLS) &&
+        block.includes("任务1「") &&
+        block.includes(`（调用 ${call}，`) &&
+        block.includes(RUNS) &&
+        tellsTools(block, going),
+      `asked while it ran, her answer was offered ${toolsNamed(going)}, after ${blockText(block)}`,
+    );
+
+    hold.step();
+    await workersAt(walk, 2);
+    const { after: checked } = await askHer(walk, chat, LINES.detail);
+    checks.add(
+      "task check",
+      lastContent(checked) ===
+        '{"task": 1, "status": "running", "step": {"tool": "write", "head": "index.html"}, ' +
+          `"written": ["index.html"], "spentUsd": ${WORKER_COST_USD}}`,
+      `once the page was written, check_task read her ${quote(lastContent(checked), 400)}`,
+    );
+
+    const { after: passed } = await askHer(walk, chat, LINES.change);
+    const change = `${STEER_PREFIX}${LINES.change.args.text}`;
+    const inbox = (await taskOf(walk, task))?.inbox ?? [];
+    hold.release();
+    await workersAt(walk, 3);
+    const [read, heardLine] = (workers[2]?.messages ?? []).slice(-2);
+    checks.add(
+      "task message",
+      lastContent(passed) ===
+        '{"task": 1, "status": "running", "note": "Passed on: it reads this before its next step."}' &&
+        JSON.stringify(inbox) === JSON.stringify([change]) &&
+        read?.role === "tool" &&
+        String(read.content).includes(NOTES_TEXT) &&
+        heardLine?.role === "user" &&
+        heardLine.content === change,
+      `message_task read her ${quote(lastContent(passed), 200)}, the task's inbox holding ` +
+        `${JSON.stringify(inbox)}; its worker's next request but one ends on ` +
+        `${quote(String(read?.content ?? "nothing"))}, notes.txt outside its folder, then on ` +
+        `${quote(String(heardLine?.content ?? "nothing"))}`,
+    );
+
+    const ended = await endOf(walk, task);
+    const badge = await shows(card.locator('[data-status="succeeded"]'), 15_000);
+    const written = textOf(join(folderOf(places, "site"), "index.html"));
+    checks.add(
+      "task work",
+      ended?.status === "succeeded" &&
+        badge &&
+        written === INDEX_HTML &&
+        workers.length === 3 &&
+        reviews.length === 0 &&
+        costs(ended, 3),
+      `the task ${endText(ended)} after ${workers.length} worker request(s) and ` +
+        `${reviews.length} review(s), nothing answered, spending ${usd(ended?.spentUsd)} where ` +
+        `${usd(workers.length * WORKER_COST_USD)} was reported; the card ` +
+        `${badge ? "shows" : "doesn't show"} it done; index.html ` +
+        `${written === INDEX_HTML ? "holds the page" : `holds ${quote(written)}`}`,
+    );
+
+    await card.locator('[data-action="steps"]').click();
+    const steps = card.getByRole("log", { name: t("en", "Steps"), exact: true });
+    const done = t("en", "Done", {}, "tool call");
+    const row = (tool: string) =>
+      shows(
+        steps.getByRole("button", { name: new RegExp(`^${escapeRegExp(done)}: ${tool}`) }),
+        15_000,
+      );
+    const finished = t("en", "Finished at {time}", { time: "" });
+    const listing = showing({
+      "write done": await row("write"),
+      "read done": await row("read"),
+      "her line": await says(steps, LINES.change.args.text),
+      "its report": await says(steps, SITE_REPORT),
+      "its end": await shows(steps.getByText(new RegExp(`^${escapeRegExp(finished)}`)), 5_000),
+    });
+    checks.add("task steps", listing.all, `Show Steps ${listing.text}`);
+
+    const events = await toldIn(walk, chat, told);
+    const final = finalOf(events, call);
+    const report = events.find((e) => e.type === "message" && e.text === told);
+    const files = Array.isArray(final?.result?.files) ? final.result.files.map(String) : [];
+    const telling = chats.find((request) => nudgeOf(request)?.callId === call);
+    const reported = await poll(
+      () => taskOf(walk, task),
+      (snapshot) => snapshot?.reported === true,
+      10_000,
+    );
+    const reportShown = await says(log, told);
+    checks.add(
+      "task report",
+      final?.result?.status === "succeeded" &&
+        final.result.report === SITE_REPORT &&
+        files.length === 1 &&
+        (files[0] as string).endsWith(join("task-site", "index.html")) &&
+        report !== undefined &&
+        report.seq > final.seq &&
+        asksToTell(telling, call, SITE_REPORT) &&
+        reportShown &&
+        reported?.reported === true,
+      `the log stores the call's final ${String(final?.result?.status)} with ` +
+        `${JSON.stringify(files)} written, then ${report ? "her report" : "no report from her"}, ` +
+        `which ${tellingText(telling, SITE_REPORT)}; the page ` +
+        `${reportShown ? "shows" : "doesn't show"} it; the task is ` +
+        `${reported?.reported === true ? "" : "not "}marked reported`,
     );
   } finally {
-    release();
+    hold.release();
   }
-  const [waitingBlock, runningBlock] = [statusBlock(before), statusBlock(during)];
-  checks.add(
-    "task status",
-    taskToolsOf(before).length === 4 &&
-      waitingBlock.includes(`任务1「`) &&
-      waitingBlock.includes(WAITS_TO_START) &&
-      waitingBlock.endsWith(TOOLS_TAIL) &&
-      running?.status === "running" &&
-      taskToolsOf(during).length === 4 &&
-      runningBlock.includes(`任务1「`) &&
-      runningBlock.includes(RUNS) &&
-      !runningBlock.includes("还没开始"),
-    `asked before Allow Once, her answer was offered ${toolsNamed(before)}, after ` +
-      `${waitingBlock === "" ? "no status block" : quote(waitingBlock, 400)}; asked while the task ` +
-      `${String(running?.status)}, ${toolsNamed(during)}, after ` +
-      `${runningBlock === "" ? "no status block" : quote(runningBlock, 400)}`,
-  );
-
-  const pathAsked = await shows(
-    card.getByText(t("en", "Let it read outside its folders?"), { exact: true }),
-    30_000,
-  );
-  const paused = await taskOf(walk, task);
-  // What Allow Once grants: notes.txt's whole folder, as it lies on disk.
-  const granted = { folder: realpathSync(dirname(notes)) };
-  const grantNamed = await shows(
-    card.getByText(
-      t(
-        "en",
-        "Allow Once lets this task read everything in {folder} until it ends; Deny tells it it can't.",
-        granted,
-      ),
-      { exact: true },
-    ),
-    10_000,
-  );
-  const barNamed = await shows(
-    bar.getByText(t("en", "Waiting for your OK to read everything in {folder}", granted), {
-      exact: true,
-    }),
-    10_000,
-  );
-
-  const detailed = await askHer(walk, chat, DETAIL_LINE, DETAIL_ACK);
-  const asking = detailed.find((request) => lastContent(request) === DETAIL_LINE);
-  const checked = detailed.find((request) => resultFor(request) === CHECK_CALL);
-  const pausedBlock = statusBlock(asking);
-  const detail = parsedResult(checked);
-  const pending = paused?.pending?.kind === "path" ? paused.pending : null;
-  const asks = (detail?.card ?? {}) as Record<string, unknown>;
-  const latest = (detail?.step ?? {}) as Record<string, unknown>;
-  const head = String(latest.head ?? "");
-  // The step's head is cut at 120 characters.
-  const headed = head !== "" && notes.startsWith(head.replace(/…$/, ""));
-  // The path the card asks about is the worker's, which reaches her at tool level alone; her goal
-  // names notes.txt, so only the whole path tells.
-  const leaked = chats
-    .slice(greeted)
-    .flatMap((request) =>
-      [notes, realpathSync(notes)].flatMap((path) =>
-        rolesHolding(request, path).filter((role) => role !== "tool"),
-      ),
-    );
-  checks.add(
-    "task check",
-    pausedBlock.includes(`任务1「`) &&
-      pausedBlock.includes(ASKS_TO_READ) &&
-      detail?.task === 1 &&
-      detail.status === "paused" &&
-      asks.asks === "path" &&
-      asks.path === pending?.path &&
-      asks.access === "read" &&
-      asks.allowGrants === granted.folder &&
-      JSON.stringify(detail.written) === '["index.html"]' &&
-      latest.tool === "read" &&
-      headed &&
-      leaked.length === 0,
-    `at the path question, her answer came after ` +
-      `${pausedBlock === "" ? "no status block" : quote(pausedBlock, 400)}; check_task read her ` +
-      `${detail === null ? quote(lastContent(checked), 400) : JSON.stringify(detail)}; the whole ` +
-      `notes.txt path ${leaked.length === 0 ? "reached her only at tool level" : `reached her in ${leaked.join(", ")} messages`}`,
-  );
-
-  const steering = await askHer(walk, chat, STEER_LINE, STEER_ACK);
-  const changing = steering.find((request) => lastContent(request) === STEER_LINE);
-  const steered = steering.find((request) => resultFor(request) === STEER_CALL);
-  const queuedTask = await taskOf(walk, task);
-  const queuedLine = card.locator("[data-queued]").getByText(STEER_TEXT, { exact: true });
-  const queuedShown = await shows(queuedLine, 20_000);
-  const passed = `${STEER_PREFIX}${STEER_TEXT}`;
-  const note =
-    '{"task": 1, "status": "paused", "note": "Queued: it waits for the owner\'s answer on its ' +
-    'card, and reads this when it goes on."}';
-  const resumedAt = workers.length;
-  const pathAnswered = page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      response.url() === `${origin}/api/local/tasks/${task}/approve`,
-  );
-  await card.locator('[data-answer="once"]').click();
-  const pathStatus = (await pathAnswered).status();
-  const unlisted = await card
-    .locator("[data-queued]")
-    .waitFor({ state: "detached", timeout: 15_000 })
-    .then(() => true)
-    .catch(() => false);
-  await poll(
-    async () => workers.length,
-    (count) => count > resumedAt,
-    20_000,
-  );
-  // The worker reads her line first, then the owner's answer.
-  const resumed = (workers[resumedAt]?.messages ?? []).map((m) =>
-    m.role === "user" ? String(m.content ?? "") : "",
-  );
-  const herLineAt = resumed.indexOf(passed);
-  const answerAt = resumed.findIndex((text) => text.startsWith("The owner allowed read access"));
-  checks.add(
-    "task steer",
-    taskToolsOf(changing).length === 4 &&
-      lastContent(steered) === note &&
-      JSON.stringify(queuedTask?.inbox?.steer) === JSON.stringify([passed]) &&
-      queuedShown &&
-      pathStatus === 200 &&
-      unlisted &&
-      herLineAt >= 0 &&
-      answerAt > herLineAt,
-    `steer_task read her ${quote(lastContent(steered), 200)}; the task's inbox held ` +
-      `${JSON.stringify(queuedTask?.inbox?.steer ?? [])}, which the card ` +
-      `${queuedShown ? "listed" : "didn't list"} as her line, ${unlisted ? "until" : "even after"} ` +
-      `Allow Once on the path (${pathStatus}); the worker's next request had her line at ` +
-      `${herLineAt} and the owner's answer at ${answerAt}`,
-  );
-  const ended = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot !== null && ENDED_TASK.has(snapshot.status),
-    60_000,
-  );
-  const badge = await shows(card.locator('[data-status="succeeded"]'), 15_000);
-  const written = join(site, "index.html");
-  const wrote = existsSync(written) && readFileSync(written, "utf8") === INDEX_HTML;
-  const kept = savedAssistantFolders(walk.home) === folders;
-  const spent = ended?.spentUsd ?? 0;
-  const priced = Math.abs(spent - workers.length * WORKER_COST_USD) < 1e-9;
-  checks.add(
-    "task approvals",
-    startStatus === 200 &&
-      paused?.status === "paused" &&
-      paused.pending?.kind === "path" &&
-      paused.pending.access === "read" &&
-      paused.pending.path.endsWith("notes.txt") &&
-      paused.pending.folder === granted.folder &&
-      pathAsked &&
-      grantNamed &&
-      barNamed &&
-      pathStatus === 200 &&
-      ended?.status === "succeeded" &&
-      badge &&
-      wrote &&
-      kept &&
-      workers.length === 4 &&
-      priced,
-    `Allow Once at the start answered ${startStatus}; the task then ${String(paused?.status)} ` +
-      `for ${paused?.pending?.kind === "path" ? `${paused.pending.access} of ${paused.pending.path}, granting ${String(paused.pending.folder)}` : "nothing"}` +
-      `, which the card ${pathAsked ? "asked about" : "never asked about"}, ` +
-      `${grantNamed ? "naming" : "without naming"} ${granted.folder} as what Allow Once grants, ` +
-      `as the waiting bar ${barNamed ? "did" : "didn't"}; Allow Once answered ` +
-      `${pathStatus}; the task ${String(ended?.status)}${ended?.outcome?.status === "failed" ? ` (${ended.outcome.error})` : ""}` +
-      ` after ${workers.length} worker request(s), spending $${spent} ` +
-      `${priced ? "as reported" : `where ${workers.length * WORKER_COST_USD} was reported`}; the ` +
-      `card ${badge ? "shows" : "doesn't show"} it done; index.html ${wrote ? "holds the page" : "is missing or wrong"}; ` +
-      `assistant.folders ${kept ? "unchanged" : `changed from ${folders}`}`,
-  );
-
-  await card.locator('[data-action="steps"]').click();
-  const steps = card.getByRole("log", { name: t("en", "Steps"), exact: true });
-  const reportStep = await shows(steps.getByText(WORKER_REPORT), 15_000);
-  const step = (state: string, tool: string) =>
-    steps.getByRole("button", { name: new RegExp(`^${escapeRegExp(state)}: ${tool}`) }).count();
-  const done = t("en", "Done", {}, "tool call");
-  const rows = await Promise.all([
-    step(done, "write"),
-    step(t("en", "Failed"), "read"),
-    step(done, "read"),
-  ]);
-  const told = await shows(
-    steps.getByText(/^The owner allowed read access to .*task-notes\. Try again\.$/),
-    5_000,
-  );
-  const herLine = await shows(steps.getByText(passed, { exact: true }), 5_000);
-  const finishedAt = t("en", "Finished at {time}", { time: "" });
-  const finished = await shows(steps.getByText(new RegExp(`^${escapeRegExp(finishedAt)}`)), 5_000);
-  checks.add(
-    "task steps",
-    JSON.stringify(rows) === "[1,1,1]" && told && herLine && finished && reportStep,
-    `Show Steps lists write done, read failed and read done ${JSON.stringify(rows)} times; her ` +
-      `line ${herLine ? "shows" : "doesn't show"} as one it was told, and the owner's answer ` +
-      `${told ? "does" : "doesn't"}; its report ` +
-      `${reportStep ? "shows" : "doesn't show"}, ${finished ? "then" : "without"} its end`,
-  );
-
-  const stored = await poll(
-    () => chatLog(walk, id),
-    (events) => said(events, "persona", TASK_REPORT),
-    60_000,
-  );
-  const final = stored.find(
-    (e) => e.type === "tool-result" && e.stage === "final" && e.callId === START_CALL,
-  );
-  const report = stored.find((e) => e.type === "message" && e.text === TASK_REPORT);
-  const reportShown = await shows(log.getByText(TASK_REPORT, { exact: true }), 20_000);
-  const files = Array.isArray(final?.result?.files) ? final.result.files.map(String) : [];
-  const toldHer = chats.find((request) => asksForReport(request, START_CALL));
-  const callResult = toldHer?.messages?.find(
-    (m) => m.role === "tool" && m.tool_call_id === START_CALL,
-  );
-  // The worker's report reaches her only as her call's result, never in a message of a higher rank.
-  const quoting = rolesHolding(toldHer, WORKER_REPORT);
-  const enveloped = (toldHer?.messages ?? []).some((m) =>
-    String(m.content ?? "").startsWith(ASYNC_FINISHED),
-  );
-  const marked = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot?.reported === true,
-    10_000,
-  );
-  checks.add(
-    "task report",
-    final?.result?.status === "succeeded" &&
-      final.result.report === WORKER_REPORT &&
-      files.some((file) => file.endsWith(`${sep}task-site${sep}index.html`)) &&
-      report !== undefined &&
-      report.seq > final.seq &&
-      toldHer !== undefined &&
-      lastContent(toldHer) === endedNudge(START_CALL) &&
-      taskToolsOf(toldHer).length === 0 &&
-      String(callResult?.content ?? "").includes(WORKER_REPORT) &&
-      JSON.stringify(quoting) === '["tool"]' &&
-      !enveloped &&
-      reportShown &&
-      marked?.reported === true,
-    `the log stores the call's final ${String(final?.result?.status)} with ` +
-      `${files.length} file(s) written, then ${report ? "her report" : "no report from her"}; ` +
-      `her report turn ${toldHer ? `was asked for it by ${quote(lastContent(toldHer))}` : "was never asked for it"}, ` +
-      `offered ${toolsNamed(toldHer)}, reading the report in ` +
-      `${quoting.length > 0 ? quoting.join(" and ") : "no"} message(s)` +
-      `${enveloped ? " and a final envelope" : ""}; the page ` +
-      `${reportShown ? "shows" : "doesn't show"} her report; the task is ` +
-      `${marked?.reported === true ? "marked reported" : "not marked reported"}`,
-  );
   return chat;
 }
 
 /**
- * A second task in the task's chat, which she starts for the viewer's line and stops on his word
- * before he allowed it: stop_task, the card showing it stopped with no Stop and no waiting bar, her
- * call's final cancelled, and no turn telling of it.
+ * The viewer wants more of the first task, which has ended, so her message_task takes it up again:
+ * the same task, whose worker goes on with all it did and said before the new line, and changes the
+ * page it wrote. Its one card is then at that call, below her first report, and she tells its end.
+ */
+async function againWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
+  const { chats, workers } = walk.embeddings.seen;
+  const { call, args, told } = LINES.again;
+  const [task] = tasksStarted(await chatLog(walk, chat.id));
+  if (task === undefined) throw new Error("the chat holds no task to take up again");
+  const worked = workers.length;
+  const { asked, after } = await askHer(walk, chat, LINES.again);
+  const events = await toldIn(walk, chat, told);
+  const block = statusBlock(asked);
+  const roles = (workers[worked]?.messages ?? []).flatMap((m) =>
+    [SITE_REPORT, `${STEER_PREFIX}${args.text}`].includes(String(m.content ?? "")) ? [m.role] : [],
+  );
+  const ended = await taskOf(walk, task);
+  const written = textOf(join(folderOf(walk.embeddings.places, "site"), "index.html"));
+  const { card } = shownAt(walk, chat, task);
+  const cards = await card.count();
+  const moved = await precedes(chat.log.getByText(TASKS.site.told, { exact: true }), card);
+  const final = finalOf(events, call);
+  const telling = chats.find((request) => nudgeOf(request)?.callId === call);
+  walk.checks.add(
+    "task again",
+    offersWith(asked, ["message_task"]) &&
+      block.includes(DONE) &&
+      tellsTools(block, asked) &&
+      lastContent(after) === startedAs(task) &&
+      JSON.stringify(roles) === '["assistant","user"]' &&
+      written === MORE_HTML &&
+      ended?.status === "succeeded" &&
+      ended.chat?.call === call &&
+      costs(ended, 5) &&
+      final?.result?.report === AGAIN_REPORT &&
+      asksToTell(telling, call, AGAIN_REPORT) &&
+      said(events, "persona", told) &&
+      cards === 1 &&
+      moved,
+    `once it was done, her answer was offered ${toolsNamed(asked)}, after ${blockText(block)}; ` +
+      `message_task read her ${quote(lastContent(after))}; its worker's next request had its first ` +
+      `report and her line as ${JSON.stringify(roles)}; index.html ` +
+      `${written === MORE_HTML ? "has the third item" : `holds ${quote(written)}`}; the task ` +
+      `${endText(ended)} for ${usd(ended?.spentUsd)} in all, its final ` +
+      `${quote(String(final?.result?.report ?? "missing"))}; her word on it ` +
+      `${tellingText(telling, AGAIN_REPORT)}; the chat has ${cards} card(s) of it, ` +
+      `${moved ? "" : "NOT "}below her first report`,
+  );
+}
+
+/**
+ * What a stop left: the final of the stopped task's call `callId`, how many lines of hers came
+ * after event `since`, and whether her mind, from its request `from` on, was nudged about a task.
+ * Nobody tells of a stop, so this waits for what should never come.
+ */
+async function afterStop(
+  walk: Walk,
+  chat: TaskChatPage,
+  callId: string,
+  since: number,
+  from: number,
+) {
+  await delay(QUIET_MS);
+  const events = await chatLog(walk, chat.id);
+  const { chats } = walk.embeddings.seen;
+  return {
+    final: finalOf(events, callId),
+    lines: events.filter(
+      (e) => e.type === "message" && e.speaker?.kind === "persona" && e.seq > since,
+    ).length,
+    nudged: chats.slice(from).some((request) => nudgeOf(request) !== null),
+  };
+}
+
+/**
+ * A second task, which she stops on the viewer's word while it runs: stop_task, her call's final
+ * cancelled after her answer, the card showing it stopped with no Stop, and no turn telling of it.
  */
 async function stopWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
-  const { page, checks } = walk;
-  const { chats, workers } = walk.embeddings.seen;
-  const worked = workers.length;
-  const asked = await askHer(walk, chat, TASK2_LINE, TASK2_ACK);
-  const line = asked.find((request) => lastContent(request) === TASK2_LINE);
-  const task = startedTask(await chatLog(walk, chat.id), START_CALL_2);
-  if (task === null) throw new Error("her second start_task call started no task");
-  const card = chat.log.locator(`article[data-task="${task}"]`);
-  const bar = page.locator(`section[data-waiting="${task}"]`);
-  const barShown = await shows(bar, 15_000);
-
-  const stopFrom = chats.length;
-  const stopping = await askHer(walk, chat, STOP_LINE, STOP_ACK);
-  const stopLine = stopping.find((request) => lastContent(request) === STOP_LINE);
-  const stopped = stopping.find((request) => resultFor(request) === STOP_CALL);
-  const block = statusBlock(stopLine);
-  const ended = await poll(
-    () => chatLog(walk, chat.id),
-    (events) =>
-      events.some(
-        (e) => e.type === "tool-result" && e.callId === START_CALL_2 && e.stage === "final",
-      ),
-    20_000,
-  );
-  const final = ended.find(
-    (e) => e.type === "tool-result" && e.callId === START_CALL_2 && e.stage === "final",
-  );
-  const ack = ended.find((e) => e.type === "message" && e.text === STOP_ACK);
-  const snapshot = await poll(
-    () => taskOf(walk, task),
-    (read) => read?.reported === true,
-    10_000,
-  );
-  const badge = await shows(card.locator('[data-status="cancelled"]'), 15_000);
-  const stopButtons = await card.locator('[data-action="stop"]').count();
-  const barGone = await bar
-    .waitFor({ state: "detached", timeout: 15_000 })
-    .then(() => true)
-    .catch(() => false);
-  // Nothing tells a stop: no line of hers after her answer, and no word on its end for her mind.
-  await delay(QUIET_MS);
-  const after = await chatLog(walk, chat.id);
-  const spoke = after.filter(
-    (e) => e.type === "message" && e.speaker?.kind === "persona" && e.seq > (ack?.seq ?? 0),
-  );
-  const nudged = chats.slice(stopFrom).some((request) => nudgeOf(request) !== null);
-  checks.add(
-    "task stop",
-    JSON.stringify(taskToolsOf(line)) === '["start_task"]' &&
-      taskToolsOf(stopLine).length === 4 &&
-      block.includes(`任务2「`) &&
-      block.includes(WAITS_TO_START) &&
-      !block.includes(`任务1「`) &&
-      lastContent(stopped) === '{"task": 2, "status": "cancelled", "written": 0}' &&
-      snapshot?.status === "cancelled" &&
-      snapshot.denied !== true &&
-      final?.result?.status === "cancelled" &&
-      ack !== undefined &&
-      final.seq > ack.seq &&
-      spoke.length === 0 &&
-      !nudged &&
-      barShown &&
-      badge &&
-      stopButtons === 0 &&
-      barGone &&
-      workers.length === worked,
-    `her answer to the second task's line was offered ${toolsNamed(line)}, and to the stop ` +
-      `${toolsNamed(stopLine)}, after ${block === "" ? "no status block" : quote(block, 400)}; ` +
-      `stop_task read her ${quote(lastContent(stopped), 120)}; the task ` +
-      `${String(snapshot?.status)}${snapshot?.denied ? ", denied" : ""}, its final ` +
-      `${String(final?.result?.status)} ${final !== undefined && ack !== undefined && final.seq > ack.seq ? "after" : "not after"} ` +
-      `her answer, then ${spoke.length} line(s) of hers and ${nudged ? "a" : "no"} word on it; ` +
-      `the waiting bar ${barShown ? (barGone ? "showed, then went" : "stayed") : "never showed"}, ` +
-      `the card ${badge ? "shows it stopped" : "doesn't show it stopped"} with ${stopButtons} ` +
-      `Stop button(s); the worker took ${workers.length - worked} request(s) for it`,
-  );
+  const { chats } = walk.embeddings.seen;
+  const { call } = TASKS.second;
+  const hold = walk.embeddings.holdWorkers();
+  try {
+    const { task, card, asked } = await startHer(walk, chat, "second");
+    const from = chats.length;
+    const { asked: stopping, after } = await askHer(walk, chat, LINES.stop);
+    const block = statusBlock(stopping);
+    const ack = (await chatLog(walk, chat.id)).find((e) => e.text === LINES.stop.ack)?.seq ?? 0;
+    const { final, lines, nudged } = await afterStop(walk, chat, call, ack, from);
+    const stopped = await taskOf(walk, task);
+    const badge = await shows(card.locator('[data-status="cancelled"]'), 15_000);
+    const buttons = await card.locator('[data-action="stop"]').count();
+    walk.checks.add(
+      "task stop",
+      offersWith(asked, ["message_task"]) &&
+        offersWith(stopping, RUNNING_TOOLS) &&
+        block.includes("任务2「") &&
+        block.includes(RUNS) &&
+        lastContent(after) === '{"task": 2, "status": "cancelled", "written": 0}' &&
+        stopped?.status === "cancelled" &&
+        stopped.reported === true &&
+        final?.result?.status === "cancelled" &&
+        final.seq > ack &&
+        lines === 0 &&
+        !nudged &&
+        badge &&
+        buttons === 0,
+      `her answer to the second task's line was offered ${toolsNamed(asked)}, and to the stop ` +
+        `${toolsNamed(stopping)}, after ${blockText(block)}; stop_task read her ` +
+        `${quote(lastContent(after), 120)}; the task ${endText(stopped)}, its final ` +
+        `${String(final?.result?.status)} ${final !== undefined && final.seq > ack ? "after" : "not after"} ` +
+        `her answer, then ${lines} line(s) of hers and ${nudged ? "a" : "no"} nudge; ` +
+        `the card ${badge ? "shows" : "doesn't show"} it stopped, with ${buttons} Stop button(s)`,
+    );
+  } finally {
+    hold.release();
+  }
 }
 
 type Display = keyof typeof DISPLAY_TOLD;
@@ -4890,15 +4861,11 @@ async function typeDisplay(
   chat: TaskChatPage,
   display: Display,
 ): Promise<DisplayTyped> {
-  const { page, origin } = walk;
+  const { page } = walk;
   const { chats } = walk.embeddings.seen;
   const before = (await chatLog(walk, chat.id)).length;
   const minded = chats.length;
-  const patched = page.waitForResponse(
-    (response) =>
-      response.request().method() === "PATCH" &&
-      response.url() === `${origin}/api/local/chats/${chat.id}`,
-  );
+  const patched = responseTo(walk, "PATCH", `/api/local/chats/${chat.id}`);
   await chat.box.fill(`/${display}`);
   await chat.box.press("Enter");
   const status = (await patched).status();
@@ -4951,270 +4918,192 @@ async function precedes(first: Locator, then: Locator): Promise<boolean> {
 
 /**
  * How much of her tasks the task's chat shows, set by the composer's commands, none of which
- * reaches her: /verbose; a third task she starts with words before her call, which show as her
- * line above its card, its steps closed while it waits; /focus, which hides every card but not her
- * words, the waiting bar or her status block; Allow Once there and /verbose, which opens its steps
- * live while it runs; /stop's dialog, Cancel, then its Stop; /stop with nothing left; /foo and
- * /stop 2 refused; then /focus, for the Tasks list's row to bring its card back.
+ * reaches her, over a third task of hers. In verbose, her words before her call show above its
+ * card, whose steps are open while it runs and as it waits; in focus no card shows, but her words
+ * do, and the waiting bar, whose Allow the task goes on with, and her status block is as ever. Then
+ * /stop's dialog, Cancel, and its Stop, which nobody tells; and /stop with nothing left, /foo and
+ * /stop 2, each refused. The chat stays in focus, for the Tasks list's row to bring a card back.
  */
 async function displayWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
-  const { page, checks, origin } = walk;
+  const { page, checks } = walk;
   const { chats, workers } = walk.embeddings.seen;
+  const { call, said: words, ack } = TASKS.third;
+  const type = async (text: string) => {
+    await chat.box.fill(text);
+    await chat.box.press("Enter");
+  };
 
   const verbose = await typeDisplay(walk, chat, "verbose");
   checks.add("display verbose", setsOnly(verbose, "verbose"), typedText(verbose, "verbose"));
 
-  const asked = await askHer(walk, chat, TASK3_LINE, TASK3_ACK);
-  const started = await chatLog(walk, chat.id);
-  const task = startedTask(started, START_CALL_3);
-  if (task === null) throw new Error("her third start_task call started no task");
-  const call = started.find((e) => e.type === "tool-call" && e.callId === START_CALL_3);
-  const glued = started.some((e) => e.type === "message" && e.text?.includes(TASK3_SAID));
-  const after = asked.find((request) => resultFor(request) === START_CALL_3);
-  const read = `{"task": "${task}", "status": "awaiting-approval"}`;
-  // Her next round reads her words on her call, and ends on its result.
-  const onCall = after?.messages?.find((m) =>
-    (m.tool_calls ?? []).some((each) => each.id === START_CALL_3),
-  );
-  const card = chat.log.locator(`article[data-task="${task}"]`);
-  const steps = card.locator('[data-action="steps"]');
-  const saidLine = chat.log.getByText(TASK3_SAID, { exact: true });
-  const carded = await shows(card, 15_000);
-  const lines = await saidLine.count();
-  const above = carded && (await precedes(saidLine, card));
-  const below = carded && (await precedes(card, chat.log.getByText(TASK3_ACK, { exact: true })));
-  const waitingSteps = carded ? await steps.getAttribute("aria-expanded") : null;
-  checks.add(
-    "display said",
-    call?.said === TASK3_SAID &&
-      !glued &&
-      onCall?.content === TASK3_SAID &&
-      lastContent(after) === read &&
-      lines === 1 &&
-      above &&
-      below &&
-      waitingSteps === "false",
-    `her call ${call?.said === undefined ? "carries no said" : `carries said ${quote(call.said)}`}` +
-      `${glued ? ", and a message of hers repeats it" : ""}; her next round read it on ` +
-      `${onCall === undefined ? "no call message" : `a call message whose content is ${quote(String(onCall.content ?? ""))}`}` +
-      ` and ended on ${quote(lastContent(after))}; the page shows it ${lines} time(s), ` +
-      `${above ? "above" : "not above"} the card, and her line after it ${below ? "below" : "not below"}; ` +
-      `the waiting card's steps are ${waitingSteps === "false" ? "closed" : `aria-expanded=${String(waitingSteps)}`}`,
-  );
-
-  const focus = await typeDisplay(walk, chat, "focus");
-  const cards = chat.log.locator("article[data-task]");
-  const left = await poll(
-    () => cards.count(),
-    (count) => count === 0,
-    10_000,
-  );
-  const saidKept = await shows(saidLine, 5_000);
-  const bar = page.locator(`section[data-waiting="${task}"]`);
-  const barKept = await shows(bar, 10_000);
-  // Her status block is the same in every display, and this one stays in her view after the stop,
-  // for the call's seed to leave out.
-  const asking = (await askHer(walk, chat, FOCUS_LINE, FOCUS_ACK)).find(
-    (request) => lastContent(request) === FOCUS_LINE,
-  );
-  const block = statusBlock(asking);
-  const nth = tasksStarted(started).indexOf(task) + 1;
-  checks.add(
-    "display focus",
-    setsOnly(focus, "focus") &&
-      left === 0 &&
-      saidKept &&
-      barKept &&
-      block.includes(`任务${nth}「`) &&
-      block.includes(WAITS_TO_START),
-    `${typedText(focus, "focus")}; ${left} card(s) left in the log, her words before her call ` +
-      `${saidKept ? "still shown" : "gone"}, the waiting bar ${barKept ? "still up" : "gone"}; ` +
-      `asked after it, she answered after ${block === "" ? "no status block" : quote(block, 400)}`,
-  );
-
-  const worked = workers.length;
-  const dialog = page.getByRole("alertdialog");
-  const release = walk.embeddings.holdWorker();
-  let allowStatus = 0;
-  let running: TaskSnapshot | null = null;
-  let barGone = false;
-  let again: DisplayTyped | null = null;
-  let opened: string | null = null;
-  let stepsLog = false;
-  let others: (string | null)[] = [];
-  let quiet = false;
-  let asks = false;
-  let rows: (string | null)[] = [];
-  let cancelClosed = false;
-  let kept: TaskSnapshot | null = null;
-  let stopStatus = 0;
-  let stopClosed = false;
-  /** The log's last seq as Stop was pressed. */
-  let stoppedAfter = 0;
-  const stopFrom = chats.length;
+  const hold = walk.embeddings.holdWorkers();
   try {
-    const allowed = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        response.url() === `${origin}/api/local/tasks/${task}/approve`,
+    const { task, card, bar, after } = await startHer(walk, chat, "third");
+    const answered = chats.length;
+    const events = await chatLog(walk, chat.id);
+    const made = events.find((e) => e.type === "tool-call" && e.callId === call);
+    const repeated = events.some((e) => e.type === "message" && e.text?.includes(words));
+    // Her next round reads her words on her call.
+    const onCall = after?.messages?.find((m) =>
+      (m.tool_calls ?? []).some((each) => each.id === call),
     );
-    await bar.locator('[data-answer="once"]').click();
-    allowStatus = (await allowed).status();
-    await poll(
-      async () => workers.length,
-      (count) => count > worked,
-      20_000,
+    const saidLine = chat.log.getByText(words, { exact: true });
+    const lines = await saidLine.count();
+    const between =
+      (await precedes(saidLine, card)) &&
+      (await precedes(card, chat.log.getByText(ack, { exact: true })));
+    checks.add(
+      "display said",
+      made?.said === words && !repeated && onCall?.content === words && lines === 1 && between,
+      `her call ${made?.said === undefined ? "carries no said" : `carries said ${quote(made.said)}`}` +
+        `${repeated ? ", and a message of hers repeats it" : ""}; her next round read it on ` +
+        `${onCall === undefined ? "no call message" : `a call message whose content is ${quote(String(onCall.content ?? ""))}`}; ` +
+        `the page shows it ${lines} time(s), the card ${between ? "" : "NOT "}between it and her ` +
+        `line after it`,
     );
-    running = await taskOf(walk, task);
-    barGone = await bar
-      .waitFor({ state: "detached", timeout: 15_000 })
-      .then(() => true)
-      .catch(() => false);
-    const minded = chats.length;
-    again = await typeDisplay(walk, chat, "verbose");
-    opened = await poll(
-      () => steps.getAttribute("aria-expanded").catch(() => null),
-      (expanded) => expanded === "true",
-      10_000,
-    );
-    stepsLog = await shows(card.getByRole("log", { name: t("en", "Steps"), exact: true }), 10_000);
-    others = await chat.log
+
+    const steps = card.locator('[data-action="steps"]');
+    const expanded = () => steps.getAttribute("aria-expanded").catch(() => null);
+    const running = await poll(expanded, (open) => open === "true", 10_000);
+    const others = await chat.log
       .locator(`article[data-task]:not([data-task="${task}"]) [data-action="steps"]`)
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-expanded")));
-    quiet = chats.length === minded;
+    hold.step();
+    const asks = await asksToRun(walk, task, RISKY_COMMAND);
+    const barred = await shows(bar, 15_000);
+    const waiting = await expanded();
+    const command = await shows(
+      card
+        .getByRole("log", { name: t("en", "Steps"), exact: true })
+        .getByRole("button", { name: /: bash/ }),
+      10_000,
+    );
+    checks.add(
+      "display steps",
+      running === "true" &&
+        JSON.stringify(others) === '["false","false"]' &&
+        asks !== null &&
+        barred &&
+        waiting === "true" &&
+        command,
+      `while it ran, its card's steps were ${running === "true" ? "open" : "closed"} and the ` +
+        `others' ${JSON.stringify(others)}; it ${asks === null ? "never asked" : "then asked"} to ` +
+        `run a command, the waiting bar ${barred ? "up" : "missing"}, its steps ` +
+        `${waiting === "true" ? "still open" : "closed"}, ${command ? "with" : "without"} the command`,
+    );
 
-    await chat.box.fill("/stop");
-    await chat.box.press("Enter");
-    asks = await shows(dialog.getByText(t("en", "Stop this task?"), { exact: true }), 10_000);
-    rows = await dialog
+    const focus = await typeDisplay(walk, chat, "focus");
+    const left = await poll(
+      () => chat.log.locator("article[data-task]").count(),
+      (count) => count === 0,
+      10_000,
+    );
+    const kept = showing({
+      "her words before her call": await shows(saidLine, 5_000),
+      "the waiting bar": await shows(bar, 5_000),
+    });
+    // The status block her answer stores stays in her view, for the call's seed to leave out.
+    const { asked } = await askHer(walk, chat, LINES.waiting);
+    const block = statusBlock(asked);
+    // In text, only the bar says that it waits.
+    const nudged = chats.slice(answered).some((request) => nudgeOf(request) !== null);
+    const worked = workers.length;
+    const status = await press(walk, bar, task, "allow");
+    const cleared = await gone(bar);
+    await workersAt(walk, worked + 1);
+    const ran = textOf(join(folderOf(walk.embeddings.places, "third"), "ran.txt"));
+    checks.add(
+      "display focus",
+      setsOnly(focus, "focus") &&
+        left === 0 &&
+        kept.all &&
+        offersWith(asked, TASK_TOOLS) &&
+        block.includes("任务3「") &&
+        block.includes(ASKS_TO_RUN) &&
+        tellsTools(block, asked) &&
+        !nudged &&
+        status === 200 &&
+        cleared &&
+        ran === "risky\n",
+      `${typedText(focus, "focus")}; the page then ${kept.text}, with ${left} card(s) left; asked ` +
+        `after it, she was offered ${toolsNamed(asked)}, after ${blockText(block)}, and ` +
+        `${nudged ? "was nudged" : "wasn't nudged"} that it waits; Allow on the bar answered ` +
+        `${status}, the bar ${cleared ? "going" : "staying"} and ran.txt holding ${quote(ran)}`,
+    );
+
+    const dialog = page.getByRole("alertdialog");
+    const offered = async (): Promise<boolean> => {
+      await type("/stop");
+      return shows(dialog.getByText(t("en", "Stop this task?"), { exact: true }), 10_000);
+    };
+    const first = await offered();
+    const rows = await dialog
       .locator("li[data-stop]")
       .evaluateAll((items) => items.map((item) => item.getAttribute("data-stop")));
     await dialog.getByRole("button", { name: t("en", "Cancel"), exact: true }).click();
-    cancelClosed = await dialog
-      .waitFor({ state: "hidden", timeout: 10_000 })
-      .then(() => true)
-      .catch(() => false);
-    kept = await taskOf(walk, task);
-
-    await chat.box.fill("/stop");
-    await chat.box.press("Enter");
-    const row = dialog.locator(`li[data-stop="${task}"]`);
-    await row.waitFor({ timeout: 10_000 });
-    const deleted = page.waitForResponse(
-      (response) =>
-        response.request().method() === "DELETE" &&
-        response.url() === `${origin}/api/local/tasks/${task}`,
+    const closed = await gone(dialog);
+    const going = await taskOf(walk, task);
+    const again = await offered();
+    const since = (await chatLog(walk, chat.id)).at(-1)?.seq ?? 0;
+    const minded = chats.length;
+    const deleted = responseTo(walk, "DELETE", `/api/local/tasks/${task}`);
+    await dialog
+      .locator(`li[data-stop="${task}"]`)
+      .getByRole("button", { name: t("en", "Stop"), exact: true })
+      .click();
+    const stopStatus = (await deleted).status();
+    const closedAgain = await gone(dialog);
+    const stopped = await afterStop(walk, chat, call, since, minded);
+    const end = await taskOf(walk, task);
+    checks.add(
+      "display stop",
+      first &&
+        JSON.stringify(rows) === JSON.stringify([task]) &&
+        closed &&
+        going?.status === "running" &&
+        again &&
+        stopStatus === 200 &&
+        closedAgain &&
+        end?.status === "cancelled" &&
+        stopped.final?.result?.status === "cancelled" &&
+        stopped.lines === 0 &&
+        chats.length === minded,
+      `/stop ${first ? "asked to stop this task" : "never asked"}, listing ${JSON.stringify(rows)}; ` +
+        `Cancel ${closed ? "closed it" : "didn't close it"}, the task then ${String(going?.status)}; ` +
+        `the second /stop's Stop answered ${stopStatus} and ${closedAgain ? "closed" : "didn't close"} ` +
+        `the dialog; the task ${endText(end)}, its final ${String(stopped.final?.result?.status)}, ` +
+        `then ${stopped.lines} line(s) of hers and ${chats.length - minded} mind request(s)`,
     );
-    stoppedAfter = (await chatLog(walk, chat.id)).at(-1)?.seq ?? 0;
-    await row.getByRole("button", { name: t("en", "Stop"), exact: true }).click();
-    stopStatus = (await deleted).status();
-    stopClosed = await dialog
-      .waitFor({ state: "hidden", timeout: 10_000 })
-      .then(() => true)
-      .catch(() => false);
   } finally {
-    release();
+    hold.release();
   }
-  checks.add(
-    "display steps",
-    allowStatus === 200 &&
-      running?.status === "running" &&
-      barGone &&
-      again !== null &&
-      setsOnly(again, "verbose") &&
-      opened === "true" &&
-      stepsLog &&
-      others.length > 0 &&
-      others.every((expanded) => expanded === "false") &&
-      quiet,
-    `Allow Once on the waiting bar answered ${allowStatus}, and the task ` +
-      `${String(running?.status)} with the bar ${barGone ? "gone" : "still up"}; ` +
-      `${again === null ? "/verbose never ran" : typedText(again, "verbose")}; its card's steps ` +
-      `${opened === "true" ? "opened" : "stayed closed"}${stepsLog ? ", following its steps" : ""}, ` +
-      `the other cards' steps ${JSON.stringify(others)}; her mind took ` +
-      `${quiet ? "no request" : "requests"} while it ran`,
-  );
 
-  const stopped = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot?.status === "cancelled" && snapshot.reported === true,
-    15_000,
-  );
-  // A stop the owner made is told by no one.
-  await delay(QUIET_MS);
-  const ended = await chatLog(walk, chat.id);
-  const spoke = ended.filter(
-    (e) => e.type === "message" && e.speaker?.kind === "persona" && e.seq > stoppedAfter,
-  );
-  const final = ended.find(
-    (e) => e.type === "tool-result" && e.callId === START_CALL_3 && e.stage === "final",
-  );
-  const shownEnded = await steps.getAttribute("aria-expanded").catch(() => null);
-  checks.add(
-    "display stop",
-    asks &&
-      JSON.stringify(rows) === JSON.stringify([task]) &&
-      cancelClosed &&
-      kept?.status === "running" &&
-      stopStatus === 200 &&
-      stopClosed &&
-      stopped?.status === "cancelled" &&
-      final?.result?.status === "cancelled" &&
-      spoke.length === 0 &&
-      chats.length === stopFrom &&
-      shownEnded === "true",
-    `/stop ${asks ? "asked to stop this task" : "never asked"}, listing ${JSON.stringify(rows)}; ` +
-      `Cancel ${cancelClosed ? "closed it" : "didn't close it"}, the task then ` +
-      `${String(kept?.status)}; the second /stop's Stop answered ${stopStatus} and ` +
-      `${stopClosed ? "closed" : "didn't close"} the dialog; the task ${String(stopped?.status)}, ` +
-      `its final ${String(final?.result?.status)}, then ${spoke.length} line(s) of hers and ` +
-      `${chats.length - stopFrom} mind request(s); its card's steps ` +
-      `${shownEnded === "true" ? "still shown" : `aria-expanded=${String(shownEnded)}`} once it ended`,
-  );
-
-  const before = ended.length;
+  const before = (await chatLog(walk, chat.id)).length;
   const minded = chats.length;
-  await chat.box.fill("/stop");
-  await chat.box.press("Enter");
+  /** Whether typing `text` shows `told`, and the message box then holds `text` still. */
+  const refuses = async (text: string, told: string): Promise<boolean> => {
+    await type(text);
+    const shown = await shows(page.getByText(told, { exact: true }), 10_000);
+    return shown && (await chat.box.inputValue()) === text;
+  };
+  await type("/stop");
   const nothing = await shows(page.getByText(t("en", "Nothing to stop"), { exact: true }), 10_000);
-  await chat.box.fill("/foo");
-  await chat.box.press("Enter");
-  const unknown = await shows(
-    page.getByText(t("en", "{command} isn't a command", { command: "/foo" }), { exact: true }),
-    10_000,
+  const unknown = await refuses("/foo", t("en", "{command} isn't a command", { command: "/foo" }));
+  const trailing = await refuses(
+    "/stop 2",
+    t("en", "{command} takes nothing after it", { command: "/stop" }),
   );
-  const fooKept = await chat.box.inputValue();
-  await chat.box.fill("/stop 2");
-  await chat.box.press("Enter");
-  const trailing = await shows(
-    page.getByText(t("en", "{command} takes nothing after it", { command: "/stop" }), {
-      exact: true,
-    }),
-    10_000,
-  );
-  const stopKept = await chat.box.inputValue();
   await delay(QUIET_MS);
   const added = (await chatLog(walk, chat.id)).length - before;
-  const dialogs = await dialog.count();
-  const requested = chats.length - minded;
+  const dialogs = await page.getByRole("alertdialog").count();
   await chat.box.fill("");
-  const refocus = await typeDisplay(walk, chat, "focus");
   checks.add(
     "display commands",
-    nothing &&
-      unknown &&
-      fooKept === "/foo" &&
-      trailing &&
-      stopKept === "/stop 2" &&
-      added === 0 &&
-      dialogs === 0 &&
-      requested === 0 &&
-      setsOnly(refocus, "focus"),
+    nothing && unknown && trailing && added === 0 && dialogs === 0 && chats.length === minded,
     `/stop with nothing live ${nothing ? "said so" : "said nothing"}; /foo ` +
-      `${unknown ? "was refused" : "wasn't refused"}, the draft reading ${quote(fooKept)}; /stop 2 ` +
-      `${trailing ? "was refused" : "wasn't refused"}, the draft reading ${quote(stopKept)}; the ` +
-      `log gained ${added} event(s), ${dialogs} dialog(s) opened and her mind took ${requested} ` +
-      `request(s); then ${typedText(refocus, "focus")}`,
+      `${unknown ? "was refused" : "wasn't refused"} and /stop 2 ${trailing ? "was" : "wasn't"}, ` +
+      `each to stay in the message box; the log gained ${added} event(s), ${dialogs} dialog(s) ` +
+      `opened and her mind took ${chats.length - minded} request(s)`,
   );
 }
 
@@ -5224,22 +5113,23 @@ async function displayWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
  */
 async function taskList(walk: Walk, chat: TaskChatPage): Promise<void> {
   const { page, checks, origin } = walk;
-  const { id, first: task } = chat;
+  const [task] = tasksStarted(await chatLog(walk, chat.id));
   await page.locator('nav a[href="/tasks"]').first().click();
   await page.waitForURL(`${origin}/tasks`);
   const list = page.getByRole("list", { name: t("en", "Tasks"), exact: true });
-  const row = list.getByRole("listitem").filter({ hasText: TASK_GOAL });
+  const rowOf = (name: TaskName) =>
+    list.getByRole("listitem").filter({ hasText: TASKS[name].goal });
+  const row = rowOf("site");
   const listedDone = await shows(row.locator('[data-status="succeeded"]'), 15_000);
-  const stoppedRow = list.getByRole("listitem").filter({ hasText: TASK2_GOAL });
-  const listedStopped = await shows(stoppedRow.locator('[data-status="cancelled"]'), 15_000);
+  const listedStopped = await shows(rowOf("second").locator('[data-status="cancelled"]'), 15_000);
   const buttons = await list.getByRole("button").count();
   const fields = await page.getByRole("main").getByRole("textbox").count();
-  const link = row.locator(`a[href="/chats/${id}?task=${task}"]`);
+  const link = row.locator(`a[href="/chats/${chat.id}?task=${task}"]`);
   const linked = (await link.count()) === 1;
   if (linked) await link.click();
   const opened =
     linked &&
-    (await waitFor(() => new URL(page.url()).pathname === `/chats/${id}`, 10_000)) !== null;
+    (await waitFor(() => new URL(page.url()).pathname === `/chats/${chat.id}`, 10_000)) !== null;
   const back = page.locator(`article[data-task="${task}"]`);
   const inView =
     opened &&
@@ -5287,11 +5177,11 @@ async function revealWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
   const back = await poll(shown, (tasks) => tasks.length === all.length, 10_000);
   walk.checks.add(
     "display reveal",
-    JSON.stringify(focused) === JSON.stringify([chat.first]) &&
+    JSON.stringify(focused) === JSON.stringify(all.slice(0, 1)) &&
       setsOnly(normal, "normal") &&
       JSON.stringify(back) === JSON.stringify(all),
     `in focus, the Tasks list's row left ${JSON.stringify(focused)} shown of ` +
-      `${JSON.stringify(all)}, its own being ${chat.first}; ${typedText(normal, "normal")}, ` +
+      `${JSON.stringify(all)}, its own being the first; ${typedText(normal, "normal")}, ` +
       `showing ${JSON.stringify(back)}`,
   );
 }
@@ -5308,28 +5198,32 @@ function callShape(events: readonly LoggedEvent[]): string[] {
 }
 
 /**
- * A call in the task's chat, every role at the fake server, with her model, so it opens on the video
- * screen: it opens without the status block the chat stored; the fake hearing hears the viewer ask
- * for a task, which she starts, her call and its started result stored in the chat between their
- * lines; Allow Once on the waiting bar, inside the screen; at the task's pause, Show Task, which
- * docks the call and focuses the card, the bar above the dock; her pointer to the card and her word
- * on the task's end, both on the call; Hang Up, whose call-ended names the end as told, after which
- * no text turn tells it again; and its row in the Tasks list.
+ * A task by voice, on a call in the task's chat, every role at the fake server, with her model, so
+ * it opens on the video screen. Her greeting reads a new status block in place of the one the chat
+ * stored, where a task since stopped still waits. The fake hearing hears the viewer ask for a task,
+ * which runs at once, her call and its started result stored in the chat between their lines. At a
+ * command its review sends to the owner, the waiting bar asks inside the screen, she asks in words,
+ * and Show Task docks the call and focuses the card, the bar above the dock; the viewer's spoken
+ * yes goes through her answer_task, and she tells the task's end, all on the call. Hang Up's
+ * call-ended names that end as told, after which no text turn tells it again, and the Tasks list
+ * has the task done.
  */
 async function callTaskWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
   const { page, checks, origin } = walk;
   const { chats, listening, workers } = walk.embeddings.seen;
-  const { call: folder, notes } = walk.embeddings.places;
+  const { call: callId, line, ack, goal, told } = TASKS.call;
+  const { yes } = LINES;
   // Nobody speaks on this call but the fake hearing.
   writeFileSync(walk.mic, silentWav(2));
   // Her model, set here so a video walk that failed leaves nothing to trip on, and a load so that
   // GET personas names it.
   await configure(walk, PERSONA, { "appearance.model": await fixtureModel(walk) });
   await page.goto(`${origin}/chats/${chat.id}`);
+  const hold = walk.embeddings.holdWorkers();
   // To the walk's end, whose later checks read the call's: a throw mid-call must not leave it up.
   try {
-    // The block the stop's answer stored, still in her view of the chat.
-    const stale = shownBlock(await chatLog(walk, chat.id));
+    // The block her answer in the display walk stored, still in her view of the chat.
+    const stale = shownBlock(await chatLog(walk, chat.id))?.content ?? "";
     const [minded, listened, worked] = [chats.length, listening.length, workers.length];
     const logged = walk.serverLog().length;
     await page.getByRole("button", { name: t("en", "Call"), exact: true }).click();
@@ -5353,128 +5247,113 @@ async function callTaskWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
     const greeting = chats
       .slice(minded)
       .find((request) => lastContent(request).startsWith(GREETING_KICKOFF));
+    const fresh = statusBlocks(greeting);
     checks.add(
       "task call greeting",
-      stale !== undefined &&
-        greeting !== undefined &&
-        statusBlocks(greeting).length === 0 &&
+      stale.includes(ASKS_TO_RUN) &&
+        fresh.length === 1 &&
+        !(fresh[0] as string).includes(ASKS_TO_RUN) &&
         taskToolsOf(greeting).length === 0 &&
         !hinted(greeting),
-      `the chat ${stale === undefined ? "had no status block in her view" : `had ${quote(stale.content ?? "", 120)} in her view`}; ` +
-        `her greeting on the call ` +
+      `the chat had ${blockText(stale)} in her view; her greeting on the call ` +
         (greeting === undefined
           ? "was never asked for"
-          : `was asked for with ${statusBlocks(greeting).length} status block(s), offered ` +
+          : `was asked for with ${fresh.map(blockText).join(" and ") || "no status block"}, offered ` +
             `${toolsNamed(greeting)}, ${hinted(greeting) ? "with" : "without"} the hint`),
     );
 
-    const sessions = await poll(
+    const [ear] = await poll(
       async () => listening.slice(listened),
       (opening) => opening.length > 0,
       10_000,
     );
-    const ear = sessions[0];
     if (ear === undefined) throw new Error("her hearing opened no session on the call");
-    const asked = chats.length;
-    ear.say(CALL_TASK_LINE);
-    const started = await poll(
-      () => chatLog(walk, chat.id),
-      (events) =>
-        startedTask(events, CALL_TASK_CALL) !== null &&
-        saidOnCall(events, "persona", CALL_TASK_ACK),
-      60_000,
-    );
-    const task = startedTask(started, CALL_TASK_CALL);
-    if (task === null || !saidOnCall(started, "persona", CALL_TASK_ACK)) {
-      const minds = chats.slice(asked).map((request) => quote(lastContent(request), 40));
-      throw new Error(
-        `the line heard on the call ${task === null ? "started no task" : "got no answer"}: her ` +
-          `mind was asked ${minds.join(", ") || "nothing"}`,
+    /** Has the call hear a line of the viewer's, and waits until her answer is stored. */
+    const hear = async (answer: HerAnswer) => {
+      const from = chats.length;
+      ear.say(answer.line);
+      const events = await poll(
+        () => chatLog(walk, chat.id),
+        (stored) => saidOnCall(stored, "persona", answer.ack),
+        60_000,
       );
-    }
-    const line = chats.slice(asked).find((request) => lastContent(request) === CALL_TASK_LINE);
-    const after = chats.slice(asked).find((request) => resultFor(request) === CALL_TASK_CALL);
-    const read = `{"task": "${task}", "status": "awaiting-approval"}`;
-    const call = started.find((e) => e.type === "tool-call" && e.callId === CALL_TASK_CALL);
-    const result = started.find(
-      (e) => e.type === "tool-result" && e.callId === CALL_TASK_CALL && e.stage === "started",
-    );
-    const card = chat.log.locator(`article[data-task="${task}"]`);
-    const startAsked = await shows(
-      card.getByText(t("en", "Start this task?"), { exact: true }),
-      20_000,
-    );
-    const bar = page.locator(`section[data-waiting="${task}"]`);
-    const barShown = await shows(
-      bar.getByText(t("en", "Waiting for your OK to work in {folder}", { folder }), {
-        exact: true,
-      }),
-      15_000,
-    );
-    // In the screen her model fills, not in the log the screen covers.
-    const inside =
-      (await page.locator(`[data-call-screen] section[data-waiting="${task}"]`).count()) === 1;
-    const waiting = await taskOf(walk, task);
+      if (!saidOnCall(events, "persona", answer.ack)) {
+        const minds = chats.slice(from).map((request) => quote(lastContent(request), 40));
+        throw new Error(
+          `${quote(answer.line)}, heard on the call, got no answer: her mind was asked ` +
+            (minds.join(", ") || "nothing"),
+        );
+      }
+      return { events, ...answeredIn(chats.slice(from), answer.line) };
+    };
+
+    const calling = chats.length;
+    const { events: started, asked, after } = await hear(TASKS.call);
+    const task = startedTask(started, callId);
+    if (task === null) throw new Error("the line heard on the call started no task");
+    const nth = tasksStarted(started).indexOf(task) + 1;
+    const { card, bar } = shownAt(walk, chat, task);
+    const made = started.find((e) => e.type === "tool-call" && e.callId === callId);
+    const result = started.find((e) => e.callId === callId && e.stage === "started")?.result;
+    const running = await taskOf(walk, task);
     checks.add(
       "task call start",
-      JSON.stringify(taskToolsOf(line)) === '["start_task"]' &&
-        hinted(line) &&
-        lastContent(after) === read &&
-        call?.persona === PERSONA &&
-        call.turn === opened?.call &&
-        call.name === "start_task" &&
-        JSON.stringify(call.arguments) === JSON.stringify({ goal: CALL_TASK_GOAL, folder }) &&
-        JSON.stringify(result?.result) === JSON.stringify({ task, status: "awaiting-approval" }) &&
-        waiting?.status === "awaiting-approval" &&
-        waiting.chat?.call === CALL_TASK_CALL &&
-        startAsked &&
-        barShown &&
-        inside,
-      `her answer to the line heard on the call was offered ${toolsNamed(line)}, ` +
-        `${hinted(line) ? "with" : "without"} the hint, and her next round read ` +
+      offersWith(asked, ["message_task"]) &&
+        hinted(asked) &&
+        lastContent(after) === startedAs(task) &&
+        made?.persona === PERSONA &&
+        made.turn === opened?.call &&
+        made.name === "start_task" &&
+        made.arguments?.goal === goal &&
+        JSON.stringify(result) === JSON.stringify({ task, status: "running" }) &&
+        running?.status === "running" &&
+        running.chat?.call === callId,
+      `her answer to the line heard on the call was offered ${toolsNamed(asked)}, ` +
+        `${hinted(asked) ? "with" : "without"} the hint, and her next round read ` +
         `${quote(lastContent(after))}; the chat stores her call ` +
-        `${call === undefined ? "nowhere" : `under turn ${call.turn === opened?.call ? "the call's id" : String(call.turn)} with ${JSON.stringify(call.arguments)}`}` +
-        ` and its started result ${JSON.stringify(result?.result ?? null)}; the task ` +
-        `${String(waiting?.status)}; the card ${startAsked ? "asks" : "doesn't ask"} to start it, ` +
-        `the waiting bar ${barShown ? (inside ? "too, inside the video screen" : "too, but not inside the video screen") : "doesn't"}`,
+        `${made === undefined ? "nowhere" : `under turn ${made.turn === opened?.call ? "the call's id" : String(made.turn)} with ${JSON.stringify(made.arguments)}`}` +
+        ` and its started result ${JSON.stringify(result ?? null)}; the task ${String(running?.status)}`,
     );
 
-    const approved = () =>
-      page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" &&
-          response.url() === `${origin}/api/local/tasks/${task}/approve`,
-      );
-    let answer = approved();
-    await bar.locator('[data-answer="once"]').click();
-    const startStatus = (await answer).status();
+    hold.release();
+    const asks = await asksToRun(walk, task, RISKY_COMMAND);
     const paused = await poll(
       () => chatLog(walk, chat.id),
       (events) => saidOnCall(events, "persona", CALL_WAIT_LINE),
       60_000,
     );
-    const pointed = chats.slice(asked).find((request) => {
-      const nudge = nudgeOf(request);
-      return nudge?.callId === CALL_TASK_CALL && !nudge.ended;
-    });
+    const nudgedFor = (ended: boolean) =>
+      chats.slice(calling).find((request) => {
+        const nudge = nudgeOf(request);
+        return nudge?.callId === callId && nudge.ended === ended;
+      });
+    const pointed = nudgedFor(false);
     const block = statusBlocks(pointed)[0] ?? "";
-    // Her task's number there, the earlier walks' tasks counted.
-    const nth = tasksStarted(started).indexOf(task) + 1;
-    const pausedTask = await taskOf(walk, task);
-    const granted = { folder: realpathSync(dirname(notes)) };
-    const barAsks = await shows(
-      bar.getByText(t("en", "Waiting for your OK to read everything in {folder}", granted), {
-        exact: true,
-      }),
-      15_000,
+    // What it waits for comes beside the nudge, as a check_task result.
+    const detail = String(pointed?.messages?.findLast((m) => m.role === "tool")?.content ?? "");
+    const wants = `"card": {"asks": "run a command", "command": ${JSON.stringify(RISKY_COMMAND)}, "risk": "send"}`;
+    checks.add(
+      "task call question",
+      asks !== null &&
+        saidOnCall(paused, "persona", CALL_WAIT_LINE) &&
+        lastContent(pointed) === waitingNudge(callId) &&
+        taskToolsOf(pointed).length === 0 &&
+        block.includes(`任务${nth}「`) &&
+        block.includes(ASKS_TO_RUN) &&
+        tellsTools(block, pointed) &&
+        detail.includes(wants),
+      `the task ${asks === null ? "never asked" : "asked"} to run its command; her follow-up ` +
+        `${pointed === undefined ? "never came" : `answered ${quote(lastContent(pointed), 200)}, offered ${toolsNamed(pointed)}, after ${quote(detail, 300)} and ${blockText(block)}`}; ` +
+        `her line ${saidOnCall(paused, "persona", CALL_WAIT_LINE) ? "is" : "isn't"} stored`,
     );
+
+    const question = await says(bar, t("en", "Let it run this command?"));
+    // In the screen her model fills, not in the log the screen covers.
+    const inside =
+      (await page.locator(`[data-call-screen] section[data-waiting="${task}"]`).count()) === 1;
     // Show Task docks the call first: the log under the screen can't take the focus.
     await bar.getByRole("button", { name: t("en", "Show Task"), exact: true }).click();
-    const docked = await page
-      .locator("[data-call-screen]")
-      .waitFor({ state: "detached", timeout: 10_000 })
-      .then(() => true)
-      .catch(() => false);
+    const docked = await gone(page.locator("[data-call-screen]"));
     const expandable = await shows(
       region.getByRole("button", { name: t("en", "Expand"), exact: true }),
       10_000,
@@ -5487,66 +5366,43 @@ async function callTaskWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
     const [barBox, dockBox] = [await bar.boundingBox(), await region.boundingBox()];
     const above = barBox !== null && dockBox !== null && barBox.y + barBox.height <= dockBox.y;
     checks.add(
-      "task call pause",
-      startStatus === 200 &&
-        saidOnCall(paused, "persona", CALL_WAIT_LINE) &&
-        lastContent(pointed) === waitingNudge(CALL_TASK_CALL) &&
-        taskToolsOf(pointed).length === 0 &&
-        block.includes(`任务${nth}「`) &&
-        block.includes(ASKS_TO_READ) &&
-        block.endsWith(NO_TOOLS_TAIL) &&
-        pausedTask?.status === "paused" &&
-        pausedTask.pending?.kind === "path" &&
-        barAsks &&
-        docked &&
-        expandable &&
-        cardFocused &&
-        above,
-      `Allow Once on the waiting bar answered ${startStatus}; the task then ` +
-        `${String(pausedTask?.status)} for ${pausedTask?.pending?.kind ?? "nothing"}, and her ` +
-        `follow-up ${pointed === undefined ? "never came" : `answered ${quote(lastContent(pointed), 200)}, offered ${toolsNamed(pointed)}, with ${block === "" ? "no status block" : quote(block, 400)}`}; ` +
-        `her line ${saidOnCall(paused, "persona", CALL_WAIT_LINE) ? "is" : "isn't"} stored; the ` +
-        `waiting bar ${barAsks ? "asks" : "doesn't ask"} about the path; Show Task ` +
+      "task call bar",
+      question && inside && docked && expandable && cardFocused && above,
+      `the waiting bar ${question ? "asks" : "doesn't ask"} about the command, ` +
+        `${inside ? "inside" : "NOT inside"} the video screen; Show Task ` +
         `${docked ? "docked the call" : "left the screen up"}, ${expandable ? "with" : "WITHOUT"} ` +
         `Expand in the dock, the card ${cardFocused ? "focused" : "NOT focused"}, the bar ` +
         `${above ? "above the dock" : "not above the dock"}`,
     );
 
-    answer = approved();
-    await bar.locator('[data-answer="once"]').click();
-    const pathStatus = (await answer).status();
+    // Until her answer is stored, so the task's end comes after it.
+    const rest = walk.embeddings.holdWorkers();
+    const agreed = await hear(yes);
+    const read = lastContent(agreed.after);
+    const cleared = await gone(bar);
+    checks.add(
+      "task call answer",
+      offersWith(agreed.asked, TASK_TOOLS) &&
+        tellsTools(statusBlocks(agreed.asked)[0] ?? "", agreed.asked) &&
+        read === `{"task": ${nth}, "status": "running", "note": "Allowed: it goes on."}` &&
+        cleared,
+      `her answer to the viewer's yes was offered ${toolsNamed(agreed.asked)}, after ` +
+        `${blockText(statusBlocks(agreed.asked)[0] ?? "")}; answer_task read her ` +
+        `${quote(read, 120)}; the waiting bar ${cleared ? "went" : "stayed"}`,
+    );
+
+    rest.release();
     const reported = await poll(
       () => chatLog(walk, chat.id),
-      (events) => saidOnCall(events, "persona", CALL_REPORT_LINE),
+      (events) => saidOnCall(events, "persona", told),
       60_000,
     );
-    const toldOn = chats.slice(asked).find((request) => {
-      const nudge = nudgeOf(request);
-      return nudge?.callId === CALL_TASK_CALL && nudge.ended;
-    });
-    // The worker's report reaches her only as her call's result, never in a message of a higher rank.
-    const quoting = rolesHolding(toldOn, CALL_WORKER_REPORT);
-    const holder = toldOn?.messages?.find((m) =>
-      String(m.content ?? "").includes(CALL_WORKER_REPORT),
-    );
-    const enveloped = (toldOn?.messages ?? []).some((m) =>
-      String(m.content ?? "").startsWith(ASYNC_FINISHED),
-    );
+    const telling = nudgedFor(true);
     checks.add(
       "task call report",
-      pathStatus === 200 &&
-        saidOnCall(reported, "persona", CALL_REPORT_LINE) &&
-        lastContent(toldOn) === endedNudge(CALL_TASK_CALL) &&
-        taskToolsOf(toldOn).length === 0 &&
-        JSON.stringify(quoting) === '["tool"]' &&
-        holder?.tool_call_id === CALL_TASK_CALL &&
-        !enveloped,
-      `Allow Once on the path answered ${pathStatus}; her follow-up ` +
-        `${toldOn === undefined ? "never came" : `answered ${quote(lastContent(toldOn), 200)}, offered ${toolsNamed(toldOn)}`}, ` +
-        `reading the worker's report in ${quoting.length > 0 ? quoting.join(" and ") : "no"} ` +
-        `message(s)${holder?.tool_call_id === CALL_TASK_CALL ? ", her call's result" : ""}` +
-        `${enveloped ? " and a final envelope" : ""}; her word on it ` +
-        `${saidOnCall(reported, "persona", CALL_REPORT_LINE) ? "is" : "isn't"} stored`,
+      saidOnCall(reported, "persona", told) && asksToTell(telling, callId, CALL_REPORT),
+      `her word on its end ${saidOnCall(reported, "persona", told) ? "is" : "isn't"} stored, and ` +
+        tellingText(telling, CALL_REPORT),
     );
 
     const hungUp = chats.length;
@@ -5563,31 +5419,21 @@ async function callTaskWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
     const shape = callShape(events.slice(from + 1));
     const expected = [
       `persona: ${CALL_TASK_GREETING}`,
-      `user: ${CALL_TASK_LINE}`,
-      `call ${CALL_TASK_CALL}`,
-      `started ${CALL_TASK_CALL}`,
-      `persona: ${CALL_TASK_ACK}`,
+      `user: ${line}`,
+      `call ${callId}`,
+      `started ${callId}`,
+      `persona: ${ack}`,
       `persona: ${CALL_WAIT_LINE}`,
-      `final ${CALL_TASK_CALL}`,
-      `persona: ${CALL_REPORT_LINE}`,
-      `call-ended told ${CALL_TASK_CALL}`,
+      `user: ${yes.line}`,
+      `persona: ${yes.ack}`,
+      `final ${callId}`,
+      `persona: ${told}`,
+      `call-ended told ${callId}`,
     ];
-    const nudges = chats.slice(asked).flatMap((request) => {
-      const nudge = nudgeOf(request);
-      return nudge?.callId === CALL_TASK_CALL ? [nudge.ended ? "ended" : "waits"] : [];
-    });
     const retold = chats.slice(hungUp).some((request) => nudgeOf(request) !== null);
-    const final = events.find(
-      (e) => e.type === "tool-result" && e.callId === CALL_TASK_CALL && e.stage === "final",
-    );
-    const done = await poll(
-      () => taskOf(walk, task),
-      (snapshot) => snapshot?.reported === true,
-      10_000,
-    );
+    const done = await taskOf(walk, task);
     const badge = await shows(card.locator('[data-status="succeeded"]'), 15_000);
-    const written = join(folder, "index.html");
-    const wrote = existsSync(written) && readFileSync(written, "utf8") === INDEX_HTML;
+    const written = textOf(join(folderOf(walk.embeddings.places, "call"), "index.html"));
     const errors = walk
       .serverLog()
       .slice(logged)
@@ -5598,59 +5444,343 @@ async function callTaskWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
     const row = page
       .getByRole("list", { name: t("en", "Tasks"), exact: true })
       .getByRole("listitem")
-      .filter({ hasText: CALL_TASK_GOAL });
+      .filter({ hasText: goal });
     const listed = await shows(row.locator('[data-status="succeeded"]'), 15_000);
     checks.add(
       "task call end",
       JSON.stringify(shape) === JSON.stringify(expected) &&
-        JSON.stringify(nudges) === '["waits","ended"]' &&
         !retold &&
-        final?.result?.status === "succeeded" &&
-        final.result.report === CALL_WORKER_REPORT &&
         done?.status === "succeeded" &&
         done.reported === true &&
         badge &&
-        wrote &&
-        workers.length - worked === 4 &&
+        written === INDEX_HTML &&
+        workers.length - worked === 3 &&
         errors.length === 0 &&
         listed,
-      `the call's span in the log holds ${JSON.stringify(shape)}; her mind was nudged about the ` +
-        `task ${JSON.stringify(nudges)} on the call and ${retold ? "again" : "never"} after Hang Up; ` +
-        `the task ${String(done?.status)}${done?.reported === true ? ", reported" : ", not reported"}, ` +
-        `after ${workers.length - worked} worker request(s); the card ` +
-        `${badge ? "shows" : "doesn't show"} it done; index.html ${wrote ? "holds the page" : "is missing or wrong"}; ` +
+      `the call's span in the log holds ${JSON.stringify(shape)}; after Hang Up her mind was ` +
+        `${retold ? "nudged about it again" : "never nudged about it"}; the task ${endText(done)}` +
+        `${done?.reported === true ? ", reported" : ", not reported"}, after ` +
+        `${workers.length - worked} worker request(s); the card ${badge ? "shows" : "doesn't show"} ` +
+        `it done; index.html ${written === INDEX_HTML ? "holds the page" : `holds ${quote(written)}`}; ` +
         `the server logged ${errors.length === 0 ? "no errors" : errors.slice(0, 2).join(" ")}; ` +
         `the Tasks list ${listed ? "shows" : "doesn't show"} it done`,
     );
   } finally {
+    hold.release();
     await hangUpIfUp(walk);
     await configure(walk, PERSONA, { "appearance.model": null });
   }
 }
 
-/** The fields her start_task's schema requires in `request`, as JSON. */
-function startRequires(request: ChatRequest | undefined): string {
-  const tool = (request?.tools ?? []).find((each) => each.function?.name === "start_task");
-  return JSON.stringify(tool?.function?.parameters?.required ?? null);
+/**
+ * Settings' Models by Kind: a model for coding tasks alone, on the assistant's account, which the
+ * provider beside it follows.
+ */
+async function kindsWalk(walk: Walk): Promise<void> {
+  await walk.page.goto(`${walk.origin}/settings?tab=assistant`);
+  const status = await saveModel(walk, t("en", "Coding Task Model"), CODING_MODEL);
+  const yaml = parseYaml(readFileSync(join(walk.home, "settings.yaml"), "utf8")) as {
+    assistant?: { coding?: { provider?: unknown; model?: unknown } };
+  };
+  const coding = yaml.assistant?.coding;
+  const { assistant } = (await (await walk.api("GET", "/api/local/status")).json()) as Status;
+  walk.checks.add(
+    "task kinds",
+    status === 200 &&
+      coding?.model === CODING_MODEL &&
+      coding.provider === undefined &&
+      assistant.kinds.coding === null,
+    `Models by Kind saved ${status}; settings.yaml runs coding tasks on ` +
+      `${String(coding?.model)}, ${coding?.provider === undefined ? "on the assistant's account" : `on ${String(coding.provider)}`}; ` +
+      `status says ${assistant.kinds.coding === null ? "they can" : `they fall back: ${assistant.kinds.coding}`}`,
+  );
 }
 
-/** The tool results `requests` carried, each once, in the order they came. */
-function toolResults(requests: readonly ChatRequest[]): string[] {
-  const seen = new Set<string>();
-  const results: string[] = [];
-  for (const request of requests) {
-    for (const message of request.messages ?? []) {
-      const id = String(message.tool_call_id ?? "");
-      if (message.role !== "tool" || seen.has(id)) continue;
-      seen.add(id);
-      results.push(String(message.content ?? ""));
-    }
-  }
-  return results;
+/** Picks permission level `level` for the task's chat, under its message box. */
+async function pickLevel(walk: Walk, chat: TaskChatPage, level: Level) {
+  const { page } = walk;
+  await openChat(walk, chat);
+  const picker = page.locator("footer button[data-permissions]");
+  const shown = () => picker.getAttribute("data-permissions");
+  const before = await shown();
+  await picker.click();
+  const patched = responseTo(walk, "PATCH", `/api/local/chats/${chat.id}`);
+  const label = t("en", LEVELS[level].label);
+  await page.getByRole("menuitemradio", { name: new RegExp(`^${escapeRegExp(label)}`) }).click();
+  const status = (await patched).status();
+  const now = await poll(shown, (value) => value === level, 10_000);
+  const stored = (await chatLog(walk, chat.id)).findLast((e) => e.permissions !== undefined);
+  return {
+    before,
+    picked: status === 200 && now === level && stored?.permissions === level,
+    text:
+      `the picker showed ${String(before)}; ${label} answered ${status}, the picker showing ` +
+      `${String(now)} and the log storing ${String(stored?.permissions)}`,
+  };
 }
 
-function textOf(path: string): string {
-  return existsSync(path) ? readFileSync(path, "utf8") : "";
+/** A skill in `folder`: its SKILL.md, and the folder. */
+function writeSkill(folder: string, name: string, description: string, body: string): void {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    join(folder, "SKILL.md"),
+    `---\nname: ${name}\ndescription: ${description}\n---\n${body}\n`,
+  );
+}
+
+/**
+ * Ask for Approval, picked under the message box, with a coding task, which runs on its kind's
+ * model. Its worker reads the owner's skill and one its own folder holds, and lists the folder,
+ * with nothing asked. What does more asks on the waiting bar: a command, what it runs below what
+ * its box shows until that is scrolled, which Allow runs; a second, which Deny refuses, its worker
+ * told and refused again unasked when it tries once more; and a file outside every folder a task
+ * may write, whose Allow covers the next file there. Allow All on its script lets the rest go
+ * unasked: a command that outlives its call goes on in the background, where the card lists it, and
+ * its end wakes the task.
+ */
+async function askWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
+  const { checks } = walk;
+  const { places } = walk.embeddings;
+  const { reviews, workers } = walk.embeddings.seen;
+  const folder = folderOf(places, "ask");
+  const ran = join(folder, "ran.txt");
+  const folderSkill = join(folder, ".agents", "skills", FOLDER_SKILL);
+  writeSkill(dirname(places.skill), SKILL_NAME, SKILL_DESCRIPTION, SKILL_BODY);
+  writeSkill(folderSkill, FOLDER_SKILL, FOLDER_SKILL_DESCRIPTION, FOLDER_SKILL_BODY);
+
+  const level = await pickLevel(walk, chat, "ask");
+  const [worked, reviewed] = [workers.length, reviews.length];
+  const mine = () => workers.slice(worked);
+  const results = () => toolResults(mine());
+  const { task, card, bar, asked } = await startHer(walk, chat, "ask");
+  const command = await asksToRun(walk, task, PADDED_COMMAND);
+  const [ownRead = "", folderRead = "", listed = ""] = results();
+  const kind = await visibleText(card.locator('[data-profile="coding"]'));
+  const models = [...new Set(mine().map((request) => String(request.model)))];
+  const told = startTool(asked).description.includes(LEVELS.ask.told);
+  checks.add(
+    "ask for approval",
+    level.before === "auto" &&
+      level.picked &&
+      told &&
+      kind === t("en", "Coding", {}, "task kind") &&
+      JSON.stringify(models) === JSON.stringify([CODING_MODEL]) &&
+      listed.includes(".agents") &&
+      command !== null,
+    `${level.text}; her start_task description ${told ? "says" : "doesn't say"} tasks ask; the ` +
+      `task's card shows kind ${quote(kind)}, its worker asked on ${JSON.stringify(models)}; ` +
+      `ls -a, unasked, read ${quote(listed)}; the first thing it asked about was ` +
+      `${command === null ? "NOT its first command that writes" : "its first command that writes"}`,
+  );
+
+  const located = join(realpathSync(folderSkill), "SKILL.md");
+  const entries = [
+    `<skill name="${SKILL_NAME}" from="owner" location="${places.skill}">${SKILL_DESCRIPTION}</skill>`,
+    `<skill name="${FOLDER_SKILL}" from="folder" location="${located}">${FOLDER_SKILL_DESCRIPTION}</skill>`,
+  ];
+  const cataloged = entries.filter((entry) => systemOf(mine()[0]).includes(entry)).length;
+  checks.add(
+    "task skills",
+    cataloged === entries.length &&
+      ownRead.includes(SKILL_BODY) &&
+      folderRead.includes(FOLDER_SKILL_BODY),
+    `the worker's prompt lists ${cataloged} of the owner's ${SKILL_NAME} and the folder's ` +
+      `${FOLDER_SKILL} with their locations; its reads there, unasked, answered ` +
+      `${quote(ownRead, 160)} and ${quote(folderRead, 160)}`,
+  );
+
+  const box = bar.locator("[data-command]");
+  const more = bar.locator("[data-command-more]");
+  const size = `${PADDED_COMMAND.length} characters · ${PADDING + 1} lines`;
+  const shown = showing({
+    "the question": await says(bar, t("en", "Let it run this command?")),
+    "the whole command": (await box.textContent()) === PADDED_COMMAND,
+    "its size": (await visibleText(bar.locator("[data-command-size]"))) === size,
+    "that it goes on below": await shows(more, 5_000),
+    "where it runs": await says(
+      bar,
+      t("en", "It runs as you in {folder}, with {shell} and no sandbox.", {
+        folder,
+        shell: "bash",
+      }),
+    ),
+    "what Allow All does": await says(
+      bar,
+      t("en", "Allow All lets it do this and whatever it would ask about later in this task."),
+    ),
+  });
+  const answers = await answersIn(bar);
+  await box.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  const readWhole = await gone(more);
+  const notYet = textOf(ran);
+  const allowed = await press(walk, bar, task, "allow");
+  const refusable = await asksToRun(walk, task, DENIED_COMMAND);
+  checks.add(
+    "command question",
+    shown.all &&
+      answers === '["deny","allow-all","allow"]' &&
+      readWhole &&
+      notYet === "" &&
+      allowed === 200 &&
+      textOf(ran) === "padded\n",
+    `the waiting bar ${shown.text}, with answers ${answers}; that it goes on below ` +
+      `${readWhole ? "went" : "stayed"} once the box was scrolled to its end; ran.txt held ` +
+      `${quote(notYet)} before Allow (${allowed}) and ${quote(textOf(ran))} after`,
+  );
+
+  const denied = await press(walk, bar, task, "deny");
+  const outside = join(realpathSync(dirname(places.outside)), basename(places.outside));
+  const writes = await asksFor(
+    walk,
+    task,
+    "write",
+    ({ path }) => path === join(outside, "one.txt"),
+  );
+  const refusals = results().filter((result) => result.startsWith(REFUSED)).length;
+  checks.add(
+    "command refused",
+    refusable !== null &&
+      denied === 200 &&
+      refusals === 2 &&
+      textOf(ran) === "padded\n" &&
+      writes !== null,
+    `the next command ${refusable === null ? "never asked" : "asked"}; Deny answered ${denied}; its ` +
+      `worker, which tried it twice, was refused ${refusals} time(s), and what it asked about next ` +
+      `was ${writes === null ? "NOT the file outside" : "the file outside"}; ran.txt holds ` +
+      quote(textOf(ran)),
+  );
+
+  const writing = showing({
+    "the question": await says(bar, t("en", "Let it write outside its folders?")),
+    "the file": await shows(box.filter({ hasText: join(outside, "one.txt") }), 5_000),
+    "what Allow opens": await says(
+      bar,
+      t("en", "Allow also lets it write anything else in {folder} for the rest of this task.", {
+        folder: outside,
+      }),
+    ),
+  });
+  const before = existsSync(places.outside);
+  const opened = await press(walk, bar, task, "allow");
+  const script = await asksFor(walk, task, "script");
+  const [one, two] = ["one.txt", "two.txt"].map((name) => textOf(join(places.outside, name)));
+  checks.add(
+    "write outside",
+    writing.all && !before && opened === 200 && one === "one\n" && two === "two\n",
+    `the waiting bar ${writing.text}; the folder ${before ? "was there" : "wasn't there"} before ` +
+      `Allow (${opened}); then one.txt holds ${quote(String(one))} and two.txt, unasked, ` +
+      quote(String(two)),
+  );
+
+  const scripted = showing({
+    "the question": await says(bar, t("en", "Let it run this script?")),
+    "its code": (await box.textContent()) === SCRIPT_CODE,
+  });
+  const all = await press(walk, bar, task, "allow-all");
+  const freed = await says(card, t("en", "You let this task do anything without asking."));
+  const returned = await poll(
+    async () => results().find((result) => result.includes("Returned:")) ?? "",
+    (text) => text !== "",
+    20_000,
+  );
+  checks.add(
+    "script",
+    script !== null && scripted.all && all === 200 && freed && returned.includes(SCRIPT_RETURNED),
+    `the script ${script === null ? "never asked" : "asked"}; the waiting bar ${scripted.text}; ` +
+      `Allow All answered ${all}, and the card ${freed ? "says" : "doesn't say"} that nothing more ` +
+      `asks; the worker read ${returned === "" ? "no result of it" : quote(returned, 160)}`,
+  );
+
+  const backgrounded = await shows(
+    card.locator("[data-background]").getByText(LATE_COMMAND),
+    30_000,
+  );
+  const { asked: meanwhile } = await askHer(walk, chat, LINES.background);
+  const block = statusBlock(meanwhile);
+  const ended = await endOf(walk, task);
+  const woken = mine().find((request) => COMMAND_ENDED.test(lastContent(request)));
+  checks.add(
+    "command background",
+    backgrounded &&
+      block.includes(IN_BACKGROUND) &&
+      woken !== undefined &&
+      ended?.status === "succeeded" &&
+      ended.background === undefined &&
+      textOf(ran) === "padded\nlate\n" &&
+      reviews.length === reviewed,
+    `the long command, unasked, was ${backgrounded ? "" : "never "}listed in the background; her ` +
+      `answer meanwhile came after ${blockText(block)}; the worker ` +
+      `${woken === undefined ? "was never told of its end" : `was told ${quote(lastContent(woken), 120)}`}; ` +
+      `the task ${endText(ended)}, ran.txt holding ${quote(textOf(ran))}, after ` +
+      `${reviews.length - reviewed} review(s)`,
+  );
+
+  const reported = await toldIn(walk, chat, TASKS.ask.told);
+  await card.locator('[data-action="steps"]').click();
+  const steps = card.getByRole("log", { name: t("en", "Steps"), exact: true });
+  const done = t("en", "Done", {}, "tool call");
+  await steps.getByRole("button", { name: new RegExp(`^${escapeRegExp(done)}: codemode`) }).click();
+  const calls = steps.locator("[data-script-call]");
+  await shows(calls, 5_000);
+  const called = JSON.stringify(
+    await calls.evaluateAll((items) => items.map((item) => item.getAttribute("data-script-call"))),
+  );
+  const listing = showing({
+    "the script's code": await shows(
+      steps.getByRole("button", { name: t("en", "Show Code"), exact: true }),
+      5_000,
+    ),
+    "the long command's end": await shows(steps.getByText(COMMAND_ENDED), 5_000),
+  });
+  checks.add(
+    "script steps",
+    said(reported, "persona", TASKS.ask.told) && called === '["ls","read"]' && listing.all,
+    `her word on the task's end ${said(reported, "persona", TASKS.ask.told) ? "is" : "isn't"} in ` +
+      `the chat; Show Steps lists the script's calls ${called} and ${listing.text}`,
+  );
+}
+
+/** Settings' Skills: the owner's in the data home and one the owner's agents share, switched off. */
+async function skillsWalk(walk: Walk): Promise<void> {
+  const { page, checks, origin, home } = walk;
+  writeSkill(
+    join(sharedSkills(home), SHARED_SKILL),
+    SHARED_SKILL,
+    "A skill the owner's agents share",
+    "Share it.",
+  );
+  await page.goto(`${origin}/settings?tab=skills`);
+  const own = page.locator(`li[data-skill="${SKILL_NAME}"][data-source="eidolon"]`);
+  const theirs = page.locator(`li[data-skill="${SHARED_SKILL}"][data-source="shared"]`);
+  const both = (await shows(own, 15_000)) && (await shows(theirs, 5_000));
+  const badges =
+    both &&
+    (await shows(own.getByText(t("en", "Eidolon"), { exact: true }), 5_000)) &&
+    (await shows(theirs.getByText(t("en", "Shared"), { exact: true }), 5_000));
+  const switching = responseTo(walk, "PUT", `/api/local/skills/${SHARED_SKILL}`);
+  const off = theirs.getByRole("switch", {
+    name: t("en", "Let Tasks Use {name}", { name: SHARED_SKILL }),
+    exact: true,
+  });
+  await off.click();
+  const switched = (await switching).status();
+  const unchecked = await shows(off.and(page.locator('[data-state="unchecked"]')), 10_000);
+  const switches = join(home, "skills.json");
+  checks.add(
+    "skills settings",
+    both &&
+      badges &&
+      switched === 200 &&
+      unchecked &&
+      textOf(switches).includes(`"${SHARED_SKILL}"`) &&
+      modeOf(switches) === "0600",
+    `Settings' Skills ${both ? "lists" : "doesn't list"} the data home's ${SKILL_NAME} and the ` +
+      `shared ${SHARED_SKILL}, ${badges ? "each with" : "without"} its source; switching ` +
+      `${SHARED_SKILL} off answered ${switched}, the switch ${unchecked ? "turned" : "stayed"} ` +
+      `off, and skills.json (${modeOf(switches)}) holds ${quote(textOf(switches), 80)}`,
+  );
 }
 
 /** Whether process `pid` still runs. */
@@ -5674,934 +5804,222 @@ function serverPid(path: string): number | null {
 }
 
 /**
- * Answers what task `task` asks, once its pending is one `asks` takes, with its card's `answer`:
- * the approve's status, and the question answered. The card can still show the question before
- * for a poll's length, and an answer to that one is refused 409 and changes nothing, so the click
- * is made again.
- */
-async function answerCard(
-  walk: Walk,
-  card: Locator,
-  task: string,
-  answer: TaskApproveRequest["answer"],
-  asks: (pending: TaskPending) => boolean,
-): Promise<{ readonly status: number; readonly pending: TaskPending | null }> {
-  const asking = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot?.pending !== undefined && asks(snapshot.pending),
-    60_000,
-  );
-  const pending = asking?.pending !== undefined && asks(asking.pending) ? asking.pending : null;
-  if (pending === null) return { status: 0, pending };
-  const url = `${walk.origin}/api/local/tasks/${task}/approve`;
-  let status = 0;
-  for (let attempt = 0; attempt < 5 && status !== 200; attempt++) {
-    if (attempt > 0) await delay(1000);
-    const answered = walk.page.waitForResponse(
-      (response) => response.request().method() === "POST" && response.url() === url,
-    );
-    await card.locator(`[data-answer="${answer}"]`).click();
-    status = (await answered).status();
-  }
-  return { status, pending };
-}
-
-/**
- * Settings' Models by Kind: a model for coding tasks alone, on the assistant's account, which the
- * provider beside it follows.
- */
-async function kindsWalk(walk: Walk): Promise<void> {
-  const { page, checks, origin } = walk;
-  await page.goto(`${origin}/settings?tab=assistant`);
-  const label = t("en", "Coding Task Model");
-  // As the assistant's model field: plain text until the account's list arrives.
-  const picker = page.getByRole("combobox", { name: label, exact: true });
-  const listed = await shows(picker, 15_000);
-  const field = listed ? picker : page.getByLabel(label, { exact: true });
-  if (listed) {
-    await picker.click();
-    await page.getByPlaceholder(t("en", "Search models")).fill(CODING_MODEL);
-    await page
-      .getByRole("option", { name: t("en", "Use “{model}”", { model: CODING_MODEL }), exact: true })
-      .click();
-  } else {
-    await field.fill(CODING_MODEL);
-  }
-  const saved = page.waitForResponse(isPut(`${origin}/api/local/settings`));
-  await page
-    .locator("form", { has: field })
-    .getByRole("button", { name: t("en", "Save"), exact: true })
-    .click();
-  const status = (await saved).status();
-  const yaml = parseYaml(readFileSync(join(walk.home, "settings.yaml"), "utf8")) as {
-    assistant?: { coding?: { provider?: unknown; model?: unknown } };
-  };
-  const coding = yaml.assistant?.coding;
-  const { assistant } = (await (await walk.api("GET", "/api/local/status")).json()) as Status;
-  checks.add(
-    "task kinds",
-    status === 200 &&
-      coding?.model === CODING_MODEL &&
-      coding.provider === undefined &&
-      assistant.kinds.coding === null,
-    `Models by Kind saved ${status}; settings.yaml runs coding tasks on ` +
-      `${String(coding?.model)}, ${coding?.provider === undefined ? "on the assistant's account" : `on ${String(coding.provider)}`}; ` +
-      `status says ${assistant.kinds.coding === null ? "they can" : `they fall back: ${assistant.kinds.coding}`}`,
-  );
-}
-
-/**
- * A coding task she starts in the task's chat: its card names the kind, and it runs on the kind's
- * model. Its folder holds a skill of its own, which the card asks to trust once the start is
- * allowed; trusted, its catalog lists it beside the owner's, each with its location. Its worker
- * reads the owner's skill there, then runs commands: the first asks on the card, which says that
- * more of it is below what its box shows, and Run Once runs it; a script asks next, Run Once runs
- * it, and what its ls and read found comes back; the same command asks again and is denied; the
- * next is allowed for good and then runs unasked, until the worker reads a page, after which it
- * asks again, saying why; the last moves to the background, which the card lists, and its end wakes
- * the task. Show Steps then lists the script's two calls under it. Then Settings' Allowed Commands
- * lists the one allowed for good, and Remove takes it back; Folder Trust lists the folder as
- * trusted, and Forget takes that back.
- */
-async function toolsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
-  const { page, checks, origin, home } = walk;
-  const { workers } = walk.embeddings.seen;
-  const { commands: folder, fetch: site, skill: location } = walk.embeddings.places;
-  const skill = join(home, "skills", SKILL_NAME);
-  mkdirSync(skill, { recursive: true });
-  writeFileSync(
-    join(skill, "SKILL.md"),
-    `---\nname: ${SKILL_NAME}\ndescription: ${SKILL_DESCRIPTION}\n---\n${SKILL_BODY}\n`,
-  );
-  const shared = join(sharedSkills(home), SHARED_SKILL);
-  mkdirSync(shared, { recursive: true });
-  writeFileSync(
-    join(shared, "SKILL.md"),
-    `---\nname: ${SHARED_SKILL}\ndescription: A skill the owner's agents share\n---\nShare it.\n`,
-  );
-  const folderSkill = join(folder, ".agents", "skills", FOLDER_SKILL);
-  mkdirSync(folderSkill, { recursive: true });
-  writeFileSync(
-    join(folderSkill, "SKILL.md"),
-    `---\nname: ${FOLDER_SKILL}\ndescription: ${FOLDER_SKILL_DESCRIPTION}\n---\nRun each once.\n`,
-  );
-  const place = realpathSync(folder);
-  if (new URL(page.url()).pathname !== `/chats/${chat.id}`) {
-    await page.goto(`${origin}/chats/${chat.id}`);
-  }
-  const worked = workers.length;
-  const asked = await askHer(walk, chat, TOOLS_LINE, TOOLS_ACK);
-  const line = asked.find((request) => lastContent(request) === TOOLS_LINE);
-  const task = startedTask(await chatLog(walk, chat.id), START_CALL_TOOLS);
-  if (task === null) throw new Error("her start_task call for the commands started no task");
-  const card = chat.log.locator(`article[data-task="${task}"]`);
-  const kind = card.locator('[data-profile="coding"]');
-  const kindShown = await shows(kind, 20_000);
-  const kindText = kindShown ? await visibleText(kind) : "";
-  const modelShown = await shows(card.getByText(CODING_MODEL), 5_000);
-  const waiting = await taskOf(walk, task);
-  const start = await answerCard(walk, card, task, "once", (pending) => pending.kind === "start");
-  const trust = await answerCard(walk, card, task, "always", (pending) => pending.kind === "trust");
-  const isCommand = (command: string) => (pending: TaskPending) =>
-    pending.kind === "command" && pending.command === command;
-  const first = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot?.pending !== undefined && isCommand(ONCE_COMMAND)(snapshot.pending),
-    30_000,
-  );
-  const mine = () => workers.slice(worked);
-  const models = [...new Set(mine().map((request) => String(request.model)))];
-  checks.add(
-    "task profile",
-    startRequires(line) === '["goal","folder","profile"]' &&
-      waiting?.profile === "coding" &&
-      waiting.model.model === CODING_MODEL &&
-      kindShown &&
-      kindText === t("en", "Coding", {}, "task kind") &&
-      modelShown &&
-      start.status === 200 &&
-      JSON.stringify(models) === JSON.stringify([CODING_MODEL]),
-    `her start_task required ${startRequires(line)}; the task stores kind ` +
-      `${String(waiting?.profile)} on ${String(waiting?.model.model)}, the card shows ` +
-      `${kindShown ? quote(kindText) : "no kind"} and ${modelShown ? "the kind's model" : "another model"}; ` +
-      `Allow Once answered ${start.status}; its worker was asked on ${JSON.stringify(models)}`,
-  );
-
-  const [loading, loaded] = mine();
-  const trustAsked = JSON.stringify({ kind: "trust", folder: place, skills: 1 });
-  const located = join(place, ".agents", "skills", FOLDER_SKILL, "SKILL.md");
-  const entries = [
-    `<skill name="${SKILL_NAME}" from="owner" location="${location}">${SKILL_DESCRIPTION}</skill>`,
-    `<skill name="${FOLDER_SKILL}" from="folder" location="${located}">${FOLDER_SKILL_DESCRIPTION}</skill>`,
-  ];
-  const catalog = entries.filter((entry) => systemOf(loading).includes(entry)).length;
-  const read = toolResults(mine())[0] ?? "";
-  checks.add(
-    "skill read",
-    JSON.stringify(trust.pending) === trustAsked &&
-      trust.status === 200 &&
-      offers(loading, "read") &&
-      catalog === entries.length &&
-      read.includes(SKILL_BODY) &&
-      lastContent(loaded).includes(SKILL_BODY),
-    `the card asked ${trust.pending === null ? "no trust question" : JSON.stringify(trust.pending)}, ` +
-      `and Trust answered ${trust.status}; the worker's first request ` +
-      `${offers(loading, "read") ? "offered" : "didn't offer"} read, its prompt listing ${catalog} ` +
-      `of the owner's ${SKILL_NAME} and the folder's ${FOLDER_SKILL} with their locations; its ` +
-      `read of ${quote(location, 160)} answered ${quote(read, 160)}`,
-  );
-
-  const once = first?.pending !== undefined && isCommand(ONCE_COMMAND)(first.pending);
-  const pending = first?.pending?.kind === "command" ? first.pending : null;
-  const question = await shows(
-    card.getByText(t("en", "Let it run this command?"), { exact: true }),
-    15_000,
-  );
-  const boxed = await shows(card.locator("[data-command]").filter({ hasText: ONCE_RUNS }), 5_000);
-  const where = await shows(card.getByText(folder, { exact: true }), 5_000);
-  const stopsAt = t("en", "Stops at {time}", { time: "" });
-  const stops = await shows(card.getByText(new RegExp(`^${escapeRegExp(stopsAt)}`)), 5_000);
-  const bar = page.locator(`section[data-waiting="${task}"]`);
-  const barLine = await shows(
-    bar.getByText(
-      t("en", "Waiting for your OK to run a {shell} command in {folder}", {
-        shell: "bash",
-        folder,
-      }),
-      { exact: true },
-    ),
-    10_000,
-  );
-  const answers = await card
-    .locator("[data-answer]")
-    .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-answer")));
-  // What it runs is below what either box shows: each says so, with its size, until read whole.
-  const sizeShown = await visibleText(card.locator("[data-command-size]"));
-  const sizeAsked = `${ONCE_COMMAND.length.toLocaleString("en")} characters · ${ONCE_PADDING + 1} lines`;
-  const more = card.locator("[data-command-more]");
-  const cardMore = await shows(more, 5_000);
-  const barMore = await shows(bar.locator("[data-command-more]"), 5_000);
-  await card
-    .locator("[data-command]")
-    .first()
-    .evaluate((box) => {
-      box.scrollTop = box.scrollHeight;
-    });
-  const readWhole = await more
-    .first()
-    .waitFor({ state: "hidden", timeout: 5_000 })
-    .then(
-      () => true,
-      () => false,
-    );
-  const toldAt = (await askHer(walk, chat, COMMAND_LINE, COMMAND_ACK)).find(
-    (request) => lastContent(request) === COMMAND_LINE,
-  );
-  const block = statusBlock(toldAt);
-  const ran = join(folder, "ran.txt");
-  const notYet = textOf(ran);
-  const runOnce = await answerCard(walk, card, task, "once", isCommand(ONCE_COMMAND));
-  const afterOnce = await poll(
-    async () => textOf(ran),
-    (text) => text === "once\n",
-    15_000,
-  );
-  checks.add(
-    "command card",
-    once &&
-      pending?.timeout === 120 &&
-      question &&
-      boxed &&
-      where &&
-      stops &&
-      barLine &&
-      JSON.stringify(answers) === '["deny","always","once"]' &&
-      sizeShown === sizeAsked &&
-      cardMore &&
-      barMore &&
-      readWhole &&
-      block.includes(ASKS_TO_RUN) &&
-      notYet === "" &&
-      runOnce.status === 200 &&
-      afterOnce === "once\n",
-    `the task paused on ${pending === null ? "no command" : `${quote(pending.command)} for ${pending.timeout} s`}; ` +
-      `the card ${question ? "asks" : "doesn't ask"} to run it, ${boxed ? "showing" : "not showing"} ` +
-      `it, ${where ? "naming" : "not naming"} the folder, ${stops ? "with" : "without"} when it ` +
-      `stops, and answers ${JSON.stringify(answers)}; the waiting bar ${barLine ? "names bash and the folder" : "doesn't"}; ` +
-      `its size reads ${quote(sizeShown)}, and that more is below ${cardMore ? "shows" : "doesn't show"} ` +
-      `on the card and ${barMore ? "shows" : "doesn't show"} on the bar, ${readWhole ? "going" : "not going"} ` +
-      `once the card's box is scrolled to its end; her answer came after ` +
-      `${block === "" ? "no status block" : quote(block, 300)}; ran.txt held ` +
-      `${quote(notYet)} before Run Once (${runOnce.status}) and ${quote(afterOnce)} after`,
-  );
-
-  const isScript = (asking: TaskPending) => asking.kind === "script";
-  const scripted = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot?.pending !== undefined && isScript(snapshot.pending),
-    30_000,
-  );
-  const script = scripted?.pending?.kind === "script" ? scripted.pending : null;
-  const scriptAsked = await shows(
-    card.getByText(t("en", "Let it run this script?"), { exact: true }),
-    15_000,
-  );
-  const scriptBar = await shows(
-    bar.getByText(t("en", "Waiting for your OK to run a script in {folder}", { folder }), {
-      exact: true,
-    }),
-    10_000,
-  );
-  const scriptAnswers = await card
-    .locator("[data-answer]")
-    .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-answer")));
-  const scriptRun = await answerCard(walk, card, task, "once", isScript);
-  const scriptAt = toolsCalls(walk.embeddings.places).findIndex((call) => call.name === "codemode");
-  const returned = await poll(
-    async () => toolResults(mine())[scriptAt] ?? "",
-    (text) => text !== "",
-    30_000,
-  );
-  checks.add(
-    "script card",
-    offers(loading, "codemode") &&
-      script?.head === SCRIPT_CODE &&
-      script.timeout === 120 &&
-      scriptAsked &&
-      scriptBar &&
-      JSON.stringify(scriptAnswers) === '["deny","once"]' &&
-      scriptRun.status === 200 &&
-      returned.includes(SCRIPT_RETURNED),
-    `the worker ${offers(loading, "codemode") ? "was" : "wasn't"} offered codemode, and the task ` +
-      `paused on ${script === null ? "no script" : `a script of ${script.chars} characters for ${script.timeout} s`}; ` +
-      `the card ${scriptAsked ? "asks" : "doesn't ask"} to run it, answering ` +
-      `${JSON.stringify(scriptAnswers)}; the waiting bar ${scriptBar ? "names" : "doesn't name"} the ` +
-      `folder; Run Once answered ${scriptRun.status}, and the worker read ` +
-      `${returned === "" ? "no result of it" : quote(returned, 120)}`,
-  );
-
-  const deny = await answerCard(
-    walk,
-    card,
-    task,
-    "deny",
-    (asking) =>
-      isCommand(ONCE_COMMAND)(asking) && asking.kind === "command" && asking.call !== pending?.call,
-  );
-  const next = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot?.pending !== undefined && isCommand(ALWAYS_COMMAND)(snapshot.pending),
-    30_000,
-  );
-  const refused = toolResults(mine()).includes(
-    "The owner refused to run this command in this task; don't run it again.",
-  );
-  checks.add(
-    "command deny",
-    deny.pending !== null &&
-      deny.status === 200 &&
-      refused &&
-      JSON.stringify(next?.bash?.denied) === JSON.stringify([ONCE_COMMAND]) &&
-      textOf(ran) === "once\n",
-    `the same command ${deny.pending === null ? "never asked again" : "asked again under a new call"}; ` +
-      `Deny answered ${deny.status}; the worker ${refused ? "read" : "never read"} the refusal; ` +
-      `task.json denies ${JSON.stringify(next?.bash?.denied ?? [])}; ran.txt holds ${quote(textOf(ran))}`,
-  );
-
-  const always = await answerCard(walk, card, task, "always", isCommand(ALWAYS_COMMAND));
-  const afterAlways = (asking: TaskPending) =>
-    site === null ? isCommand(LATE_COMMAND)(asking) : asking.kind === "fetch";
-  const beyond = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot?.pending !== undefined && afterAlways(snapshot.pending),
-    30_000,
-  );
-  const allowed = (
-    (await (
-      await walk.api("GET", "/api/local/assistant/commands")
-    ).json()) as AllowedCommandsResponse
-  ).commands;
-  const grant = allowed.find((each) => each.command === ALWAYS_COMMAND);
-  checks.add(
-    "command always",
-    always.status === 200 &&
-      grant?.shell === "bash" &&
-      grant.folder === realpathSync(folder) &&
-      grant.task === task &&
-      textOf(ran) === "once\nalways\nalways\n" &&
-      beyond?.pending !== undefined &&
-      afterAlways(beyond.pending),
-    `Always in This Folder answered ${always.status}; GET assistant/commands lists ` +
-      `${grant === undefined ? "nothing for it" : `it in ${grant.shell ?? "no shell"} in ${grant.folder}`}; ran.txt holds ` +
-      `${quote(textOf(ran))}, the same command run again unasked; the task then asked ` +
-      `${beyond?.pending?.kind ?? "nothing"}`,
-  );
-
-  if (site === null) {
-    checks.add("command after a page", true, "offline: the worker fetched no page");
-  } else {
-    const fetched = await answerCard(walk, card, task, "once", (asking) => asking.kind === "fetch");
-    const again = await poll(
-      () => taskOf(walk, task),
-      (snapshot) => snapshot?.pending !== undefined && isCommand(ALWAYS_COMMAND)(snapshot.pending),
-      60_000,
-    );
-    const regranted =
-      again?.pending?.kind === "command" && again.pending.command === ALWAYS_COMMAND
-        ? again.pending
-        : null;
-    const note = await shows(card.locator("[data-granted]"), 15_000);
-    const rerun = await answerCard(walk, card, task, "once", isCommand(ALWAYS_COMMAND));
-    const fetchedText = toolResults(mine()).find((each) => each.includes("Example Domain")) ?? "";
-    checks.add(
-      "command after a page",
-      fetched.status === 200 &&
-        again?.external === true &&
-        regranted?.granted === true &&
-        note &&
-        rerun.status === 200 &&
-        (await poll(
-          async () => textOf(ran),
-          (text) => text === "once\nalways\nalways\nalways\n",
-          15_000,
-        )) === "once\nalways\nalways\nalways\n",
-      `Allow Once on ${FETCH_URL}'s site answered ${fetched.status}, the worker reading ` +
-        `${fetchedText === "" ? "no page" : quote(fetchedText, 80)}; the task ${again?.external === true ? "has" : "hasn't"} ` +
-        `read outside content, and the command allowed for good ` +
-        `${regranted === null ? "never asked again" : `asked again${regranted.granted === true ? ", granted" : " without granted"}`}, ` +
-        `the card ${note ? "saying" : "not saying"} why; Run Once answered ${rerun.status}; ran.txt holds ` +
-        `${quote(textOf(ran))}`,
-    );
-  }
-
-  const late = await answerCard(walk, card, task, "once", isCommand(LATE_COMMAND));
-  const listed = await shows(card.locator("[data-background]").getByText(LATE_COMMAND), 20_000);
-  const background = (await taskOf(walk, task))?.background ?? [];
-  const meanwhile = (await askHer(walk, chat, BACKGROUND_LINE, BACKGROUND_ACK)).find(
-    (request) => lastContent(request) === BACKGROUND_LINE,
-  );
-  const runningBlock = statusBlock(meanwhile);
-  const ended = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot !== null && ENDED_TASK.has(snapshot.status),
-    60_000,
-  );
-  const woken = mine().find((request) => COMMAND_ENDED.test(lastContent(request)));
-  const output = toolResults(mine()).at(-1) ?? "";
-  checks.add(
-    "command background",
-    late.status === 200 &&
-      listed &&
-      background.length === 1 &&
-      background[0]?.command === LATE_COMMAND &&
-      runningBlock.includes(IN_BACKGROUND) &&
-      woken !== undefined &&
-      ended?.status === "succeeded" &&
-      ended.background === undefined &&
-      textOf(ran).endsWith("always\nlate\n"),
-    `Run Once answered ${late.status}; the card ${listed ? "listed" : "never listed"} it in the ` +
-      `background, task.json ${JSON.stringify(background.map((each) => each.command))}; her answer ` +
-      `meanwhile came after ${runningBlock === "" ? "no status block" : quote(runningBlock, 300)}; ` +
-      `the worker ${woken === undefined ? "was never told" : `was told ${quote(lastContent(woken), 120)}`}, ` +
-      `then read ${quote(output, 120)}; the task ${String(ended?.status)}` +
-      `${ended?.outcome?.status === "failed" ? ` (${ended.outcome.error})` : ""}; ran.txt holds ` +
-      `${quote(textOf(ran))}`,
-  );
-
-  await card.locator('[data-action="steps"]').click();
-  const steps = card.getByRole("log", { name: t("en", "Steps"), exact: true });
-  const done = t("en", "Done", {}, "tool call");
-  const step = (state: string, tool: string) =>
-    steps
-      .getByRole("button", { name: new RegExp(`^${escapeRegExp(state)}: ${tool}(?!_)`) })
-      .count();
-  const rows = await Promise.all([
-    step(done, "read"),
-    step(done, "bash"),
-    step(t("en", "Failed"), "bash"),
-    step(done, "bash_output"),
-  ]);
-  const notice = await shows(steps.getByText(COMMAND_ENDED), 10_000);
-  const reported = await poll(
-    () => chatLog(walk, chat.id),
-    (events) => said(events, "persona", TOOLS_REPORT),
-    30_000,
-  );
-  const ranCount = site === null ? 4 : 5;
-  checks.add(
-    "command steps",
-    JSON.stringify(rows) === JSON.stringify([1, ranCount, 1, 1]) &&
-      notice &&
-      said(reported, "persona", TOOLS_REPORT),
-    `Show Steps lists read, bash done, bash failed and bash_output ${JSON.stringify(rows)} ` +
-      `times, ${notice ? "with" : "without"} the notice of the long command's end; her report ` +
-      `${said(reported, "persona", TOOLS_REPORT) ? "is" : "isn't"} in the chat`,
-  );
-
-  const scriptRow = steps.getByRole("button", {
-    name: new RegExp(`^${escapeRegExp(done)}: codemode`),
-  });
-  const scriptListed = await shows(scriptRow, 5_000);
-  if (scriptListed) await scriptRow.click();
-  const scriptCalls = steps.locator("[data-script-call]");
-  await shows(scriptCalls, 5_000);
-  const called = await scriptCalls.evaluateAll((items) =>
-    items.map((item) => item.getAttribute("data-script-call")),
-  );
-  const codeFold = await shows(
-    steps.getByRole("button", { name: t("en", "Show Code"), exact: true }),
-    5_000,
-  );
-  checks.add(
-    "script steps",
-    scriptListed && JSON.stringify(called) === '["ls","read"]' && codeFold,
-    `Show Steps ${scriptListed ? "lists" : "doesn't list"} the script, whose row lists the calls ` +
-      `${JSON.stringify(called)} ${codeFold ? "under" : "without"} Show Code`,
-  );
-
-  await page.goto(`${origin}/settings?tab=assistant`);
-  const entryRow = page.locator("[data-allowed-command]").filter({ hasText: ALWAYS_COMMAND });
-  const shown = await shows(entryRow, 15_000);
-  const shownWhere =
-    shown &&
-    (await shows(entryRow.getByText("bash", { exact: true }), 5_000)) &&
-    (await shows(entryRow.getByText(realpathSync(folder), { exact: true }), 5_000));
-  const removing = page.waitForResponse(
-    (response) =>
-      response.request().method() === "DELETE" &&
-      response.url().startsWith(`${origin}/api/local/assistant/commands/`),
-  );
-  await entryRow.getByRole("button", { name: t("en", "Remove"), exact: true }).click();
-  const removed = (await removing).status();
-  const gone = await entryRow
-    .waitFor({ state: "detached", timeout: 10_000 })
-    .then(() => true)
-    .catch(() => false);
-  const store = join(home, "tasks", "allowed-commands.json");
-  const stored = JSON.parse(textOf(store) || "{}") as { commands?: unknown[] };
-  checks.add(
-    "allowed commands",
-    shown &&
-      shownWhere &&
-      removed === 200 &&
-      gone &&
-      stored.commands?.length === 0 &&
-      modeOf(store) === "0600",
-    `Settings ${shown ? "lists" : "doesn't list"} the command allowed for good, ` +
-      `${shownWhere ? "with" : "without"} its shell and folder; Remove answered ${removed} and the row ` +
-      `${gone ? "went" : "stayed"}; allowed-commands.json (${modeOf(store)}) holds ` +
-      `${stored.commands?.length ?? "no list of"} command(s)`,
-  );
-
-  await page.goto(`${origin}/settings?tab=skills`);
-  const own = page.locator(`li[data-skill="${SKILL_NAME}"][data-source="eidolon"]`);
-  const theirs = page.locator(`li[data-skill="${SHARED_SKILL}"][data-source="shared"]`);
-  const both = (await shows(own, 15_000)) && (await shows(theirs, 5_000));
-  const badges =
-    both &&
-    (await shows(own.getByText(t("en", "Eidolon"), { exact: true }), 5_000)) &&
-    (await shows(theirs.getByText(t("en", "Shared"), { exact: true }), 5_000));
-  const switching = page.waitForResponse(
-    (response) =>
-      response.request().method() === "PUT" &&
-      response.url() === `${origin}/api/local/skills/${SHARED_SKILL}`,
-  );
-  const off = theirs.getByRole("switch", {
-    name: t("en", "Let Tasks Use {name}", { name: SHARED_SKILL }),
-    exact: true,
-  });
-  await off.click();
-  const switched = (await switching).status();
-  const unchecked = await off
-    .and(page.locator('[data-state="unchecked"]'))
-    .waitFor({ timeout: 10_000 })
-    .then(() => true)
-    .catch(() => false);
-  const switches = join(home, "skills.json");
-  checks.add(
-    "skills settings",
-    both &&
-      badges &&
-      switched === 200 &&
-      unchecked &&
-      textOf(switches).includes(`"${SHARED_SKILL}"`) &&
-      modeOf(switches) === "0600",
-    `Settings' Skills ${both ? "lists" : "doesn't list"} the data home's ${SKILL_NAME} and the ` +
-      `shared ${SHARED_SKILL}, ${badges ? "each with" : "without"} its source; switching ` +
-      `${SHARED_SKILL} off answered ${switched}, the switch ${unchecked ? "turned" : "stayed"} ` +
-      `off, and skills.json (${modeOf(switches)}) holds ${quote(textOf(switches), 80)}`,
-  );
-
-  const answer = page.locator("li[data-trusted-folder]").filter({ hasText: place });
-  const answerShown = await shows(answer, 15_000);
-  // Exactly: "Not Trusted" holds "Trusted".
-  const trusted =
-    answerShown && (await shows(answer.getByText(t("en", "Trusted"), { exact: true }), 5_000));
-  const forgetting = page.waitForResponse(
-    (response) =>
-      response.request().method() === "DELETE" &&
-      response.url().startsWith(`${origin}/api/local/assistant/trusted-folders/`),
-  );
-  await answer.getByRole("button", { name: t("en", "Forget"), exact: true }).click();
-  const forgot = (await forgetting).status();
-  const forgotten = await answer
-    .waitFor({ state: "detached", timeout: 10_000 })
-    .then(() => true)
-    .catch(() => false);
-  const trustFile = join(home, "tasks", "trusted-folders.json");
-  const kept = JSON.parse(textOf(trustFile) || "{}") as { folders?: unknown[] };
-  checks.add(
-    "trusted folders",
-    trusted &&
-      forgot === 200 &&
-      forgotten &&
-      kept.folders?.length === 0 &&
-      modeOf(trustFile) === "0600",
-    `Settings' Folder Trust ${answerShown ? "lists" : "doesn't list"} ${place}, ` +
-      `${trusted ? "Trusted" : "not as Trusted"}; Forget answered ${forgot} and the row ` +
-      `${forgotten ? "went" : "stayed"}; trusted-folders.json (${modeOf(trustFile)}) holds ` +
-      `${kept.folders?.length ?? "no list of"} answer(s)`,
-  );
-}
-
-/**
- * Two tasks whose workers call the fake MCP server's tool, mcp.json naming the test fixture run on
- * this Node. The first's card asks for each call, every argument with its size and the server's
- * hint: Run Once, then Always Allow This Tool, which mcp.json then holds; its server is gone once
- * it ends. The second's call runs unasked. Then Settings' MCP Servers takes the Always back.
+ * Still under Ask for Approval, a task whose worker calls the fake MCP server, mcp.json naming the
+ * test fixture run on this Node: the tool mcp.json always allows runs unasked; the other asks, with
+ * its argument and the server's own word on it. What they answer came from outside, so the page the
+ * worker then opens, at an address it put together itself, asks too, which the viewer refuses in
+ * words her answer_task passes on. Its server is gone once it ends, and Settings' MCP Servers takes
+ * the tool's Always Allowed back.
  */
 async function mcpWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
   const { page, checks, origin, home } = walk;
   const { workers } = walk.embeddings.seen;
-  const { mcp: folder } = walk.embeddings.places;
-  const pids = join(dirname(folder), "mcp-pids.json");
+  const pids = join(walk.embeddings.places.tasks, "mcp-pids.json");
   const config = join(home, "mcp.json");
   const entry = {
     command: process.execPath,
     args: [join(ROOT, MCP_FIXTURE), "--pidfile", pids],
-    tools: [MCP_TOOL],
+    tools: [MCP_ASKED, MCP_ALLOWED],
+    alwaysAllow: [MCP_ALLOWED],
   };
   writeFileSync(config, `${JSON.stringify({ mcpServers: { [MCP_SERVER]: entry } }, null, 2)}\n`, {
     mode: 0o600,
   });
-  if (new URL(page.url()).pathname !== `/chats/${chat.id}`) {
-    await page.goto(`${origin}/chats/${chat.id}`);
-  }
+  await openChat(walk, chat);
   const worked = workers.length;
-  await askHer(walk, chat, MCP_LINE, MCP_ACK);
-  const task = startedTask(await chatLog(walk, chat.id), START_CALL_MCP);
-  if (task === null) throw new Error("her start_task call for the MCP server started no task");
-  const card = chat.log.locator(`article[data-task="${task}"]`);
-  const start = await answerCard(walk, card, task, "once", (pending) => pending.kind === "start");
-  const isMcp = (pending: TaskPending) => pending.kind === "mcp";
-  const asking = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot?.pending !== undefined && isMcp(snapshot.pending),
-    30_000,
-  );
-  const pending = asking?.pending?.kind === "mcp" ? asking.pending : null;
-  const sent = pending?.args[0];
+  const results = () => toolResults(workers.slice(worked));
+  const { task, bar } = await startHer(walk, chat, "mcp");
+  const asks = await asksFor(walk, task, "mcp");
+  const [counted = ""] = results();
   const pid = serverPid(pids);
-  const offered = workers.slice(worked).some((request) => offers(request, MCP_CALL_NAME));
-  const question = await shows(
-    card.getByText(
-      t("en", "Let it run {tool} on {server}?", { tool: MCP_TOOL, server: MCP_SERVER }),
-      { exact: true },
+  const shown = showing({
+    "the question": await says(
+      bar,
+      t("en", "Let it run {tool} on {server}?", { tool: MCP_ASKED, server: MCP_SERVER }),
     ),
-    15_000,
-  );
-  // The hint's line goes on to say it is the server's own claim.
-  const claim = t("en", "The server says this tool only reads.");
-  const hint = await shows(card.getByText(new RegExp(`^${escapeRegExp(claim)} `)), 5_000);
-  const argument = await shows(
-    card.locator('[data-argument="text"]').getByText(ECHOES[0], { exact: true }),
-    5_000,
-  );
-  const bar = page.locator(`section[data-waiting="${task}"]`);
-  const barLine = await shows(
-    bar.getByText(
-      t("en", "Waiting for your OK to run {tool} on {server}", {
-        tool: MCP_TOOL,
-        server: MCP_SERVER,
-      }),
-      { exact: true },
-    ),
-    10_000,
-  );
-  const once = await answerCard(walk, card, task, "once", isMcp);
-  const always = await answerCard(
-    walk,
-    card,
-    task,
-    "always",
-    (asked) => asked.kind === "mcp" && asked.call !== pending?.call,
-  );
-  const ended = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot !== null && ENDED_TASK.has(snapshot.status),
-    30_000,
-  );
-  const echoed = toolResults(workers.slice(worked));
-  const saved = JSON.parse(textOf(config)) as {
-    mcpServers?: Record<string, { alwaysAllow?: unknown }>;
-  };
-  const kept = saved.mcpServers?.[MCP_SERVER]?.alwaysAllow;
-  const stopped = pid !== null && (await waitFor(() => !alive(pid), 10_000)) !== null;
+    "the server's hint": await says(bar, t("en", "The server says this tool only reads.")),
+    "the argument": await says(bar.locator('[data-argument="text"]'), ECHO),
+  });
+  const allowed = await press(walk, bar, task, "allow");
+  const opens = await asksFor(walk, task, "fetch");
   checks.add(
-    "mcp card",
-    start.status === 200 &&
-      offered &&
-      pending?.server === MCP_SERVER &&
-      pending.tool === MCP_TOOL &&
-      pending.hint === "read-only" &&
-      pending.args.length === 1 &&
-      sent?.name === "text" &&
-      sent.head === ECHOES[0] &&
-      sent.chars === ECHOES[0].length &&
-      sent.lines === 1 &&
-      question &&
-      hint &&
-      argument &&
-      barLine &&
-      once.status === 200 &&
-      echoed[0] === ECHOES[0] &&
-      modeOf(join(home, "mcp")) === "0700",
-    `the worker was ${offered ? "offered" : "never offered"} ${MCP_CALL_NAME}; its call paused on ` +
-      `${pending === null ? "nothing" : JSON.stringify({ server: pending.server, tool: pending.tool, hint: pending.hint, args: pending.args })}; ` +
-      `the card ${question ? "asks" : "doesn't ask"} to run it, ${hint ? "with" : "without"} the ` +
-      `server's hint, ${argument ? "showing" : "not showing"} its argument; the waiting bar ` +
-      `${barLine ? "names the tool" : "doesn't"}; Run Once answered ${once.status} and the worker ` +
-      `read ${quote(echoed[0] ?? "nothing")}; the servers' folder is ${modeOf(join(home, "mcp"))}`,
-  );
-  checks.add(
-    "mcp always",
-    always.pending !== null &&
-      always.status === 200 &&
-      echoed[1] === ECHOES[1] &&
-      JSON.stringify(kept) === JSON.stringify([MCP_TOOL]) &&
-      modeOf(config) === "0600" &&
-      ended?.status === "succeeded" &&
-      stopped,
-    `the second call ${always.pending === null ? "never asked" : "asked again"}; Always Allow This ` +
-      `Tool answered ${always.status}, the worker reading ${quote(echoed[1] ?? "nothing")}, and ` +
-      `mcp.json (${modeOf(config)}) always allows ${JSON.stringify(kept ?? [])}; the task ` +
-      `${String(ended?.status)}; its server ${pid === null ? "never wrote its pid" : stopped ? "is gone" : `still runs as ${pid}`}`,
-  );
-  await poll(
-    () => chatLog(walk, chat.id),
-    (events) => said(events, "persona", MCP_REPORT),
-    30_000,
+    "mcp tools",
+    counted.includes('"count": 2') &&
+      asks?.action.tool === MCP_ASKED &&
+      shown.all &&
+      allowed === 200 &&
+      results()[1] === ECHO,
+    `${MCP_ALLOWED}, always allowed, read ${quote(counted)} unasked; the task then asked about ` +
+      `${asks === null ? "no tool" : asks.action.tool}, the waiting bar ${shown.text}; Allow ` +
+      `answered ${allowed}, and the worker read ${quote(results()[1] ?? "nothing")}`,
   );
 
-  const worked2 = workers.length;
-  await askHer(walk, chat, MCP2_LINE, MCP2_ACK);
-  const task2 = startedTask(await chatLog(walk, chat.id), START_CALL_MCP2);
-  if (task2 === null)
-    throw new Error("her second start_task call for the MCP server started no task");
-  const card2 = chat.log.locator(`article[data-task="${task2}"]`);
-  await shows(card2.getByText(t("en", "Start this task?"), { exact: true }), 20_000);
-  const kinds = await card2.locator("[data-profile]").count();
-  const start2 = await answerCard(walk, card2, task2, "once", (asked) => asked.kind === "start");
-  const ended2 = await poll(
-    () => taskOf(walk, task2),
-    (snapshot) => snapshot !== null && ENDED_TASK.has(snapshot.status),
-    30_000,
-  );
-  const echoed2 = toolResults(workers.slice(worked2));
-  const pid2 = serverPid(pids);
-  const stopped2 =
-    pid2 !== null && pid2 !== pid && (await waitFor(() => !alive(pid2), 10_000)) !== null;
+  const opening = showing({
+    "the question": await says(bar, t("en", "Let it open this page?")),
+    "the address": await says(bar, MADE_URL),
+  });
+  const nth = tasksStarted(await chatLog(walk, chat.id)).indexOf(task) + 1;
+  const { asked, after } = await askHer(walk, chat, LINES.no);
+  const ended = await endOf(walk, task);
+  const refused = results()[2] ?? "";
+  const stopped = pid !== null && (await waitFor(() => !alive(pid), 10_000)) !== null;
+  const reported = await toldIn(walk, chat, TASKS.mcp.told);
   checks.add(
-    "mcp unasked",
-    kinds === 0 &&
-      ended2?.profile === undefined &&
-      start2.status === 200 &&
-      ended2?.status === "succeeded" &&
-      ended2.pause === undefined &&
-      JSON.stringify(echoed2) === JSON.stringify([ECHOES[0]]) &&
-      stopped2,
-    `a task she called other has ${kinds} kind row(s) and stores ${String(ended2?.profile ?? "no kind")}; ` +
-      `Allow Once answered ${start2.status}; it ${String(ended2?.status)}` +
-      `${ended2?.pause === undefined ? " without a pause" : `, pausing for ${ended2.pause.reason}`}, ` +
-      `its worker reading ${JSON.stringify(echoed2)}; a new server ` +
-      `${pid2 === null || pid2 === pid ? "never started" : stopped2 ? "ran it and is gone" : `still runs as ${pid2}`}`,
-  );
-  await poll(
-    () => chatLog(walk, chat.id),
-    (events) => said(events, "persona", MCP2_REPORT),
-    30_000,
+    "page refused",
+    opens?.action.url === MADE_URL &&
+      opening.all &&
+      offersWith(asked, TASK_TOOLS) &&
+      lastContent(after) ===
+        `{"task": ${nth}, "status": "running", "note": "Refused: it goes on without it."}` &&
+      refused.startsWith(REFUSED) &&
+      ended?.status === "succeeded" &&
+      stopped &&
+      said(reported, "persona", TASKS.mcp.told),
+    `the page at an address of the worker's own ${opens === null ? "never asked" : "asked"}, the ` +
+      `waiting bar ${opening.text}; her answer to the viewer's no was offered ${toolsNamed(asked)}, ` +
+      `answer_task reading her ${quote(lastContent(after), 120)}, and its worker ${quote(refused)}; ` +
+      `the task ${endText(ended)}, its server ` +
+      `${pid === null ? "never wrote its pid" : stopped ? "is gone" : `still runs as ${pid}`}`,
   );
 
   await page.goto(`${origin}/settings?tab=assistant`);
   const server = page.locator(`[data-mcp-server="${MCP_SERVER}"]`);
   const listed = await shows(server, 15_000);
   const chip = server.getByRole("button", {
-    name: t("en", "Stop Always Allowing {tool}", { tool: MCP_TOOL }),
+    name: t("en", "Stop Always Allowing {tool}", { tool: MCP_ALLOWED }),
     exact: true,
   });
-  const put = page.waitForResponse(isPut(`${origin}/api/local/mcp/servers/${MCP_SERVER}`));
+  const put = responseTo(walk, "PUT", `/api/local/mcp/servers/${MCP_SERVER}`);
   await chip.click();
   const status = (await put).status();
-  const chipGone = await chip
-    .waitFor({ state: "detached", timeout: 10_000 })
-    .then(() => true)
-    .catch(() => false);
-  const after = JSON.parse(textOf(config)) as {
-    mcpServers?: Record<string, { alwaysAllow?: unknown; tools?: unknown }>;
-  };
-  const left = after.mcpServers?.[MCP_SERVER];
+  const chipGone = await gone(chip);
+  const left = (
+    JSON.parse(textOf(config)) as {
+      mcpServers?: Record<string, { alwaysAllow?: unknown; tools?: unknown }>;
+    }
+  ).mcpServers?.[MCP_SERVER];
   checks.add(
     "mcp settings",
     listed &&
       status === 200 &&
       chipGone &&
       left?.alwaysAllow === undefined &&
-      JSON.stringify(left?.tools) === JSON.stringify([MCP_TOOL]) &&
+      JSON.stringify(left?.tools) === JSON.stringify(entry.tools) &&
       modeOf(config) === "0600",
-    `MCP Servers ${listed ? "lists" : "doesn't list"} ${MCP_SERVER}; its Always chip's remove ` +
-      `answered ${status} and the chip ${chipGone ? "went" : "stayed"}; mcp.json (${modeOf(config)}) ` +
-      `now always allows ${JSON.stringify(left?.alwaysAllow ?? [])}, keeping its tools ` +
-      `${JSON.stringify(left?.tools)}`,
+    `MCP Servers ${listed ? "lists" : "doesn't list"} ${MCP_SERVER}; removing ${MCP_ALLOWED} from ` +
+      `its Always Allowed answered ${status} and it ${chipGone ? "went" : "stayed"}; mcp.json ` +
+      `(${modeOf(config)}) now always allows ${JSON.stringify(left?.alwaysAllow ?? [])}, keeping ` +
+      `its tools ${JSON.stringify(left?.tools)}`,
   );
 }
 
 /**
- * The chat's permission level, from the picker under its message box. Under Approve for Me, a task
- * outside assistant.folders starts with no card and runs the command its review allows, and the
- * card asks about the one it won't, saying why; Deny ends it. Under Full Access, her start_task
- * description says commands run unasked, and a task starts and runs its command with no review and
- * no pause. Ask for Approval again leaves the chat as it was.
+ * Approve for Me again: the review, which reads the owner's own words, lets an ordinary command
+ * run with no question, and sends the next to the waiting bar with its reason. Full Access, picked
+ * while that one waits, runs it at once.
  */
-async function permissionsWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
-  const { page, checks, origin } = walk;
-  const { chats, reviews } = walk.embeddings.seen;
-  const { auto, full } = walk.embeddings.places;
-  if (new URL(page.url()).pathname !== `/chats/${chat.id}`) {
-    await page.goto(`${origin}/chats/${chat.id}`);
-  }
-  const picker = page.locator("footer button[data-permissions]");
-  const chatUrl = `${origin}/api/local/chats/${chat.id}`;
-  const pick = async (level: string, label: string): Promise<number> => {
-    await picker.click();
-    const patched = page.waitForResponse(
-      (response) => response.request().method() === "PATCH" && response.url() === chatUrl,
-    );
-    await page.getByRole("menuitemradio", { name: new RegExp(`^${escapeRegExp(label)}`) }).click();
-    const status = (await patched).status();
-    await poll(
-      () => picker.getAttribute("data-permissions"),
-      (shown) => shown === level,
-      10_000,
-    );
-    return status;
-  };
-  const levelOf = (events: readonly LoggedEvent[]) =>
-    (events.findLast((e) => e.type === "settings" && e.permissions !== undefined)?.permissions ??
-      null) as string | null;
-
-  const pickerShown = await shows(picker, 15_000);
-  const before = await picker.getAttribute("data-permissions");
-  const autoStatus = await pick("auto", t("en", "Approve for Me"));
-  const autoStored = levelOf(await chatLog(walk, chat.id));
+async function autoWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
+  const { checks } = walk;
+  const { reviews } = walk.embeddings.seen;
+  const auto = await pickLevel(walk, chat, "auto");
   const reviewed = reviews.length;
-  await askHer(walk, chat, AUTO_LINE, AUTO_ACK);
-  const task = startedTask(await chatLog(walk, chat.id), START_CALL_AUTO);
-  if (task === null) throw new Error("her start_task under Approve for Me started no task");
-  const card = chat.log.locator(`article[data-task="${task}"]`);
-  const asking = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot?.pending?.kind === "command",
-    60_000,
+  const { task, bar } = await startHer(walk, chat, "auto");
+  const ran = join(folderOf(walk.embeddings.places, "auto"), "ran.txt");
+  const asks = await asksToRun(walk, task, RISKY_COMMAND);
+  const ordinary = textOf(ran);
+  const made = reviews.slice(reviewed);
+  const reading = made.filter((review) =>
+    lastContent(review).includes(`Owner: ${TASKS.auto.line}`),
+  ).length;
+  const why = await says(
+    bar.locator('[data-review="send"]'),
+    t("en", "It could send a message, or your files, to someone else."),
   );
-  const pending = asking?.pending?.kind === "command" ? asking.pending : null;
-  const because = await shows(
-    card.getByText(
-      t("en", "Approve for Me asks you: this changes files outside the task's folder."),
-      { exact: true },
-    ),
-    15_000,
-  );
-  const inside = textOf(join(auto, "ok.txt"));
-  const denied = await answerCard(walk, card, task, "deny", (asked) => asked.kind === "command");
-  const ended = await poll(
-    () => taskOf(walk, task),
-    (snapshot) => snapshot !== null && ENDED_TASK.has(snapshot.status),
-    30_000,
-  );
-  const autoReviews = reviews.length - reviewed;
-  const outside = existsSync(join(dirname(auto), "outside.txt"));
   checks.add(
     "approve for me",
-    pickerShown &&
-      before === "ask" &&
-      autoStatus === 200 &&
-      autoStored === "auto" &&
-      pending?.command === AUTO_OUTSIDE &&
-      pending.review === "outside" &&
-      because &&
-      inside === "ok" &&
-      denied.status === 200 &&
-      ended?.status === "succeeded" &&
-      autoReviews === 3 &&
-      !outside,
-    `the picker ${pickerShown ? "showed" : "never showed"} ${String(before)}; Approve for Me ` +
-      `answered ${autoStatus}, the log storing ${String(autoStored)}; the task started with no ` +
-      `card and ran its first command (ok.txt holds ${quote(inside)}), then asked about ` +
-      `${quote(pending?.command ?? "nothing")} for ${String(pending?.review)}, the card ` +
-      `${because ? "saying why" : "not saying why"}; Deny answered ${denied.status}; it ` +
-      `${String(ended?.status)} after ${autoReviews} review(s), outside.txt ` +
-      `${outside ? "written" : "never written"}`,
-  );
-  await poll(
-    () => chatLog(walk, chat.id),
-    (events) => said(events, "persona", AUTO_REPORT),
-    30_000,
+    auto.picked &&
+      ordinary === "ordinary\n" &&
+      asks?.review === "send" &&
+      made.length === 2 &&
+      reading === 2 &&
+      why,
+    `${auto.text}; its first command ran unasked, ran.txt holding ${quote(ordinary)}, and the ` +
+      `second ${asks === null ? "never asked" : `asked for ${String(asks.review)}`}, the waiting ` +
+      `bar ${why ? "saying" : "not saying"} why; ${reading} of ${made.length} review(s) read the ` +
+      `owner's line`,
   );
 
-  const fullStatus = await pick("full", t("en", "Full Access"));
-  const warned = (await picker.getAttribute("class"))?.includes("text-warning") ?? false;
-  const reviewed2 = reviews.length;
-  const asked = chats.length;
-  await askHer(walk, chat, FULL_LINE, FULL_ACK);
-  const line = chats.slice(asked).find((request) => lastContent(request) === FULL_LINE);
-  const described = String(
-    (line?.tools ?? []).find((tool) => tool.function?.name === "start_task")?.function
-      ?.description ?? "",
+  const full = await pickLevel(walk, chat, "full");
+  const cleared = await gone(bar);
+  const ended = await endOf(walk, task);
+  const reported = await toldIn(walk, chat, TASKS.auto.told);
+  checks.add(
+    "level change",
+    full.picked &&
+      cleared &&
+      ended?.status === "succeeded" &&
+      textOf(ran) === "ordinary\nrisky\n" &&
+      said(reported, "persona", TASKS.auto.told),
+    `${full.text}; with nothing answered the waiting bar ${cleared ? "went" : "stayed"}, the task ` +
+      `${endText(ended)} and ran.txt holds ${quote(textOf(ran))}`,
   );
-  const task2 = startedTask(await chatLog(walk, chat.id), START_CALL_FULL);
-  if (task2 === null) throw new Error("her start_task under Full Access started no task");
-  const ended2 = await poll(
-    () => taskOf(walk, task2),
-    (snapshot) => snapshot !== null && ENDED_TASK.has(snapshot.status),
-    30_000,
+}
+
+/**
+ * Full Access: a command the review would ask about and a file outside every folder a task may
+ * write, neither asked about or reviewed. Its spend still asks, at assistant.spendPauseUsd, and Go
+ * On lets it end.
+ */
+async function fullWalk(walk: Walk, chat: TaskChatPage): Promise<void> {
+  const { checks } = walk;
+  const { places } = walk.embeddings;
+  const { reviews } = walk.embeddings.seen;
+  const values = { "assistant.spendPauseUsd": SPEND_PAUSE_USD };
+  const saved = await walk.api(
+    "PUT",
+    "/api/local/settings",
+    JSON.stringify({ scope: "app", values }),
   );
-  const events = await walk.api("GET", `/api/local/tasks/${task2}/events`);
-  const paused = (await events.text()).includes('"type":"pause"');
-  const ran = textOf(join(full, "full.txt"));
-  const fullReviews = reviews.length - reviewed2;
-  await poll(
-    () => chatLog(walk, chat.id),
-    (logged) => said(logged, "persona", FULL_REPORT),
-    30_000,
+  if (!saved.ok) throw new Error(`PUT settings answered ${saved.status}`);
+  const reviewed = reviews.length;
+  const { task, bar, asked } = await startHer(walk, chat, "full");
+  const told = startTool(asked).description.includes(LEVELS.full.told);
+  const waiting = await poll(
+    () => taskOf(walk, task),
+    (snapshot) => snapshot?.status !== "running",
+    60_000,
   );
-  const backStatus = await pick("ask", t("en", "Ask for Approval"));
-  const backStored = levelOf(await chatLog(walk, chat.id));
+  const ran = textOf(join(folderOf(places, "full"), "ran.txt"));
+  const outside = textOf(join(places.outside, "full.txt"));
   checks.add(
     "full access",
-    fullStatus === 200 &&
-      warned &&
-      described.includes(FULL_TEXT) &&
-      ended2?.status === "succeeded" &&
-      !paused &&
-      ran === "full" &&
-      fullReviews === 0 &&
-      backStatus === 200 &&
-      backStored === "ask",
-    `Full Access answered ${fullStatus}, the picker ${warned ? "in" : "not in"} the warning ` +
-      `color; her start_task description ${described.includes(FULL_TEXT) ? "says" : "doesn't say"} ` +
-      `commands run unasked; the task ${String(ended2?.status)} ${paused ? "after a pause" : "with no pause"}, ` +
-      `full.txt holding ${quote(ran)}, after ${fullReviews} review(s); Ask for Approval answered ` +
-      `${backStatus}, the log storing ${String(backStored)}`,
+    told &&
+      ran === "risky\n" &&
+      outside === "full\n" &&
+      reviews.length === reviewed &&
+      waiting?.pending?.kind === "spend",
+    `her start_task description ${told ? "says" : "doesn't say"} nothing is asked; ran.txt holds ` +
+      `${quote(ran)} and the file outside ${quote(outside)}, after ${reviews.length - reviewed} ` +
+      `review(s), before the task first asked, about ${String(waiting?.pending?.kind)}`,
+  );
+
+  const spent = "$0.0024";
+  const question = await says(bar, t("en", "It has spent {spent}. Let it go on?", { spent }));
+  const answers = await answersIn(bar);
+  const went = await press(walk, bar, task, "allow");
+  const ended = await endOf(walk, task);
+  const reported = await toldIn(walk, chat, TASKS.full.told);
+  checks.add(
+    "spend question",
+    question &&
+      answers === '["deny","allow-all","allow"]' &&
+      went === 200 &&
+      ended?.status === "succeeded" &&
+      costs(ended, 3) &&
+      said(reported, "persona", TASKS.full.told),
+    `past $${SPEND_PAUSE_USD}, the waiting bar ${question ? "asks" : "doesn't ask"} whether to ` +
+      `spend more than ${spent}, with answers ${answers}; Go On answered ${went}; the task ` +
+      `${endText(ended)} for ${usd(ended?.spentUsd)} in all`,
   );
 }
 
@@ -6627,22 +6045,16 @@ async function smoke(options: Options): Promise<Checks> {
     fish: `not-a-real-key-fish-${id}`,
     embed: `not-a-real-key-embed-${id}`,
   };
-  // Beside the data home, which no task may touch.
-  const embeddings = await fakeEmbeddings(keys.embed as string, {
-    site: join(run.temp, "task-site"),
+  const places: TaskPlaces = {
+    // Beside the data home, which no task may touch.
+    tasks: run.temp,
     notes: join(run.temp, "task-notes", "notes.txt"),
-    second: join(run.temp, "task-second"),
-    third: join(run.temp, "task-third"),
-    call: join(run.temp, "task-call"),
-    commands: join(run.temp, "task-commands"),
     // On disk, as the scan finds a skill: macOS's temporary folder lies behind /var's link.
     skill: join(realpathSync(run.temp), relative(run.temp, home), "skills", SKILL_NAME, "SKILL.md"),
-    mcp: join(run.temp, "task-mcp"),
-    mcp2: join(run.temp, "task-mcp-again"),
-    auto: join(run.temp, "task-auto"),
-    full: join(run.temp, "task-full"),
-    fetch: options.offline ? null : FETCH_URL,
-  });
+    outside: join("/var/tmp", basename(run.temp)),
+  };
+  run.defer(() => rmSync(places.outside, { recursive: true, force: true }));
+  const embeddings = await fakeEmbeddings(keys.embed as string, places);
   run.defer(embeddings.stop);
   const env = childEnv(home);
   try {
@@ -6751,21 +6163,23 @@ async function smoke(options: Options): Promise<Checks> {
           });
         }
         const { chat } = tasked;
-        if (chat !== undefined && (await checks.step("task stop", () => stopWalk(walk, chat)))) {
-          await checks.step("chat display", () => displayWalk(walk, chat));
-          // In focus, which the display walk leaves on: the row must bring its card back.
-          await checks.step("task list", () => taskList(walk, chat));
-          await checks.step("display reveal", () => revealWalk(walk, chat));
-          // In the task's chat, whose stored status block the call must leave out.
-          if (called) await checks.step("task call", () => callTaskWalk(walk, chat));
-        }
-        // Last, in the task's chat: kinds, skills, commands and MCP servers' tools.
         if (chat !== undefined) {
-          if (await checks.step("task kinds", () => kindsWalk(walk))) {
-            await checks.step("task tools", () => toolsWalk(walk, chat));
+          await checks.step("task again", () => againWalk(walk, chat));
+          if (await checks.step("task stop", () => stopWalk(walk, chat))) {
+            await checks.step("chat display", () => displayWalk(walk, chat));
+            // In focus, which the display walk leaves on: the row must bring its card back.
+            await checks.step("task list", () => taskList(walk, chat));
+            await checks.step("display reveal", () => revealWalk(walk, chat));
+            // In the task's chat, whose stored status block the call must leave out.
+            if (called) await checks.step("task call", () => callTaskWalk(walk, chat));
           }
-          await checks.step("task mcp", () => mcpWalk(walk, chat));
-          await checks.step("task permissions", () => permissionsWalk(walk, chat));
+          await checks.step("task kinds", () => kindsWalk(walk));
+          if (await checks.step("ask for approval", () => askWalk(walk, chat))) {
+            await checks.step("skills settings", () => skillsWalk(walk));
+            await checks.step("task mcp", () => mcpWalk(walk, chat));
+          }
+          await checks.step("approve for me", () => autoWalk(walk, chat));
+          await checks.step("full access", () => fullWalk(walk, chat));
         }
       }
     }

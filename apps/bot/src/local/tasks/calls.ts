@@ -1,11 +1,11 @@
-// What a call bound to a chat takes of her tasks there. Its seed holds no tool events, so her
-// start_task calls reach its log as drafts; the status block and her nudges the chat stored are
-// stale by the call, and stay out of its views.
+// What a call bound to a chat takes of her tasks there. Its seed holds no tool events, so her calls
+// that started a task, or took one up again, reach its log as drafts; the status block and her
+// nudges the chat stored are stale by the call, and stay out of its views.
 import type { ChatEvent, ChatEventDraft, ParticipantId, ViewMessage } from "@eidolon/chat";
 import { isFollowUpContext } from "../chats/follow-up-tools.ts";
 import { isModContext } from "../mods/turns.ts";
 import { TASKS_BLOCK_PREFIX } from "./status.ts";
-import { START_TASK, TASK_NUDGE_LEAD, taskEndedNudge } from "./tool.ts";
+import { MESSAGE_TASK, START_TASK, TASK_NUDGE_LEAD, taskEndedNudge } from "./tool.ts";
 
 /**
  * Whether a developer block is the status block or one of her task nudges; or her follow-ups' block
@@ -55,11 +55,11 @@ function draftOf(event: ChatEvent): ChatEventDraft {
   return draft as ChatEventDraft;
 }
 
-/** Takes `event` into `starts`: her start_task calls by id, each with its started result once stored. */
+/** Takes `event` into `starts`: her calls to tasks by id, each with its started result once stored. */
 function note(starts: Map<string, ChatEvent[]>, event: ChatEvent, persona: ParticipantId): void {
   if (event.type === "tool-call" && event.persona === persona) {
     // A provider may use a call id again: a result goes to the newest call with it.
-    if (event.name === START_TASK) starts.set(event.callId, [event]);
+    if (event.name === START_TASK || event.name === MESSAGE_TASK) starts.set(event.callId, [event]);
     else starts.delete(event.callId);
   } else if (
     event.type === "tool-result" &&
@@ -71,8 +71,8 @@ function note(starts: Map<string, ChatEvent[]>, event: ChatEvent, persona: Parti
 }
 
 /**
- * Her start_task call `callId` and its started result, once stored, as drafts for a call's log that
- * lacks them; none when the chat holds no such call of hers.
+ * Her call `callId`, which started a task or took one up again, and its started result, once
+ * stored, as drafts for a call's log that lacks them; none when the chat holds no such call of hers.
  */
 export function herStart(
   events: readonly ChatEvent[],
@@ -86,15 +86,15 @@ export function herStart(
 
 /** A task's end she hasn't told, as a call takes it. */
 export interface UntoldEnd {
-  /** Her start_task call's id, which her nudge names. */
+  /** The id of her call that started the task, or took it up again last, which her nudge names. */
   readonly callId: string;
   /** Her tool-call, its started result once stored, then the final: for a call's log. */
   readonly drafts: readonly ChatEventDraft[];
 }
 
 /**
- * The ends of persona `persona`'s tasks she hasn't told, oldest first: each final of a start_task
- * call of hers that isn't cancelled, until a call's call-ended names it among those she told there,
+ * The ends of persona `persona`'s tasks she hasn't told, oldest first: each final of a call of hers
+ * to a task that isn't cancelled, until a call's call-ended names it among those she told there,
  * or a line of hers with words comes after it, not on a call. Her words before a tool call are such
  * a line, which her next line joins when no other line, call or nudge comes first: the two tell
  * once. A line that answers her report turn's nudge on one of them, the latest task nudge of hers

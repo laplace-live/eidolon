@@ -7,7 +7,7 @@ import { consoleSink, logger } from "@eidolon/config";
 import type { LlmTool, ToolSchema } from "@eidolon/core";
 import type { BackgroundTools, CallTurnRequest, PersonaParts, TurnExtras } from "@eidolon/engine";
 import { SPEECH_STALL_MS, SPEECH_STALLED } from "@eidolon/providers/speech-stream";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ReplyExtras } from "../../src/types.ts";
 import { HOST, NUDGE, settle, spokenReply, startCall, VIEWER } from "./harness.ts";
 
@@ -956,6 +956,28 @@ describe("what a bound call adds to her replies (rows 1, 4, 5, 7, 23)", () => {
     await call.rtvi("send-text", { content: "再做一个" });
     expect(asked).toEqual([true, true]);
     expect(added(call.turn.request)).toEqual(EVERYTHING);
+  });
+
+  test("it is told when the caller began the line, however long they went on", async () => {
+    const began: (number | undefined)[] = [];
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    try {
+      const call = startCall({
+        greet: true,
+        extras: (_, since) => {
+          began.push(since);
+          return null;
+        },
+      });
+      await call.ready();
+      await spokenReply(call, "你好。");
+      await call.ear({ type: "user-started" });
+      now.mockReturnValue(4000);
+      await call.ear({ type: "final", text: "可以" }, { type: "user-stopped", text: "可以" });
+      expect(began).toEqual([undefined, 1000]);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   test("her greeting, a recovery and a follow-up get the plan's providers alone", async () => {

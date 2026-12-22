@@ -19,9 +19,9 @@ export { groupMemory } from "./group.ts";
 export { createMind } from "./mind/index.ts";
 export { SHARED_SCREEN, SHOWN_IMAGES } from "./seen.ts";
 export { estimateTokens } from "./task/context.ts";
+export { isTransient } from "./task/errors.ts";
 export {
   completeText,
-  NESTED_NEEDS_OWNER,
   runTask,
   type TaskBackground,
   type TaskBrief,
@@ -32,10 +32,7 @@ export {
   type TaskGateDecision,
   type TaskInbox,
   type TaskMeter,
-  type TaskNestedResult,
   type TaskOutcome,
-  type TaskPauseReason,
-  type TaskRefusal,
   type TaskRequest,
   type TaskStore,
   type TaskTool,

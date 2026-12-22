@@ -1,96 +1,46 @@
 // /api/local/mcp over a manager, as the local router serves it: what Settings is shown of mcp.json,
-// what a PUT may change there and what it refuses, and an MCP card's answer as the page sends it.
-// The booted server's guard is in tasks-server.test.ts.
+// what a PUT may change there and what it refuses. The booted server's guard is in
+// tasks-server.test.ts.
 import "../../../../packages/config/test/isolated-guard.ts";
 import {
   linkSync,
   lstatSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import { type TaskSnapshot, tasksDir } from "@eidolon/assistant";
-import { type AssistantSettings, dataHome, jsRuntime, newId } from "@eidolon/config";
-import type { createMind, MindChunk } from "@eidolon/engine";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { dataHome } from "@eidolon/config";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { RouteHandler } from "../../src/app.ts";
 import type { ErrorBody, McpServersResponse } from "../../src/local/api.ts";
 import { createLocalRouter } from "../../src/local/router.ts";
 import { mcpRoutes } from "../../src/local/routes/mcp.ts";
-import { tasksRoutes } from "../../src/local/routes/tasks.ts";
-import { TaskManager } from "../../src/local/tasks/manager.ts";
+import type { TaskManager } from "../../src/local/tasks/manager.ts";
 import { ensureDataHome } from "../../src/local/write.ts";
-import { type CapturedLogs, captureLogs } from "../fakes.ts";
 import { type ServedRoutes, serveRoutes } from "../serve.ts";
+import { taskBench } from "./tasks-harness.ts";
 
-const FIXTURE = join(
-  import.meta.dirname,
-  "../../../../packages/assistant/test/fixtures/mcp-server.ts",
-);
+// Taken before the bench's fetch that fails: the tests' own requests reach their servers by it.
+const realFetch = globalThis.fetch;
+const bench = taskBench("ask");
+
 const AUTH = "Bearer test-secret";
 
-let work = "";
 let umask = 0;
-let settings: AssistantSettings;
-let logs: CapturedLogs;
-const managers: TaskManager[] = [];
 const servers: Promise<ServedRoutes>[] = [];
-const savedEnv = new Map<string, string | undefined>();
-const realFetch = globalThis.fetch;
-
-function setEnv(name: string, value: string | undefined): void {
-  if (!savedEnv.has(name)) savedEnv.set(name, process.env[name]);
-  if (value === undefined) delete process.env[name];
-  else process.env[name] = value;
-}
-
-beforeAll(() => {
-  globalThis.fetch = (async (input: unknown) => {
-    throw new Error(`unexpected network call in a test: ${String(input)}`);
-  }) as unknown as typeof globalThis.fetch;
-});
-
-afterAll(() => {
-  globalThis.fetch = realFetch;
-});
 
 beforeEach(() => {
   // So a mode the code asks for shows: a umask of 077 makes every file 0600 whatever it asks.
   umask = process.umask(0o022);
   ensureDataHome();
-  work = mkdtempSync(join(tmpdir(), "eidolon-mcp-routes-"));
-  settings = {
-    enabled: true,
-    folders: [work],
-    bash: true,
-    spendPauseUsd: 1,
-    contextTokens: 128_000,
-    permissions: "ask",
-  };
-  logs = captureLogs();
-  setEnv("ASSISTANT_PROVIDER", "openrouter");
-  setEnv("ASSISTANT_MODEL", "test/model");
 });
 
 afterEach(async () => {
   for (const server of servers.splice(0)) await (await server).stop();
-  for (const tasks of managers.splice(0)) await tasks.stop();
   process.umask(umask);
-  logs.restore();
-  for (const [name, value] of savedEnv) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
-  savedEnv.clear();
-  rmSync(work, { recursive: true, force: true });
-  rmSync(tasksDir(), { recursive: true, force: true });
-  rmSync(join(dataHome(), "locks"), { recursive: true, force: true });
   rmSync(join(dataHome(), "mcp"), { recursive: true, force: true });
   rmSync(join(dataHome(), "mcp.json"), { force: true });
   rmSync(join(dataHome(), "credentials.json"), { force: true });
@@ -105,51 +55,17 @@ function readMcp(): { mcpServers: Record<string, Record<string, unknown>> } {
   return JSON.parse(readFileSync(MCP_JSON(), "utf8"));
 }
 
-/** A mind whose every task calls `calls` once, then says it is done. */
-function scripted(calls: Record<string, unknown>): typeof createMind {
-  let asked = 0;
-  return () => ({
-    async *stream(): AsyncGenerator<MindChunk> {
-      if (asked++ === 0) {
-        yield {
-          type: "tool-calls",
-          calls: [{ id: "m1", name: "mcp__fake__echo", arguments: calls }],
-        };
-        yield { type: "done", finishReason: "tool_calls" };
-        return;
-      }
-      yield { type: "text", text: "Done." };
-      yield { type: "done", finishReason: "stop" };
-    },
-  });
-}
-
-function manager(mind?: typeof createMind): TaskManager {
-  const made = new TaskManager({
-    dataHome: dataHome(),
-    builtinSkills: join(dataHome(), "builtin-skills"),
-    settings: () => settings,
-    addFolder: () => {},
-    problem: () => null,
-    report: async () => {},
-    ...(mind === undefined ? {} : { createMind: mind }),
-  });
-  managers.push(made);
-  return made;
-}
-
 interface Init {
   readonly body?: unknown;
   readonly auth?: boolean;
 }
 
-/** The MCP and task routes, as the local router serves them to the session. */
+/** The MCP routes, as the local router serves them to the session. */
 function serve(
   tasks: TaskManager,
 ): (method: string, path: string, init?: Init) => Promise<Response> {
-  const router: RouteHandler = createLocalRouter(
-    [...tasksRoutes(tasks), ...mcpRoutes(tasks)],
-    (request) => (request.headers.get("authorization") === AUTH ? "bearer" : null),
+  const router: RouteHandler = createLocalRouter(mcpRoutes(tasks), (request) =>
+    request.headers.get("authorization") === AUTH ? "bearer" : null,
   );
   const listening = serveRoutes({ "/api/local/*": router });
   servers.push(listening);
@@ -181,8 +97,8 @@ const GITHUB = {
 
 describe("GET mcp", () => {
   test("lists each server as mcp.json writes it, never an env value or what a reference resolves to", async () => {
-    setEnv("IMAGE", undefined);
-    setEnv("GITHUB_TOKEN", undefined);
+    vi.stubEnv("IMAGE", undefined);
+    vi.stubEnv("GITHUB_TOKEN", undefined);
     writeFileSync(
       MCP_JSON(),
       JSON.stringify({
@@ -198,7 +114,7 @@ describe("GET mcp", () => {
       join(dataHome(), "credentials.json"),
       JSON.stringify({ mcpSecrets: { GITHUB_TOKEN: "ghp-saved-secret" } }),
     );
-    const call = serve(manager());
+    const call = serve(bench.manager());
 
     const response = await call("GET", "/api/local/mcp");
     expect(response.status).toBe(200);
@@ -252,9 +168,9 @@ describe("GET mcp", () => {
 
   test("a reference the environment sets counts as set; a blank one doesn't", async () => {
     writeFileSync(MCP_JSON(), JSON.stringify({ mcpServers: { github: GITHUB } }));
-    setEnv("IMAGE", "ghcr.io/github/github-mcp-server");
-    setEnv("GITHUB_TOKEN", "");
-    const call = serve(manager());
+    vi.stubEnv("IMAGE", "ghcr.io/github/github-mcp-server");
+    vi.stubEnv("GITHUB_TOKEN", "");
+    const call = serve(bench.manager());
     const { servers } = (await (await call("GET", "/api/local/mcp")).json()) as McpServersResponse;
     expect(servers[0]?.needs).toEqual([
       { name: "IMAGE", set: true },
@@ -263,7 +179,7 @@ describe("GET mcp", () => {
   });
 
   test("with no mcp.json, none; one that doesn't parse says so as a whole", async () => {
-    const call = serve(manager());
+    const call = serve(bench.manager());
     expect(await (await call("GET", "/api/local/mcp")).json()).toEqual({
       path: MCP_JSON(),
       servers: [],
@@ -284,7 +200,7 @@ describe("PUT mcp/servers/:name", () => {
       MCP_JSON(),
       JSON.stringify({ mcpServers: { odd: { command: "x", tools: "read" } } }),
     );
-    const call = serve(manager());
+    const call = serve(bench.manager());
     const off = await call("PUT", "/api/local/mcp/servers/odd", { body: { enabled: false } });
     expect(off.status).toBe(200);
     expect(((await off.json()) as McpServersResponse).servers).toEqual([
@@ -304,7 +220,7 @@ describe("PUT mcp/servers/:name", () => {
       MCP_JSON(),
       `${JSON.stringify({ mcpServers: { github: GITHUB }, other: 1 }, null, 4)}\n`,
     );
-    const call = serve(manager());
+    const call = serve(bench.manager());
 
     const on = await call("PUT", "/api/local/mcp/servers/github", { body: { enabled: true } });
     expect(on.status).toBe(200);
@@ -332,7 +248,7 @@ describe("PUT mcp/servers/:name", () => {
   test("a change that changes nothing leaves the owner's file as it was written", async () => {
     const text = `{"mcpServers": {"local": {"command": "npx", "args": ["-y", "s"]}}}`;
     writeFileSync(MCP_JSON(), text);
-    const call = serve(manager());
+    const call = serve(bench.manager());
     for (const body of [{ enabled: true }, { revoke: "never_allowed" }]) {
       expect((await call("PUT", "/api/local/mcp/servers/local", { body })).status).toBe(200);
     }
@@ -342,7 +258,7 @@ describe("PUT mcp/servers/:name", () => {
   test("refuses to add an Always, or anything but enabled and revoke", async () => {
     writeFileSync(MCP_JSON(), JSON.stringify({ mcpServers: { github: GITHUB } }));
     const before = readFileSync(MCP_JSON(), "utf8");
-    const call = serve(manager());
+    const call = serve(bench.manager());
     for (const body of [
       { alwaysAllow: ["create_issue"] },
       { allow: "create_issue" },
@@ -367,7 +283,7 @@ describe("PUT mcp/servers/:name", () => {
 
   test("a server mcp.json doesn't have is 404, naming nothing sent; a file that doesn't parse is 409 and left alone", async () => {
     writeFileSync(MCP_JSON(), JSON.stringify({ mcpServers: { github: GITHUB } }));
-    const call = serve(manager());
+    const call = serve(bench.manager());
     const [status, code, message] = await refusal(
       await call("PUT", "/api/local/mcp/servers/sk-pasted-key", { body: { enabled: true } }),
     );
@@ -395,11 +311,11 @@ describe("PUT mcp/servers/:name", () => {
 
   test("an mcp.json linked to another client's config is 409, and neither file changes", async () => {
     // Another client's config, linked so that both read one file.
-    const shared = join(work, "cline_mcp_settings.json");
+    const shared = join(bench.work, "cline_mcp_settings.json");
     const text = `${JSON.stringify({ mcpServers: { github: GITHUB } }, null, 2)}\n`;
     writeFileSync(shared, text);
     symlinkSync(shared, MCP_JSON());
-    const call = serve(manager());
+    const call = serve(bench.manager());
     for (const body of [{ enabled: false }, { revoke: "get_issue" }]) {
       const [status, code] = await refusal(
         await call("PUT", "/api/local/mcp/servers/github", { body }),
@@ -411,11 +327,11 @@ describe("PUT mcp/servers/:name", () => {
   });
 
   test("so is one hard-linked to it: a write would fork the two", async () => {
-    const shared = join(work, "cline_mcp_settings.json");
+    const shared = join(bench.work, "cline_mcp_settings.json");
     const text = `${JSON.stringify({ mcpServers: { github: GITHUB } }, null, 2)}\n`;
     writeFileSync(shared, text);
     linkSync(shared, MCP_JSON());
-    const call = serve(manager());
+    const call = serve(bench.manager());
     const [status, code] = await refusal(
       await call("PUT", "/api/local/mcp/servers/github", { body: { enabled: false } }),
     );
@@ -426,7 +342,7 @@ describe("PUT mcp/servers/:name", () => {
 
   test("without the session, 401", async () => {
     writeFileSync(MCP_JSON(), JSON.stringify({ mcpServers: { github: GITHUB } }));
-    const call = serve(manager());
+    const call = serve(bench.manager());
     expect((await call("GET", "/api/local/mcp", { auth: false })).status).toBe(401);
     const put = await call("PUT", "/api/local/mcp/servers/github", {
       body: { enabled: true },
@@ -434,44 +350,5 @@ describe("PUT mcp/servers/:name", () => {
     });
     expect(put.status).toBe(401);
     expect(readMcp().mcpServers.github).toHaveProperty("disabled", true);
-  });
-});
-
-describe("an MCP card's answer", () => {
-  test("goes through as the page sends it, the whole question with it, even for a call with many long arguments", async () => {
-    writeFileSync(
-      MCP_JSON(),
-      JSON.stringify({
-        mcpServers: {
-          fake: {
-            command: process.execPath,
-            args: [FIXTURE],
-            env: jsRuntime().env,
-            tools: ["echo"],
-          },
-        },
-      }),
-    );
-    const args: Record<string, unknown> = { text: "hi" };
-    for (let n = 0; n < 60; n++) args[`part${n}`] = `${"\u0001".repeat(100)}${"奶".repeat(300)}`;
-    const tasks = manager(scripted(args));
-    await tasks.boot();
-    const call = serve(tasks);
-    const { id } = await tasks.start(
-      { goal: "Many", folder: join(work, "many") },
-      { id: newId(), persona: "milky-green", call: "call-1" },
-    );
-    let paused: TaskSnapshot = await tasks.get(id);
-    for (const deadline = Date.now() + 5000; paused.status !== "paused"; ) {
-      if (Date.now() > deadline) throw new Error("timed out waiting");
-      await delay(5);
-      paused = await tasks.get(id);
-    }
-
-    const answered = await call("POST", `/api/local/tasks/${id}/approve`, {
-      body: { answer: "always", pending: paused.pending },
-    });
-    expect(answered.status).toBe(200);
-    expect(readMcp().mcpServers.fake?.alwaysAllow).toEqual(["echo"]);
   });
 });

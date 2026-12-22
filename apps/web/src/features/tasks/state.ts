@@ -1,22 +1,13 @@
-// What a task's state means for the pages: whether it waits on the owner and for what, what its
-// card offers, lists and opens, the Tasks list's order, and how often a page asks again.
+// What a task's state means for the pages: whether it waits on the owner and for what, which one
+// the waiting bar asks about, the steps its card opens, the Tasks list's order, and how often a
+// page asks again.
 import type { ChatDisplay } from "@eidolon/chat";
-import type {
-  AssistantStatus,
-  STEER_PREFIX as SteerPrefix,
-  TaskApproveRequest,
-  TaskPause,
-  TaskPauseReason,
-  TaskPending,
-  TaskSnapshot,
-  TaskStatus,
-} from "@/lib/api";
+import type { TaskPending, TaskSnapshot, TaskStatus } from "@/lib/api";
 
 const ENDED: ReadonlySet<TaskStatus> = new Set(["succeeded", "failed", "cancelled"]);
-const WAITING: ReadonlySet<TaskStatus> = new Set(["awaiting-approval", "paused", "interrupted"]);
-const STEER_PREFIX: typeof SteerPrefix = "The assistant updates the brief: ";
+const WAITING: ReadonlySet<TaskStatus> = new Set(["waiting", "interrupted"]);
 
-/** It will never run again. */
+/** It has ended, and runs again only when she writes to it. */
 export function ended(status: TaskStatus): boolean {
   return ENDED.has(status);
 }
@@ -29,137 +20,9 @@ export function waitsOnOwner(task: Pick<TaskSnapshot, "status">): boolean {
   return WAITING.has(task.status);
 }
 
-/**
- * It waits for the owner's answer: to start, to a path, a site, a command, a script or a tool call,
- * or to trust its folder's own skills.
- */
-export function needsAnswer(task: Pick<TaskSnapshot, "status" | "pending">): boolean {
-  if (task.pending === undefined) return false;
-  return task.status === "awaiting-approval" || task.status === "paused";
-}
-
-export interface Offers {
-  /** Allow Once, Always Allow and Deny, or a trust question's Trust and Don't Trust. */
-  readonly approve: boolean;
-  readonly continue: boolean;
-  readonly stop: boolean;
-}
-
-export function offers(task: Pick<TaskSnapshot, "status" | "pending">): Offers {
-  const { status } = task;
-  const answer = needsAnswer(task);
-  return {
-    approve: answer,
-    continue: (status === "paused" && !answer) || status === "interrupted",
-    stop: !ended(status),
-  };
-}
-
-/**
- * Assistant Mode refuses this answer, as the approve route does while it is off or not ready: every
- * answer but a Deny at the start, which only ends the task.
- */
-export function modeRefuses(
-  pending: TaskPending["kind"],
-  answer: TaskApproveRequest["answer"],
-  assistant: Pick<AssistantStatus, "enabled" | "ready"> | undefined,
-): boolean {
-  if (assistant === undefined || (assistant.enabled && assistant.ready)) return false;
-  return !(pending === "start" && answer === "deny");
-}
-
-/**
- * Why an MCP tool the owner always allows asks anyway in this task: it may not use the web, or it
- * has read a web page, a search or an MCP server's answer. Null while Always applies.
- */
-export function alwaysSuspended(
-  task: Pick<TaskSnapshot, "external" | "web">,
-): "no-web" | "read" | null {
-  if (task.web?.mode === "off") return "no-web";
-  return task.external === true ? "read" : null;
-}
-
-/**
- * Her steer_task lines that a task waiting on the owner reads first when it goes on, her prefix
- * off; a running one reads them at its next request.
- */
-export function queuedLines(task: Pick<TaskSnapshot, "status" | "inbox">): string[] {
-  if (!waitsOnOwner(task)) return [];
-  return (task.inbox?.steer ?? [])
-    .filter((line) => line.startsWith(STEER_PREFIX))
-    .map((line) => line.slice(STEER_PREFIX.length));
-}
-
-/** The pause a snapshot holds: its own, else the paused outcome laplace-task stores. */
-function pauseOf(task: Pick<TaskSnapshot, "pause" | "outcome">): TaskPause | undefined {
-  if (task.pause !== undefined) return task.pause;
-  return task.outcome?.status === "paused" ? task.outcome : undefined;
-}
-
-/**
- * Why a task waits on Continue: its pause's reason, or that it was interrupted; null for one
- * waiting on an answer, and for the rest. A pause it can't name is an approval's.
- */
-export function pauseKind(
-  task: Pick<TaskSnapshot, "status" | "pending" | "pause" | "outcome">,
-): TaskPauseReason | "interrupted" | null {
-  if (task.status === "interrupted") return "interrupted";
-  if (task.status !== "paused" || needsAnswer(task)) return null;
-  return pauseOf(task)?.reason ?? "approval";
-}
-
-/** The pause's detail, in the runtime's English. */
-export function pauseDetail(task: Pick<TaskSnapshot, "pause" | "outcome">): string | null {
-  return pauseOf(task)?.detail || null;
-}
-
-/** What a task waiting on the owner waits for. */
-export type Waiting =
-  | { readonly kind: "start"; readonly folder: string }
-  | Extract<TaskPending, { readonly kind: "path" | "trust" }>
-  | { readonly kind: "fetch"; readonly host: string }
-  | { readonly kind: "command"; readonly folder: string; readonly shell?: "powershell" }
-  | { readonly kind: "script"; readonly folder: string }
-  | { readonly kind: "mcp"; readonly server: string; readonly tool: string }
-  | { readonly kind: "spend"; readonly spentUsd: number }
-  | { readonly kind: "stall" | "unpriced" | "paused" | "interrupted" };
-
-export function waitingFor(task: TaskSnapshot): Waiting | null {
-  const { pending } = task;
-  if (pending !== undefined && needsAnswer(task)) {
-    switch (pending.kind) {
-      case "start":
-        return { kind: "start", folder: task.brief.folder };
-      case "path":
-      case "trust":
-        return pending;
-      case "fetch":
-        return { kind: "fetch", host: pending.host };
-      // A command runs in the task's folder, in its shell; its card and the bar show the command
-      // itself.
-      case "command":
-        return { kind: "command", folder: task.brief.folder, shell: pending.shell };
-      // A script runs with Node in the task's folder; its card and the bar show its code.
-      case "script":
-        return { kind: "script", folder: task.brief.folder };
-      case "mcp":
-        return { kind: "mcp", server: pending.server, tool: pending.tool };
-    }
-  }
-  switch (pauseKind(task)) {
-    case null:
-      return null;
-    case "spend":
-      return { kind: "spend", spentUsd: task.spentUsd };
-    case "stall":
-      return { kind: "stall" };
-    case "unpriced":
-      return { kind: "unpriced" };
-    case "interrupted":
-      return { kind: "interrupted" };
-    case "approval":
-      return { kind: "paused" };
-  }
+/** What it asks the owner; null while it asks nothing. */
+export function questionOf(task: Pick<TaskSnapshot, "status" | "pending">): TaskPending | null {
+  return task.status === "waiting" ? (task.pending ?? null) : null;
 }
 
 type Created = Pick<TaskSnapshot, "createdAt">;
@@ -237,7 +100,7 @@ export function stepsShown({
 
 /**
  * Whether a card in verbose keeps the steps it showed live, given whether it did until now: from
- * while its task is the newest running one, through its pauses and its end, until another running
+ * while its task is the newest running one, through its questions and its end, until another running
  * task is the newest or the display leaves verbose. A card read afresh shows none, so a page never
  * reads every ended task's transcript at once.
  */
@@ -274,8 +137,8 @@ export function endedSince(
 }
 
 /**
- * The spend it pauses at next, as the engine works it out from what it spent when its run started:
- * the next multiple of its step; null when the pauses are off.
+ * The spend it asks at next, as the engine works it out: the next multiple of its step; null when
+ * it never asks.
  */
 export function nextPauseAt(spentUsd: number, spendPauseUsd: number): number | null {
   if (spendPauseUsd <= 0) return null;

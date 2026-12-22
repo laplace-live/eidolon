@@ -10,7 +10,8 @@ const TOOL_STATES: Readonly<Record<string, MessageDescriptor>> = {
   recall_streams: msg`Looking through the stream archive…`,
   voice: msg`Recording a voice message…`,
   start_task: msg`Starting a task…`,
-  steer_task: msg`Passing it on to the task…`,
+  message_task: msg`Passing it on to the task…`,
+  answer_task: msg`Answering the task…`,
   stop_task: msg`Stopping the task…`,
   check_task: msg`Checking on the task…`,
   schedule_follow_up: msg`Planning a follow-up…`,
@@ -67,9 +68,9 @@ export const PERMISSION_LABELS: Readonly<Record<PermissionLevel, MessageDescript
 
 /** What each level lets her tasks do without you, under its name. */
 export const PERMISSION_HELP: Readonly<Record<PermissionLevel, MessageDescriptor>> = {
-  ask: msg`Her tasks ask you before working outside your folders, visiting a site, running a command or using a tool.`,
-  auto: msg`A review on the task's model lets routine actions through and asks you about the rest. Each review bills the task.`,
-  full: msg`Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold.`,
+  ask: msg`Her tasks ask you before each command that does more than look, each script, each file outside your folders, each MCP call and each web address they made up.`,
+  auto: msg`Her tasks get on with it, and ask you only about real risks, such as deleting your files, sending something or spending money. The task's model reviews what they do, billed to the task.`,
+  full: msg`Her tasks do anything on this computer as you, without asking. Only the spend pause still holds.`,
 };
 
 /** What a toast says once a command has set the chat's display. */

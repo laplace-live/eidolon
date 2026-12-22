@@ -1,5 +1,5 @@
-// The chat's permission level for her tasks, in its message box: what they may do without your
-// answer on their cards, from their next question on. Until the chat picks one, it follows Settings.
+// The chat's permission level for her tasks, in its message box: what they ask you about. A change
+// decides what one waits on now too. Until the chat picks one, it follows Settings.
 import { PERMISSION_LEVELS, type PermissionLevel } from "@eidolon/chat";
 import { useLingui } from "@lingui/react/macro";
 import {

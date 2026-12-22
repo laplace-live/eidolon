@@ -1,6 +1,6 @@
 // Settings' MCP Servers: what mcp.json in the data home declares, each server with a switch, the
 // tools a task calls without asking (each taken back with a click), the secrets it lacks and why it
-// can't start. Only a task's card adds to Always; the file itself is edited by hand.
+// can't start. The file itself is edited by hand.
 
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -134,12 +134,12 @@ export function McpServersCard() {
   return (
     <SectionCard
       title={t`MCP Servers`}
-      description={t`Programs that give tasks more tools, from ${ph({ path })}. A task asks you before each call it makes to one, unless you chose Always for that tool.`}
+      description={t`Programs that give tasks more tools, from ${ph({ path })}. Task Permissions decides which calls to them ask you; the tools in a server's alwaysAllow there never do.`}
     >
       <Alert>
         <TriangleExclamationPointIcon />
         <AlertTitle>{t`Only Add Programs You Trust`}</AlertTitle>
-        <AlertDescription>{t`An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions and outside the task's folders. Each call asks you first, unless you chose Always for that tool. Every task reads how it describes its tools, and unlike a web page, that doesn't make what you allowed for good ask again.`}</AlertDescription>
+        <AlertDescription>{t`An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions, and every task reads how it describes its tools.`}</AlertDescription>
       </Alert>
       {servers.isPending ? (
         <FieldSkeletons rows={2} />

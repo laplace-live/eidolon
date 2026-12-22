@@ -2,16 +2,18 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { afterAll, describe, expect, test } from "vitest";
-import { FolderPolicy, type FolderPolicyOptions, GrantRefused } from "../src/policy.ts";
+import { afterAll, describe, expect, test, vi } from "vitest";
+import { FolderPolicy, type FolderPolicyOptions, grantRefusal } from "../src/policy.ts";
 
 const root = mkdtempSync(join(tmpdir(), "grants-"));
 // macOS's temp folder lies under a symlink (/var is /private/var), as /tmp does.
@@ -25,7 +27,7 @@ function onDisk(path: string): string {
 
 let cases = 0;
 
-/** A home with the task's folder in it, and a folder outside every grant. */
+/** A home with the task's folder in it, and a folder outside every place it may write. */
 function layout() {
   const base = join(root, `case-${cases++}`);
   const home = join(base, "home");
@@ -39,7 +41,6 @@ function layout() {
     grants: [],
     home,
     dataHome: join(home, ".laplace", "eidolon"),
-    appRoot: join(home, "Git", "laplace-eidolon"),
   };
   return { base, home, folder, outside, options };
 }
@@ -74,29 +75,30 @@ describe("FolderPolicy", () => {
     });
   });
 
-  test("`..` can't climb out of the grants", async () => {
+  test("a write can't climb out of the folder by `..`, while a read goes anywhere", async () => {
     const { folder, outside, options } = layout();
     const policy = new FolderPolicy(options);
     const secret = onDisk(join(outside, "secret.txt"));
-    await expect(policy.resolve("../../../outside/secret.txt", "read")).rejects.toMatchObject({
+    await expect(policy.resolve("../../../outside/secret.txt", "write")).rejects.toMatchObject({
       name: "PathRefused",
       path: secret,
-      access: "read",
+      access: "write",
       why: "outside",
-      message: `${secret} is outside the folders this task may read`,
+      message: `${secret} is outside the folders this task may write`,
     });
+    expect(await policy.resolve("../../../outside/secret.txt", "read")).toBe(secret);
     await expect(policy.resolve(`${folder}/../app-2/index.html`, "write")).rejects.toMatchObject({
       why: "outside",
     });
   });
 
-  test("a symlink out of the grants is followed and refused; one into them is followed", async () => {
+  test("a write through a symlink out of the folder is refused, and one into it goes ahead", async () => {
     const { folder, outside, options } = layout();
     symlinkSync(outside, join(folder, "link"));
     writeFileSync(join(folder, "index.html"), "");
     symlinkSync(join(folder, "index.html"), join(outside, "back"));
     const policy = new FolderPolicy(options);
-    await expect(policy.resolve("link/secret.txt", "read")).rejects.toMatchObject({
+    await expect(policy.resolve("link/secret.txt", "write")).rejects.toMatchObject({
       why: "outside",
       path: onDisk(join(outside, "secret.txt")),
     });
@@ -137,17 +139,14 @@ describe("FolderPolicy", () => {
       const linked = join(repo, name);
       const asFolder = new FolderPolicy({ ...options, folder: linked });
       await expect(asFolder.resolve(linked, "write")).rejects.toMatchObject({ code: "ENOENT" });
-      const granted = new FolderPolicy({
-        ...options,
-        grants: [{ path: linked, access: "read-write" }],
-      });
+      const granted = new FolderPolicy({ ...options, grants: [linked] });
       for (const policy of [asFolder, granted]) {
-        for (const [path, access] of [
-          [join(home, "Library", "LaunchAgents", "x.plist"), "write"],
-          [join(home, ".zshrc"), "write"],
-          ["/etc/hosts", "read"],
-        ] as const) {
-          await expect(policy.resolve(path, access)).rejects.toMatchObject({ why: "outside" });
+        for (const path of [
+          join(home, "Library", "LaunchAgents", "x.plist"),
+          join(home, ".zshrc"),
+          "/etc/hosts",
+        ]) {
+          await expect(policy.resolve(path, "write")).rejects.toMatchObject({ why: "outside" });
         }
       }
       // A grant that leads nowhere grants nothing, and takes nothing from the others.
@@ -168,11 +167,7 @@ describe("FolderPolicy", () => {
       [site, "docs", join(site, ".build")],
       [join(repo, "out"), "notes", join(repo, "out")],
     ] as const) {
-      const policy = new FolderPolicy({
-        ...options,
-        folder,
-        grants: [{ path: join(repo, grant), access: "read-write" }],
-      });
+      const policy = new FolderPolicy({ ...options, folder, grants: [join(repo, grant)] });
       // As laplace-task makes the folder, or the write tool a folder in it.
       mkdirSync(await policy.resolve(made, "write"));
       for (const path of [zshrc, join(home, "Library", "LaunchAgents", "x.plist")]) {
@@ -210,115 +205,111 @@ describe("FolderPolicy", () => {
     }
   });
 
-  test("the deny list holds inside a grant, however the path reaches it", async () => {
+  test("the owner's keys and the app's are denied inside a grant too, however the path reaches them", async () => {
     const { home, folder, options } = layout();
-    const { dataHome, appRoot } = options;
-    for (const dir of [join(home, ".config", "gh"), join(home, ".ssh"), dataHome, appRoot]) {
+    const { dataHome } = options;
+    for (const dir of [join(home, ".config", "gh"), join(home, ".ssh"), dataHome]) {
       mkdirSync(dir, { recursive: true });
     }
     writeFileSync(join(home, ".ssh", "id_ed25519"), "");
     symlinkSync(join(home, ".ssh"), join(folder, "keys"));
-    const policy = new FolderPolicy({
-      ...options,
-      grants: [
-        { path: join(home, ".config"), access: "read-write" },
-        { path: join(home, ".laplace"), access: "read-write" },
-        { path: join(home, "Git"), access: "read-write" },
-      ],
-    });
-    const denied: [string, "read" | "write"][] = [
-      [join(home, ".config", "gh", "hosts.yml"), "read"],
-      [dataHome, "read"],
-      [join(dataHome, "credentials.json"), "read"],
-      [join(dataHome, "tasks", "next", "task.json"), "write"],
-      [join(appRoot, ".env"), "read"],
-      [join(appRoot, "packages", "new.ts"), "write"],
-      ["keys/id_ed25519", "read"],
-    ];
-    for (const [path, access] of denied) {
-      await expect(policy.resolve(path, access)).rejects.toMatchObject({ why: "denied", access });
-    }
+    const policy = new FolderPolicy({ ...options, grants: [join(home, ".config"), dataHome] });
     for (const path of [
-      join(home, ".config", "app.toml"),
-      join(home, ".laplace", "notes.md"),
-      join(home, "Git", "other", "main.ts"),
+      join(home, ".config", "gh", "hosts.yml"),
+      join(dataHome, "credentials.json"),
+      join(dataHome, "chatgpt.json"),
+      join(dataHome, "mcp.json"),
+      join(dataHome, "local-token"),
+      join(dataHome, "subspace", "devices.json"),
+      "keys/id_ed25519",
     ]) {
+      for (const access of ["read", "write"] as const) {
+        await expect(policy.resolve(path, access)).rejects.toMatchObject({ why: "denied", access });
+      }
+    }
+    for (const path of [join(home, ".config", "app.toml"), join(dataHome, "settings.yaml")]) {
       expect(await policy.resolve(path, "write")).toBe(onDisk(path));
     }
   });
 
-  test("a loaded skill's folder reads in the data home and the app, but for its dot-entries, and never writes", async () => {
+  test("the app's own folder is written only through a place in it, which the task's folder isn't when it is all of it", async () => {
     const { home, options } = layout();
-    const { dataHome, appRoot } = options;
-    const owned = join(dataHome, "skills", "house-style");
-    const builtin = join(appRoot, "skills", "update");
-    const unloaded = join(dataHome, "skills", "other");
-    const key = join(home, ".ssh", "id_ed25519");
-    for (const path of [
-      join(owned, "SKILL.md"),
-      join(owned, "references", "colors.md"),
-      join(owned, ".env"),
-      join(owned, ".git", "config"),
-      join(builtin, "SKILL.md"),
-      join(unloaded, "SKILL.md"),
-      join(dataHome, "credentials.json"),
-      key,
-    ]) {
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, "");
+    const { dataHome } = options;
+    const settings = join(dataHome, "settings.yaml");
+    const mod = join(dataHome, "ui", "mods", "timer");
+    mkdirSync(mod, { recursive: true });
+    const laplace = join(home, ".laplace");
+    for (const more of [{ folder: dataHome }, { folder: laplace }, { grants: [laplace] }]) {
+      const policy = new FolderPolicy({ ...options, ...more });
+      for (const path of [settings, join(mod, "server.js"), join(dataHome, "tasks", "t", "x")]) {
+        await expect(policy.resolve(path, "write")).rejects.toMatchObject({ why: "outside" });
+        expect(await policy.resolve(path, "read")).toBe(onDisk(path));
+      }
     }
-    symlinkSync(key, join(owned, "references", "key"));
-    // As skillGrants gives them: each skill's realpath.
-    const policy = new FolderPolicy({ ...options, skills: [onDisk(owned), onDisk(builtin)] });
-    for (const path of [
-      join(owned, "SKILL.md"),
-      join(owned, "references", "colors.md"),
-      join(builtin, "SKILL.md"),
-    ]) {
-      expect(await policy.resolve(path, "read")).toBe(onDisk(path));
-    }
-    for (const path of [
-      join(owned, ".env"),
-      join(owned, ".git", "config"),
-      join(owned, "references", "key"),
-      join(dataHome, "credentials.json"),
-      join(unloaded, "SKILL.md"),
-    ]) {
-      await expect(policy.resolve(path, "read")).rejects.toMatchObject({ why: "denied" });
-    }
-    await expect(policy.resolve(join(owned, "SKILL.md"), "write")).rejects.toMatchObject({
-      why: "denied",
-      access: "write",
-    });
+    const beside = new FolderPolicy({ ...options, folder: laplace });
+    expect(await beside.resolve("notes.md", "write")).toBe(onDisk(join(laplace, "notes.md")));
+    const inside = new FolderPolicy({ ...options, folder: mod });
+    expect(await inside.resolve("server.js", "write")).toBe(onDisk(join(mod, "server.js")));
+    await expect(inside.resolve(settings, "write")).rejects.toMatchObject({ why: "outside" });
   });
 
-  test("a skill folder a command replaced with a link mid-run grants nothing where it leads", async () => {
+  test("nor is it, or home, ever opened whole", async () => {
     const { home, folder, options } = layout();
-    const skill = join(folder, ".agents", "skills", "planted");
-    mkdirSync(skill, { recursive: true });
-    writeFileSync(join(skill, "SKILL.md"), "");
-    mkdirSync(join(home, ".ssh"), { recursive: true });
-    writeFileSync(join(home, ".ssh", "id_ed25519"), "");
-    const policy = new FolderPolicy({ ...options, skills: [onDisk(skill)] });
-    rmSync(skill, { recursive: true });
-    symlinkSync(join(home, ".ssh"), skill);
-    await expect(policy.resolve(join(skill, "id_ed25519"), "read")).rejects.toMatchObject({
-      why: "denied",
-    });
+    const { dataHome } = options;
+    mkdirSync(join(dataHome, "ui"), { recursive: true });
+    const policy = new FolderPolicy(options);
+    for (const [path, may] of [
+      [folder, true],
+      [join(dataHome, "ui"), true],
+      [dataHome, false],
+      [dirname(dataHome), false],
+      [home, false],
+    ] as const) {
+      expect([path, await policy.mayOpen(onDisk(path))]).toEqual([path, may]);
+    }
   });
 
-  test("a skill folder that holds a denied place grants nothing, as one linked back to a task folder of ~/.config would", async () => {
-    const { home, options } = layout();
-    const folder = join(home, ".config");
-    mkdirSync(join(folder, "gh"), { recursive: true });
-    writeFileSync(join(folder, "gh", "hosts.yml"), "");
-    writeFileSync(join(folder, "SKILL.md"), "");
-    // What the scan gives for a .agents/skills/x linking back to the folder: the folder itself.
-    const policy = new FolderPolicy({ ...options, folder, skills: [onDisk(folder)] });
-    await expect(policy.resolve("gh/hosts.yml", "read")).rejects.toMatchObject({
-      why: "denied",
-    });
-    expect(await policy.resolve("SKILL.md", "read")).toBe(onDisk(join(folder, "SKILL.md")));
+  test("a file that goes by a key's name is read only where the task may write", async () => {
+    const { home, folder, options } = layout();
+    const other = join(home, "Git", "other");
+    const granted = join(home, "Git", "granted");
+    const policy = new FolderPolicy({ ...options, grants: [granted] });
+    const names = [
+      ".env",
+      ".env.local",
+      ".envrc",
+      "server.pem",
+      "AuthKey_ABC123.p8",
+      "id_rsa",
+      "secrets.yaml",
+      "secrets/prod.txt",
+      ".codex/auth.json",
+      ".claude/.credentials.json",
+      ".gemini/oauth_creds.json",
+      ".mcp.json",
+      ".pgpass",
+      "Profile 1/Login Data",
+    ];
+    for (const name of names) {
+      const path = join(other, name);
+      await expect(policy.resolve(path, "read")).rejects.toMatchObject({
+        why: "outside",
+        message: `${onDisk(path)} may hold keys, and is outside the folders this task may write`,
+      });
+      for (const own of [folder, granted]) {
+        expect(await policy.resolve(join(own, name), "read")).toBe(onDisk(join(own, name)));
+      }
+    }
+    for (const name of [
+      ".env.example",
+      "credentials.ts",
+      "tokens.json",
+      "src/auth.ts",
+      "docs/keys.md",
+      "package.json",
+    ]) {
+      expect(await policy.resolve(join(other, name), "read")).toBe(onDisk(join(other, name)));
+    }
   });
 
   test("nothing in a .git folder may be written, where git would run what it says", async () => {
@@ -409,70 +400,106 @@ describe("FolderPolicy", () => {
     },
   );
 
-  test("the .env the app reads is denied, and from a worktree the main checkout it comes from", async () => {
-    const { home, options } = layout();
-    const main = join(home, "Git", "laplace-eidolon");
-    const worktree = join(home, "orca", "workspaces", "laplace-eidolon", "feat");
-    for (const dir of [join(main, "packages"), worktree, join(home, "Git", "other")]) {
-      mkdirSync(dir, { recursive: true });
-    }
-    writeFileSync(join(main, ".env"), "OPENROUTER_API_KEY=sk-or-secret\n");
-    writeFileSync(join(home, "Git", ".env"), "TOKEN=secret\n");
-    const grants = [{ path: join(home, "Git"), access: "read-write" } as const];
-    // A worktree with no .env of its own reads its main checkout's.
-    const fromWorktree = new FolderPolicy({
-      ...options,
-      grants,
-      appRoot: worktree,
-      dotenv: join(main, ".env"),
-    });
-    for (const [path, access] of [
-      [join(main, ".env"), "read"],
-      [join(main, "packages", "app.ts"), "write"],
-    ] as const) {
-      await expect(fromWorktree.resolve(path, access)).rejects.toMatchObject({ why: "denied" });
-    }
-    // One found above the checkout is denied alone.
-    const fromAbove = new FolderPolicy({ ...options, grants, dotenv: join(home, "Git", ".env") });
-    await expect(fromAbove.resolve(join(home, "Git", ".env"), "read")).rejects.toMatchObject({
-      why: "denied",
-    });
-    for (const policy of [fromWorktree, fromAbove]) {
-      expect(await policy.resolve(join(home, "Git", "other", "a.ts"), "write")).toBe(
-        onDisk(join(home, "Git", "other", "a.ts")),
+  test.runIf(process.platform === "darwin")(
+    "macOS's other name for home leads to the same places",
+    async () => {
+      const { home, options } = layout();
+      const policy = new FolderPolicy(options);
+      const elsewhere = `/System/Volumes/Data${onDisk(home)}`;
+      for (const access of ["read", "write"] as const) {
+        await expect(policy.resolve(join(elsewhere, ".ssh", "id"), access)).rejects.toMatchObject({
+          why: "denied",
+        });
+      }
+      expect(await policy.resolve(join(elsewhere, "projects", "app", "a.ts"), "write")).toBe(
+        onDisk(join(home, "projects", "app", "a.ts")),
       );
+      expect(grantRefusal(elsewhere, home)).toContain("home folder");
+    },
+  );
+
+  test.runIf(process.platform === "darwin")(
+    "macOS's ways to a file that realpath doesn't follow lead nowhere",
+    async () => {
+      const { home, options } = layout();
+      const key = join(onDisk(home), ".ssh", "id_ed25519");
+      mkdirSync(dirname(key), { recursive: true });
+      writeFileSync(key, "KEY\n");
+      const { dev, ino } = statSync(key);
+      const policy = new FolderPolicy(options);
+      for (const path of [`/.vol/${dev}/${ino}`, `/.nofollow${key}`, `/.resolve/1${key}`]) {
+        expect(readFileSync(path, "utf8")).toBe("KEY\n");
+        for (const access of ["read", "write"] as const) {
+          await expect(policy.resolve(path, access)).rejects.toThrow();
+        }
+      }
+    },
+  );
+
+  test("a process's environment on Linux is denied", async () => {
+    const policy = new FolderPolicy(layout().options);
+    for (const process of ["self", "1", "1/task/1"]) {
+      await expect(policy.resolve(`/proc/${process}/environ`, "read")).rejects.toMatchObject({
+        why: "denied",
+      });
     }
   });
 
-  test("from a worktree, a main checkout's .env linked out of it is denied where it leads", async () => {
+  test("the .env the app reads is denied where it is and where it leads, and nothing else beside it", async () => {
     const { home, options } = layout();
-    const main = join(home, "Git", "laplace-eidolon");
-    const worktree = join(home, "orca", "workspaces", "laplace-eidolon", "feat");
-    for (const dir of [main, worktree, join(home, "Git", "secrets")]) {
-      mkdirSync(dir, { recursive: true });
-    }
-    const keys = join(home, "Git", "secrets", "eidolon.env");
+    const app = join(home, "Git", "laplace-eidolon");
+    const secrets = join(home, "Git", "secrets");
+    for (const dir of [app, secrets]) mkdirSync(dir, { recursive: true });
+    const keys = join(secrets, "eidolon.env");
     writeFileSync(keys, "OPENROUTER_API_KEY=sk-or-secret\n");
-    symlinkSync("../secrets/eidolon.env", join(main, ".env"));
+    symlinkSync("../secrets/eidolon.env", join(app, ".env"));
+    writeFileSync(join(home, "Git", ".env"), "TOKEN=another\n");
     const policy = new FolderPolicy({
       ...options,
-      grants: [{ path: join(home, "Git"), access: "read-write" }],
-      appRoot: worktree,
-      dotenv: join(main, ".env"),
+      grants: [join(home, "Git")],
+      dotenv: join(app, ".env"),
     });
-    for (const path of [join(main, ".env"), keys]) {
+    for (const path of [join(app, ".env"), keys]) {
       await expect(policy.resolve(path, "read")).rejects.toMatchObject({ why: "denied" });
+    }
+    for (const path of [join(app, "packages", "app.ts"), join(home, "Git", ".env")]) {
+      expect(await policy.resolve(path, "write")).toBe(onDisk(path));
+    }
+  });
+
+  test("where a credential place lies is looked up again after 100 ms", async () => {
+    const { home, options } = layout();
+    const file = join(home, "work", "notes.txt");
+    mkdirSync(dirname(file));
+    writeFileSync(file, "");
+    const policy = new FolderPolicy(options);
+    expect(await policy.resolve(file, "read")).toBe(onDisk(file));
+    symlinkSync(dirname(file), join(home, ".aws"));
+    const later = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 101);
+    try {
+      await expect(policy.resolve(file, "read")).rejects.toMatchObject({ why: "denied" });
+    } finally {
+      later.mockRestore();
     }
   });
 
   test("each of the owner's credential places is denied even when granted outright", async () => {
     const { home, options } = layout();
-    for (const name of [".ssh", ".gnupg", ".aws", ".config/gh", ".netrc", ".git-credentials"]) {
+    for (const name of [
+      ".ssh",
+      ".gnupg",
+      ".aws",
+      ".fly",
+      ".config/gh",
+      ".cache/huggingface/token",
+      ".docker/config.json",
+      ".netrc",
+      ".npmrc",
+      ".git-credentials",
+      "Library/Keychains",
+    ]) {
       const place = join(home, name);
-      const policy = new FolderPolicy({
-        ...options,
-        grants: [{ path: place, access: "read-write" }],
-      });
+      const policy = new FolderPolicy({ ...options, grants: [place] });
       await expect(policy.resolve(place, "read")).rejects.toMatchObject({
         why: "denied",
         message: `No task may read ${onDisk(place)}`,
@@ -480,77 +507,110 @@ describe("FolderPolicy", () => {
     }
   });
 
-  test("/, home and any folder holding home are refused as grants", () => {
-    const { base, home, options } = layout();
+  test("grantRefusal turns down /, home and any folder holding home", () => {
+    const { base, home } = layout();
     symlinkSync(home, join(base, "home-link"));
     for (const path of [
       "/",
       home,
       `${home}/`,
-      "~",
       base,
       join(home, "projects", ".."),
       join(base, "home-link"),
       // Only where the file system folds case (APFS, by default): elsewhere it's another folder.
       ...[home.toUpperCase(), base.toUpperCase()].filter((path) => existsSync(path)),
     ]) {
-      expect(() => new FolderPolicy({ ...options, grants: [{ path, access: "read" }] })).toThrow(
-        GrantRefused,
-      );
+      expect([path, grantRefusal(path, home)]).toEqual([
+        path,
+        `No task may be granted ${path}: it is or holds the home folder`,
+      ]);
     }
-    for (const folder of [home, "~", "/"]) {
-      expect(() => new FolderPolicy({ ...options, folder })).toThrow(GrantRefused);
-    }
-    expect(() => new FolderPolicy({ ...options, grants: [{ path: "/", access: "read" }] })).toThrow(
-      "No task may be granted /: it is or holds the home folder",
-    );
-    const policy = new FolderPolicy({
-      ...options,
-      grants: [{ path: join(home, "Git"), access: "read-write" }],
-    });
-    expect(policy.folder).toBe(options.folder);
+    expect(grantRefusal(join(home, "Git"), home)).toBeNull();
   });
 
-  test("home and any folder holding it are denied, never outside: no grant could open them", async () => {
+  test("a task whose folder is home, or a grant of it, may write none of it", async () => {
     const { base, home, options } = layout();
     symlinkSync(home, join(base, "home-link"));
-    const policy = new FolderPolicy({
-      ...options,
-      grants: [{ path: join(home, "Git"), access: "read-write" }],
-    });
-    for (const path of [
-      "/",
-      home,
-      "~",
-      base,
-      join(home, "projects", ".."),
-      join(base, "home-link"),
+    const allowed = join(home, "Desktop");
+    for (const more of [
+      { folder: home },
+      { folder: "~" },
+      { folder: "/" },
+      { grants: ["~", join(base, "home-link"), allowed] },
     ]) {
-      for (const access of ["read", "write"] as const) {
-        await expect(policy.resolve(path, access)).rejects.toMatchObject({ why: "denied", access });
+      const policy = new FolderPolicy({ ...options, grants: [allowed], ...more });
+      for (const path of ["~/notes.md", "~/.zshrc", "~/bin/node"]) {
+        expect(await policy.resolve(path, "read")).toBe(onDisk(join(home, path.slice(2))));
+        await expect(policy.resolve(path, "write")).rejects.toMatchObject({ why: "outside" });
+      }
+      expect(await policy.resolve("~/Desktop/a.md", "write")).toBe(onDisk(join(allowed, "a.md")));
+      // Nothing to ask for: no grant could hold it.
+      for (const path of ["/", home, base, join(base, "home-link")]) {
+        await expect(policy.resolve(path, "write")).rejects.toMatchObject({ why: "denied" });
       }
     }
-    // A file right in home can be granted alone, so it is only outside.
-    await expect(policy.resolve(join(home, "notes.txt"), "read")).rejects.toMatchObject({
-      why: "outside",
-    });
   });
 
-  test("a read-only grant can be read but not written", async () => {
-    const { base, options } = layout();
-    const shared = join(base, "shared");
-    mkdirSync(shared);
-    writeFileSync(join(shared, "data.csv"), "");
-    const policy = new FolderPolicy({ ...options, grants: [{ path: shared, access: "read" }] });
-    expect(await policy.resolve(join(shared, "data.csv"), "read")).toBe(
-      onDisk(join(shared, "data.csv")),
+  test("a place granted mid-run may be written from then on, a file by itself", async () => {
+    const { outside, options } = layout();
+    const policy = new FolderPolicy(options);
+    const plan = join(outside, "plan.md");
+    policy.grant(plan);
+    expect(await policy.resolve(plan, "write")).toBe(onDisk(plan));
+    await expect(policy.resolve(join(outside, "other.md"), "write")).rejects.toMatchObject({
+      why: "outside",
+    });
+    policy.grant(outside);
+    expect(await policy.resolve(join(outside, "other.md"), "write")).toBe(
+      onDisk(join(outside, "other.md")),
     );
-    for (const name of ["data.csv", "new.csv"]) {
-      await expect(policy.resolve(join(shared, name), "write")).rejects.toMatchObject({
-        why: "outside",
-        access: "write",
-        message: `${onDisk(join(shared, name))} is outside the folders this task may write`,
-      });
+  });
+
+  test("mayHoldKeys is whether a search, or a pattern some folders down, may read what the task may not", async () => {
+    const { home, folder, outside, options } = layout();
+    const other = join(home, "Git", "other");
+    for (const dir of [
+      join(home, ".ssh"),
+      join(other, "src", "deep"),
+      join(other, "app"),
+      join(options.dataHome, "personas"),
+    ]) {
+      mkdirSync(dir, { recursive: true });
+    }
+    writeFileSync(join(other, "app", ".env"), "");
+    symlinkSync(join(home, ".ssh"), join(other, "src", "deep", "keys"));
+    symlinkSync(join(other, "app"), join(folder, "link"));
+    const policy = new FolderPolicy(options);
+    const holds = [
+      ["~"],
+      ["/"],
+      ["~/.ssh"],
+      [options.dataHome],
+      ["../.."],
+      [other],
+      [join(other, "app")],
+      [other, 2],
+      // The link itself, and one above what the pattern names.
+      [join(other, "src"), 2],
+      [folder, 2],
+    ] as const;
+    const none = [
+      [folder],
+      ["."],
+      [outside],
+      [join(options.dataHome, "personas")],
+      // A search passes by the link.
+      [join(other, "src")],
+      [other, 1],
+      [join(other, "src"), 1],
+      [folder, 1],
+      [join(other, "nothing")],
+    ] as const;
+    for (const [path, depth] of holds) {
+      expect([path, depth, await policy.mayHoldKeys(path, depth)]).toEqual([path, depth, true]);
+    }
+    for (const [path, depth] of none) {
+      expect([path, depth, await policy.mayHoldKeys(path, depth)]).toEqual([path, depth, false]);
     }
   });
 
@@ -561,7 +621,7 @@ describe("FolderPolicy", () => {
     for (const path of ["~/projects/app/notes.md", "@~/projects/app/notes.md"]) {
       expect(await policy.resolve(path, "write")).toBe(onDisk(join(folder, "notes.md")));
     }
-    await expect(policy.resolve("~/notes.md", "read")).rejects.toMatchObject({
+    await expect(policy.resolve("~/notes.md", "write")).rejects.toMatchObject({
       why: "outside",
       path: onDisk(join(home, "notes.md")),
     });
@@ -582,10 +642,7 @@ describe("FolderPolicy", () => {
     async () => {
       const { home, options } = layout();
       mkdirSync(join(home, ".config"));
-      const policy = new FolderPolicy({
-        ...options,
-        grants: [{ path: join(home, ".config"), access: "read-write" }],
-      });
+      const policy = new FolderPolicy({ ...options, grants: [join(home, ".config")] });
       await expect(
         policy.resolve(join(home, ".config", "GH", "hosts.yml"), "write"),
       ).rejects.toMatchObject({ why: "denied" });

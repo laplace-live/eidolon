@@ -53,9 +53,12 @@ import {
   SELFIE_REPLY,
   SELFIE_REQUEST,
   TASK_ACK,
+  TASK_COMMAND,
   TASK_GOAL,
   TASK_LINE,
   TASK_MODEL,
+  TASK_REPORT,
+  TASK_TOLD,
   VOICE_TRANSCRIPT,
 } from "./smoke/fakes.ts";
 import { applicationType } from "./smoke/focus.ts";
@@ -627,7 +630,7 @@ async function walkApp(walk: Walk): Promise<void> {
   } else {
     console.log("(the desktop companion's step is off: --headful would show her and her menu)");
   }
-  await steps.run("a task that waits: the watch's notices of its start and its end", (step) =>
+  await steps.run("a task that waits: the watch's notices of its question and its end", (step) =>
     waitingTask(walk, first, step),
   );
   await steps.run(
@@ -2882,10 +2885,10 @@ function fromEidolon(line: string): string {
 }
 
 /**
- * Her start_task call in a folder outside assistant.folders, once Assistant Mode runs on the fakes:
- * the task waits on its card, and main's watch, which polls every 30 s while no task runs, logs its
- * notice; Deny on the card stops it, and the watch logs that notice too. Headful, the unpackaged app
- * has no notifications.
+ * Her start_task call under Ask for Approval, once Assistant Mode runs on the fakes: the bar above
+ * the message box asks about its worker's command, and main's watch, which polls every 30 s while no
+ * task runs, logs its notice; Deny there lets the worker go on without it, and the watch logs the
+ * end's notice too. Headful, the unpackaged app has no notifications.
  */
 async function waitingTask(walk: Walk, driven: Driven, step: Step) {
   const { smoke } = walk;
@@ -2897,7 +2900,11 @@ async function waitingTask(walk: Walk, driven: Driven, step: Step) {
     method: "PUT",
     body: {
       scope: "app",
-      values: { "assistant.provider": "openrouter", "assistant.model": TASK_MODEL },
+      values: {
+        "assistant.provider": "openrouter",
+        "assistant.model": TASK_MODEL,
+        "assistant.permissions": "ask",
+      },
     },
   });
   if (put.status !== 200) throw new Error(`PUT settings: ${put.status}`);
@@ -2907,7 +2914,6 @@ async function waitingTask(walk: Walk, driven: Driven, step: Step) {
       ((await pageFetch(page, "/api/local/status")).body as Partial<Status>).assistant?.ready,
     15_000,
   );
-  // assistant.folders holds none, so a task anywhere asks to start.
   const folder = join(smoke.run.scratch, "screenshots");
   fakes.taskFolder = folder;
   const chat = await startChat(page, persona);
@@ -2930,9 +2936,9 @@ async function waitingTask(walk: Walk, driven: Driven, step: Step) {
       `no task started: her answer to the line ${line === undefined ? "never reached her mind" : offered ? "was offered start_task" : "wasn't offered start_task"}`,
     );
   }
-  const card = chat.log.locator(`article[data-task="${task}"]`);
-  const asks = await card
-    .getByText("Start this task?", { exact: true })
+  const bar = page.locator(`section[data-waiting="${task}"]`);
+  const asks = await bar
+    .getByText("Let it run this command?", { exact: true })
     .waitFor({ timeout: 20_000 })
     .then(
       () => true,
@@ -2940,44 +2946,53 @@ async function waitingTask(walk: Walk, driven: Driven, step: Step) {
     );
   await chat.log.getByText(TASK_ACK, { exact: true }).waitFor({ timeout: 20_000 });
   const waiting = await taskSnapshot(walk, task);
+  const question = waiting?.pending?.kind === "approval" ? waiting.pending.action : null;
   step.check(
-    "her start_task outside assistant.folders waits on its card",
-    asks && waiting?.status === "awaiting-approval" && waiting.pending?.kind === "start",
-    `task ${task} ${waiting?.status ?? "unread"}, waiting for ${waiting?.pending?.kind ?? "nothing"}; its card ${asks ? "asks" : "doesn't ask"} "Start this task?"`,
+    "her start_task starts at once, and the bar asks about its first command",
+    asks &&
+      waiting?.status === "waiting" &&
+      question?.kind === "command" &&
+      question.command === TASK_COMMAND,
+    `task ${task} ${waiting?.status ?? "unread"}, waiting for ${question?.kind ?? "nothing"}; the bar ${asks ? "asks" : "doesn't ask"} "Let it run this command?"`,
   );
   await step.shot(page, "task-waits");
   // Main's words follow the page's language, English here.
   const { notice } = STRINGS.en;
   if (walk.background) {
-    const startLine = noticeLine(persona.name, notice.start);
+    const waitLine = noticeLine(persona.name, notice.command);
     const shown = await smoke
-      .waitForLine("main", startLine, { from, timeoutMs: 60_000 })
+      .waitForLine("main", waitLine, { from, timeoutMs: 60_000 })
       .catch(() => null);
     step.check(
-      "the watch tells of the wait: her name, the start's words and her goal",
-      shown !== null && fromEidolon(shown) === startLine,
+      "the watch tells of the wait: her name, the command's words and her goal",
+      shown !== null && fromEidolon(shown) === waitLine,
       shown === null ? "main.log has no notice within 60 s" : after(shown),
     );
   }
 
   const denied = smoke.log("main").length;
-  await card.locator('[data-answer="deny"]').click();
+  await bar.locator('[data-answer="deny"]').click();
   const ended = await until(
-    "the task stopped by Deny",
+    "the task's end after Deny",
     async () => {
       const now = await taskSnapshot(walk, task);
-      return now?.status === "cancelled" ? now : null;
+      return now?.status === "succeeded" ? now : null;
     },
     15_000,
     300,
   ).catch(() => null);
+  const outcome = ended?.outcome;
+  const made = existsSync(join(folder, "by-date"));
   step.check(
-    "Deny on its card stops it",
-    ended?.denied === true,
-    ended === null ? "the task didn't stop within 15 s" : `task ${task} cancelled by Deny`,
+    "Deny refuses the command, and the worker goes on to its report",
+    outcome?.status === "succeeded" && outcome.report === TASK_REPORT && !made,
+    ended === null
+      ? "the task didn't end within 15 s"
+      : `task ${task} succeeded; the command ${made ? "ran" : "never ran"}`,
   );
+  await chat.log.getByText(TASK_TOLD, { exact: true }).waitFor({ timeout: 20_000 });
   if (walk.background) {
-    const endLine = noticeLine(persona.name, notice.cancelled);
+    const endLine = noticeLine(persona.name, notice.succeeded);
     const shown = await smoke
       .waitForLine("main", endLine, { from: denied, timeoutMs: 45_000 })
       .catch(() => null);

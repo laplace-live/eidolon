@@ -20,7 +20,13 @@ import {
   SubspaceStore,
 } from "@eidolon/subspace";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { ErrorBody, PushNotice, PushRegistration, TaskSnapshot } from "../../src/local/api.ts";
+import type {
+  ErrorBody,
+  PushNotice,
+  PushRegistration,
+  TaskPending,
+  TaskSnapshot,
+} from "../../src/local/api.ts";
 import { ChatRunner, type TurnFiles } from "../../src/local/chats/runner.ts";
 import {
   PUSH_DELAY_MS,
@@ -31,6 +37,7 @@ import { sealPush } from "../../src/local/push/seal.ts";
 import { TaskManager } from "../../src/local/tasks/manager.ts";
 import { ensureDataHome } from "../../src/local/write.ts";
 import { type Booted, bootFixture, cleanUpBoot } from "./harness.ts";
+import { asked, bash, calls, Minds } from "./tasks-harness.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -345,7 +352,14 @@ describe("the notifier's chat notices", () => {
 });
 
 describe("the notifier's task notices", () => {
-  const approval = { status: "awaiting-approval", pending: { kind: "start" } } as const;
+  const pending: TaskPending = {
+    kind: "approval",
+    id: "ask-1",
+    at: 1,
+    call: "b1",
+    action: { kind: "command", command: "npm publish" },
+  };
+  const approval = { status: "waiting", pending } as const;
 
   test("tell of a task that newly waits on the owner, or ended, and of nothing at its start", async () => {
     const phones = [
@@ -382,7 +396,9 @@ describe("the notifier's task notices", () => {
 
     sent.length = 0;
     notifier.taskChanged(task({ status: "running" }));
-    notifier.taskChanged(task({ status: "paused", pause: { reason: "spend", detail: "$1" } }));
+    notifier.taskChanged(
+      task({ status: "waiting", pending: { kind: "spend", id: "ask-2", at: 2, spentUsd: 1 } }),
+    );
     await advance();
     notifier.taskChanged(task({ status: "succeeded" }));
     await advance();
@@ -408,8 +424,7 @@ describe("the notifier's task notices", () => {
     // A new question in place of the first is another wait.
     notifier.taskChanged(task(approval));
     await advance(PUSH_DELAY_MS / 2);
-    const site = { kind: "fetch", host: "example.com" } as const;
-    notifier.taskChanged(task({ status: "awaiting-approval", pending: site }));
+    notifier.taskChanged(task({ status: "waiting", pending: { ...pending, id: "ask-2" } }));
     await advance(PUSH_DELAY_MS / 2);
     expect(sent).toEqual([]);
     await advance(PUSH_DELAY_MS / 2);
@@ -508,6 +523,8 @@ describe("the notifier in the server", () => {
       });
     }
     const { notifier, sent, advance } = harness([registration("grant-en", KEY_A)]);
+    const minds = new Minds();
+    minds.script("Sort my photos", [calls([bash("b1", "touch sorted")])]);
     const tasks = new TaskManager({
       dataHome: dataHome(),
       builtinSkills: join(dataHome(), "builtin-skills"),
@@ -519,8 +536,8 @@ describe("the notifier in the server", () => {
         contextTokens: 128_000,
         permissions: "ask",
       }),
-      addFolder: () => {},
       problem: () => null,
+      createMind: minds.createMind,
       report: async () => {},
       changed: (snapshot) => notifier.taskChanged(snapshot),
     });
@@ -535,7 +552,7 @@ describe("the notifier in the server", () => {
     const origin = { id: "chat-1", persona: PERSONA, call: "call-1" };
     const folder = join(tmpdir(), `eidolon-push-${newId()}`);
     const started = await tasks.start({ goal: "Sort my photos", folder }, origin);
-    expect(started.status).toBe("awaiting-approval");
+    await asked(tasks, started.id);
     await advance();
     expect(sent.map(({ notice }) => notice)).toEqual([
       {

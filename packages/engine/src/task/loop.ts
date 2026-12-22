@@ -4,7 +4,7 @@
 // Ported from pi-mono packages/agent/src/agent-loop.ts@ac78a60 and packages/agent/src/agent.ts@ac78a60
 //
 // A task's run: pi-agent-core's turns on a Mind, with every step stored before it is shown, so a run
-// stopped anywhere resumes from its transcript.
+// stopped anywhere, or ended and given a new line, goes on from its transcript.
 import { abortableSleep, errorText, raceAbort } from "@eidolon/config";
 import { withUsageScope } from "@eidolon/providers";
 import { canonical } from "../canonical.ts";
@@ -12,9 +12,7 @@ import type {
   TaskEntry,
   TaskEntryDraft,
   TaskEvent,
-  TaskNestedResult,
   TaskOutcome,
-  TaskPauseReason,
   TaskRequest,
   TaskTool,
   TaskToolContext,
@@ -49,24 +47,20 @@ const RESERVE_TOKENS = 16_384;
 /** pi's keepRecentTokens. */
 const KEEP_TOKENS = 20_000;
 const MASK_AFTER_TOKENS = 40_000;
-/** Turns making the same calls before the task pauses as stalled. */
+/** Turns making the same calls before each notice that says so, and before the task fails. */
 const STALL_TURNS = 3;
+const STALL_END = 12;
 /** How often a run waiting on its background work looks at it and at its inbox. */
 const WAIT_MS = 1000;
 
 const INTERRUPTED =
-  "Interrupted by a restart before its result was recorded; check the files before trying again.";
+  "Interrupted before its result was recorded; check the files before trying again.";
 /** OpenClaw's result for a sequential call steering skipped. */
 const SKIPPED = "Skipped to process an incoming message.";
-/** A nested call the gate would pause, or refused a path: the run never pauses on one. */
-export const NESTED_NEEDS_OWNER =
-  "This call needs the owner's OK, which a script can't wait for: make it directly.";
-/**
- * A nested call once the spend pause is due, or a request couldn't be counted toward it: a script
- * could otherwise run far beyond it.
- */
+/** A nested call once the spend question is due: a script could otherwise run far beyond it. */
 const SPEND_DUE =
-  "The task reached its spend pause: the owner has to continue it before this call can run.";
+  "The task reached its spend limit: the owner has to let it go on before this call can run.";
+const WINDOW_EXCEEDED = "The model's context window was exceeded";
 const NESTED_STOPPED = "Stopped before it finished.";
 /** How the open steps' notice starts: a stored one, a resumed run's included, is found by it. */
 const OPEN_STEPS_LEAD = "Your todo list still has open steps";
@@ -92,16 +86,10 @@ interface Settled {
   readonly result: TaskToolResult;
 }
 
-interface Batch {
-  /** In call order. */
-  readonly settled: readonly Settled[];
-  /** The gate's reason, when it paused the batch; its call and the ones after it didn't run. */
-  readonly paused?: string;
-}
-
 interface Turn {
   readonly assistant: EntryOf<"assistant">;
-  readonly batch: Batch | null;
+  /** Its calls' results, in the order it made them; null when it made none. */
+  readonly batch: readonly Settled[] | null;
 }
 
 type Prepared =
@@ -111,20 +99,16 @@ type Prepared =
       readonly tool: TaskTool;
       readonly args: Record<string, unknown>;
     }
-  | { readonly kind: "result"; readonly result: TaskToolResult }
-  | { readonly kind: "pause"; readonly detail: string };
+  | { readonly kind: "result"; readonly result: TaskToolResult };
 
-const paused = (reason: TaskPauseReason, detail: string): TaskOutcome => ({
-  status: "paused",
-  reason,
-  detail,
-});
+/** What one summary request came to: the summary, or the limit it ran past, null when unnamed. */
+type Summarized =
+  | { readonly text: string }
+  | { readonly overflow: Error; readonly limit: number | null };
 
 /** pi's terminate: a batch whose every result asks for it ends the run as a reply with no calls. */
-const terminates = (batch: Batch): boolean =>
-  batch.paused === undefined &&
-  batch.settled.length > 0 &&
-  batch.settled.every(({ result }) => result.terminate === true);
+const terminates = (batch: readonly Settled[]): boolean =>
+  batch.length > 0 && batch.every(({ result }) => result.terminate === true);
 
 /** A call's arguments as a stall compares and names them; for one that couldn't be read, its text. */
 function argumentsOf(call: MindToolCall): string {
@@ -185,169 +169,73 @@ export async function readReply(
   return { text, calls, finishReason };
 }
 
-/** The events a running task has produced and its reader hasn't taken yet. */
-class Events implements AsyncIterable<TaskEvent> {
-  readonly #queue: TaskEvent[] = [];
-  #closed = false;
-  #wake: (() => void) | null = null;
-
-  readonly push = (event: TaskEvent): void => {
-    if (this.#closed) return;
-    this.#queue.push(event);
-    this.#wake?.();
-  };
-
-  close(): void {
-    this.#closed = true;
-    this.#wake?.();
-  }
-
-  async *[Symbol.asyncIterator](): AsyncGenerator<TaskEvent> {
-    for (;;) {
-      const next = this.#queue.shift();
-      if (next !== undefined) {
-        yield next;
-        continue;
-      }
-      if (this.#closed) return;
-      await new Promise<void>((resolve) => {
-        this.#wake = resolve;
-      });
-      this.#wake = null;
-    }
-  }
-}
-
 class TaskRun {
   readonly #request: TaskRequest;
   readonly #emit: (event: TaskEvent) => void;
-  /** The reader stopped reading: the run stops, storing nothing more, for a later run to resume. */
-  readonly #left: AbortSignal;
+  /** Aborts on a cancel and on a leave. */
   readonly #signal: AbortSignal;
   readonly #entries: TaskEntry[] = [];
   /** What every request sends besides its messages: the system prompt and the tools' schemas. */
   readonly #fixedTokens: number;
   #writes: Promise<unknown> = Promise.resolve();
-  /** The run has stored its last entry, or its reader left. */
+  /** The run has stored its last entry. */
   #closed = false;
   /** Assistant entries so far: the number of the turn that made the latest. */
   #turns = 0;
-  /** Each turn's calls this run, for stalls. */
-  readonly #signatures: string[] = [];
-  #spendLimit = Number.POSITIVE_INFINITY;
+  /** The last turn's calls, and how many turns running have made them. */
+  #repeated: { readonly signature: string; readonly turns: number } = { signature: "", turns: 0 };
+  /** The spend the next question is due at. */
+  #spendLimit: number;
   #ceiling: number;
   /** Ceiling learned from an overflow on this run/model (never from static config). */
   #learned: number | null = null;
-  /** An overflowed request that paused before compacting, so Continue compacts first. */
-  #pendingCompact: {
-    readonly inputTokens: number;
-    readonly summaryBudget?: number;
-    readonly summaryOverflows?: number;
-  } | null = null;
   /** The last request's input as its provider counted it, and as estimated. */
   #counted: { readonly reported: number; readonly estimated: number } | null = null;
 
-  constructor(request: TaskRequest, emit: (event: TaskEvent) => void, left: AbortSignal) {
+  constructor(request: TaskRequest, emit: (event: TaskEvent) => void) {
     this.#request = request;
     this.#emit = emit;
-    this.#left = left;
-    this.#signal = AbortSignal.any([request.signal, left]);
+    const { signal, leave } = request;
+    this.#signal = leave === undefined ? signal : AbortSignal.any([signal, leave]);
     this.#ceiling =
       request.limits.contextTokens > 0 ? request.limits.contextTokens : Number.POSITIVE_INFINITY;
+    this.#spendLimit = this.#spendLimitAfter(request.limits.spendOkUsd ?? 0);
     this.#fixedTokens =
       estimateTokens(request.system) +
       estimateTokens(JSON.stringify(request.tools.map((tool) => tool.schema)));
-    left.addEventListener(
-      "abort",
-      () => {
-        this.#closed = true;
-      },
-      { once: true },
-    );
   }
 
-  async run(): Promise<TaskOutcome> {
+  async run(): Promise<TaskOutcome | null> {
     this.#emit({ type: "run", state: "start" });
-    let outcome: TaskOutcome;
     try {
-      outcome = await this.#run();
+      const outcome = await this.#run().catch((error: unknown): TaskOutcome => {
+        if (!this.#signal.aborted) throw error;
+        return { status: "cancelled" };
+      });
+      await this.#append({ type: "end", outcome }, true);
+      this.#emit({ type: "run", state: "end" });
+      return outcome;
     } catch (error) {
-      if (!this.#signal.aborted) throw error;
-      if (this.#left.aborted) return { status: "cancelled" };
-      outcome = { status: "cancelled" };
+      if (!this.#left()) throw error;
+      await this.#writes;
+      return null;
     }
-    const model = this.#modelId();
-    await this.#append(
-      outcome.status === "paused"
-        ? {
-            type: "pause",
-            reason: outcome.reason,
-            detail: outcome.detail,
-            ...(this.#learned !== null && model !== undefined
-              ? { learned: { tokens: this.#learned, model } }
-              : {}),
-            ...(this.#pendingCompact !== null && model !== undefined
-              ? {
-                  compact: {
-                    inputTokens: this.#pendingCompact.inputTokens,
-                    model,
-                    ...(this.#pendingCompact.summaryBudget === undefined
-                      ? {}
-                      : { summaryBudget: this.#pendingCompact.summaryBudget }),
-                    ...(this.#pendingCompact.summaryOverflows === undefined
-                      ? {}
-                      : { summaryOverflows: this.#pendingCompact.summaryOverflows }),
-                  },
-                }
-              : {}),
-          }
-        : { type: "end", outcome },
-      true,
-    );
-    this.#emit({ type: "run", state: "end" });
-    return outcome;
+  }
+
+  #left(): boolean {
+    return this.#request.leave?.aborted === true;
   }
 
   async #run(): Promise<TaskOutcome> {
     const stored = await this.#request.store.entries();
     if (stored.length === 0) throw new Error(`Task ${this.#request.id} has no brief`);
     this.#entries.push(...stored);
-    const currentModel = this.#modelId();
-    for (const entry of this.#entries) {
-      if (
-        currentModel !== undefined &&
-        (entry.type === "compaction" || entry.type === "pause") &&
-        entry.learned?.model === currentModel
-      ) {
-        this.#recordCeiling(entry.learned.tokens);
-      }
-      if (entry.type === "compaction" || entry.type === "assistant") {
-        this.#pendingCompact = null;
-      } else if (
-        entry.type === "pause" &&
-        entry.compact !== undefined &&
-        currentModel !== undefined &&
-        entry.compact.model === currentModel
-      ) {
-        this.#pendingCompact = {
-          inputTokens: entry.compact.inputTokens,
-          ...(entry.compact.summaryBudget === undefined
-            ? {}
-            : { summaryBudget: entry.compact.summaryBudget }),
-          ...(entry.compact.summaryOverflows === undefined
-            ? {}
-            : { summaryOverflows: entry.compact.summaryOverflows }),
-        };
-      }
+    const model = this.#modelId();
+    for (const entry of stored) {
+      if (entry.type !== "compaction" || model === undefined) continue;
+      if (entry.learned?.model === model) this.#recordCeiling(entry.learned.tokens);
     }
     this.#turns = stored.filter((entry) => entry.type === "assistant").length;
-    const step = this.#request.limits.spendPauseUsd;
-    // A resumed run goes on past the spend the owner continued from; a new one owes the first
-    // multiple, which what was spent before it (a start's review) may have crossed already.
-    if (step > 0) {
-      this.#spendLimit =
-        stored.length === 1 ? step : (Math.floor(this.#request.meter.spentUsd() / step) + 1) * step;
-    }
     if (stored.length === 1) return await this.#loop(null);
     await this.#append({ type: "resume" });
     const last = this.#entries.findLast(
@@ -357,16 +245,14 @@ class TaskRun {
     if (last !== undefined && pending.length > 0) {
       return await this.#loop({ assistant: last, pending });
     }
-    // pi's continue() from an assistant tail: a request now would answer her own reply, so only
-    // queued lines and the background's ends carry the run on, unless that reply can't be the
-    // report.
+    // pi's continue() from an assistant tail: a request now would answer her own reply, so only a
+    // queued line and the background's ends carry the run on, unless that reply can't be the report.
     const tail = taskContext(this.#entries).blocks.at(-1);
     if (
       tail?.kind === "assistant" &&
       tail.entry.calls.length === 0 &&
       unfinished(tail.entry.finishReason) === null &&
       !this.#request.inbox.hasSteering() &&
-      (await this.#takeFollowUps()) === 0 &&
       !(await this.#waitBackground()) &&
       !(await this.#remindOpenSteps(tail.entry))
     ) {
@@ -397,11 +283,10 @@ class TaskRun {
     for (let first = true; ; first = false) {
       const turn = first && resumed !== null ? await this.#rerun(resumed) : await this.#turn();
       if ("status" in turn) return turn;
-      const stop = await this.#guard(turn);
-      if (stop !== null) return stop;
+      const stalled = await this.#stalled(turn);
+      if (stalled !== null) return stalled;
       if (turn.batch !== null && !terminates(turn.batch)) continue;
       if (this.#request.inbox.hasSteering()) continue;
-      if ((await this.#takeFollowUps()) > 0) continue;
       const why = turn.batch === null ? unfinished(turn.assistant.finishReason) : null;
       if (why !== null) return { status: "failed", error: why.error };
       if (await this.#waitBackground()) continue;
@@ -440,8 +325,7 @@ class TaskRun {
 
   /**
    * While the tools' background work runs, a run that would end waits for it, sending no request:
-   * true once one of its ends, a steering line or a follow-up gives the worker more to do, false
-   * once nothing runs.
+   * true once one of its ends or a line gives the worker more to do, false once nothing runs.
    */
   async #waitBackground(): Promise<boolean> {
     const background = this.#request.background;
@@ -451,12 +335,9 @@ class TaskRun {
       const running = background.running();
       if ((await this.#takeNotices()) > 0) return true;
       if (!running) return false;
-      // runTask's reader stops it only at an event (its generator's return() waits behind next()).
-      this.#emit({ type: "wait" });
       await (this.#request.sleep ?? abortableSleep)(WAIT_MS, this.#signal);
       this.#signal.throwIfAborted();
       if (this.#request.inbox.hasSteering()) return true;
-      if ((await this.#takeFollowUps()) > 0) return true;
     }
   }
 
@@ -472,24 +353,22 @@ class TaskRun {
 
   async #turn(): Promise<Turn | TaskOutcome> {
     this.#signal.throwIfAborted();
-    const held = this.#held();
-    if (held !== null) return held;
-    const all = this.#request.steeringMode !== "one-at-a-time";
-    for (const text of this.#request.inbox.takeSteering(all)) {
+    // Before the lines are taken: one sent while the question waits is read by this request.
+    await this.#checkSpend();
+    for (const text of this.#request.inbox.takeSteering()) {
       await this.#append({ type: "steer", text });
     }
     await this.#takeNotices();
     const turn = ++this.#turns;
     this.#emit({ type: "turn", state: "start", turn });
     try {
-      let reply: Reply | TaskOutcome;
+      let reply: Reply;
       try {
         reply = await this.#ask();
       } catch (error) {
         if (this.#signal.aborted) throw error;
         return { status: "failed", error: errorText(error) };
       }
-      if ("status" in reply) return reply;
       const assistant = await this.#append({
         type: "assistant",
         text: reply.text,
@@ -507,13 +386,13 @@ class TaskRun {
   async #answer(
     assistant: EntryOf<"assistant">,
     pending: readonly Pending[],
-  ): Promise<Batch | null> {
+  ): Promise<readonly Settled[] | null> {
     if (pending.length === 0) return null;
     if (cutOff(assistant.finishReason)) return await this.#failTruncated(pending);
     return await this.#runBatch(assistant, pending);
   }
 
-  /** The turn a restart cut short: its calls with no result, and no request. */
+  /** The turn a stop cut short: its calls with no result, and no request. */
   async #rerun({
     assistant,
     pending,
@@ -524,66 +403,63 @@ class TaskRun {
     const turn = this.#turns;
     this.#emit({ type: "turn", state: "start", turn });
     try {
-      return { assistant, batch: await this.#answer(assistant, pending) };
+      // The line the run goes on for may change what those calls should be, so it is read first.
+      const batch = this.#request.inbox.hasSteering()
+        ? await this.#skip(pending, false)
+        : await this.#answer(assistant, pending);
+      return { assistant, batch };
     } finally {
       this.#emit({ type: "turn", state: "end", turn });
     }
   }
 
+  #spendLimitAfter(spentUsd: number): number {
+    const { onSpend, limits } = this.#request;
+    const step = limits.spendPauseUsd;
+    if (onSpend === undefined || step <= 0) return Number.POSITIVE_INFINITY;
+    return (Math.floor(spentUsd / step) + 1) * step;
+  }
+
+  #spendDue(): boolean {
+    return this.#request.meter.spentUsd() >= this.#spendLimit;
+  }
+
+  /** Waits for the owner before another request, once the spend reached the next multiple. */
+  async #checkSpend(): Promise<void> {
+    const { onSpend, meter } = this.#request;
+    if (onSpend === undefined || !this.#spendDue()) return;
+    const spent = meter.spentUsd();
+    const again = await raceAbort(onSpend(spent), this.#signal);
+    this.#spendLimit = again === false ? Number.POSITIVE_INFINITY : this.#spendLimitAfter(spent);
+  }
+
   /**
-   * The pause the meter calls for before another request, while spend pauses are on: its spend
-   * reached the next multiple of the pause, or a request it couldn't count went before.
+   * Tells the worker each time it has made the same calls STALL_TURNS turns running, and fails the
+   * task at STALL_END. Identical calls may be a poll, so nothing stops them at first.
    */
-  #held(): TaskOutcome | null {
-    const step = this.#request.limits.spendPauseUsd;
-    if (step <= 0) return null;
-    const every = `every $${step.toFixed(2)}`;
-    const spent = this.#request.meter.spentUsd();
-    if (spent >= this.#spendLimit) {
-      return paused("spend", `Spent $${spent.toFixed(2)}; it pauses at ${every}.`);
+  async #stalled({ assistant, batch }: Turn): Promise<TaskOutcome | null> {
+    if (batch !== null && terminates(batch)) return null;
+    const signature = batch === null ? "" : signatureOf(assistant.calls);
+    const turns = signature === this.#repeated.signature ? this.#repeated.turns + 1 : 1;
+    this.#repeated = { signature, turns };
+    if (signature === "" || turns % STALL_TURNS !== 0) return null;
+    const named = assistant.calls
+      .map((call) => `${call.name} ${argumentsHead(argumentsOf(call))}`)
+      .sort()
+      .join("\n");
+    if (turns >= STALL_END) {
+      return {
+        status: "failed",
+        error: `It made the same calls ${turns} turns running:\n${named}`,
+      };
     }
-    const why = this.#request.meter.unpriced();
-    if (why === null) return null;
-    return paused("unpriced", `${why}, so its spend can't count toward the pause at ${every}.`);
-  }
-
-  /** The pause a finished batch calls for: the gate's, a refused path's, or a stall's. */
-  async #guard({ assistant, batch }: Turn): Promise<TaskOutcome | null> {
-    if (batch === null) {
-      this.#signatures.push("");
-      return null;
-    }
-    if (batch.paused !== undefined) return paused("approval", batch.paused);
-    const { pauseOnRefused } = this.#request;
-    if (pauseOnRefused !== undefined) {
-      const refused = batch.settled.flatMap(({ result }) =>
-        result.refused ? [result.refused] : [],
-      );
-      if (refused.length > 0 && (await pauseOnRefused(refused))) {
-        const asked = refused.map(({ path, access }) => `${access} access to ${path}`);
-        return paused("approval", asked.join("\n"));
-      }
-      this.#signal.throwIfAborted();
-    }
-    if (terminates(batch)) return null;
-    const signature = signatureOf(assistant.calls);
-    this.#signatures.push(signature);
-    const recent = this.#signatures.slice(-STALL_TURNS);
-    if (recent.length === STALL_TURNS && recent.every((each) => each === signature)) {
-      const named = assistant.calls
-        .map((call) => `${call.name} ${argumentsHead(argumentsOf(call))}`)
-        .sort();
-      return paused("stall", `The same calls ${STALL_TURNS} turns running:\n${named.join("\n")}`);
-    }
+    await this.#append({
+      type: "notice",
+      text:
+        `You have made the same calls ${turns} turns running:\n${named}\nTry another way. If you ` +
+        "can't go on, reply with the report: what you did, what is left, and why.",
+    });
     return null;
-  }
-
-  async #takeFollowUps(): Promise<number> {
-    this.#signal.throwIfAborted();
-    const all = this.#request.followUpMode !== "one-at-a-time";
-    const lines = this.#request.inbox.takeFollowUps(all);
-    for (const text of lines) await this.#append({ type: "follow-up", text });
-    return lines.length;
   }
 
   /** The context's size: the provider's count for the last request, and an estimate since. */
@@ -601,29 +477,15 @@ class TaskRun {
     return { messages, tokens, sized };
   }
 
-  /** The turn's request, compacted first when the context calls for it; a summary may pause it. */
-  async #ask(): Promise<Reply | TaskOutcome> {
+  /** The turn's request, compacted first when the context calls for it. */
+  async #ask(): Promise<Reply> {
     let view = this.#view();
-    const pendingSlice = taskContext(this.#entries).compaction?.slice !== undefined;
-    const forcedCompact = this.#pendingCompact;
-    if (
-      pendingSlice ||
-      forcedCompact !== null ||
-      (Number.isFinite(this.#ceiling) && view.sized > compactAbove(this.#ceiling))
-    ) {
-      const targetTokens =
-        forcedCompact === null ? view.sized : Math.max(view.sized, forcedCompact.inputTokens);
-      if (await this.#compact(targetTokens)) {
-        const held = this.#held();
-        if (held !== null) return held;
-        view = this.#view();
-      } else if (forcedCompact !== null && !pendingSlice) {
-        this.#pendingCompact = null;
-        return { status: "failed", error: "The model's context window was exceeded" };
-      }
+    if (view.sized > compactAbove(this.#ceiling) && (await this.#compact(view.sized))) {
+      view = this.#view();
     }
-    let compacted = false;
-    for (;;) {
+    for (let compacted = false; ; compacted = true) {
+      let overflow: Error;
+      let size = view.sized;
       try {
         const reply = await this.#send(
           this.#request.system,
@@ -633,38 +495,17 @@ class TaskRun {
         );
         const reported = this.#request.meter.lastInputTokens();
         this.#counted = reported === null ? null : { reported, estimated: view.tokens };
-        if (reply.finishReason === "model_context_window_exceeded") {
-          const input = reported !== null && reported > 0 ? reported : view.sized;
-          const output = this.#request.meter.lastOutputTokens?.() ?? null;
-          const total = input + (output !== null && output > 0 ? output : 0);
-          this.#recordCeiling(total);
-          this.#pendingCompact = { inputTokens: input };
-          const heldBefore = this.#held();
-          if (heldBefore !== null) return heldBefore;
-          if (compacted || !(await this.#compact(input))) {
-            this.#pendingCompact = null;
-            return { status: "failed", error: "The model's context window was exceeded" };
-          }
-          compacted = true;
-          const heldAfter = this.#held();
-          if (heldAfter !== null) return heldAfter;
-          view = this.#view();
-          continue;
-        }
-        return reply;
+        if (reply.finishReason !== "model_context_window_exceeded") return reply;
+        if (reported !== null && reported > 0) size = reported;
+        this.#recordCeiling(size + Math.max(0, this.#request.meter.lastOutputTokens?.() ?? 0));
+        overflow = new Error(WINDOW_EXCEEDED);
       } catch (error) {
-        if (this.#signal.aborted || compacted || !isContextOverflow(error)) throw error;
-        compacted = true;
-        this.#recordCeiling(overflowTokens(error) ?? view.sized);
-        this.#pendingCompact = { inputTokens: view.sized };
-        if (!(await this.#compact(view.sized))) {
-          this.#pendingCompact = null;
-          throw error;
-        }
-        const held = this.#held();
-        if (held !== null) return held;
-        view = this.#view();
+        if (this.#signal.aborted || !isContextOverflow(error)) throw error;
+        this.#recordCeiling(overflowTokens(error) ?? size);
+        overflow = error as Error;
       }
+      if (compacted || !(await this.#compact(size))) throw overflow;
+      view = this.#view();
     }
   }
 
@@ -679,6 +520,7 @@ class TaskRun {
       if (live) this.#emit(event);
     };
     for (let retries = 0; ; retries++) {
+      await this.#checkSpend();
       report({ type: "request", state: "start" });
       this.#request.meter.requestStarted?.();
       try {
@@ -728,77 +570,22 @@ class TaskRun {
    * Summarizes what came before the newest blocks, through the task's mind with no tools, and
    * stores it. False when the newest blocks are all there is.
    */
-  #shrinkOrPauseCompaction(
-    tokensBefore: number,
-    learned: number | null,
-    overflows: number,
-    promptTokens: number,
-    budget: number,
-    systemTokens: number,
-    singleBlock: boolean,
-  ): number | "paused" | null {
-    if (learned !== null) this.#recordCeiling(learned);
-    const shrunk = this.#shrinkCompactionBudget(
-      overflows,
-      learned,
-      promptTokens,
-      budget,
-      systemTokens,
-      singleBlock,
-    );
-    if (shrunk === null) return null;
-    if (this.#held() !== null) {
-      this.#pendingCompact = {
-        inputTokens: this.#pendingCompact?.inputTokens ?? tokensBefore,
-        summaryBudget: shrunk,
-        summaryOverflows: overflows + 1,
-      };
-      return "paused";
-    }
-    return shrunk;
-  }
-
   async #compact(tokensBefore: number): Promise<boolean> {
     const context = taskContext(this.#entries);
-    const priorSlice =
-      context.compaction?.slice !== undefined &&
-      context.blocks[0]?.seq === context.compaction.firstKeptSeq
-        ? context.compaction.slice
-        : undefined;
-    const nonEmptyModel = this.#modelId();
-    const window =
-      Number.isFinite(this.#ceiling) && this.#ceiling > 0 ? this.#ceiling : tokensBefore;
-    const first = Math.max(
-      priorSlice !== undefined ? 1 : 0,
-      firstKept(context.blocks, keepTokens(window)),
-    );
+    const window = Number.isFinite(this.#ceiling) ? this.#ceiling : tokensBefore;
+    const first = firstKept(context.blocks, keepTokens(window));
     const kept = context.blocks[first];
     if (first === 0 || kept === undefined) return false;
     const { system, instructions } = this.#request.compaction;
     const systemTokens = estimateTokens(system);
-    const windowBudget = Math.max(256, compactAbove(window) - systemTokens);
-    const priorShrunk =
-      priorSlice?.shrunk === true &&
-      nonEmptyModel !== undefined &&
-      priorSlice.model === nonEmptyModel;
-    const pendingBudget = this.#pendingCompact?.summaryBudget;
-    let shrunkByOverflow = priorShrunk || pendingBudget !== undefined;
-    let budget = windowBudget;
-    if (priorShrunk && priorSlice !== undefined) {
-      budget = Math.min(budget, priorSlice.budget);
-    }
-    if (pendingBudget !== undefined) {
-      budget = Math.min(budget, pendingBudget);
-    }
-    if (shrunkByOverflow) budget = Math.max(256, budget);
     const older = context.blocks.slice(0, first);
+    const model = this.#modelId();
+    let budget = Math.max(256, compactAbove(window) - systemTokens);
     let summary = context.compaction?.summary ?? null;
     let start = 0;
-    let offset = priorSlice?.offset ?? 0;
-    let made = 0;
-    let overflows = this.#pendingCompact?.summaryOverflows ?? 0;
+    let offset = 0;
+    let overflows = 0;
     while (start < older.length) {
-      if (made > 0 && this.#held() !== null) return true;
       const chunk = this.#nextSummaryChunk(
         older,
         start,
@@ -808,86 +595,65 @@ class TaskRun {
         instructions,
         budget,
       );
-      if (chunk === null) {
-        throw new Error("Compaction failed. The model's context window was exceeded");
-      }
-      let reply: Reply;
-      try {
-        reply = await this.#send(system, [{ role: "user", content: chunk.prompt }], [], false);
-      } catch (error) {
-        if (this.#signal.aborted || !isContextOverflow(error)) throw error;
-        const shrunk = this.#shrinkOrPauseCompaction(
-          tokensBefore,
-          overflowTokens(error),
+      if (chunk === null) throw new Error(`Compaction failed. ${WINDOW_EXCEEDED}`);
+      const made = await this.#summarize(system, chunk.prompt);
+      if ("overflow" in made) {
+        if (made.limit !== null) this.#recordCeiling(made.limit);
+        const shrunk = this.#shrinkCompactionBudget(
           overflows,
+          made.limit,
           estimateTokens(chunk.prompt),
           budget,
           systemTokens,
           chunk.singleBlock,
         );
-        if (shrunk === null) throw error;
-        if (shrunk === "paused") return true;
-        shrunkByOverflow = true;
+        if (shrunk === null) throw made.overflow;
         overflows++;
         budget = shrunk;
         continue;
       }
-      if (reply.finishReason === "model_context_window_exceeded") {
-        const input = this.#request.meter.lastInputTokens();
-        const output = this.#request.meter.lastOutputTokens?.() ?? null;
-        const learned =
-          input !== null && input > 0 ? input + (output !== null && output > 0 ? output : 0) : null;
-        const shrunk = this.#shrinkOrPauseCompaction(
-          tokensBefore,
-          learned,
-          overflows,
-          estimateTokens(chunk.prompt),
-          budget,
-          systemTokens,
-          chunk.singleBlock,
-        );
-        if (shrunk === null) {
-          throw new Error("Compaction failed. The model's context window was exceeded");
-        }
-        if (shrunk === "paused") return true;
-        shrunkByOverflow = true;
-        overflows++;
-        budget = shrunk;
-        continue;
-      }
-      const why = unfinished(reply.finishReason);
-      if (why !== null) throw new Error(`Compaction failed. ${why.error}`);
-      const nextSummary = reply.text.trim();
-      if (nextSummary === "") throw new Error("Compaction returned no summary");
-      summary = nextSummary;
-      made++;
+      summary = made.text;
       overflows = 0;
+      start = chunk.end;
+      offset = chunk.nextOffset;
+      // A block summarized in slices leaves the context only once its last one is in the summary.
+      if (offset > 0) continue;
       await this.#append({
         type: "compaction",
         summary,
         firstKeptSeq: chunk.nextSeq,
         files: chunk.files,
         tokensBefore,
-        ...(chunk.nextOffset > 0
-          ? {
-              slice: {
-                offset: chunk.nextOffset,
-                budget,
-                ...(shrunkByOverflow ? { shrunk: true } : {}),
-                ...(nonEmptyModel === undefined ? {} : { model: nonEmptyModel }),
-              },
-            }
-          : {}),
-        ...(this.#learned !== null && nonEmptyModel !== undefined
-          ? { learned: { tokens: this.#learned, model: nonEmptyModel } }
+        ...(this.#learned !== null && model !== undefined
+          ? { learned: { tokens: this.#learned, model } }
           : {}),
       });
       this.#counted = null;
-      this.#pendingCompact = null;
-      start = chunk.end;
-      offset = chunk.nextOffset;
     }
     return true;
+  }
+
+  async #summarize(system: string, prompt: string): Promise<Summarized> {
+    let reply: Reply;
+    try {
+      reply = await this.#send(system, [{ role: "user", content: prompt }], [], false);
+    } catch (error) {
+      if (this.#signal.aborted || !isContextOverflow(error)) throw error;
+      return { overflow: error as Error, limit: overflowTokens(error) };
+    }
+    if (reply.finishReason === "model_context_window_exceeded") {
+      const input = this.#request.meter.lastInputTokens() ?? 0;
+      const output = Math.max(0, this.#request.meter.lastOutputTokens?.() ?? 0);
+      return {
+        overflow: new Error(`Compaction failed. ${WINDOW_EXCEEDED}`),
+        limit: input > 0 ? input + output : null,
+      };
+    }
+    const why = unfinished(reply.finishReason);
+    if (why !== null) throw new Error(`Compaction failed. ${why.error}`);
+    const text = reply.text.trim();
+    if (text === "") throw new Error("Compaction returned no summary");
+    return { text };
   }
 
   #shrinkCompactionBudget(
@@ -977,18 +743,24 @@ class TaskRun {
     }
 
     // One block alone exceeds budget (or continues an earlier slice): summarize it in sequential
-    // slices, holding firstKeptSeq before the block until every slice is in the summary.
-    const block = older[start] as Block;
-    const nextBlockSeq = seqAfter(start + 1);
-    const completedFiles = chunkFiles(nextBlockSeq);
-    const slice = summarySlicePrompt(block, offset, summary, completedFiles, instructions, budget);
+    // slices.
+    const nextSeq = seqAfter(start + 1);
+    const files = chunkFiles(nextSeq);
+    const slice = summarySlicePrompt(
+      older[start] as Block,
+      offset,
+      summary,
+      files,
+      instructions,
+      budget,
+    );
     if (slice === null) return null;
     const finished = slice.nextOffset >= slice.total;
     return {
       end: finished ? start + 1 : start,
       nextOffset: finished ? 0 : slice.nextOffset,
-      nextSeq: finished ? nextBlockSeq : block.seq,
-      files: finished ? completedFiles : chunkFiles(block.seq),
+      nextSeq,
+      files,
       prompt: slice.prompt,
       singleBlock: true,
     };
@@ -999,7 +771,7 @@ class TaskRun {
   }
 
   /** pi: the calls of a reply the output limit cut off may hold cut arguments, so none runs. */
-  async #failTruncated(pending: readonly Pending[]): Promise<Batch> {
+  async #failTruncated(pending: readonly Pending[]): Promise<readonly Settled[]> {
     const settled: Settled[] = [];
     for (const { call } of pending) {
       this.#toolStart(call);
@@ -1008,11 +780,14 @@ class TaskRun {
         "so its arguments may be truncated. Re-issue the tool call with complete arguments.";
       settled.push(await this.#settle(call, { content, isError: true }));
     }
-    return { settled };
+    return settled;
   }
 
   /** In parallel, unless a call's tool runs alone (pi's executionMode). */
-  #runBatch(assistant: EntryOf<"assistant">, pending: readonly Pending[]): Promise<Batch> {
+  #runBatch(
+    assistant: EntryOf<"assistant">,
+    pending: readonly Pending[],
+  ): Promise<readonly Settled[]> {
     const sequential = pending.some(
       ({ call }) => this.#tool(call.name)?.executionMode === "sequential",
     );
@@ -1020,25 +795,25 @@ class TaskRun {
   }
 
   /**
-   * One call at a time. Once one of the reply's calls has started, a waiting steering line skips
-   * the rest (OpenClaw's queue steering).
+   * One call at a time. Once one of the reply's calls has started or been answered, a waiting line
+   * skips the rest (OpenClaw's queue steering).
    */
   async #runSequential(
     assistant: EntryOf<"assistant">,
     pending: readonly Pending[],
-  ): Promise<Batch> {
+  ): Promise<readonly Settled[]> {
     const settled: Settled[] = [];
-    let started = this.#entries.some(
+    const resumed = this.#entries.some(
       (entry) => entry.type === "tool-start" && entry.seq > assistant.seq,
     );
-    const steered = (): boolean => started && this.#request.inbox.hasSteering();
+    const steered = (): boolean =>
+      (resumed || settled.length > 0) && this.#request.inbox.hasSteering();
     for (const [at, item] of pending.entries()) {
       if (steered()) {
         settled.push(...(await this.#skip(pending.slice(at), false)));
         break;
       }
       const prepared = await this.#prepare(item);
-      if (prepared.kind === "pause") return { settled, paused: prepared.detail };
       if (prepared.kind === "result") {
         settled.push(await this.#settle(item.call, prepared.result));
         continue;
@@ -1047,41 +822,32 @@ class TaskRun {
         settled.push(...(await this.#skip(pending.slice(at), true)));
         break;
       }
-      started = true;
       settled.push(await this.#execute(prepared));
     }
-    return { settled };
+    return settled;
   }
 
-  /** pi's parallel batch: each call through the gate in order, then the allowed ones together. */
-  async #runParallel(pending: readonly Pending[]): Promise<Batch> {
-    const settled = new Map<string, Settled>();
-    const runs: Extract<Prepared, { kind: "run" }>[] = [];
-    let pausedBy: string | undefined;
-    for (const item of pending) {
-      const prepared = await this.#prepare(item);
-      if (prepared.kind === "pause") {
-        pausedBy = prepared.detail;
-        break;
+  /**
+   * pi's parallel batch: each call through the gate in order. One let through runs at once, not
+   * after the rest, whose gates may be waiting for the owner.
+   */
+  async #runParallel(pending: readonly Pending[]): Promise<readonly Settled[]> {
+    const running: Promise<Settled>[] = [];
+    try {
+      for (const item of pending) {
+        const prepared = await this.#prepare(item);
+        const settling =
+          prepared.kind === "result"
+            ? this.#settle(item.call, prepared.result)
+            : this.#execute(prepared);
+        // Read below: one that fails while a later gate still waits mustn't go unhandled.
+        settling.catch(() => {});
+        running.push(settling);
       }
-      if (prepared.kind === "result") {
-        settled.set(item.call.id, await this.#settle(item.call, prepared.result));
-      } else {
-        runs.push(prepared);
-      }
+    } finally {
+      await Promise.allSettled(running);
     }
-    if (pausedBy === undefined) {
-      const outcomes = await Promise.allSettled(runs.map((run) => this.#execute(run)));
-      for (const outcome of outcomes) {
-        if (outcome.status === "rejected") throw outcome.reason;
-        settled.set(outcome.value.call.id, outcome.value);
-      }
-    }
-    const ordered = pending.flatMap(({ call }) => {
-      const each = settled.get(call.id);
-      return each === undefined ? [] : [each];
-    });
-    return pausedBy === undefined ? { settled: ordered } : { settled: ordered, paused: pausedBy };
+    return await Promise.all(running);
   }
 
   /** Answers each of `items` without running it; `announced`: the first's start is shown. */
@@ -1128,9 +894,10 @@ class TaskRun {
       const decision =
         gate === undefined
           ? null
-          : await raceAbort(gate({ ...call, arguments: args }, false), this.#signal);
-      if (decision !== null && "pause" in decision)
-        return { kind: "pause", detail: decision.pause };
+          : await raceAbort(
+              gate({ ...call, arguments: args }, { nested: false, signal: this.#signal }),
+              this.#signal,
+            );
       if (decision !== null) {
         const content = decision.block || "Tool execution was blocked";
         const result: TaskToolResult = decision.terminate
@@ -1194,8 +961,8 @@ class TaskRun {
 
   /**
    * The `n`th call `outer`'s tool made through its context: #prepare's and #execute's steps, with
-   * nothing stored or shown. What would wait on the owner fails it instead, as a due spend pause
-   * does; `signal` stops it early, and the run's abort throws.
+   * nothing stored or shown. A due spend question fails it; `signal` stops it early, and the run's
+   * abort throws.
    */
   async #nested(
     outer: MindToolCall,
@@ -1203,29 +970,22 @@ class TaskRun {
     name: string,
     args: Readonly<Record<string, unknown>>,
     signal?: AbortSignal,
-  ): Promise<TaskNestedResult> {
+  ): Promise<TaskToolResult> {
     this.#signal.throwIfAborted();
     const stop = signal === undefined ? this.#signal : AbortSignal.any([this.#signal, signal]);
-    let ran = false;
-    const failed = (content: string): TaskNestedResult => ({
-      ran,
-      result: { content, isError: true },
-    });
-    if (this.#held() !== null) return failed(SPEND_DUE);
+    const failed = (content: string): TaskToolResult => ({ content, isError: true });
+    if (this.#spendDue()) return failed(SPEND_DUE);
     const tool = this.#tool(name);
     if (tool === undefined) return failed(`Tool ${name} not found`);
     try {
       const checked = validateToolArguments(tool.schema, tool.prepareArguments?.(args) ?? args);
-      // Its own id, which no Run Once the owner gave names.
       const call: MindToolCall = { id: `${outer.id}:${n}`, name, arguments: checked };
       const { gate } = this.#request;
-      const decision = gate === undefined ? null : await raceAbort(gate(call, true), stop);
-      if (decision !== null) {
-        return failed(
-          "pause" in decision ? NESTED_NEEDS_OWNER : decision.block || "Tool execution was blocked",
-        );
-      }
-      ran = true;
+      const decision =
+        gate === undefined
+          ? null
+          : await raceAbort(gate(call, { nested: true, signal: stop }), stop);
+      if (decision !== null) return failed(decision.block || "Tool execution was blocked");
       let result: TaskToolResult;
       try {
         result = await raceAbort(tool.execute(checked, { signal: stop, onUpdate: () => {} }), stop);
@@ -1233,8 +993,8 @@ class TaskRun {
         if (stop.aborted) throw error;
         result = { content: errorText(error), isError: true };
       }
-      const { refused, terminate: _, ...heard } = await this.#after(call, result);
-      return refused === undefined ? { ran, result: heard } : failed(NESTED_NEEDS_OWNER);
+      const { terminate: _, ...heard } = await this.#after(call, result);
+      return heard;
     } catch (error) {
       if (this.#signal.aborted) throw this.#signal.reason;
       return failed(signal?.aborted ? NESTED_STOPPED : errorText(error));
@@ -1251,7 +1011,6 @@ class TaskRun {
       isError,
       ...(result.details === undefined ? {} : { details: result.details }),
       ...(result.files === undefined ? {} : { files: result.files }),
-      ...(result.refused === undefined ? {} : { refused: result.refused }),
     });
     this.#emit({ type: "tool", state: "end", callId: call.id, name: call.name, isError });
     return { call, result };
@@ -1266,9 +1025,12 @@ class TaskRun {
    * after it, so a tool still running when the run ends never adds its result.
    */
   async #append<D extends TaskEntryDraft>(draft: D, last = false): Promise<D & TaskEntry> {
-    if (this.#closed) throw this.#signal.reason ?? new Error("The task's run has ended");
+    if (this.#closed) throw new Error("The task's run has ended");
     if (last) this.#closed = true;
-    const write = this.#writes.then(() => this.#request.store.append(draft));
+    const write = this.#writes.then(() => {
+      if (this.#left()) throw this.#signal.reason;
+      return this.#request.store.append(draft);
+    });
     this.#writes = write.catch(() => {});
     const entry = (await write) as D & TaskEntry;
     this.#entries.push(entry);
@@ -1278,27 +1040,15 @@ class TaskRun {
 }
 
 /**
- * Runs task `request.id` from its store: a store holding only its brief starts, any other resumes.
- * It starts on the first read and ends with the outcome, stored first; a cancel through
- * `request.signal` stores `cancelled`, and a reader that stops reading stops it storing nothing,
- * for a later run to resume. Its requests are billed as source "task", session `request.id`.
+ * Runs task `request.id` from its store: a store holding only its brief starts, any other goes on.
+ * Resolves with the outcome, stored first: `cancelled` once `request.signal` aborts, and null, with
+ * nothing stored, once `request.leave` does. Each entry is stored before `onEvent` is told of it.
+ * Its requests are billed as source "task", session `request.id`.
  */
-export async function* runTask(request: TaskRequest): AsyncGenerator<TaskEvent, TaskOutcome> {
-  const events = new Events();
-  const left = new AbortController();
-  const run = new TaskRun(request, events.push, left.signal);
-  // A promise rather than this generator's body, which runs in whatever context reads it next.
-  const outcome = withUsageScope({ source: "task", session: request.id }, () => run.run());
-  void outcome.then(
-    () => events.close(),
-    () => events.close(),
-  );
-  let drained = false;
-  try {
-    yield* events;
-    drained = true;
-  } finally {
-    if (!drained) left.abort();
-  }
-  return await outcome;
+export function runTask(
+  request: TaskRequest,
+  onEvent: (event: TaskEvent) => void = () => {},
+): Promise<TaskOutcome | null> {
+  const run = new TaskRun(request, onEvent);
+  return withUsageScope({ source: "task", session: request.id }, () => run.run());
 }

@@ -22,16 +22,21 @@ export const HEARD_REPLY = "听得到呀，声音很清楚。";
 export const SELFIE_REQUEST = "给我发张自拍吧";
 /** What she says beside that call. */
 export const SELFIE_SAID = "等我一下哦～";
-/** Her answer to any tool's result but start_task's. */
+/** Her answer to any other tool's result. */
 export const SELFIE_REPLY = "拍好啦，喜欢吗？";
 /** A line she answers with a start_task call, when the request offers it and a folder is set. */
 export const TASK_LINE = "帮我把截图按日期整理一下";
 /** The goal her start_task call gives the task. */
 export const TASK_GOAL = "把截图按拍摄日期分进不同的文件夹";
-/** Her answer to her start_task call's result. */
-export const TASK_ACK = "好，你在任务卡片上点一下允许我就开始。";
-/** The model the smokes' tasks name: any model the fakes list. */
+/** Her answer once her start_task call started the task. */
+export const TASK_ACK = "好，我这就去整理。";
+/** Her word on the task's end. */
+export const TASK_TOLD = "你没让我建文件夹，我就先停下啦。";
+/** The model the smokes' tasks run on, which answers as their worker. */
 export const TASK_MODEL = "fake-worker";
+/** The worker's one command, which Ask for Approval asks about, and its report on the answer. */
+export const TASK_COMMAND = "mkdir by-date";
+export const TASK_REPORT = "The owner said no to the folders, so nothing was sorted.";
 /** A line her answer to opens with a direction, which the desktop companion's mood follows. */
 export const COMPANION_LINE = "你会一直在桌面上陪着我吗？";
 export const COMPANION_REPLY = "[开心地] 会呀，我就在你屏幕边上！";
@@ -40,6 +45,10 @@ const SELFIE_TOOL = "take_selfie";
 const SELFIE_CALL_ID = "call_smoke_selfie";
 const TASK_TOOL = "start_task";
 const TASK_CALL_ID = "call_smoke_task";
+/** How the nudge she answers when that call's task ends starts (taskEndedNudge). */
+const TASK_ENDED = `你用 ${TASK_TOOL} 在电脑上做的事（调用 ${TASK_CALL_ID}）结束了`;
+const COMMAND_TOOL = "bash";
+const COMMAND_CALL_ID = "call_smoke_command";
 /** Every model the listings name; each kind's listing filters them as its provider does. */
 const MODELS = [
   "fake-chat",
@@ -248,7 +257,8 @@ interface ToolCall {
 
 /**
  * What her mind says to `request`: a tool call for a selfie or a task asked for, else lines of
- * text. A task needs `taskFolder`, the folder her start_task call names.
+ * text. A task needs `taskFolder`, the folder her start_task call names; its worker, on TASK_MODEL,
+ * runs TASK_COMMAND, then reports.
  */
 function answerTo(
   request: ChatRequest,
@@ -256,12 +266,18 @@ function answerTo(
 ): { readonly texts: readonly string[]; readonly call: ToolCall | null } {
   const say = (...texts: string[]) => ({ texts, call: null });
   const last = request.messages?.at(-1);
+  if (request.model === TASK_MODEL) {
+    if (last?.role === "tool") return say(TASK_REPORT);
+    const args = { command: TASK_COMMAND };
+    return { texts: [], call: { id: COMMAND_CALL_ID, name: COMMAND_TOOL, args } };
+  }
   if (last?.role === "tool") {
     return say(last.tool_call_id === TASK_CALL_ID ? TASK_ACK : SELFIE_REPLY);
   }
   if (last?.role !== "user") return say(GREETING);
   if (Array.isArray(last.content)) return say(FILES_REPLY);
   const asked = textOf(last.content);
+  if (asked.startsWith(TASK_ENDED)) return say(TASK_TOLD);
   if (asked.includes(SELFIE_REQUEST) && offers(request, SELFIE_TOOL)) {
     return { texts: [SELFIE_SAID], call: { id: SELFIE_CALL_ID, name: SELFIE_TOOL, args: {} } };
   }

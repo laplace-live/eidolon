@@ -39,7 +39,6 @@ function label(event: TaskEvent): string {
     case "tool":
       return `tool:${event.state}:${event.callId}`;
     case "delta":
-    case "wait":
       return event.type;
   }
 }
@@ -366,9 +365,9 @@ describe("runTask, as pi's agentLoop", () => {
     });
     const { outcome } = await drain(request);
     expect(outcome).toEqual({ status: "cancelled" });
-    expect(executed).toEqual([]);
     expect(gated).toEqual(["tool-1", "tool-2"]);
-    expect(request.store.types()).toEqual(["brief", "assistant", "end"]);
+    expect(executed).not.toContain("second");
+    expect(request.store.types().at(-1)).toBe("end");
   });
 
   test("ends the run after a batch whose every result terminates", async () => {
@@ -501,10 +500,9 @@ describe("runTask, as pi's Agent", () => {
       return { content: "done", terminate: true };
     });
     const mind = new ScriptedMind([calls([call("call-1", "settled"), call("call-2", "slow")])]);
-    const run = runTask(taskRequest(mind, { tools: [settled, slow] }));
-    const reading = (async () => {
-      for await (const event of run) events.push(event);
-    })();
+    const running = runTask(taskRequest(mind, { tools: [settled, slow] }), (event) => {
+      events.push(event);
+    });
     await slowStarted.promise;
     while (!events.some((event) => event.type === "tool" && event.state === "end")) {
       await delay(1);
@@ -514,73 +512,20 @@ describe("runTask, as pi's Agent", () => {
     await delay(0);
     expect(events).toHaveLength(counted);
     releaseSlow.resolve();
-    await reading;
+    await running;
     expect(toolEvents(events, "update")).toEqual([]);
   });
 
-  for (const mode of ["one-at-a-time", "all"] as const) {
-    test(`takes ${mode} steering at a run's start`, async () => {
-      const mind = new ScriptedMind([says("done"), says("done")]);
-      const request = taskRequest(mind, { steeringMode: mode });
-      request.inbox.steering.push("first", "second");
-      await drain(request);
-      expect(mind.requests).toHaveLength(mode === "all" ? 1 : 2);
-      expect(userLines(mind.requests[0])).toContain("first");
-      if (mode === "all") {
-        expect(userLines(mind.requests[0])).toContain("second");
-      } else {
-        expect(userLines(mind.requests[0])).not.toContain("second");
-        expect(userLines(mind.requests[1])).toContain("second");
-      }
-    });
-
-    test(`takes ${mode} follow-ups only once the run would end`, async () => {
-      const mind = new ScriptedMind([says("one"), says("two"), says("three")]);
-      const request = taskRequest(mind, { followUpMode: mode });
-      request.inbox.followUps.push("first", "second");
-      const { outcome } = await drain(request);
-      expect(userLines(mind.requests[0])).not.toContain("first");
-      if (mode === "all") {
-        expect(mind.requests).toHaveLength(2);
-        expect(userLines(mind.requests[1])).toEqual([briefText(BRIEF), "first", "second"]);
-        expect(outcome).toEqual({ status: "succeeded", report: "two" });
-      } else {
-        expect(mind.requests).toHaveLength(3);
-        expect(userLines(mind.requests[1])).toEqual([briefText(BRIEF), "first"]);
-        expect(userLines(mind.requests[2])).toEqual([briefText(BRIEF), "first", "second"]);
-        expect(outcome).toEqual({ status: "succeeded", report: "three" });
-      }
-    });
-
-    test(`resumed on its own reply, a task keeps ${mode} steering`, async () => {
-      const mind = new ScriptedMind([says("Processed"), says("Processed")]);
-      const store = new MemoryStore(
-        { type: "brief", brief: BRIEF },
-        { type: "assistant", text: "Initial response", calls: [] },
-        { type: "end", outcome: { status: "succeeded", report: "Initial response" } },
-      );
-      const request = taskRequest(mind, { store, steeringMode: mode });
-      request.inbox.steering.push("Steering 1", "Steering 2");
-      await drain(request);
-      expect(mind.requests).toHaveLength(mode === "all" ? 1 : 2);
-      expect(userLines(mind.requests[0])).toContain("Steering 1");
-      expect(userLines(mind.requests[0]).includes("Steering 2")).toBe(mode === "all");
-    });
-  }
-
-  test("keeps steering ahead of a follow-up", async () => {
-    const mind = new ScriptedMind([says("done"), says("done")]);
+  test("takes every line waiting at a run's start", async () => {
+    const mind = new ScriptedMind([says("done")]);
     const request = taskRequest(mind);
-    request.inbox.steering.push("steering");
-    request.inbox.followUps.push("follow-up");
+    request.inbox.steering.push("first", "second");
     await drain(request);
-    expect(mind.requests).toHaveLength(2);
-    expect(userLines(mind.requests[0])).toContain("steering");
-    expect(userLines(mind.requests[0])).not.toContain("follow-up");
-    expect(userLines(mind.requests[1])).toContain("follow-up");
+    expect(mind.requests).toHaveLength(1);
+    expect(userLines(mind.requests[0])).toEqual([briefText(BRIEF), "first", "second"]);
   });
 
-  test("resumed on its own reply, a task takes a queued follow-up", async () => {
+  test("a line takes up a task that ended, its whole transcript still its context", async () => {
     const mind = new ScriptedMind([says("Processed")]);
     const store = new MemoryStore(
       { type: "brief", brief: BRIEF },
@@ -588,11 +533,15 @@ describe("runTask, as pi's Agent", () => {
       { type: "end", outcome: { status: "succeeded", report: "Initial response" } },
     );
     const request = taskRequest(mind, { store });
-    request.inbox.followUps.push("Queued follow-up");
+    request.inbox.steering.push("Now add a footer");
     const { outcome } = await drain(request);
-    expect(userLines(mind.requests[0])).toContain("Queued follow-up");
     expect(outcome).toEqual({ status: "succeeded", report: "Processed" });
-    expect(store.types().slice(3)).toEqual(["resume", "follow-up", "assistant", "end"]);
+    expect(mind.requests[0]?.messages).toEqual([
+      { role: "user", content: briefText(BRIEF) },
+      { role: "assistant", content: "Initial response" },
+      { role: "user", content: "Now add a footer" },
+    ]);
+    expect(store.types().slice(3)).toEqual(["resume", "steer", "assistant", "end"]);
   });
 
   test("resumed on its own reply with nothing queued, a task ends on that reply", async () => {
@@ -607,7 +556,7 @@ describe("runTask, as pi's Agent", () => {
     expect(store.types()).toEqual(["brief", "assistant", "resume", "end"]);
   });
 
-  test("keeps the queued lines when a request fails", async () => {
+  test("keeps a line that came as a request failed", async () => {
     const mind = new ScriptedMind([]);
     const request = taskRequest(mind);
     const failing = new ScriptedMind([
@@ -616,14 +565,12 @@ describe("runTask, as pi's Agent", () => {
         throw new ProviderHttpError("openai", 400, "bad request");
       },
     ]);
-    request.inbox.followUps.push("follow-up");
     const { outcome } = await drain({ ...request, mind: failing });
     expect(outcome).toMatchObject({ status: "failed" });
     expect(request.inbox.steering).toEqual(["steering"]);
-    expect(request.inbox.followUps).toEqual(["follow-up"]);
   });
 
-  test("keeps the queued lines when the run is cancelled", async () => {
+  test("keeps a line that came as the run was cancelled", async () => {
     const controller = new AbortController();
     const request = taskRequest(new ScriptedMind([]), { signal: controller.signal });
     const mind = new ScriptedMind([
@@ -633,11 +580,9 @@ describe("runTask, as pi's Agent", () => {
         return [DONE];
       },
     ]);
-    request.inbox.followUps.push("follow-up");
     const { outcome } = await drain({ ...request, mind });
     expect(outcome).toEqual({ status: "cancelled" });
     expect(request.inbox.steering).toEqual(["steering"]);
-    expect(request.inbox.followUps).toEqual(["follow-up"]);
   });
 });
 

@@ -22,7 +22,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cached, formatClock, formatCompact } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { type Lang, useLang } from "@/locales/i18n";
-import { PAUSE_REASONS, TOOL_STATE_TEXT } from "./labels";
+import { TOOL_STATE_TEXT } from "./labels";
 import { type Block, type Inline, parseMarkdown } from "./markdown";
 import { Escaped, keyed } from "./parts";
 import {
@@ -318,7 +318,7 @@ function Divider({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** A line it was told mid-run, such as what the owner answered it, or a command's end. */
+/** A line it was told: what she wrote to it, or a command's end. */
 function ToldLine({
   text,
   icon: Icon = CornerDownRightIcon,
@@ -331,19 +331,6 @@ function ToldLine({
       <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <span className="min-w-0 whitespace-pre-wrap break-words">{text}</span>
     </p>
-  );
-}
-
-function PauseLine({ row }: { readonly row: Extract<TranscriptRow, { kind: "pause" }> }) {
-  const { t } = useLingui();
-  const lang = useLang();
-  const time = formatClock(row.at, lang);
-  const reason = t(PAUSE_REASONS[row.reason]);
-  return (
-    <div className="flex flex-col gap-0.5 text-sm">
-      <p className="text-warning">{t`Paused at ${ph({ time })}: ${ph({ reason })}`}</p>
-      {row.detail && <p className="break-words text-muted-foreground text-xs">{row.detail}</p>}
-    </div>
   );
 }
 
@@ -394,7 +381,6 @@ const Row = memo(function Row({
     case "tool":
       return <ToolCall row={row} running={running} />;
     case "steer":
-    case "follow-up":
       return <ToldLine text={row.text} />;
     case "notice":
       return <ToldLine text={row.text} icon={TerminalIcon} />;
@@ -412,7 +398,7 @@ const Row = memo(function Row({
         </Collapsible>
       );
     case "pause":
-      return <PauseLine row={row} />;
+      return <Divider>{t`Paused at ${ph({ time: formatClock(row.at, lang) })}`}</Divider>;
     case "resume":
       return <Divider>{t`Resumed at ${ph({ time: formatClock(row.at, lang) })}`}</Divider>;
     case "end":

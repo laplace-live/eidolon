@@ -1,7 +1,6 @@
 // A task's run around its commands, on the real loop and real processes: a worker that ends its
 // reply while a command runs is woken by how it ended, and a server stopping during that wait
 // leaves the end for the run that resumes.
-import { setTimeout as delay } from "node:timers/promises";
 import { abortableSleep } from "@eidolon/config";
 import {
   type Mind,
@@ -9,13 +8,9 @@ import {
   type MindRequest,
   type MindToolCall,
   runTask,
-  type TaskBackground,
-  type TaskEvent,
-  type TaskOutcome,
   type TaskRequest,
-  type TaskStore,
 } from "@eidolon/engine";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { createBashKillTool, createBashOutputTool, createBashTool } from "../src/tools/bash.ts";
 import { BashJobs } from "../src/tools/jobs.ts";
 import { bashOffered } from "../src/tools/shell.ts";
@@ -82,12 +77,7 @@ async function newTask(): Promise<Task> {
   return { dir, folder };
 }
 
-function request(
-  task: Task,
-  mind: Mind,
-  jobs: BashJobs,
-  more: { store?: TaskStore; background?: TaskBackground } = {},
-): TaskRequest {
+function request(task: Task, mind: Mind, jobs: BashJobs, leave?: AbortSignal): TaskRequest {
   return {
     id: "task-1",
     mind,
@@ -97,31 +87,20 @@ function request(
       createBashOutputTool(jobs),
       createBashKillTool(jobs),
     ],
-    store: more.store ?? openTaskStore(task.dir),
-    inbox: { hasSteering: () => false, takeSteering: () => [], takeFollowUps: () => [] },
+    store: openTaskStore(task.dir),
+    inbox: { hasSteering: () => false, takeSteering: () => [] },
     meter: {
       spentUsd: () => 0,
       lastInputTokens: () => null,
-      unpriced: () => null,
       requestEnded() {},
     },
     limits: { contextTokens: 128_000, spendPauseUsd: 0 },
     compaction: { system: "You summarize.", instructions: "Summarize." },
-    background: more.background ?? jobs,
+    background: leave === undefined ? jobs : jobs.forRun(leave),
     signal: new AbortController().signal,
+    leave,
     sleep: (_ms, signal) => abortableSleep(50, signal),
   };
-}
-
-async function drain(
-  reader: AsyncGenerator<TaskEvent, TaskOutcome>,
-): Promise<{ events: TaskEvent[]; outcome: TaskOutcome }> {
-  const events: TaskEvent[] = [];
-  for (;;) {
-    const next = await reader.next();
-    if (next.done) return { events, outcome: next.value };
-    events.push(next.value);
-  }
 }
 
 describe.skipIf(!bashOffered())("a task's run around its commands", () => {
@@ -138,8 +117,10 @@ describe.skipIf(!bashOffered())("a task's run around its commands", () => {
       calls({ id: "c2", name: "bash_output", arguments: { id: 1 } }),
       says("It built."),
     ]);
-    const { events, outcome } = await drain(runTask(request(task, mind, jobs)));
-    expect(outcome).toEqual({ status: "succeeded", report: "It built." });
+    expect(await runTask(request(task, mind, jobs))).toEqual({
+      status: "succeeded",
+      report: "It built.",
+    });
     expect(toolMessages(mind.requests[1])[0]).toStartWith(
       "Command 1 is still running after 0.2 s, so it moved to the background.",
     );
@@ -148,7 +129,6 @@ describe.skipIf(!bashOffered())("a task's run around its commands", () => {
       /^\[Command 1 ended with code 0 after [\d.]+ s\. bash_output with id 1 shows its output\.\]$/,
     );
     expect(toolMessages(mind.requests[3]).at(-1)).toMatch(/\n\nstarted\nfinished\n$/);
-    expect(events.some((event) => event.type === "wait")).toBe(true);
     const stored = await openTaskStore(task.dir).entries();
     expect(stored.map((entry) => entry.type)).toEqual([
       "brief",
@@ -169,40 +149,22 @@ describe.skipIf(!bashOffered())("a task's run around its commands", () => {
     const task = await newTask();
     const jobs = await BashJobs.open(task.dir, { yieldMs: 200 });
     const leave = new AbortController();
-    const store = openTaskStore(task.dir);
-    // The manager's: a store that takes nothing once the run is left.
-    const untilLeft: TaskStore = {
-      entries: () => store.entries(),
-      append: (draft) =>
-        leave.signal.aborted
-          ? Promise.reject(new Error("The task was interrupted"))
-          : store.append(draft),
-    };
     const mind = new ScriptedMind([
       calls({ id: "c1", name: "bash", arguments: { command: "sleep 30" } }),
       says("Waiting for the server."),
     ]);
-    const reader = runTask(
-      request(task, mind, jobs, { store: untilLeft, background: jobs.forRun(leave.signal) }),
-    );
-    for (;;) {
-      const next = await reader.next();
-      if (next.done) throw new Error("The run ended before it waited");
-      if (next.value.type === "wait") break;
-    }
-    // As the manager's stop does: its read is pending when it leaves, and only then returns.
-    const pending = reader.next().catch(() => {});
+    const left = runTask(request(task, mind, jobs, leave.signal));
+    const stored = async () => (await openTaskStore(task.dir).entries()).map((entry) => entry.type);
+    const waiting = ["brief", "assistant", "tool-start", "tool-result", "assistant"];
+    await vi.waitFor(async () => expect(await stored()).toEqual(waiting));
     leave.abort();
-    const returned = reader.return({ status: "cancelled" }).catch(() => {});
     await jobs.killAll("shutdown");
-    await Promise.race([Promise.all([pending, returned]), delay(2000)]);
-    const before = (await store.entries()).map((entry) => entry.type);
-    expect(before).toEqual(["brief", "assistant", "tool-start", "tool-result", "assistant"]);
+    expect(await left).toBeNull();
+    expect(await stored()).toEqual(waiting);
 
     const resumed = new ScriptedMind([says("The server stopped with Eidolon; I'll leave it.")]);
     const next = await BashJobs.open(task.dir, { yieldMs: 200 });
-    const { outcome } = await drain(runTask(request(task, resumed, next)));
-    expect(outcome).toEqual({
+    expect(await runTask(request(task, resumed, next))).toEqual({
       status: "succeeded",
       report: "The server stopped with Eidolon; I'll leave it.",
     });

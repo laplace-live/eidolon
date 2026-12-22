@@ -62,7 +62,7 @@ import { skillsRoutes } from "./routes/skills.ts";
 import { skydiveRoutes } from "./routes/skydive.ts";
 import { statusRoutes } from "./routes/status.ts";
 import { subspaceRoutes } from "./routes/subspace.ts";
-import { addAssistantFolder, tasksRoutes } from "./routes/tasks.ts";
+import { tasksRoutes } from "./routes/tasks.ts";
 import { uiRoutes } from "./routes/ui.ts";
 import { usageRoutes } from "./routes/usage.ts";
 import { voicesRoutes } from "./routes/voices.ts";
@@ -91,7 +91,7 @@ export function localRouteModules(
   });
   return [
     ...statusRoutes(app, defaultStatusDeps, tasks),
-    ...settingsRoutes(app, (enabled) => tasks.modeChanged(enabled)),
+    ...settingsRoutes(app, tasks),
     ...credentialsRoutes(app),
     ...chatgptRoutes(chatgpt, skydive),
     ...skydiveRoutes(skydive),
@@ -312,12 +312,11 @@ export function createLocalExtension(options: LocalExtensionOptions): LocalAppEx
       });
       pushNotifier = notifier;
       onStop(async () => notifier.stop());
-      // Made once, at boot. Its hooks use `chats` and `app`, declared below: nothing calls them
-      // before startTasks(), once the server listens.
+      // Made once, at boot. Its hooks use `chats`, declared below: nothing calls them before
+      // startTasks(), once the server listens.
       const tasks = new TaskManager({
         dataHome: dataHome(),
         settings: assistantSettings,
-        addFolder: (folder) => addAssistantFolder(app, folder),
         problem: assistantProblem,
         report: (snapshot) => chats().report(snapshot),
         waiting: (snapshot) => chats().taskWaiting(snapshot),

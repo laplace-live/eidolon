@@ -31,7 +31,6 @@ import { statusQuery } from "@/lib/query";
 import { AccountsCard } from "./accounts-card";
 import { AssistantCard, KindsCard } from "./assistant";
 import { ChatGptCard } from "./chatgpt-card";
-import { AllowedCommandsCard } from "./commands-card";
 import { DesktopCard } from "./desktop-card";
 import { DeveloperCard } from "./developer-card";
 import { McpServersCard } from "./mcp-card";
@@ -47,7 +46,6 @@ import {
   shownSections,
 } from "./sections";
 import { SkillsCard } from "./skills-card";
-import { TrustedFoldersCard } from "./trusted-folders-card";
 import { YtDlpBadge, YtDlpProblem } from "./yt-dlp-state";
 
 const ICONS: Readonly<Record<SectionId, ReactNode>> = {
@@ -104,7 +102,7 @@ const CARD_LABELS: Readonly<
   },
   assistant: {
     title: msg`Assistant Mode`,
-    body: msg`Ask her in a chat to do real work on this computer, such as writing and editing files or looking things up, and she starts a task for it. Tasks run on the account and model chosen here, or a kind's below, never on her chat model, and one that needs a folder outside the folders below asks you in the chat first.`,
+    body: msg`Ask her in a chat to do real work on this computer, such as writing files, running programs or looking things up, and she starts a task for it at once. Tasks run on the account and model chosen here, or a kind's below, never on her chat model.`,
   },
   kinds: {
     title: msg`Models by Kind`,
@@ -165,18 +163,8 @@ function Section({ section }: { readonly section: SectionId }) {
                 );
             }
           })}
-          {section === "assistant" && (
-            <>
-              <AllowedCommandsCard />
-              <McpServersCard />
-            </>
-          )}
-          {section === "skills" && (
-            <>
-              <SkillsCard />
-              <TrustedFoldersCard />
-            </>
-          )}
+          {section === "assistant" && <McpServersCard />}
+          {section === "skills" && <SkillsCard />}
           {section === "mods" && <ModsCard />}
           {section === "desktop" && <DesktopCard />}
           {section === "permissions" && <PermissionsSection />}

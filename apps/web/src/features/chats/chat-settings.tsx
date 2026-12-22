@@ -137,8 +137,8 @@ export function DisplayField({
 }
 
 /**
- * What her tasks here may do without your answer on their cards; until it is set, the app's. The
- * same as the picker beside the message box.
+ * When her tasks here ask you before they act; until it is set, as the app's setting says. The same
+ * as the picker beside the message box.
  */
 function PermissionsField({
   id,

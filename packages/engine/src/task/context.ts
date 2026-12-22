@@ -125,9 +125,9 @@ export function unfinished(
 export function briefText(brief: TaskBrief): string {
   return [
     `Goal: ${brief.goal}`,
-    `Deliverable: ${brief.deliverable}`,
+    ...(brief.deliverable ? [`Deliverable: ${brief.deliverable}`] : []),
     `Folder: ${brief.folder}`,
-    `Check: ${brief.check}`,
+    ...(brief.check ? [`Check: ${brief.check}`] : []),
   ].join("\n");
 }
 
@@ -145,7 +145,6 @@ export function taskContext(entries: readonly TaskEntry[]): TaskContext {
         blocks.push({ kind: "line", seq: entry.seq, text: briefText(entry.brief) });
         break;
       case "steer":
-      case "follow-up":
       case "notice":
         blocks.push({ kind: "line", seq: entry.seq, text: entry.text });
         break;
@@ -204,7 +203,7 @@ export function blockTokens(block: Block): number {
 
 const ARGUMENTS_CHARS = 200;
 
-/** A call's arguments as a stub or a pause names them: the head of their JSON. */
+/** A call's arguments as a stub or a stall names them: the head of their JSON. */
 export function argumentsHead(json: string): string {
   return json.length > ARGUMENTS_CHARS ? `${json.slice(0, ARGUMENTS_CHARS)}…` : json;
 }

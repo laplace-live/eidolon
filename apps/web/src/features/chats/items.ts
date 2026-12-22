@@ -14,7 +14,7 @@ import {
 } from "@eidolon/chat";
 import { parseMarkup, trimTrailingPartialCue } from "@laplace.live/eidolon-sdk";
 import { type BotRun, type Directions, withoutDirections } from "@/features/call/transcript";
-import { type TaskCall, taskCalls } from "@/features/tasks/calls";
+import { latestCall, type TaskCall, taskCalls } from "@/features/tasks/calls";
 import { type ReplyReason, reasonOf } from "./group";
 
 export type AudioAttachment = Extract<Attachment, { readonly kind: "audio" }>;
@@ -58,7 +58,7 @@ export type CallItem = {
   readonly durationMs: number | null;
 };
 
-/** A task she started with start_task, at her call. */
+/** A task of hers, at her call that set it going last: one card a task, wherever she took it up. */
 export type TaskItem = {
   readonly kind: "task";
   readonly seq: number;
@@ -120,7 +120,12 @@ export function chatItems(events: readonly ChatEvent[]): ChatItem[] {
   // The decision each turn began under, by turn.
   const turns = new Map<string, ReplyReason | null>();
   const calls = callEdges(events);
-  const tasks = new Map(taskCalls(events).map((call) => [call.seq, call]));
+  const started = taskCalls(events);
+  const cards = new Map(
+    started
+      .filter((call) => call.task !== null && latestCall(started, call.task) === call)
+      .map((call) => [call.seq, call]),
+  );
   // On a group call, the director chooses each line's speaker, but her follow-ups follow no decision.
   let groupCall = false;
   let previous: ChatEvent | undefined;
@@ -145,14 +150,14 @@ export function chatItems(events: readonly ChatEvent[]): ChatItem[] {
           said: true,
         });
       }
-      const started = tasks.get(event.seq);
-      if (started !== undefined && started.task !== null) {
+      const card = cards.get(event.seq);
+      if (card !== undefined && card.task !== null) {
         items.push({
           kind: "task",
           seq: event.seq,
-          persona: started.persona,
-          task: started.task,
-          call: started,
+          persona: card.persona,
+          task: card.task,
+          call: card,
         });
       }
     } else if (event.type === "decision") {

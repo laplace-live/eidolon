@@ -1,5 +1,5 @@
 // The owner's MCP servers as the app shows and changes them: mcp.json in the data home, which the
-// owner edits by hand. The app switches a server and adds or takes back a tool's Always, keeping
+// owner edits by hand. The app switches a server and takes a tool out of its alwaysAllow, keeping
 // the rest of the file, and never writes over one that doesn't parse, or one that is a link.
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,7 +15,7 @@ import type { McpServersResponse, McpServerView } from "../api.ts";
 import { writeDataFile } from "../write.ts";
 
 const MCP_FILE = "mcp.json";
-/** Where a server with no cwd of its own runs: inside the data home, which no task may write. */
+/** Where a server with no cwd of its own runs: in the data home, so in no task's own folder. */
 export const MCP_FOLDER = "mcp";
 
 /** mcp.json for Settings: what each entry runs as written, never an env value or a secret's. */

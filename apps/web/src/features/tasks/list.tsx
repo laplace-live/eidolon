@@ -1,5 +1,5 @@
 // The Tasks list: what she is working on and has done, read-only. Each row opens its chat at the
-// task's card, where its answers and Stop are.
+// task's card: the chat is where a task is answered and stopped.
 
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
@@ -21,10 +21,10 @@ import { formatSpend } from "@/lib/format";
 import { errorMessage } from "@/lib/labels";
 import { useNow } from "@/lib/use-now";
 import { useLang } from "@/locales/i18n";
-import { useWaitingText } from "./cards";
 import { PROFILE_LABELS } from "./labels";
 import { ASSISTANT_SETTINGS, ModelText, StatusBadge } from "./parts";
 import { tasksQuery } from "./queries";
+import { useWaitingText } from "./question";
 import { listOrder, RUNNING_POLL_MS } from "./state";
 
 /** A list's ages move on about this often. */
@@ -88,7 +88,7 @@ function TaskRow({
 }) {
   const { t } = useLingui();
   const lang = useLang();
-  const waiting = useWaitingText()(task);
+  const waiting = useWaitingText(task);
   const age = relativeTime(task.createdAt, now, lang);
   const started = new Date(task.createdAt).toISOString();
   const spent = formatSpend(task.spentUsd, lang);

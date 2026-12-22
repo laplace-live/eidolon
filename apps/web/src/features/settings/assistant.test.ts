@@ -1,6 +1,5 @@
 // Settings' Assistant Mode section beyond its rows: what keeps a kind or web search from running,
-// the desktop app's folder dialog, the commands allowed for good, and the MCP servers. Rendered to
-// markup, with the macros stubbed.
+// the desktop app's folder dialog, and the MCP servers. Rendered to markup, with the macros stubbed.
 import { SETTINGS } from "@eidolon/config";
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -17,7 +16,6 @@ import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 vi.doMock("@lingui/core/macro", linguiMacro);
 vi.doMock("@lingui/react/macro", linguiReactMacro);
 const { AssistantCard, KindsCard } = await import("./assistant");
-const { AllowedCommandsCard, allowedCommandsQuery } = await import("./commands-card");
 const { McpServersCard, mcpServersQuery, commandLine } = await import("./mcp-card");
 const { settingsQuery } = await import("@/components/settings-form/queries");
 const { PROVIDER_OFF_LABELS } = await import("@/components/settings-form/labels");
@@ -203,48 +201,6 @@ describe("Assistant Folders in the desktop app", () => {
     );
     expect(markup).toContain("outfits/a.png</textarea>");
     expect(markup).not.toContain("Choose Folder");
-  });
-});
-
-describe("Allowed Commands", () => {
-  test("lists each command whole and escaped, with its shell, its folder and Remove", () => {
-    const commands = [
-      {
-        id: "0190f5c8-0000-7000-8000-00000000c001",
-        folder: "/Users/me/site",
-        command: "npm test\u202E",
-        addedAt: 2,
-        task: "0190f5c8-0000-7000-8000-00000000a001",
-      },
-      {
-        id: "0190f5c8-0000-7000-8000-00000000c002",
-        folder: "C:\\Users\\me\\site",
-        shell: "powershell",
-        command: "npm test",
-        addedAt: 3,
-        task: "0190f5c8-0000-7000-8000-00000000a002",
-      },
-    ];
-    const markup = render(createElement(AllowedCommandsCard), [
-      [allowedCommandsQuery.queryKey, { commands }],
-    ]);
-    expect(markup).toContain('data-allowed-command="0190f5c8-0000-7000-8000-00000000c001"');
-    expect(markup).toContain("npm test");
-    expect(markup).toContain("\\u{202E}</mark>");
-    expect(markup).not.toContain("\u202E");
-    // An entry from before PowerShell names no shell: it is bash's.
-    expect(text(markup)).toContain("bash · /Users/me/site Remove");
-    expect(text(markup)).toContain("PowerShell · C:\\Users\\me\\site Remove");
-  });
-
-  test("says when there are none, and how one is added", () => {
-    const said = text(
-      render(createElement(AllowedCommandsCard), [
-        [allowedCommandsQuery.queryKey, { commands: [] }],
-      ]),
-    );
-    expect(said).toContain("None yet.");
-    expect(said).toContain("Always in This Folder on a task's card adds one.");
   });
 });
 

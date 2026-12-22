@@ -403,7 +403,7 @@ app's second, with rules of its own.
   macOS's can make a folder and says what the folders are for, and Windows' keeps the pick off its
   recent list. One shows at a time: an ask while it's open gets its answer (`joinPending`). The
   page adds the pick to the folders' draft, or says why the list can't hold it; saving decides, and
-  `FolderPolicy` after it.
+  her tasks write there unasked from then on.
 - **Chrome.** No system title bar, and an alpha-zero `#00000000` window background on macOS and
   Windows 11 22H2+ (never `transparent: true`, which would strip native shadows, corners and snap)
   so OS glass shows through the web app's translucent frame
@@ -697,11 +697,11 @@ notifications unentitled or to Electron's `Notification`), and on Windows throug
   failure logs once a streak (`Eidolon: notifications couldn't read the tasks: …`) and tries again
   in 30 s.
 - **What a task notice tells,** after the baseline: a task that ended, however it ended, and one
-  that waits on the owner for something it didn't wait for at the poll before (its status, its card's
-  question and its pause, compared as one key): its start, a path outside its folders to read or
-  write, a site, a command, a script, an MCP call, trust in its folder's own skills, a spend,
-  stall or unpriced pause, an interruption, or anything else it waits on. A new wait replaces the
-  task's notice, a wait that's over closes it, and an end replaces it and stays.
+  that waits on the owner for something it didn't wait for at the poll before (its status and its
+  card's question, compared as one key): a command, a script, a write outside its folders, an MCP
+  call, a page, more spending, or an interruption. A new wait replaces the task's notice, a wait
+  that's over closes it, and an end replaces it and stays. A task she takes up again counts as live
+  from then on, so its next end is told too.
 - **The chat watch** (`ChatWatch`) polls `GET /api/local/chats` every 2 s (new baseline on each
   ready server) and reads `GET /api/local/chats/:id?afterSeq=…` for newly advanced chats, notifying
   on completed non-call persona messages (`plainReplyText` clipped at 120 chars, or `[Voice
@@ -1645,10 +1645,10 @@ Both build on the kit in `scripts/smoke/`, which `test/smoke-kit.test.ts` covers
 - **`fakes.ts`:** loopback stand-ins on `node:http` for every provider the app reaches, ported from
   `local-smoke.ts`'s: her mind's streamed chat completions, with a hold between and after a
   reply's parts, and her tool calls for a selfie and for a task (`start_task`, in a folder the smoke
-  names); the retrieval gate's and the director's decisions; embeddings, with a hold;
-  OpenAI's speech, transcriptions and realtime transcription sessions, for a voice message and a
-  call; OpenRouter's images, for a selfie; and the model listings. They answer one key, and count
-  what they answer by route.
+  names), whose worker they play too, one command and then its report; the retrieval gate's and the
+  director's decisions; embeddings, with a hold; OpenAI's speech, transcriptions and realtime
+  transcription sessions, for a voice message and a call; OpenRouter's images, for a selfie; and the
+  model listings. They answer one key, and count what they answer by route.
 - **`env.ts`:** the app's environment, which takes only the OS's own variables from the smoke's,
   never a credential, setting or provider URL (`local-smoke.ts`'s drop list), then adds the fakes'
   accounts, the run's homes and the test switches: no `.env`, no login shell, background mode
@@ -1749,15 +1749,16 @@ Each step prints one line, made of the checks inside it:
    set the call's microphone; Pop Out hides the window, the screen's Hang Up ends the call, a second
    launch shows the window again, and the switch turns her off. With no WebGL she is her picture,
    the call docks, and what needs a stage is skipped, Pop Out included.
-10. **A task that waits:** the smoke sets Assistant Mode on the fakes' OpenRouter account (a `PUT`
-    of `assistant.provider` and `assistant.model`) and gives the fakes a folder of the run's,
-    outside `assistant.folders`, where her answer to the task line in a new chat starts a task with
-    `start_task`: its card asks "Start this task?". Within 60 s main.log must read `background mode
-    didn't show a notification: <her name>: <the start's words> / <its goal>`, in the words
+10. **A task that waits:** the smoke sets Assistant Mode on the fakes' OpenRouter account, asking
+    for approval (a `PUT` of `assistant.provider`, `assistant.model` and `assistant.permissions`),
+    and gives the fakes a folder of the run's, where her answer to the task line in a new chat starts
+    a task with `start_task`. Its worker's one command does more than look, so the bar above the
+    message box asks "Let it run this command?". Within 60 s main.log must read `background mode
+    didn't show a notification: <her name>: <the command's words> / <its goal>`, in the words
     `strings.ts` has in English: the watch polls every 30 s while no task runs, and never tells of a
-    task already there at its first answer, so the task starts once the server is ready. Deny on the
-    card stops it, and within 45 s the watch's notice of that follows, with the stopped task's
-    words: two task notices in all.
+    task already there at its first answer, so the task starts once the server is ready. Deny there
+    refuses the command, which must never have run; the worker goes on to its report, she tells the
+    end in the chat, and within 45 s the watch's notice of that follows: two task notices in all.
 11. **Attach:** after `--quit` ends that launch and its backend, with no box, a server started first
     on the same home (`apps/bot/src/local/main.ts` on Node, with its supervisor) is used, not
     replaced: Settings' Restart there waits for the supervisor's next server, a restart from outside

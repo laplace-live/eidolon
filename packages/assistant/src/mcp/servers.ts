@@ -17,7 +17,7 @@ import {
   startsAtHome,
 } from "@eidolon/config";
 import { type McpStdioServerConfig, validateMcpServerConfig } from "./config.ts";
-import { MCP_TOOL_PREFIX, mcpNamespace } from "./naming.ts";
+import { mcpNamespace } from "./naming.ts";
 
 const CONFIG_FILE = "mcp.json";
 const CREDENTIALS_FILE = "credentials.json";
@@ -259,25 +259,11 @@ export const LIST_MCP_RESOURCES_TOOL = "list_mcp_resources";
 export const LIST_MCP_RESOURCE_TEMPLATES_TOOL = "list_mcp_resource_templates";
 export const READ_MCP_RESOURCE_TOOL = "read_mcp_resource";
 
-const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set([
-  LIST_MCP_RESOURCES_TOOL,
-  LIST_MCP_RESOURCE_TEMPLATES_TOOL,
-  READ_MCP_RESOURCE_TOOL,
-]);
-
-/**
- * Whether a tool's calls reach an MCP server: a server's own (mcp__<server>__<tool>) or a resource
- * tool.
- */
-export function isMcpToolName(name: string): boolean {
-  return name.startsWith(MCP_TOOL_PREFIX) || MCP_RESOURCE_TOOLS.has(name);
-}
-
 /** What mcp.json says now of a call to `tool` on `server`, read at each call. */
 export type McpStanding = "off" | "always" | "ask";
 
 /**
- * "off" when the owner turned the server off or took it out; "always" when they chose Always for
+ * "off" when the owner turned the server off or took it out; "always" when its alwaysAllow names
  * the tool; else "ask". A file that doesn't parse, or an entry that doesn't, decides nothing.
  */
 export function mcpStanding(config: McpConfig, server: string, tool: string): McpStanding {
@@ -295,8 +281,6 @@ export function mcpStanding(config: McpConfig, server: string, tool: string): Mc
 export interface McpServerPatch {
   /** On deletes `enabled` and Cline's `disabled`; off sets `enabled: false`. */
   readonly enabled?: boolean;
-  /** A tool to add to `alwaysAllow`. */
-  readonly allow?: string;
   /** A tool to take out of `alwaysAllow`. */
   readonly revoke?: string;
 }
@@ -337,11 +321,10 @@ export function patchMcpServer(
   } else if (patch.enabled === false) {
     server.enabled = false;
   }
-  if (patch.allow !== undefined || patch.revoke !== undefined) {
+  if (patch.revoke !== undefined) {
     const allowed = (isStrings(server.alwaysAllow) ? server.alwaysAllow : []).filter(
       (tool) => tool !== patch.revoke,
     );
-    if (patch.allow !== undefined && !allowed.includes(patch.allow)) allowed.push(patch.allow);
     if (allowed.length > 0) server.alwaysAllow = allowed;
     else delete server.alwaysAllow;
   }

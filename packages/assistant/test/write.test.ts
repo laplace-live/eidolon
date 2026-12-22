@@ -89,15 +89,14 @@ describe("write tool in a task", () => {
 
     for (const path of [target, `../${basename(outside)}/new/dir/file.txt`]) {
       expect(await write({ path, content: "x" })).toEqual({
-        content: `${target} is outside the folders this task may write. If the task needs it, ask for access rather than working around it.`,
+        content: `${target} is outside the folders this task may write`,
         isError: true,
-        refused: { path: target, access: "write" },
       });
     }
     expect(existsSync(join(outside, "new"))).toBe(false);
   });
 
-  it("refuses a denied path with nothing to ask for", async () => {
+  it("refuses a path the guard denies", async () => {
     const keys = join(testDir, ".ssh");
     writeTool = createWriteTool(folderGuard(testDir, [keys]));
 

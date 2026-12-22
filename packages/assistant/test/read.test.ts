@@ -6,7 +6,7 @@
 // pi's read cases in a task's folder, where an image is a note rather than an attachment and a
 // failure a result rather than a rejection; then the task's own: refusals, files and arguments.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import type { TaskToolResult } from "@eidolon/engine";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createReadTool } from "../src/tools/read.ts";
@@ -220,21 +220,7 @@ describe("read tool in a task", () => {
     expect(result.files).toBeUndefined();
   });
 
-  it("refuses a path outside the task's folders, and asks for access", async () => {
-    const outside = await tempFolder();
-    const secret = join(outside, "secret.txt");
-    writeFileSync(secret, "secret\n");
-
-    for (const path of [secret, `../${basename(outside)}/secret.txt`]) {
-      expect(await read({ path })).toEqual({
-        content: `${secret} is outside the folders this task may read. If the task needs it, ask for access rather than working around it.`,
-        isError: true,
-        refused: { path: secret, access: "read" },
-      });
-    }
-  });
-
-  it("refuses a denied path with nothing to ask for", async () => {
+  it("refuses a path the guard denies", async () => {
     const keys = join(testDir, "keys");
     mkdirSync(keys);
     writeFileSync(join(keys, "id"), "private\n");

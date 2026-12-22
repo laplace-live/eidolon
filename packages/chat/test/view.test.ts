@@ -399,7 +399,7 @@ describe("viewOf, async calls", () => {
     const said = [
       user("帮我写个网页"),
       call("milky", "c1", { goal: "网页" }),
-      staged("milky", "c1", "started", { task: "t1", status: "awaiting-approval" }),
+      staged("milky", "c1", "started", { task: "t1", status: "running" }),
       from("milky", "你在卡片上点一下允许，我就开始"),
     ];
     expect(view(log(...said))).toEqual([
@@ -408,7 +408,7 @@ describe("viewOf, async calls", () => {
       {
         role: "tool",
         tool_call_id: "c1",
-        content: '{"task": "t1", "status": "awaiting-approval"}',
+        content: '{"task": "t1", "status": "running"}',
       },
       { role: "assistant", content: "你在卡片上点一下允许，我就开始" },
     ]);

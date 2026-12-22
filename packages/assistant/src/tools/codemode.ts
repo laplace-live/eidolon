@@ -11,8 +11,6 @@ import {
   scriptCode,
   scriptTimeoutSeconds,
 } from "../codemode/script.ts";
-import { isMcpToolName } from "../mcp/servers.ts";
-import { readsOutside } from "../outside.ts";
 import type { AssistantTool, PathGuard } from "../types.ts";
 import { BASH, BASH_KILL, BASH_OUTPUT, OUTPUT_CAP_BYTES } from "./bash.ts";
 import { sanitize } from "./output.ts";
@@ -50,8 +48,6 @@ export interface CodemodeDetails {
   readonly calls: readonly { readonly tool: string; readonly ok: boolean; readonly ms: number }[];
   /** The calls past those. */
   readonly more?: number;
-  /** A call that ran read outside content. */
-  readonly external?: true;
   readonly end: ScriptEnd;
   readonly exitCode?: number;
   readonly seconds: number;
@@ -80,10 +76,9 @@ function description(callable: readonly AssistantTool[]): string {
       "filtered to what matters, and for chains where one call's result picks the next. For one " +
       "call, call the tool directly. What tools.* return stays in the script: print or return " +
       "only what you need.",
-    "Each script can wait for the owner's OK before it runs, as a command does, and runs as the " +
-      "owner with no sandbox. A tools.* call that would need the owner's OK fails inside the " +
-      `script: make it directly. At most ${MAX_PENDING_CALLS} calls run at once; more wait ` +
-      "their turn.",
+    "A script runs as the owner with no sandbox, as a command does. A tools.* call that needs " +
+      "the owner's OK fails inside the script: make it directly. At most " +
+      `${MAX_PENDING_CALLS} calls run at once; more wait their turn.`,
     `Limits: the last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB of its output ` +
       `come back; it is stopped at its timeout (${SCRIPT_DEFAULT_TIMEOUT_S} seconds unless you ` +
       `say, at most ${SCRIPT_MAX_TIMEOUT_S}, its calls' time included) or once its output passes ` +
@@ -135,7 +130,6 @@ function endLine(run: ScriptRun, timeoutSeconds: number): string | null {
 export function createCodemodeTool(
   guard: PathGuard,
   tools: readonly AssistantTool[],
-  left?: AbortSignal,
 ): AssistantTool {
   const callable = tools.filter((tool) => !UNCALLABLE.has(tool.schema.name));
   const names = callable.map((tool) => tool.schema.name);
@@ -158,14 +152,14 @@ export function createCodemodeTool(
     snippet: "Run a JavaScript program that calls the other tools in loops and chains",
     guidelines: [
       "Use codemode for loops, big results and chains of calls; make a single call directly.",
-      "A script runs with the owner's own access, outside the folder rules the file tools keep: change files through tools.write and tools.edit, which keep the rules and record what changed, and stay inside the task's folders.",
+      "A script runs with the owner's own access, as a command does: change files through tools.write and tools.edit, which record what changed.",
     ],
     // A script a restart caught may have done its work: it is reported, never run again unasked.
     replay: "never",
     executionMode: "sequential",
     elided: (_details, characters) =>
       `[Result elided to save context: a codemode script printed ${characters} characters. ` +
-      "Don't run it again to see them: it would do its work again, and may ask the owner again.]",
+      "Don't run it again to see them: it would do its work again.]",
     async execute(args, { signal, call }) {
       const problems: string[] = [];
       const code = scriptCode(args);
@@ -176,7 +170,6 @@ export function createCodemodeTool(
       const timeoutSeconds = scriptTimeoutSeconds({ timeout });
       const calls: { tool: string; ok: boolean; ms: number }[] = [];
       let more = 0;
-      let external = false;
       const read = new Set<string>();
       const written = new Set<string>();
       const run = await runScript({
@@ -191,22 +184,17 @@ export function createCodemodeTool(
           const started = Date.now();
           try {
             // The task's loop gives each call of its tools one.
-            const { result, ran } = await call!(tool, toolArgs, stop);
-            const failed = result.isError === true;
-            made.ok = !failed;
-            // An MCP server's every answer, its errors included: what it says is its own.
-            if (ran && (readsOutside(tool, failed, result.details) || isMcpToolName(tool))) {
-              external = true;
-            }
+            const result = await call!(tool, toolArgs, stop);
+            made.ok = result.isError !== true;
             for (const path of result.files?.read ?? []) read.add(path);
             for (const path of result.files?.written ?? []) written.add(path);
-            return { ok: !failed, text: result.content };
+            return { ok: made.ok, text: result.content };
           } finally {
             made.ms = Date.now() - started;
           }
         },
         timeoutMs: timeoutSeconds * 1000,
-        signal: left === undefined ? signal : AbortSignal.any([signal, left]),
+        signal,
       });
       // Only the tail is cleaned, as bash's is: up to 16 MB of it would hold the server's thread.
       const cut = truncateTail(run.output);
@@ -222,7 +210,6 @@ export function createCodemodeTool(
       const details: CodemodeDetails = {
         calls,
         ...(more > 0 ? { more } : {}),
-        ...(external ? { external: true } : {}),
         end: run.end,
         ...(run.exitCode === undefined ? {} : { exitCode: run.exitCode }),
         seconds: run.ms / 1000,

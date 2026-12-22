@@ -26,15 +26,6 @@ const NEVER_REACHED = "this computer or its network, which web_fetch never reach
 const ON_BUN =
   "web_fetch can't run here: it needs Node, and Eidolon is running on Bun, whose fetch can't be held to the address web_fetch checked.";
 
-/** Which sites a task's web_fetch may reach. */
-export interface WebAccess {
-  /**
-   * `host` is a URL's hostname as the URL parser writes it (lowercase, an international name in
-   * punycode, an IPv6 address in brackets), without trailing dots: what webFetchHost returns.
-   */
-  allows(host: string): boolean;
-}
-
 export interface WebFetchDetails {
   /** As asked for. */
   readonly url: string;
@@ -62,7 +53,6 @@ export type WebInterfaces = () => Readonly<
 >;
 
 export interface WebFetchOptions {
-  readonly web: WebAccess;
   /** Tests stand in for DNS. */
   readonly lookup?: WebLookup;
   /** Tests stand in for the connection. */
@@ -238,16 +228,16 @@ function refusal(url: URL, interfaces: WebInterfaces): string | null {
 }
 
 /**
- * The site a web_fetch call with `args` reaches first, as WebAccess.allows hears it; null when
- * there is none to ask about, as the call fails whatever the answer: its URL is no http or https
- * URL, or names this computer or its network.
+ * The URL a web_fetch call with `args` fetches first; null when there is none to decide about, as
+ * the call fails whatever the answer: it is no http or https URL, or names this computer or its
+ * network.
  */
-export function webFetchHost(
+export function webFetchUrl(
   args: Readonly<Record<string, unknown>>,
   interfaces: WebInterfaces = networkInterfaces,
-): string | null {
+): URL | null {
   const url = typeof args.url === "string" ? httpUrl(args.url) : null;
-  return url === null || refusal(url, interfaces) !== null ? null : siteOf(url);
+  return url === null || refusal(url, interfaces) !== null ? null : url;
 }
 
 // By address, over HTTPS: a fake-IP proxy answers the system's DNS, but carries this as it is.
@@ -530,7 +520,6 @@ async function answer(first: URL, final: URL, response: Response): Promise<TaskT
 }
 
 interface Reach {
-  readonly web: WebAccess;
   readonly lookup: WebLookup;
   readonly fetch: WebFetcher;
   readonly doh: WebFetcher;
@@ -549,9 +538,6 @@ async function fetchPage(
 ): Promise<TaskToolResult> {
   const refused = refusal(first, reach.interfaces);
   if (refused !== null) throw new Stopped(refused);
-  if (!reach.web.allows(siteOf(first))) {
-    throw new Stopped(`${siteOf(first)} isn't among the sites this task may fetch from.`);
-  }
   let current = first;
   // How a redirect's failure starts: what led there.
   let via = "";
@@ -586,23 +572,15 @@ async function fetchPage(
     }
     const nextRefused = refusal(next, reach.interfaces);
     if (nextRefused !== null) throw new Stopped(`${from}: ${nextRefused}`);
-    const host = siteOf(next);
-    if (!reach.web.allows(host)) {
-      throw new Stopped(
-        `${from}, on ${host}, a site this task may not fetch from yet. To follow it, call ` +
-          `web_fetch on ${next.href} itself, which asks the owner for that site.`,
-      );
-    }
     via = `${from}: `;
     current = next;
   }
 }
 
-export function createWebFetchTool(options: WebFetchOptions): AssistantTool {
+export function createWebFetchTool(options: WebFetchOptions = {}): AssistantTool {
   // The global looked up at each call, so a test that swaps it after the tool is made still holds.
   const globalFetch: WebFetcher = (url, init) => fetch(url, init);
   const reach: Reach = {
-    web: options.web,
     lookup: options.lookup ?? ((host) => dnsLookup(host, { all: true })),
     fetch: options.fetch ?? globalFetch,
     doh: options.doh ?? globalFetch,

@@ -87,9 +87,9 @@ export function isChatDisplay(value: unknown): value is ChatDisplay {
 }
 
 /**
- * What her tasks may do in a chat without the owner's answer on their cards: `ask` asks about every
- * place, site, command and tool call outside what the owner allowed, `auto` has a review let the
- * routine ones through, and `full` asks about none.
+ * When her tasks in a chat ask the owner before they act: `ask` before each command, script or MCP
+ * call that does more than look and each write outside their folders, `auto` only when a review
+ * finds that it could do harm the owner didn't ask for, and `full` never.
  */
 export const PERMISSION_LEVELS = ["ask", "auto", "full"] as const;
 export type PermissionLevel = (typeof PERMISSION_LEVELS)[number];
@@ -231,7 +231,10 @@ export type ChatEvent =
       readonly type: "call-ended";
       readonly call: string;
       readonly reason: string;
-      /** Her start_task calls whose ends she told on it, by id; only the local app writes it. */
+      /**
+       * Her start_task and message_task calls whose tasks' ends she told on it, by id; only the
+       * local app writes it.
+       */
       readonly told?: readonly string[];
     });
 

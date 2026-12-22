@@ -54,7 +54,7 @@ export const DEFAULT_REPLY_MODE = "auto";
 export const DEFAULT_DISPLAY = "normal";
 
 /** @eidolon/config's DEFAULT_ASSISTANT_PERMISSIONS. */
-export const DEFAULT_PERMISSIONS = "ask";
+export const DEFAULT_PERMISSIONS = "auto";
 
 /** The browsers yt-dlp's --cookies-from-browser reads, and `none` for no cookies. */
 export const COOKIE_BROWSERS = [

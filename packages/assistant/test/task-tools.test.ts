@@ -36,13 +36,12 @@ test("a task's tools, in the order its prompt lists them, each with its prompt's
 
 describe("a task's web_search", () => {
   const guard: PathGuard = { folder: "/tmp/task", resolve: async (path) => path };
-  const web = { allows: () => false };
   const search: WebSearcher = async () => ({ results: [], engine: "exa", searches: 1 });
   const names = (options: TaskToolsOptions) =>
     createTaskTools(guard, options).map((tool) => tool.schema.name);
 
   test("web_search comes after web_fetch, in the order the prompt lists them", () => {
-    expect(names({ web, search })).toEqual([
+    expect(names({ web: true, search })).toEqual([
       "read",
       "write",
       "edit",
@@ -56,7 +55,7 @@ describe("a task's web_search", () => {
   });
 
   test("no search, or no web, no web_search", () => {
-    expect(names({ web })).not.toContain("web_search");
+    expect(names({ web: true })).not.toContain("web_search");
     // No Web leaves out both.
     expect(names({ search })).toEqual(["read", "write", "edit", "ls", "find", "grep", "todo"]);
   });
@@ -174,7 +173,6 @@ describe("a task's command tools", () => {
 
 describe("a task's codemode", () => {
   const guard: PathGuard = { folder: "/tmp/task", resolve: async (path) => path };
-  const web = { allows: () => false };
   const search: WebSearcher = async () => ({ results: [], engine: "exa", searches: 1 });
   const said = `Search the owner's notes by ${"keyword, ".repeat(20)}`;
   const mcp: AssistantTool = {
@@ -222,7 +220,7 @@ describe("a task's codemode", () => {
     const options: TaskToolsOptions = {
       bash: jobs,
       shells: ["bash", "powershell"],
-      web,
+      web: true,
       search,
       mcp: [mcp],
       codemode: true,

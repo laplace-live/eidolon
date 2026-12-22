@@ -33,6 +33,11 @@ export function normalizeWindowsShellPath(path: string): string {
   return `${(match[1] as string).toUpperCase()}:\\${match[2]?.replaceAll("/", "\\") ?? ""}`;
 }
 
+/** Whether Windows opens `path` over the network, signing in as the owner to the host it names. */
+export function isNetworkPath(path: string, platform: NodeJS.Platform = process.platform): boolean {
+  return platform === "win32" && /^[\\/]{2}/.test(path);
+}
+
 /**
  * `path` with Unicode spaces made plain, a leading @ dropped, on Windows a shell's drive path made
  * Windows', a leading ~ expanded and a file: URL made a path. `~draft.md` stays a file name.

@@ -2,12 +2,12 @@
 // Chinese is live prompt text: these hold it word for word.
 import type { BackgroundTool } from "@eidolon/engine";
 import { describe, expect, test } from "vitest";
+import { type TaskInput, TaskRefused } from "../../src/local/tasks/manager.ts";
 import { TASKS_BLOCK_NAME } from "../../src/local/tasks/status.ts";
 import {
   assistantPromptHint,
   START_TASK,
   type StartTask,
-  startedOf,
   startTaskTool,
   TASK_NUDGE_LEAD,
   type TaskAbilities,
@@ -19,107 +19,83 @@ import { captureLogs } from "../fakes.ts";
 
 const effects = {} as Parameters<BackgroundTool["run"]>[1];
 
-const COMMANDS = { commands: true };
-const NO_COMMANDS = { commands: false };
+const COMMANDS: TaskAbilities = { commands: true, permissions: "auto" };
+const NO_COMMANDS: TaskAbilities = { commands: false, permissions: "auto" };
+const LEVELS = ["ask", "auto", "full"] as const;
 
-const STATUS_TAIL =
-  "调用后马上返回：status 是 running 就是开始做了，awaiting-approval " +
-  "是要等对方在聊天里的任务卡片上点允许才开始。活在后台做，做完结果会自己回来。" +
-  "后台干活时看不到这段聊天，只看得到这几个参数，所以要把要求写完整。";
+const ASKS = {
+  ask:
+    "看东西、上网查资料、在任务文件夹里写文件，这些直接做；别的，比如运行会改动东西的命令或脚本、" +
+    "改别处的文件、用对方接进来的工具，都会先停下来问对方，" +
+    "对方点一下允许，或者直接在聊天里答应，就接着做。",
+  auto:
+    "平常的活直接就做了，不会来问；真有风险的（删对方的东西、往外发、花钱、改系统设置）" +
+    "才会停下来问对方一句。",
+  full: "这个聊天里对方给了完全权限，什么都不用问。",
+};
 
 const HINT_TAIL =
-  "别为这些调用 start_task。调用后看返回的 status：running 是已经开始了，说一句交给你了就行；" +
-  "awaiting-approval 是还没开始，得对方在聊天里的任务卡片上点了允许才开始，要跟对方说一声。" +
-  "交出去的事别再调用一次，做完了结果会自己回来。";
+  "调用后就已经开始做了，说一句交给我就行；交出去的事别再调用一次，做完了结果会自己回来。";
+
+const described = (abilities: TaskAbilities) =>
+  startTaskTool(async () => ({ id: "t" }), abilities).schema;
 
 describe("her text for start_task", () => {
-  test("the hint keys her line on the status it returns, and says what she can't do yet", () => {
-    expect(assistantPromptHint(NO_COMMANDS)).toBe(
-      "你能直接用这台电脑做事：写代码、做网页、写和改文件、上网查资料，都是你自己动手。" +
-        "要用电脑就调用 start_task 工具，这是你碰电脑的唯一方式，不要说自己用不了电脑。" +
-        "不过现在你在电脑上只会读写文件、上网看网页：打开文件、网页或软件给对方看，运行程序，" +
-        "删除或移动文件，看图片，这些还做不到，对方要的话就直说，告诉对方文件在哪，" +
-        HINT_TAIL,
-    );
-  });
-
-  test("with commands, the hint says her tasks run them after the owner's OK on the card, Always aside, and still can't open things for the owner", () => {
-    expect(assistantPromptHint(COMMANDS)).toBe(
-      "你能直接用这台电脑做事：写代码、做网页、写和改文件、上网查资料，" +
-        "还能运行命令和程序（跑测试、装依赖、用 git、删除或移动文件），都是你自己动手。" +
-        "要用电脑就调用 start_task 工具，这是你碰电脑的唯一方式，不要说自己用不了电脑。" +
-        "每条命令运行前都要对方在聊天里的任务卡片上点允许（对方选过始终允许的除外）。" +
-        "不过现在你还不能打开文件、网页或软件给对方看，也看不了图片，对方要的话就直说，告诉对方文件在哪，" +
-        HINT_TAIL,
-    );
-  });
-
-  test("its description says what it can't do and what each status means", () => {
-    const { schema } = startTaskTool(async () => ({ id: "t", status: "running" }), NO_COMMANDS);
-    expect(schema.name).toBe(START_TASK);
-    expect(schema.description).toBe(
-      "在这台电脑上动手做一件事：写代码、做网页、写或修改文件、在文件夹里找东西、上网看网页查资料。" +
-        "对方要你在电脑上做这些时调用。打开文件、网页或软件给对方看，运行程序或命令，" +
-        "删除、移动或重命名文件，看图片，这些都做不到，别调用，直接跟对方说现在还做不到。" +
-        STATUS_TAIL,
-    );
-  });
-
-  test("with commands, its description offers them, each after the owner's OK on the card, Always aside", () => {
-    const { schema } = startTaskTool(async () => ({ id: "t", status: "running" }), COMMANDS);
-    expect(schema.description).toBe(
-      "在这台电脑上动手做一件事：写代码、做网页、写或修改文件、在文件夹里找东西、上网看网页查资料，" +
-        "还能运行命令和程序，比如跑测试、装依赖、用 git、删除或移动文件；" +
-        "每条命令都要对方在聊天里的任务卡片上点允许才会运行（对方选过始终允许的除外）。" +
-        "对方要你在电脑上做这些时调用。打开文件、网页或软件给对方看，看图片，" +
-        "这些都做不到，别调用，直接跟对方说现在还做不到。" +
-        STATUS_TAIL,
-    );
-  });
-
-  test("with commands, what she is told of their approval follows the chat's level; ask is the default", () => {
-    const description = (abilities: TaskAbilities) =>
-      startTaskTool(async () => ({ id: "t", status: "running" }), abilities).schema.description;
-    expect(description({ ...COMMANDS, permissions: "ask" })).toBe(description(COMMANDS));
-    expect(assistantPromptHint({ ...COMMANDS, permissions: "ask" })).toBe(
-      assistantPromptHint(COMMANDS),
-    );
-    expect(description({ ...COMMANDS, permissions: "auto" })).toContain(
-      "还能运行命令和程序，比如跑测试、装依赖、用 git、删除或移动文件；" +
-        "命令会先自动审一遍：看着没风险的直接运行，有风险的要对方在聊天里的任务卡片上点允许才会运行。" +
-        "对方要你在电脑上做这些时调用。",
-    );
-    expect(assistantPromptHint({ ...COMMANDS, permissions: "auto" })).toContain(
-      "不要说自己用不了电脑。" +
-        "命令会先自动审一遍，看着没风险的直接运行，有风险的运行前要对方在聊天里的任务卡片上点允许。" +
-        "不过现在你还不能打开文件",
-    );
-    expect(description({ ...COMMANDS, permissions: "full" })).toContain(
-      "删除或移动文件；这个聊天里对方给了完全权限，命令不用对方点允许，直接运行。对方要你",
-    );
-    expect(assistantPromptHint({ ...COMMANDS, permissions: "full" })).toContain(
-      "不要说自己用不了电脑。这个聊天里对方给了完全权限，命令运行前不用对方点允许。不过现在",
-    );
-    // Without commands there is nothing of theirs to approve.
-    for (const permissions of ["auto", "full"] as const) {
-      expect(description({ ...NO_COMMANDS, permissions })).toBe(description(NO_COMMANDS));
-      expect(assistantPromptHint({ ...NO_COMMANDS, permissions })).toBe(
-        assistantPromptHint(NO_COMMANDS),
+  test("the hint has her start at once, and follows the chat's permission level", () => {
+    for (const permissions of LEVELS) {
+      expect(assistantPromptHint({ commands: true, permissions })).toBe(
+        "你能直接用这台电脑做事：写代码、做网页、写和改文件、整理文件、上网查资料、运行命令和程序，" +
+          "也能打开文件、网页和软件给对方看，查看和操作对方的邮件、日历这些软件，都是你自己动手。" +
+          "要用电脑就调用 start_task 工具，这是你碰电脑的唯一方式，不要说自己用不了电脑。" +
+          "对方要你做什么就直接开始，别先问能不能做、放在哪儿；真有只有对方才能定的，才先问一句。" +
+          ASKS[permissions] +
+          HINT_TAIL,
       );
     }
   });
 
+  test("with no shell on the computer, the hint says what she can't do there", () => {
+    expect(assistantPromptHint(NO_COMMANDS)).toBe(
+      "你能直接用这台电脑做事：写代码、做网页、写和改文件、上网查资料，都是你自己动手。" +
+        "要用电脑就调用 start_task 工具，这是你碰电脑的唯一方式，不要说自己用不了电脑。" +
+        "对方要你做什么就直接开始，别先问能不能做、放在哪儿；真有只有对方才能定的，才先问一句。" +
+        ASKS.auto +
+        "不过现在你在电脑上只会读写文件、上网看网页：打开文件、网页或软件给对方看，运行程序，" +
+        "删除或移动文件，看图片，这些还做不到，对方要的话就直说，告诉对方文件在哪，" +
+        "别为这些调用 start_task。" +
+        HINT_TAIL,
+    );
+  });
+
+  test("its description says what it does, when it asks, and what the worker sees", () => {
+    const tail =
+      "活在后台做，做完结果会自己回来。" +
+      "后台干活的只看得到最近几句聊天和这几个参数，所以要把要求写完整。";
+    expect(described(COMMANDS).name).toBe(START_TASK);
+    for (const permissions of LEVELS) {
+      expect(described({ commands: true, permissions }).description).toBe(
+        "在这台电脑上动手做一件事：写代码、做网页、写和改文件、找东西、整理文件、上网查资料、运行命令和程序" +
+          "（跑测试、装依赖、用 git），也能打开文件、网页和软件给对方看，查看和操作对方的邮件、日历这些软件。" +
+          "对方要你在电脑上做什么就调用，马上就开始做，不用先问能不能做。只有看图片的内容它做不到。" +
+          ASKS[permissions] +
+          tail,
+      );
+    }
+    expect(described(NO_COMMANDS).description).toBe(
+      "在这台电脑上动手做一件事：写代码、做网页、写和改文件、在文件夹里找东西、上网查资料。" +
+        "对方要你在电脑上做这些时调用，马上就开始做，不用先问能不能做。" +
+        "打开文件、网页或软件给对方看，运行程序或命令，删除、移动或重命名文件，看图片，" +
+        "这些都做不到，别调用，直接跟对方说现在还做不到。" +
+        ASKS.auto +
+        tail,
+    );
+  });
+
   test("she names each task's kind, in words of the work alone: never a model or a cost", () => {
     for (const abilities of [COMMANDS, NO_COMMANDS]) {
-      const { schema } = startTaskTool(async () => ({ id: "t", status: "running" }), abilities);
-      expect(schema.required).toEqual(["goal", "folder", "profile"]);
-      expect(Object.keys(schema.properties)).toEqual([
-        "goal",
-        "deliverable",
-        "folder",
-        "check",
-        "profile",
-      ]);
+      const schema = described(abilities);
+      expect(schema.required).toEqual(["goal", "profile"]);
+      expect(Object.keys(schema.properties)).toEqual(["goal", "folder", "profile"]);
       expect(schema.properties.profile).toEqual({
         type: "string",
         enum: ["quick", "coding", "research", "other"],
@@ -132,25 +108,13 @@ describe("her text for start_task", () => {
   });
 
   test("she names the owner's skills only when the owner has some, by name alone", () => {
-    for (const commands of [true, false]) {
-      const none = startTaskTool(async () => ({ id: "t", status: "running" }), {
-        commands,
-        skills: [],
-      });
-      expect(Object.keys(none.schema.properties)).not.toContain("skills");
-      const { schema } = startTaskTool(async () => ({ id: "t", status: "running" }), {
-        commands,
-        skills: ["house-style", "ship"],
-      });
-      expect(schema.required).toEqual(["goal", "folder", "profile"]);
-      expect(Object.keys(schema.properties)).toEqual([
-        "goal",
-        "deliverable",
-        "folder",
-        "check",
-        "profile",
+    for (const abilities of [COMMANDS, NO_COMMANDS]) {
+      expect(Object.keys(described({ ...abilities, skills: [] }).properties)).not.toContain(
         "skills",
-      ]);
+      );
+      const schema = described({ ...abilities, skills: ["house-style", "ship"] });
+      expect(schema.required).toEqual(["goal", "profile"]);
+      expect(Object.keys(schema.properties)).toEqual(["goal", "folder", "profile", "skills"]);
       expect(schema.properties.skills).toEqual({
         type: "array",
         items: { type: "string", enum: ["house-style", "ship"] },
@@ -180,17 +144,19 @@ describe("her text for start_task", () => {
 });
 
 describe("the nudges", () => {
-  test("a task's end, unchanged", () => {
+  test("a task's end: what it did, and what only the owner can settle", () => {
     expect(taskEndedNudge("call_7")).toBe(
       "你用 start_task 在电脑上做的事（调用 call_7）结束了，结果在那次调用的返回里。" +
-        "用一两句话自然地告诉对方：做成了什么，或者卡在了哪儿；内容多就挑要紧的说，细节等对方问。",
+        "用一两句话自然地告诉对方：做成了什么，或者卡在了哪儿；内容多就挑要紧的说，细节等对方问。" +
+        "结果里要是有非得对方来定的事，就把它问清楚。",
     );
   });
 
-  test("a task's pause, on a call: the card answers it, never her word", () => {
+  test("a task's question, on a call: she asks it aloud, and never answers it herself", () => {
     expect(taskWaitingNudge("call_7")).toBe(
-      "你用 start_task 在电脑上做的事（调用 call_7）停下来了，要等对方在聊天里的任务卡片上点一下" +
-        "才会接着做；嘴上答应不算，得在卡片上点。用一句话自然地提醒对方去看看卡片。",
+      "你用 start_task 在电脑上做的事（调用 call_7）停下来了，有一步要对方答应才能做，" +
+        "是什么看刚才 check_task 返回里的 card。用一两句话自然地说清楚它要做什么，问对方行不行；" +
+        "别念路径和命令原文，也别自己替对方答应。",
     );
   });
 
@@ -221,12 +187,11 @@ describe("start_task", () => {
     const seen: Parameters<StartTask>[] = [];
     const tool = startTaskTool(async (...args) => {
       seen.push(args);
-      return { id: "t1", status: "awaiting-approval" };
+      return { id: "t1" };
     }, COMMANDS);
     const args = {
       goal: "写一个网页",
       folder: "~/site",
-      deliverable: null,
       profile: "coding",
       extra: 1,
     };
@@ -239,7 +204,7 @@ describe("start_task", () => {
       },
       effects,
     );
-    expect(result).toEqual({ task: "t1", status: "awaiting-approval" });
+    expect(result).toEqual({ task: "t1", status: "running" });
     expect(seen).toEqual([
       [{ goal: "写一个网页", folder: "~/site", profile: "coding" }, "call_1", args],
     ]);
@@ -251,7 +216,7 @@ describe("start_task", () => {
       const profiles: unknown[] = [];
       const tool = startTaskTool(async (input) => {
         profiles.push(input.profile);
-        return { id: "t1", status: "running" };
+        return { id: "t1" };
       }, COMMANDS);
       for (const profile of [" Research ", "quick", "other", "OTHER", "编程", 3, null, undefined]) {
         await tool.run(
@@ -289,7 +254,7 @@ describe("start_task", () => {
     const given: unknown[] = [];
     const tool = startTaskTool(async (input) => {
       given.push(input.skills);
-      return { id: "t1", status: "running" };
+      return { id: "t1" };
     }, COMMANDS);
     const run = (skills: unknown) =>
       tool.run(
@@ -311,11 +276,49 @@ describe("start_task", () => {
     expect(given).toHaveLength(5);
   });
 
-  test("startedOf: what a start returns, from the task as the manager answered it", () => {
-    expect(startedOf({ id: "t1", status: "awaiting-approval" })).toEqual({
-      task: "t1",
-      status: "awaiting-approval",
+  test("needs a goal; no folder, null or empty, is left to the manager", async () => {
+    const given: TaskInput[] = [];
+    const tool = startTaskTool(async (input) => {
+      given.push(input);
+      return { id: "t1" };
+    }, COMMANDS);
+    const run = (args: Record<string, unknown>) =>
+      tool.run(
+        {
+          arguments: { profile: "other", ...args },
+          callId: "call_1",
+          context: {} as never,
+          signal: new AbortController().signal,
+        },
+        effects,
+      );
+    for (const folder of [undefined, null, ""]) await run({ goal: "打开我的邮件", folder });
+    expect(given).toEqual([
+      { goal: "打开我的邮件" },
+      { goal: "打开我的邮件" },
+      { goal: "打开我的邮件" },
+    ]);
+    expect(await run({})).toEqual({ error: "start_task needs a goal, as text" });
+    expect(await run({ goal: "x", folder: 7 })).toEqual({ error: "start_task's folder is text" });
+    expect(given).toHaveLength(3);
+  });
+
+  test("a refusal the manager explains is a result she can tell; anything else fails the call", async () => {
+    const failing = (error: Error) =>
+      startTaskTool(async () => {
+        throw error;
+      }, COMMANDS).run(
+        {
+          arguments: { goal: "x", folder: "/", profile: "other" },
+          callId: "call_1",
+          context: {} as never,
+          signal: new AbortController().signal,
+        },
+        effects,
+      );
+    expect(await failing(new TaskRefused(400, "invalid-path", "No task may work there"))).toEqual({
+      error: "No task may work there",
     });
-    expect(startedOf({ id: "t2", status: "running" })).toEqual({ task: "t2", status: "running" });
+    await expect(failing(new Error("disk full"))).rejects.toThrow("disk full");
   });
 });

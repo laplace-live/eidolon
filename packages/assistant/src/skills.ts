@@ -4,10 +4,10 @@
 // Ported from pi-mono packages/coding-agent/src/core/skills.ts@ac78a60 and packages/coding-agent/src/utils/frontmatter.ts@ac78a60
 //
 // The Agent Skills a task may load (agentskills.io): the owner's, in the data home's skills folder
-// and in the folder the owner's agents share, the ones Eidolon ships, and, once the owner trusts the
-// task's folder, its own, in its .agents/skills. The worker's prompt lists each one's name,
-// description and SKILL.md's location, which read loads, and carries whole the ones she named. The
-// owner switches skills off by name, in the data home's skills.json.
+// and in the folder the owner's agents share, the ones Eidolon ships, and the task folder's own, in
+// its .agents/skills. The worker's prompt lists each one's name, description and SKILL.md's
+// location, which read loads, and carries whole the ones she named. The owner switches skills off
+// by name, in the data home's skills.json.
 import type { Dirent } from "node:fs";
 import { open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -90,7 +90,7 @@ export interface SkillScan {
 export interface SkillCatalog {
   /**
    * The ones the worker's prompt lists, in its order: the built-in ones by name, then the owner's,
-   * then the shared folder's, then the task folder's, which only a trusted folder's catalog has.
+   * then the shared folder's, then the task folder's.
    */
   readonly skills: readonly Skill[];
   /**
@@ -104,12 +104,6 @@ export interface SkillCatalog {
   readonly off: readonly string[];
   /** Found and on, but past 150 skills or 4,500 tokens. */
   readonly unlisted: readonly Skill[];
-  /**
-   * The task folder's own skills that trusting it would list: those that win their name, are on,
-   * don't opt out of model use and fit in the catalog's budget after the other sources' skills,
-   * listed first. 0 without a folder.
-   */
-  readonly folderSkills: number;
   readonly problems: readonly SkillProblem[];
   /** Why skills.json can't be read, which then switches nothing off; null when it reads. */
   readonly switchesProblem: string | null;
@@ -484,24 +478,14 @@ function listedOf(ordered: readonly Skill[]): Skill[] {
 /**
  * `scan`'s catalog for a task's prompt, and the skills that `requested` names. Only an owner's, a
  * shared or a built-in skill can be named, one that opts out of model use included. The built-in
- * ones lead, so however many skills the owner has, none of them is left out. The task folder's own
- * are listed only when `trusted`, and counted either way.
+ * ones lead, so however many skills the owner has, none of them is left out.
  */
-export function catalogOf(
-  scan: SkillScan,
-  requested: readonly string[] = [],
-  trusted = false,
-): SkillCatalog {
+export function catalogOf(scan: SkillScan, requested: readonly string[] = []): SkillCatalog {
   const offered = usable(scan)
     .filter((found) => !found.explicit)
     .map((found) => found.skill)
     .sort((a, b) => CATALOG_ORDER[a.source] - CATALOG_ORDER[b.source] || byName(a.name, b.name));
-  const ordered = trusted ? offered : offered.filter((skill) => skill.source !== "folder");
-  const skills = listedOf(ordered);
-  // As trust would list them: past a catalog the other sources fill, Trust would load none.
-  const folderSkills = (trusted ? skills : listedOf(offered)).filter(
-    (skill) => skill.source === "folder",
-  ).length;
+  const skills = listedOf(offered);
   const named: Skill[] = [];
   const missing: string[] = [];
   const off: string[] = [];
@@ -521,8 +505,7 @@ export function catalogOf(
     requested: named,
     missing,
     off,
-    unlisted: ordered.slice(skills.length),
-    folderSkills,
+    unlisted: offered.slice(skills.length),
     problems: scan.problems,
     switchesProblem: scan.switchesProblem,
   };
@@ -530,7 +513,7 @@ export function catalogOf(
 
 /**
  * The skills a task in `folder` may load, as `scanSkills` finds them, with the skills that
- * `requested` names for its prompt to carry whole; the folder's own only when `trusted`.
+ * `requested` names for its prompt to carry whole.
  */
 export async function loadSkills(options: {
   readonly dataHome: string;
@@ -538,9 +521,8 @@ export async function loadSkills(options: {
   readonly builtin?: string;
   readonly folder?: string;
   readonly requested?: readonly string[];
-  readonly trusted?: boolean;
 }): Promise<SkillCatalog> {
-  return catalogOf(await scanSkills(options), options.requested, options.trusted);
+  return catalogOf(await scanSkills(options), options.requested);
 }
 
 /**
@@ -593,14 +575,6 @@ export function skillEntry(skill: Skill): string {
   return `<skill ${skillAttributes(skill)}>${escapeText(skill.description)}</skill>`;
 }
 
-/**
- * The folders of the skills `catalog` lists or carries, which the run's FolderPolicy lets read
- * reach, whether or not the rest of it would.
- */
-export function skillGrants(catalog: SkillCatalog): string[] {
-  return [...new Set([...catalog.skills, ...catalog.requested].map((skill) => skill.dir))];
-}
-
 /** What the prompt carries for a named skill its SKILL.md didn't fit beside. */
 export const SKILL_LEFT_TO_LOAD =
   "Its SKILL.md didn't fit here: read it from its location before you do anything else.";
@@ -615,8 +589,7 @@ export interface TaskSkills {
 /**
  * What a run's prompt carries for each skill `catalog` names: its SKILL.md as read, under `guard`,
  * reads it, cut as read cuts a file. Together they fill at most a quarter of `contextTokens` (or
- * 32,000 tokens when `contextTokens` is 0); a skill past that gets SKILL_LEFT_TO_LOAD. `guard` must
- * carry skillGrants(catalog), else read refuses them.
+ * 32,000 tokens when `contextTokens` is 0); a skill past that gets SKILL_LEFT_TO_LOAD.
  */
 export async function taskSkills(
   catalog: SkillCatalog,

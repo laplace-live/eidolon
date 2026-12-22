@@ -660,10 +660,41 @@ describe("tasks", () => {
   test("a call that started no task has no card", () => {
     const items = chatItems([
       startTask(1, "c1"),
-      result(2, "c1", { error: "A task is already working in /Users/me/todo: Write one." }),
+      result(2, "c1", { error: "No task may work in /." }),
       startTask(3, "c2"),
     ]);
     expect(items).toEqual([]);
+  });
+
+  test("a task she takes up again has one card, at the call that did it, which her start's leaves", () => {
+    const again: ChatEvent = {
+      type: "tool-call",
+      seq: 8,
+      at: 8,
+      persona: "mio",
+      turn: "t2",
+      callId: "c2",
+      name: "message_task",
+      arguments: { task: 1, text: "Make the title red" },
+    };
+    const items = chatItems([
+      ...events,
+      { type: "message", seq: 7, at: 7, id: "m7", speaker: { kind: "user" }, text: "Now red" },
+      again,
+      result(9, "c2", { task: TASK, status: "running" }, "started"),
+    ]);
+    expect(items.map((item) => [item.kind, item.seq])).toEqual([
+      ["user", 1],
+      ["persona", 4],
+      ["persona", 6],
+      ["user", 7],
+      ["task", 8],
+    ]);
+    // The goal and folder her start gave, and no final yet.
+    expect(items.at(-1)).toMatchObject({
+      task: TASK,
+      call: { callId: "c2", goal: "Write a TodoMVC", folder: "/Users/me/todo", final: null },
+    });
   });
 
   test("her line after a card starts a run, and Retry never reaches back past one", () => {

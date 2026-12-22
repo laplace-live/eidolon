@@ -7,7 +7,6 @@ import { dataHome, isPlainObject, newId, type TaskKind } from "@eidolon/config";
 import type { TaskBrief, TaskEntry, TaskEntryDraft, TaskOutcome, TaskStore } from "@eidolon/engine";
 import type { McpFailure } from "./mcp/session.ts";
 import type { McpArgument, McpLeftOut } from "./mcp/tools.ts";
-import type { FolderGrant } from "./policy.ts";
 import { REVIEW_REASONS, type ReviewReason } from "./review.ts";
 import type { BackgroundCommand } from "./tools/jobs.ts";
 import { TODO_STATUSES, type TodoItem } from "./tools/todo.ts";
@@ -39,10 +38,10 @@ export function transcriptPath(dir: string): string {
   return join(dir, TRANSCRIPT);
 }
 
+/** `waiting` is for the owner's answer, inside a run that goes on with it. */
 export const TASK_STATUSES = [
-  "awaiting-approval",
   "running",
-  "paused",
+  "waiting",
   "interrupted",
   "succeeded",
   "failed",
@@ -51,7 +50,7 @@ export const TASK_STATUSES = [
 
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
-/** It will never run again. */
+/** It ended: nothing runs it again but a message to it. */
 export function isEnded(status: TaskStatus): status is "succeeded" | "failed" | "cancelled" {
   return status === "succeeded" || status === "failed" || status === "cancelled";
 }
@@ -66,37 +65,28 @@ export const TASK_PROFILES = ["quick", "coding", "research"] as const satisfies 
 
 export type TaskProfile = (typeof TASK_PROFILES)[number];
 
-/**
- * What a task waits on the owner for: to start, a path outside its grants, a site, a command, a
- * call to an MCP server's tool, a script, or trust in its folder's own skills.
- */
-export type TaskPending = (
-  | { readonly kind: "start" }
-  | {
-      readonly kind: "path";
-      readonly path: string;
-      readonly access: "read" | "write";
-      /**
-       * What an Allow grants, decided at the pause: the path when it is a folder, else its parent.
-       * Absent when that can't be granted, as home can't: the path alone is then.
-       */
-      readonly folder?: string;
-    }
-  | { readonly kind: "fetch"; readonly host: string }
+/** What a task wants the owner's OK for, as they are shown it. */
+export type TaskAction =
   | {
       readonly kind: "command";
-      /** The worker's call that asks: an answer naming another call's can't allow this one. */
-      readonly call: string;
       /** As it would run: trimmed, and otherwise as the worker wrote it. */
       readonly command: string;
       /** The shell it would run in: absent for bash. */
       readonly shell?: "powershell";
-      /** The seconds it may run once started, its time in the background included. */
-      readonly timeout: number;
-      /** Always in This Folder allows it, but not in a task that has read outside content. */
-      readonly granted?: true;
-      /** It could change the app's mods: it asks at every level, and Always runs it once. */
-      readonly mods?: true;
+    }
+  | {
+      readonly kind: "script";
+      /** scriptHead's: the whole code is the call's, in the transcript. */
+      readonly head: string;
+      readonly chars: number;
+      readonly lines: number;
+    }
+  | {
+      readonly kind: "write";
+      /** Where it would write, as it lies on disk. */
+      readonly path: string;
+      /** The folder an Allow opens for the rest of the task; the path alone when absent. */
+      readonly folder?: string;
     }
   | {
       readonly kind: "mcp";
@@ -104,71 +94,51 @@ export type TaskPending = (
       readonly server: string;
       /** The tool, as the server lists it. */
       readonly tool: string;
-      /** The worker's call that asks: an answer naming another call's can't allow this one. */
-      readonly call: string;
-      /** mcpCallKey of the call's tool and arguments, which Run Once and Deny hold. */
-      readonly key: string;
       /** Every argument the call sends, the shortest first, each with its size. */
       readonly args: readonly McpArgument[];
       /** What the server claims of the tool, which never decides anything. */
       readonly hint?: "read-only" | "destructive";
     }
-  | {
-      readonly kind: "script";
-      /** The worker's call that asks: an answer naming another call's can't allow this one. */
-      readonly call: string;
-      /** scriptKey of its code, which Run Once and Deny hold. */
-      readonly key: string;
-      /** scriptHead's: the whole code is the call's, in the transcript. */
-      readonly head: string;
-      readonly chars: number;
-      readonly lines: number;
-      /** The seconds it may run, its calls' time included. */
-      readonly timeout: number;
-      /** It could change the app's mods: it asks at every level, unreviewed. */
-      readonly mods?: true;
-    }
-  | {
-      readonly kind: "trust";
-      /** The folder's realpath when asked: the answer is saved for it. */
-      readonly folder: string;
-      /** SkillCatalog.folderSkills. */
-      readonly skills: number;
-    }
-) & {
-  /** Approve for Me's review asked rather than let it through: the risk it named, or `failed`. */
-  readonly review?: ReviewReason;
-};
+  /** A page at a URL the worker put together itself. */
+  | { readonly kind: "fetch"; readonly url: string };
 
-/** A task's MCP servers, as its card tells of them. */
+/**
+ * What a task waits on the owner for, asked at `at` and known by `id`: an answer names the one it
+ * saw.
+ */
+export type TaskPending =
+  | {
+      readonly kind: "approval";
+      readonly id: string;
+      readonly at: number;
+      /** The worker's call that would take the action. */
+      readonly call: string;
+      readonly action: TaskAction;
+      /** Approve for Me asked rather than let it through: the risk it named, or `failed`. */
+      readonly review?: ReviewReason;
+    }
+  /** Whether to go on, now that it has spent this much. */
+  | {
+      readonly kind: "spend";
+      readonly id: string;
+      readonly at: number;
+      readonly spentUsd: number;
+    };
+
+/** Something the owner refused a task: the same again is refused without asking. */
+export interface TaskRefusal {
+  /** actionKey's. */
+  readonly key: string;
+  /** What it was, in a line. */
+  readonly line: string;
+}
+
+/** What a task's MCP servers couldn't give it, as its card tells of them. */
 export interface TaskMcp {
-  /** The calls the owner refused it, by mcpCallKey: it may not make them again. */
-  readonly denied: readonly string[];
   /** The servers it works without, or mcp.json itself, and why. */
   readonly failed?: readonly McpFailure[];
   /** How many of a server's tools the limits left out of it. */
   readonly left?: readonly McpLeftOut[];
-}
-
-export type TaskPause = Pick<Extract<TaskOutcome, { status: "paused" }>, "reason" | "detail">;
-
-/** Lines for the task's run, kept here until the run takes them. */
-export interface TaskInboxLines {
-  readonly steer: readonly string[];
-  readonly followUp: readonly string[];
-}
-
-export const TASK_WEB_MODES = ["ask", "any", "off"] as const;
-
-/** `ask`: the owner allows each site. `off`: the task gets no web_fetch. */
-export type TaskWebMode = (typeof TASK_WEB_MODES)[number];
-
-export interface TaskWebAccess {
-  readonly mode: TaskWebMode;
-  /** Sites allowed while the mode is `ask`. */
-  readonly hosts: readonly string[];
-  /** Sites the owner refused. */
-  readonly denied: readonly string[];
 }
 
 /** The latest tool call a task's run started: its tool, and the head of its arguments. */
@@ -177,7 +147,7 @@ export interface TaskStep {
   readonly head: string;
 }
 
-/** Where a task started: the chat, the persona in it, and her start_task call's id. */
+/** Whose task it is: the chat, the persona in it, and her call that started it or took it up again last. */
 export interface TaskChat {
   readonly id: string;
   readonly persona: string;
@@ -193,53 +163,50 @@ export interface TaskSnapshot {
   readonly chat?: TaskChat;
   readonly brief: TaskBrief;
   readonly model: { readonly account: string; readonly model: string };
-  readonly grants: readonly FolderGrant[];
+  /** The places outside its folder it may write. */
+  readonly grants: readonly string[];
   readonly spendPauseUsd: number;
   readonly spentUsd: number;
   readonly files: { readonly read: readonly string[]; readonly written: readonly string[] };
   readonly endedAt?: number;
   readonly outcome?: TaskOutcome;
+  /** While `waiting`. */
   readonly pending?: TaskPending;
-  /** The latest pause, while `paused`. */
-  readonly pause?: TaskPause;
   /** The latest list its todo tool wrote. */
   readonly todo?: readonly TodoItem[];
   readonly step?: TaskStep;
-  readonly inbox?: TaskInboxLines;
-  /** `ask` with no sites when absent. */
-  readonly web?: TaskWebAccess;
+  /** Lines for its run, kept here until the run takes them. */
+  readonly inbox?: readonly string[];
   /** The kind of task she said it is, whose account and model it runs on; absent for any other. */
   readonly profile?: TaskProfile;
   /** The owner's skills she named for it, whose SKILL.md each run's prompt carries whole. */
   readonly skills?: readonly string[];
   /**
-   * Its folder's own skills load for the rest of the task, unsaved: it ran under Full Access, or a
-   * trust question was answered `once`.
+   * What was said in the chat before it started, then before each message to it: a line for each
+   * message, `Owner: ` or `Assistant: ` first. The worker reads the first, and Approve for Me goes
+   * by the owner's lines in them all.
    */
-  readonly trusted?: true;
-  /** The bash commands the owner refused it, which it may not run again. */
-  readonly bash?: { readonly denied: readonly string[] };
-  /** The PowerShell commands the owner refused it, which it may not run again. */
-  readonly powershell?: { readonly denied: readonly string[] };
-  /** The scripts the owner refused it, by scriptKey: it may not run them again. */
-  readonly scripts?: { readonly denied: readonly string[] };
-  /**
-   * The paths the owner refused it: no permission level grants a folder that holds one or lies in
-   * one without asking again.
-   */
-  readonly paths?: { readonly denied: readonly string[] };
+  readonly asked?: readonly string[];
+  /** The owner let it do anything for the rest of it. */
+  readonly full?: true;
+  readonly refused?: readonly TaskRefusal[];
+  /** Sites the owner let it put URLs together for. */
+  readonly sites?: readonly string[];
+  /** What it had spent when the owner last let it go on past a spend question. */
+  readonly spendOkUsd?: number;
+  /** Some of what it spent couldn't be counted: why. */
+  readonly unpriced?: string;
   /** Its commands running in the background. */
   readonly background?: readonly BackgroundCommand[];
   /**
-   * It has read outside content, such as a page web_fetch got, a web search's results or an MCP
-   * server's answer: from then on a command the owner allowed for good in its folder asks again,
-   * and so does a tool the owner always allows.
+   * It may have read outside content, which may have misled it: a page, a web search's results, an MCP
+   * server's answer, or what a command or a script printed.
    */
   readonly external?: true;
   /** Absent while it has nothing to say. */
   readonly mcp?: TaskMcp;
-  /** Cancelled by the owner's Deny at its start. */
-  readonly denied?: true;
+  /** An earlier version left it waiting on the owner: it goes on only when they continue it. */
+  readonly held?: true;
   /** Its `final` is stored in its chat; until then the app's next start reports it again. */
   readonly reported?: true;
 }
@@ -251,173 +218,153 @@ function isMissing(error: unknown): boolean {
 const isString = (value: unknown): value is string => typeof value === "string";
 const isNumber = (value: unknown): value is number => Number.isFinite(value);
 const isStrings = (value: unknown): boolean => Array.isArray(value) && value.every(isString);
+const isTrue = (value: unknown): boolean => value === true;
+const isOptional = (check: (value: unknown) => boolean, value: unknown): boolean =>
+  value === undefined || check(value);
 const isOneOf = (list: readonly string[], value: unknown): boolean =>
   isString(value) && list.includes(value);
+const isListOf =
+  (check: (item: Record<string, unknown>) => boolean) =>
+  (value: unknown): boolean =>
+    Array.isArray(value) && value.every((item) => isPlainObject(item) && check(item));
 
-// A Record, so a reason the engine adds or drops fails the typecheck here.
-const PAUSE_REASONS: Readonly<Record<TaskPause["reason"], true>> = {
-  spend: true,
-  stall: true,
-  approval: true,
-  unpriced: true,
-};
+const isArguments = isListOf(
+  (arg) => [arg.name, arg.head].every(isString) && [arg.chars, arg.lines].every(isNumber),
+);
 
-function isPending(value: unknown): boolean {
+function isAction(value: unknown): boolean {
   if (!isPlainObject(value)) return false;
-  if (value.review !== undefined && !isOneOf(REVIEW_REASONS, value.review)) return false;
   switch (value.kind) {
-    case "start":
-      return true;
-    case "path":
-      return (
-        isString(value.path) &&
-        (value.access === "read" || value.access === "write") &&
-        (value.folder === undefined || isString(value.folder))
-      );
-    case "fetch":
-      return isString(value.host);
     case "command":
-      return (
-        isString(value.call) &&
-        isString(value.command) &&
-        (value.shell === undefined || value.shell === "powershell") &&
-        isNumber(value.timeout) &&
-        (value.granted === undefined || value.granted === true) &&
-        (value.mods === undefined || value.mods === true)
-      );
-    case "mcp":
-      return (
-        [value.server, value.tool, value.call, value.key].every(isString) &&
-        Array.isArray(value.args) &&
-        value.args.every(
-          (arg) =>
-            isPlainObject(arg) &&
-            isString(arg.name) &&
-            isString(arg.head) &&
-            Number.isInteger(arg.chars) &&
-            Number.isInteger(arg.lines),
-        ) &&
-        (value.hint === undefined || value.hint === "read-only" || value.hint === "destructive")
-      );
+      return isString(value.command);
     case "script":
-      return (
-        [value.call, value.key, value.head].every(isString) &&
-        Number.isInteger(value.chars) &&
-        Number.isInteger(value.lines) &&
-        isNumber(value.timeout) &&
-        (value.mods === undefined || value.mods === true)
-      );
-    case "trust":
-      return isString(value.folder) && Number.isInteger(value.skills);
+      return isString(value.head) && [value.chars, value.lines].every(isNumber);
+    case "write":
+      return isString(value.path) && isOptional(isString, value.folder);
+    case "mcp":
+      return [value.server, value.tool].every(isString) && isArguments(value.args);
+    case "fetch":
+      return isString(value.url);
     default:
       return false;
   }
 }
 
-const isMcp = (value: unknown): boolean =>
-  isPlainObject(value) &&
-  isStrings(value.denied) &&
-  (value.failed === undefined ||
-    (Array.isArray(value.failed) &&
-      value.failed.every(
-        (failure) =>
-          isPlainObject(failure) &&
-          isString(failure.error) &&
-          (failure.server === undefined || isString(failure.server)),
-      ))) &&
-  (value.left === undefined ||
-    (Array.isArray(value.left) &&
-      value.left.every(
-        (left) => isPlainObject(left) && isString(left.server) && Number.isInteger(left.count),
-      )));
-
-const isPause = (value: unknown): boolean =>
-  isPlainObject(value) &&
-  isOneOf(Object.keys(PAUSE_REASONS), value.reason) &&
-  isString(value.detail);
-
-const isTodo = (value: unknown): boolean =>
-  Array.isArray(value) &&
-  value.every(
-    (item) => isPlainObject(item) && isString(item.text) && isOneOf(TODO_STATUSES, item.status),
-  );
-
-const isStep = (value: unknown): boolean =>
-  isPlainObject(value) && isString(value.tool) && isString(value.head);
-
-const isInbox = (value: unknown): boolean =>
-  isPlainObject(value) && isStrings(value.steer) && isStrings(value.followUp);
-
-const isWebAccess = (value: unknown): boolean =>
-  isPlainObject(value) &&
-  isOneOf(TASK_WEB_MODES, value.mode) &&
-  isStrings(value.hosts) &&
-  isStrings(value.denied);
-
-const isChat = (value: unknown): boolean =>
-  isPlainObject(value) && [value.id, value.persona, value.call].every(isString);
-
-const isDenials = (value: unknown): boolean => isPlainObject(value) && isStrings(value.denied);
-
-const isBackground = (value: unknown): boolean =>
-  Array.isArray(value) &&
-  value.every(
-    (command) =>
-      isPlainObject(command) &&
-      Number.isInteger(command.id) &&
-      isString(command.command) &&
-      isNumber(command.startedAt) &&
-      isNumber(command.endsAt),
-  );
-
-function isSnapshot(value: unknown): value is TaskSnapshot {
-  if (!isPlainObject(value)) return false;
-  const { v, id, createdAt, status, chat, brief, model, grants, files } = value;
+function isPending(value: unknown): boolean {
+  if (!isPlainObject(value) || !isString(value.id) || !isNumber(value.at)) return false;
+  if (value.kind === "spend") return isNumber(value.spentUsd);
   return (
-    v === 1 &&
-    isString(id) &&
-    isNumber(createdAt) &&
-    (TASK_STATUSES as readonly unknown[]).includes(status) &&
-    (chat === undefined || isChat(chat)) &&
-    isPlainObject(brief) &&
-    [brief.goal, brief.deliverable, brief.folder, brief.check].every(isString) &&
-    isPlainObject(model) &&
-    isString(model.account) &&
-    isString(model.model) &&
-    Array.isArray(grants) &&
-    grants.every(
-      (grant) =>
-        isPlainObject(grant) &&
-        isString(grant.path) &&
-        (grant.access === "read" || grant.access === "read-write"),
-    ) &&
-    isNumber(value.spendPauseUsd) &&
-    isNumber(value.spentUsd) &&
-    isPlainObject(files) &&
-    isStrings(files.read) &&
-    isStrings(files.written) &&
-    (value.endedAt === undefined || isNumber(value.endedAt)) &&
-    (value.outcome === undefined ||
-      (isPlainObject(value.outcome) && isString(value.outcome.status))) &&
-    (value.pending === undefined || isPending(value.pending)) &&
-    (value.pause === undefined || isPause(value.pause)) &&
-    (value.todo === undefined || isTodo(value.todo)) &&
-    (value.step === undefined || isStep(value.step)) &&
-    (value.inbox === undefined || isInbox(value.inbox)) &&
-    (value.web === undefined || isWebAccess(value.web)) &&
-    (value.profile === undefined || isOneOf(TASK_PROFILES, value.profile)) &&
-    (value.skills === undefined || isStrings(value.skills)) &&
-    (value.trusted === undefined || value.trusted === true) &&
-    (value.bash === undefined || isDenials(value.bash)) &&
-    (value.powershell === undefined || isDenials(value.powershell)) &&
-    (value.scripts === undefined || isDenials(value.scripts)) &&
-    (value.paths === undefined || isDenials(value.paths)) &&
-    (value.background === undefined || isBackground(value.background)) &&
-    (value.external === undefined || value.external === true) &&
-    (value.mcp === undefined || isMcp(value.mcp)) &&
-    (value.denied === undefined || value.denied === true) &&
-    (value.reported === undefined || value.reported === true)
+    value.kind === "approval" &&
+    isString(value.call) &&
+    isAction(value.action) &&
+    isOptional((review) => isOneOf(REVIEW_REASONS, review), value.review)
   );
+}
+
+function isOutcome(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  if (value.status === "succeeded") return isString(value.report);
+  return value.status === "failed" ? isString(value.error) : value.status === "cancelled";
+}
+
+/** Whether each field of a snapshot is one: a file's others are dropped as it is read. */
+const FIELDS: {
+  readonly [Field in keyof Required<TaskSnapshot>]: (value: unknown) => boolean;
+} = {
+  v: (value) => value === 1,
+  id: isString,
+  createdAt: isNumber,
+  status: (value) => isOneOf(TASK_STATUSES, value),
+  chat: (value) => isPlainObject(value) && [value.id, value.persona, value.call].every(isString),
+  brief: (value) =>
+    isPlainObject(value) &&
+    [value.goal, value.folder].every(isString) &&
+    [value.deliverable, value.check].every((line) => isOptional(isString, line)),
+  model: (value) => isPlainObject(value) && [value.account, value.model].every(isString),
+  grants: isStrings,
+  spendPauseUsd: isNumber,
+  spentUsd: isNumber,
+  files: (value) => isPlainObject(value) && [value.read, value.written].every(isStrings),
+  endedAt: isNumber,
+  outcome: isOutcome,
+  pending: isPending,
+  todo: isListOf((item) => isString(item.text) && isOneOf(TODO_STATUSES, item.status)),
+  step: (value) => isPlainObject(value) && [value.tool, value.head].every(isString),
+  inbox: isStrings,
+  profile: (value) => isOneOf(TASK_PROFILES, value),
+  skills: isStrings,
+  asked: isStrings,
+  full: isTrue,
+  refused: isListOf(({ key, line }) => [key, line].every(isString)),
+  sites: isStrings,
+  spendOkUsd: isNumber,
+  unpriced: isString,
+  background: isListOf(
+    ({ id, command, startedAt, endsAt }) =>
+      isString(command) && [id, startedAt, endsAt].every(isNumber),
+  ),
+  external: isTrue,
+  mcp: (value) =>
+    isPlainObject(value) &&
+    isOptional(
+      isListOf(({ server, error }) => isString(error) && isOptional(isString, server)),
+      value.failed,
+    ) &&
+    isOptional(
+      isListOf(({ server, count }) => isString(server) && isNumber(count)),
+      value.left,
+    ),
+  held: isTrue,
+  reported: isTrue,
+};
+
+/** The fields every task.json has had. */
+const NEEDED = [
+  "v",
+  "id",
+  "createdAt",
+  "status",
+  "brief",
+  "model",
+  "grants",
+  "spendPauseUsd",
+  "spentUsd",
+  "files",
+] as const satisfies readonly (keyof TaskSnapshot)[];
+
+/**
+ * `value`, a task.json, with what earlier versions wrote put as this one does: a task stopped at a
+ * question was `paused`, or `awaiting-approval` before it began; a grant said its access, as reads
+ * needed one too; and the inbox had two lists.
+ */
+function modern(value: Record<string, unknown>): Record<string, unknown> {
+  const { status, grants, inbox } = value;
+  const held = status === "awaiting-approval" || status === "paused";
+  return {
+    ...value,
+    ...(held ? { status: "interrupted", held: true } : {}),
+    ...(Array.isArray(grants)
+      ? {
+          grants: grants.flatMap((grant) =>
+            isPlainObject(grant) ? (grant.access === "read-write" ? [grant.path] : []) : [grant],
+          ),
+        }
+      : {}),
+    ...(isPlainObject(inbox)
+      ? { inbox: [inbox.steer, inbox.followUp].filter(Array.isArray).flat() }
+      : {}),
+  };
+}
+
+/** `value` as a snapshot, without the fields it doesn't know; null when it isn't one. */
+function snapshotOf(value: unknown): TaskSnapshot | null {
+  if (!isPlainObject(value)) return null;
+  const read = modern(value);
+  if (!NEEDED.every((field) => FIELDS[field](read[field]))) return null;
+  const kept = Object.entries(FIELDS)
+    .filter(([field, check]) => read[field] !== undefined && check(read[field]))
+    .map(([field]) => [field, read[field]]);
+  return Object.fromEntries(kept) as TaskSnapshot;
 }
 
 /** The task's task.json; null when it has none. Throws when the file isn't a version 1 snapshot. */
@@ -436,8 +383,9 @@ export async function readSnapshot(dir: string): Promise<TaskSnapshot | null> {
   } catch {
     throw new Error(`${path} is not JSON`);
   }
-  if (!isSnapshot(value)) throw new Error(`${path} is not a version 1 task snapshot`);
-  return value;
+  const snapshot = snapshotOf(value);
+  if (snapshot === null) throw new Error(`${path} is not a version 1 task snapshot`);
+  return snapshot;
 }
 
 /** Replaces the file at `path` whole with `text`, as `mode`: a reader sees the old or the new. */

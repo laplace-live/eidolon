@@ -14,10 +14,9 @@ import {
   createWebFetchTool,
   type PathGuard,
   WEB_FETCH,
-  type WebAccess,
   type WebFetchDetails,
   type WebFetchOptions,
-  webFetchHost,
+  webFetchUrl,
 } from "../src/index.ts";
 import {
   htmlToText,
@@ -364,8 +363,6 @@ function resolver(
 
 const NAMES = { "site.test": [SITE_IP] };
 
-const ANY: WebAccess = { allows: () => true };
-
 /**
  * The details of a call stopped at `url`'s redirect: that server answered, so what the call says
  * of its Location came from outside.
@@ -378,7 +375,6 @@ function webFetch(options: Partial<WebFetchOptions> = {}) {
   const dial = dialer();
   const names = resolver(NAMES);
   const tool = createWebFetchTool({
-    web: ANY,
     lookup: names.lookup,
     fetch: dial.fetch,
     ...options,
@@ -445,7 +441,7 @@ describe("web_fetch", () => {
     // A name that answers a public address once and a loopback one after (DNS rebinding).
     const names = resolver({ "rebind.test": (asked) => [asked === 1 ? SITE_IP : "127.0.0.1"] });
     const dial = dialer();
-    const tool = createWebFetchTool({ web: ANY, lookup: names.lookup, fetch: dial.fetch });
+    const tool = createWebFetchTool({ lookup: names.lookup, fetch: dial.fetch });
     const result = await tool.execute({ url: "http://rebind.test/hello?cup=1" }, toolContext());
 
     expect(result).toEqual({
@@ -485,7 +481,6 @@ describe("web_fetch", () => {
     // passes; the same request checked against its address, or against another name, fails.
     const reaching = (checked?: Checked) =>
       createWebFetchTool({
-        web: ANY,
         lookup: resolver(NAMES).lookup,
         fetch: dialer(() => siteHttps, checked).fetch,
       });
@@ -558,7 +553,7 @@ describe("web_fetch", () => {
       "scoped.test": ["fe80::1%en0"],
     });
     const dial = dialer();
-    const tool = createWebFetchTool({ web: ANY, lookup: names.lookup, fetch: dial.fetch });
+    const tool = createWebFetchTool({ lookup: names.lookup, fetch: dial.fetch });
     for (const url of [...refusedLiterals, ...refusedNames]) {
       const result = await tool.execute({ url }, toolContext());
       expect([url, result.isError]).toEqual([url, true]);
@@ -613,7 +608,6 @@ describe("web_fetch", () => {
     });
     const dial = dialer();
     const tool = createWebFetchTool({
-      web: ANY,
       lookup: names.lookup,
       fetch: dial.fetch,
       interfaces: () => interfaces(),
@@ -630,7 +624,7 @@ describe("web_fetch", () => {
         content: `${new URL(url).hostname} is ${LOCAL}`,
         isError: true,
       });
-      expect([url, webFetchHost({ url }, INTERFACES)]).toEqual([url, null]);
+      expect([url, webFetchUrl({ url }, INTERFACES)]).toEqual([url, null]);
     }
     for (const [host, address] of [
       ["own.test", "2001:db8:5400:1::a"],
@@ -647,7 +641,7 @@ describe("web_fetch", () => {
     // The networks next to them are the internet's.
     for (const url of ["http://[2001:db8:5400:2::1]/", "http://192.0.3.1/"]) {
       expect((await run(url)).content).toStartWith("reached ");
-      expect(webFetchHost({ url }, INTERFACES)).toBe(new URL(url).hostname);
+      expect(webFetchUrl({ url }, INTERFACES)?.hostname).toBe(new URL(url).hostname);
     }
     // An address it takes later, as a temporary IPv6 address comes, is refused from then on.
     interfaces = () => ({ en0: [{ address: "2001:db8:77::5", cidr: "2001:db8:77::5/64" }] });
@@ -700,7 +694,7 @@ describe("web_fetch", () => {
   test("a redirect into this computer or its network is refused before it is followed", async () => {
     const names = resolver({ ...NAMES, "inside.test": ["192.168.1.20"] });
     const dial = dialer();
-    const tool = createWebFetchTool({ web: ANY, lookup: names.lookup, fetch: dial.fetch });
+    const tool = createWebFetchTool({ lookup: names.lookup, fetch: dial.fetch });
     const run = (url: string) => tool.execute({ url }, toolContext());
 
     expect(
@@ -730,40 +724,6 @@ describe("web_fetch", () => {
     expect(dial.dialed.map(({ address }) => address)).toEqual([SITE_IP, SITE_IP, SITE_IP]);
   });
 
-  test("a redirect to a site not allowed ends the call, naming the target to fetch directly", async () => {
-    const asks: string[] = [];
-    const onlySite: WebAccess = {
-      allows(host) {
-        asks.push(host);
-        return host === "site.test";
-      },
-    };
-    const { run, dialed, asked } = webFetch({ web: onlySite });
-    const result = await run({
-      url: "http://site.test/redirect?to=https://Elsewhere.TEST./doc%201",
-    });
-    expect(result).toEqual({
-      content:
-        "http://site.test/redirect?to=https://Elsewhere.TEST./doc%201 redirected to " +
-        "https://elsewhere.test./doc%201, on elsewhere.test, a site this task may not fetch from yet. " +
-        "To follow it, call web_fetch on https://elsewhere.test./doc%201 itself, which asks the " +
-        "owner for that site.",
-      isError: true,
-      details: redirectedAt("http://site.test/redirect?to=https://Elsewhere.TEST./doc%201"),
-    });
-    expect(asks).toEqual(["site.test", "elsewhere.test"]);
-    expect(asked).toEqual(["site.test"]);
-    expect(dialed).toHaveLength(1);
-
-    // The first site is the tool's to check too.
-    const first = await run({ url: "https://other.test/" });
-    expect(first).toEqual({
-      content: "other.test isn't among the sites this task may fetch from.",
-      isError: true,
-    });
-    expect(asked).toEqual(["site.test"]);
-  });
-
   test("stops after 5 redirects", async () => {
     const { run, dialed } = webFetch();
     // Each hop's Location names the next; the sixth redirect isn't followed.
@@ -789,14 +749,13 @@ describe("web_fetch", () => {
   test("tries the next address when one can't be reached, IPv4 first", async () => {
     const names = resolver({ "multi.test": ["2606:4700::1111", DOWN_IP, SITE_IP] });
     const dial = dialer();
-    const tool = createWebFetchTool({ web: ANY, lookup: names.lookup, fetch: dial.fetch });
+    const tool = createWebFetchTool({ lookup: names.lookup, fetch: dial.fetch });
     const result = await tool.execute({ url: "http://multi.test/hello" }, toolContext());
     expect(result.content).toBe("hello");
     expect(dial.dialed.map(({ address }) => address)).toEqual([DOWN_IP, SITE_IP]);
 
     const down = resolver({ "down.test": [DOWN_IP] });
     const failed = await createWebFetchTool({
-      web: ANY,
       lookup: down.lookup,
       fetch: dial.fetch,
     }).execute({ url: "http://down.test/" }, toolContext());
@@ -834,7 +793,6 @@ describe("web_fetch", () => {
     const big = `<feed>${Array.from({ length: 20_000 }, (_, i) => `<item>${i}</item>`).join("")}</feed>`;
     const body = `<?xml version="1.0"?>\n${big}`;
     const tool = createWebFetchTool({
-      web: ANY,
       lookup: resolver(NAMES).lookup,
       fetch: async () =>
         new Response(body, { headers: { "content-type": "application/atom+xml" } }),
@@ -849,7 +807,6 @@ describe("web_fetch", () => {
     // Never half a character: 中 is three bytes, and 50 KB isn't a multiple of three.
     const wide = "中".repeat(30_000);
     const cjk = await createWebFetchTool({
-      web: ANY,
       lookup: resolver(NAMES).lookup,
       fetch: async () => new Response(wide, { headers: { "content-type": "text/plain" } }),
     }).execute({ url: "http://site.test/wide" }, toolContext());
@@ -938,7 +895,6 @@ describe("web_fetch", () => {
     }
     // A lookup that never answers counts too.
     const stuck = createWebFetchTool({
-      web: ANY,
       lookup: () => new Promise(() => {}),
       fetch: dialer().fetch,
       timeoutMs: 200,
@@ -1045,7 +1001,6 @@ describe("web_fetch behind a fake-IP proxy", () => {
       "lan.test": [SITE_IP, "2001:db8:5400:1::1"],
     });
     const tool = createWebFetchTool({
-      web: ANY,
       lookup: tun.lookup,
       fetch: tun.fetch,
       doh: dns.doh,
@@ -1079,7 +1034,6 @@ describe("web_fetch behind a fake-IP proxy", () => {
     const tun = fakeIpTun({ "site.test": SITE_IP });
     const dns = cloudflare({ "site.test": ["2606:4700::1111", SITE_IP] });
     const tool = createWebFetchTool({
-      web: ANY,
       lookup: tun.lookup,
       fetch: tun.fetch,
       doh: dns.doh,
@@ -1120,7 +1074,6 @@ describe("web_fetch behind a fake-IP proxy", () => {
     const dial = dialer();
     const dns = cloudflare({ "mixed.test": [SITE_IP] });
     const tool = createWebFetchTool({
-      web: ANY,
       lookup: names.lookup,
       fetch: dial.fetch,
       doh: dns.doh,
@@ -1146,7 +1099,6 @@ describe("web_fetch behind a fake-IP proxy", () => {
       throw fetchFailed(`connect EHOSTUNREACH ${address}:443`, "EHOSTUNREACH");
     };
     const tool = createWebFetchTool({
-      web: ANY,
       lookup: tun.lookup,
       fetch: unroutable,
       doh: dns.doh,
@@ -1166,7 +1118,6 @@ describe("web_fetch behind a fake-IP proxy", () => {
     const tun = fakeIpTun({ "site.test": SITE_IP, "localtest.me": "127.0.0.1" });
     const dns = cloudflare({ "site.test": [SITE_IP], "localtest.me": ["127.0.0.1"] });
     const tool = createWebFetchTool({
-      web: ANY,
       lookup: tun.lookup,
       fetch: tun.fetch,
       doh: dns.doh,
@@ -1204,7 +1155,6 @@ describe("web_fetch behind a fake-IP proxy", () => {
     const tun = fakeIpTun({ "fake.test": "198.18.0.5" });
     const dns = cloudflare({ "fake.test": ["198.18.0.5"] });
     const tool = createWebFetchTool({
-      web: ANY,
       lookup: tun.lookup,
       fetch: tun.fetch,
       doh: dns.doh,
@@ -1221,7 +1171,6 @@ describe("web_fetch behind a fake-IP proxy", () => {
     const tun = fakeIpTun({ "site.test": SITE_IP });
     const fetchWith = (doh: WebFetcher) =>
       createWebFetchTool({
-        web: ANY,
         lookup: tun.lookup,
         fetch: tun.fetch,
         doh,
@@ -1278,7 +1227,6 @@ describe("web_fetch behind a fake-IP proxy", () => {
         signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       });
     const tool = createWebFetchTool({
-      web: ANY,
       lookup: tun.lookup,
       fetch: tun.fetch,
       doh: silent,
@@ -1303,16 +1251,14 @@ describe("web_fetch behind a fake-IP proxy", () => {
   });
 });
 
-describe("webFetchHost", () => {
-  test("names the site a call would reach first, as WebAccess.allows hears it", () => {
-    expect(webFetchHost({ url: "https://Example.COM./a?b" })).toBe("example.com");
-    expect(webFetchHost({ url: " http://tea.test:8080/ " })).toBe("tea.test");
-    expect(webFetchHost({ url: "https://中文.com/" })).toBe("xn--fiq228c.com");
-    expect(webFetchHost({ url: "http://93.184.216.34/" })).toBe("93.184.216.34");
-    expect(webFetchHost({ url: "http://[2606:4700::1111]/" })).toBe("[2606:4700::1111]");
+describe("webFetchUrl", () => {
+  test("is the URL a call would fetch first, as the URL parser writes it", () => {
+    expect(webFetchUrl({ url: " https://Example.COM/a?b " })?.href).toBe("https://example.com/a?b");
+    expect(webFetchUrl({ url: "https://中文.com/" })?.href).toBe("https://xn--fiq228c.com/");
+    expect(webFetchUrl({ url: "http://[2606:4700::1111]/" })?.hostname).toBe("[2606:4700::1111]");
   });
 
-  test("is null for a call there is nothing to ask about: its tool refuses it whatever the answer", () => {
+  test("is null for a call there is nothing to decide about: its tool refuses it whatever the answer", () => {
     for (const url of [
       undefined,
       3,
@@ -1327,7 +1273,7 @@ describe("webFetchHost", () => {
       "http://198.18.0.1/",
       "http://198.19.37.90/",
     ]) {
-      expect([url, webFetchHost({ url })]).toEqual([url, null]);
+      expect([url, webFetchUrl({ url })]).toEqual([url, null]);
     }
   });
 });
@@ -1384,7 +1330,6 @@ describe("htmlToText", () => {
 
   test("a page with no text says why", async () => {
     const tool = createWebFetchTool({
-      web: ANY,
       lookup: resolver(NAMES).lookup,
       fetch: async () =>
         new Response('<div id="root"></div><script src="/app.js"></script>', {
@@ -1402,7 +1347,7 @@ describe("createTaskTools", () => {
 
   test("offers web_fetch, before todo, only with sites to reach", () => {
     expect(createTaskTools(guard).map((tool) => tool.schema.name)).not.toContain(WEB_FETCH);
-    const tools = createTaskTools(guard, { web: ANY });
+    const tools = createTaskTools(guard, { web: true });
     expect(tools.map((tool) => tool.schema.name)).toEqual([
       "read",
       "write",

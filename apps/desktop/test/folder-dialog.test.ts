@@ -8,7 +8,7 @@ test("the dialog picks one folder, can make one, opens at home and stays off the
     properties: ["openDirectory", "createDirectory", "dontAddToRecent"],
     defaultPath: "/Users/me",
     title: "Choose a Folder",
-    message: "Her tasks can read and write in the folders you choose.",
+    message: "Her tasks can write in the folders you choose.",
     buttonLabel: "Choose",
   });
   expect(folderDialogOptions(STRINGS["zh-Hans"], "C:\\Users\\me")).toMatchObject({

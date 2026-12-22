@@ -45,16 +45,10 @@ export async function guardPath(
   try {
     return await guard.resolve(path, access);
   } catch (error) {
-    if (!(error instanceof PathRefused)) return failure(error);
-    // No grant opens a denied path, so it carries no `refused` for an approval to ask about.
-    if (error.why === "denied") {
+    if (error instanceof PathRefused && error.why === "denied") {
       return errorResult(`${error.message}, whatever access it is given.`);
     }
-    return {
-      content: `${error.message}. If the task needs it, ask for access rather than working around it.`,
-      isError: true,
-      refused: { path: error.path, access: error.access },
-    };
+    return failure(error);
   }
 }
 

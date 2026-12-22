@@ -3,8 +3,8 @@
 //
 // Ported from pi-mono packages/coding-agent/src/extensions/mcp/runtime.ts@ac78a60
 //
-// One task's MCP servers, started together at its first run and killed, process groups and all,
-// when it ends. Each runs in a folder no task can write, with the task's cut environment plus its
+// One task's MCP servers, started together at each run and killed, process groups and all,
+// when it ends. Each runs outside the task's folder, with the task's cut environment plus its
 // entry's own, and every secret one was given is hidden in the errors and stderr it hands back.
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -45,7 +45,7 @@ export interface McpSessionOptions {
   readonly config: McpConfig;
   /** What `${NAME}` takes when the environment has no value. */
   readonly secrets: McpSecrets;
-  /** Where a server without its own cwd starts: a folder no task may write, made 0700. */
+  /** Where a server without its own cwd starts: a folder of the app's, made 0700. */
   readonly cwd: string;
   /**
    * The task's: its folder is every server's root, and the PATH the servers get leaves out what it

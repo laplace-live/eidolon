@@ -56,21 +56,21 @@ isn't stored, she never saw.
 | `message` | the runner for the viewer and for a call's lines, the engine for her | `speaker`, `text`, and `attachments` (her selfies, or the images and text files the viewer sent with a line, [The viewer's files](#the-viewers-files); `text` is empty on a message of photos or files alone); `modality: "voice"` on a voice message, whose first attachment is its audio and whose `text` is its transcript; `modality: "call"` on a line said on a call, the viewer's or hers, its transcript in `text`; `interrupted` when she was cut off, keeping what she had said; `cutOff` when her provider stopped her short: `length` at its token limit, `refusal` when it refused or filtered her; in the local app, `source: { kind: "mod", name }` on her line telling a follow-up a mod planned, and `autoPlay: true` when the mod asked her voice message to play as it arrives ([Follow-ups](#follow-ups)) |
 | `context` | the engine | A block a context provider put into her view: `role`, `content` and its `position` there; never shown. In the local app, the status block of her tasks (`后台的活：`) is one, replaced each turn ([assistant.md](assistant.md#the-status-block)), and so is the list of her follow-ups (`约好再找对方的事：`, [Follow-ups](#follow-ups)), and each running mod's text (`模组 <name>：`, [web-app.md](web-app.md#her-side-serverjs)) |
 | `context-removed` | the engine; the runner as a group call opens | Her earlier `context` blocks, by seq, that a provider took back out; the stream archive replaces its blocks when they change or move, and the status block when it changes or moves. In the local app, a group call's opening takes each persona's stored status blocks and task nudges out, her follow-ups' blocks and nudges, and the mods' blocks, one under the call's id per persona (`staleTaskContext`, [Calls](#calls)) |
-| `tool-call`, `tool-result` | the engine | Her call and what it returned; a call cut off has no result, and one that ran on past an interruption returns further down the log. In a text turn, the first call a round records carries `said`, the words she wrote before it in that round (none for whitespace alone), which her `message` doesn't repeat; a call's turns never store it, and logs from before it have none. An async tool's results carry `stage`: `started` while it runs, then `final` or `cancelled`. pipedog's async tools (`take_selfie` on a call) store `{}` as `started`; a background tool stores what it started (`start_task`'s `{ task, status }`), never `{}`. Nothing else tells the two apart: only a `{}` start's `final` follows pipedog's rule ([Her view](#her-view-viewof)), so a future async tool that stores a value would settle as a background tool's does. `start_task`'s `final` is stored by the runner when the task ends ([The local API](#the-local-api)), and so are its `tool-call` and `started` result when she started it on a call ([assistant.md](assistant.md#calls)) |
+| `tool-call`, `tool-result` | the engine | Her call and what it returned; a call cut off has no result, and one that ran on past an interruption returns further down the log. In a text turn, the first call a round records carries `said`, the words she wrote before it in that round (none for whitespace alone), which her `message` doesn't repeat; a call's turns never store it, and logs from before it have none. An async tool's results carry `stage`: `started` while it runs, then `final` or `cancelled`. pipedog's async tools (`take_selfie` on a call) store `{}` as `started`; a background tool stores what it set going (the `{ task, status }` of a `start_task`, or of a `message_task` that took an ended task up again), never `{}`. Nothing else tells the two apart: only a `{}` start's `final` follows pipedog's rule ([Her view](#her-view-viewof)), so a future async tool that stores a value would settle as a background tool's does. The runner stores a task's `final` when it ends ([The local API](#the-local-api)), and for a task she set going on a call, the `tool-call` and the `started` result too ([assistant.md](assistant.md#calls)) |
 | `kickoff` | the engine | The greeting prompt she answered |
 | `turn-failed` | the engine, or the runner when a turn throws | The failure, through `errorText`; the chat stays usable. `code: "voice-failed"` when her reply, stored just before it, was meant as a voice message but stayed text |
 | `decision` | the engine (`runChat`) | Who answers the line at seq `after`, and how: `source: "single"` in a chat of one persona, else `mention`, `model` or `fallback`, with the director's `scores` when it asked, and each reply's `mode`, `text` or `voice`. Every reply follows one, and one may choose no one. In a chat of one in `auto`, it lands just before her reply, after her turn's other events |
 | `title` | `PATCH` | The chat's title; the last one wins. Until there is one, the page names the chat by who is in it now |
 | `participants` | `POST participants` | Personas added or removed |
 | `settings` | `PATCH` | The chat's `chainLimit`, `replyMode`, `display`, `permissions` or `waitWhileTyping`; the last event that sets each wins. `display`, `permissions` and `waitWhileTyping` are the local app's alone: how much of her tasks the chat shows ([assistant.md](assistant.md#display)), what they may do without the owner's answer ([assistant.md](assistant.md#permission-levels)), and whether a group's answer waits until the viewer stops typing, true unless one says `false` ([The chain](#the-chain)), which production's window drops |
-| `call-started`, `call-ended` | the runner; in production, the browser | A call in the chat ([Calls](#calls)): `call-started` names the `call`, a UUIDv7, and the `persona` called, with `group: true` when every persona in the chat was on it; `call-ended` names the same `call` and its `reason`, `hangup`, `error` or `shutdown`, and in the local app `told`, the ids of her `start_task` calls whose ends she told on the call, when there are any ([assistant.md](assistant.md#calls)) |
+| `call-started`, `call-ended` | the runner; in production, the browser | A call in the chat ([Calls](#calls)): `call-started` names the `call`, a UUIDv7, and the `persona` called, with `group: true` when every persona in the chat was on it; `call-ended` names the same `call` and its `reason`, `hangup`, `error` or `shutdown`, and in the local app `told`, the ids of her `start_task` and `message_task` calls whose tasks' ends she told on the call, when there are any ([assistant.md](assistant.md#calls)) |
 
 **`ChatSummary`** is what the chat list shows: the title, the participants, `createdAt`,
 `updatedAt`, the last message's text and the last seq. `summarize` derives it from a log, so a
 store can always rebuild it. In the local app, `GET chats` returns `LocalChatSummary`, adding
 `unread` (persona messages, spoken `tool-call`s, and non-`voice-failed` `turn-failed` items past
-the viewer's watermark in `read.json`) and `active` (whether a send, reply, `start_task` start or
-task report, late tool, or call runs).
+the viewer's watermark in `read.json`) and `active` (whether a send, a reply, a task's report, a
+task call of hers still being answered, a late tool or a call runs).
 
 ## Her view: `viewOf`
 
@@ -98,7 +98,7 @@ call would hold for her, without the system message:
   before her third-newest line, a message of hers with words, reads `[<name> result elided, <n>
   characters]`, `n` being the length her view would hold, when that is shorter. Her last two turns
   keep theirs whole, and the log keeps every result whole.
-  - **Never stubbed:** a result with a `stage` (`start_task`'s `started` and `final`, pipedog's
+  - **Never stubbed:** a result with a `stage` (a task's `started` and `final`, pipedog's
     placeholder) and `CANCELLED`. `check_task`'s result is stubbed, since asking again gives a
     fresh one.
   - **The boundary moves by whole turns,** not in steps a provider's cache would like: each turn
@@ -253,8 +253,8 @@ aborts the turn. The engine never rejects for the turn's own failures.
      call, while the system prompt, the tools and every earlier message are as they were
      ([prefix checks](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks)):
      a round that hides a spent tool (`recall_streams` after its second call) sends none, and
-     neither does one offered `start_task` alone (below). `tool_choice` isn't part of that prefix,
-     so her thinking goes back under `none`.
+     neither does one offered her background tools alone (below). `tool_choice` isn't part of that
+     prefix, so her thinking goes back under `none`.
    - **In a group,** her request carries stop sequences, and her text is cut where she writes as
      someone else ([below](#what-each-persona-sees)).
    - **Rounds:** each of her first `chat.maxRounds` rounds (8 by default, a persona setting,
@@ -269,13 +269,13 @@ aborts the turn. The engine never rejects for the turn's own failures.
        lines, so it keeps them as a line of hers before her message. A round that wrote only
        whitespace has no words: no `said`, and no `content` on its call message.
      - **The answer round:** when the last of those rounds still calls, one more follows. It
-       offers her background tools alone (`start_task`, step 10) when the turn has them and she
-       started none in her tool rounds, and otherwise her tools with `tool_choice: "none"`, which a
-       mind sends only beside tools, so a start isn't made twice. A call to anything it doesn't
-       offer is neither run nor recorded, only logged.
-     - **After a start there,** one more round offers the same tool with `none`, and its words are
-       her message, so she still says her line.
-     - **The bound:** `chat.maxRounds` + 1 requests a turn, or + 2 after a start in the answer
+       offers her background tools alone (`start_task` and `message_task`, step 10) when the turn
+       has them and she called none in her tool rounds, and otherwise her tools with `tool_choice:
+       "none"`, which a mind sends only beside tools, so a start isn't made twice. A call to
+       anything it doesn't offer is neither run nor recorded, only logged.
+     - **After such a call there,** one more round offers the same tools with `none`, and its words
+       are her message, so she still says her line.
+     - **The bound:** `chat.maxRounds` + 1 requests a turn, or + 2 after a call in the answer
        round, besides a malformed reply asked again: 9 by default, and 4 at `CHAT_MAX_ROUNDS=3`.
 6. **Tools' effects:** `switchVoice` sets the voice her voice reply is spoken in, and throws in a
    text reply, which isn't offered the tool. A `selfie` server message copies each image from the
@@ -331,8 +331,9 @@ aborts the turn. The engine never rejects for the turn's own failures.
     - **Background tools** (`{ tools, hint }`), whose work goes on outside the turn, are offered
       after her own tools, and `hint` joins her persona prefix after the selfie hint. A tool's
       `run` also gets the mind's `callId`. A result is stored as her `tool-result` with
-      `stage: "started"`, unless it holds `error`, which is stored as it is; it is never `{}`,
-      which her view takes for pipedog's. Her turn then takes another round, which reads what the
+      `stage: "started"`; it is never `{}`, which her view takes for pipedog's. One that started
+      nothing is stored with no `stage`: it holds `error`, or the tool's `settled` says so, as for a
+      line passed on to a running task. Her turn then takes another round, which reads what the
       tool started exactly as her next view will, so she says her line even when the call came with
       no words. Interrupted, the tool runs on through `late`, and its started result is stored
       after the interruption. Whoever does the work stores the call's `final` later.
@@ -743,8 +744,8 @@ interface CallBinding {
   onServerMessage?(data: Readonly<Record<string, unknown>>, client?: CallClient): void;
   onEnded(end: "hangup" | "error"): void; // once, after the last line
   // What each reply of hers adds to her turn, asked as it starts: `answers` when it answers the
-  // viewer's line
-  extras?(answers: boolean): TurnExtras | null;
+  // viewer's line, which they began at `since`
+  extras?(answers: boolean, since?: number): TurnExtras | null;
   // Lines for the call's log and prompts for her, from outside the call; `due` says a nudge is
   // still due
   outside?: AsyncIterable<{
@@ -798,7 +799,7 @@ interface CallClient {
   unless a reply of hers is open, then after its own lines, and its `nudge` goes to her next reply
   that takes none of `extras`' tools, while its `due`, if it has one, says it is still due, as row
   31 of [voice-engine.md](voice-engine.md#the-state-machine) says. The local app hands a call her
-  tasks' ends and pauses this way, and in a verbose chat how far their plans have got
+  tasks' ends and questions this way, and in a verbose chat how far their plans have got
   ([assistant.md](assistant.md#calls)).
 - **Only a single cascade call** reads either: runNative passes neither to a realtime call, a
   `GroupCallBinding` has neither, and production's binding sets neither.
@@ -832,15 +833,15 @@ that chat; without a `chatId`, it is the standalone call, unbound.
       into one when no other line comes between, and is her line before the viewer's next one
       otherwise (`callSeed`);
    4. with Assistant Mode's tasks, hands the binding `extras`, each reply's status block, and for a
-      reply to the viewer's line `start_task` and her task tools as a text answer gets them, and
-      `outside`, her tasks' ends and pauses, and in a verbose chat her plans' progress
+      reply to the viewer's line her task tools as a text answer gets them, and `outside`, her
+      tasks' ends and questions, and in a verbose chat how far their plans have got
       ([assistant.md](assistant.md#calls)); only a single cascade call reads them;
    5. stores each finished line as a `message` with `modality: "call"`, from the viewer or from
       her, `interrupted` where she was cut off, and each selfie she sends as her photos alone,
       `modality: "call"` and `text: ""`, copied from the in-process selfie store into the chat. A
       photo takes its place among the lines as it arrives, while its files are saved. A
-      `start_task` of hers on the call is stored too, as her `tool-call` and its `started` result,
-      once the manager answers;
+      call of hers that sets a task going is stored too, as her `tool-call` and its `started`
+      result, once the manager answers;
    6. stores `call-ended { call, reason }` once the session ends: `hangup`, `error`, or `shutdown`
       when the server stops mid-call, with `told` naming the ends of her tasks she told on it. A
       line or photo after it is dropped. Shutdown waits up to 2 s for it, after the call's last
@@ -859,7 +860,7 @@ that chat; without a `chatId`, it is the standalone call, unbound.
   only once it is finished, hers once all of it has played, so the tab that placed the call shows,
   on the chat's page whenever it is open, the call's own transcript in their place until
   `call-ended` ([web-app.md](web-app.md#chats)).
-  It ends only once any `start_task` of hers the manager was still answering at the hang-up is
+  It ends only once any task call of hers the manager was still answering at the hang-up is
   stored too, so the page's read after the call shows its card; shutdown waits 2 s at most.
 - `GET chats/:id`'s `call` is `{ id, persona }`, with `group: true` on a group call, and null once
   the call's end is asked for. A server killed mid-call leaves a `call-started` with no
@@ -1022,23 +1023,24 @@ The runner (`apps/bot/src/local/chats/runner.ts`) keeps one `JsonlChatStore` at
 - **Assistant Mode's tasks** (`ChatRunnerOptions.tasks`, [assistant.md](assistant.md#her-side)):
   every turn of hers in a chat, a group's included, is handed the status block of her tasks there
   (`providers`). Her answers to the viewer's lines in a chat of one, voice messages and lines on a
-  call included, also get `start_task` and its hint while Assistant Mode is ready (`background`),
-  and `steer_task`, `stop_task` and `check_task` while a task of hers there is live (`tools`). Her
-  greeting and her report turns, which no line of the viewer's asked for, and a group's turns get
-  none of these tools.
+  call included, also get her task tools while Assistant Mode is ready: `start_task` with its hint
+  and, once she has a task there, `message_task` (`background`); `stop_task` and `check_task` while
+  one is live, and `answer_task` while one waits on a question asked before the viewer sent the
+  line, or began to say it (`tools`). Her greeting, her report turns and her follow-ups, which
+  answer no line of the viewer's, and a group's turns get none of these tools.
 - **A task's end** reaches the chat through `report(snapshot)`, which the task manager calls
   ([assistant.md](assistant.md#the-report)). It waits until no reply runs in the chat, then, in
-  one turn of the queue, stores her call's `final` and starts her report turn the way a greeting
-  starts: no viewer line and no kickoff, streamed by `GET live`, in text unless the chat's reply
-  mode is voice. The turn carries the nudge `taskEndedNudge(call)`, stored as her developer
-  `context` block, which says the task ended and its result is in her call's return. A cancelled
-  task gets its `final` and no turn, and so does one that ends once the chat is no longer hers
-  alone. During a call, the call is handed the end for her to tell there, or holds it, and what
-  she didn't tell there she tells in text once `call-ended` is stored
+  one turn of the queue, stores the `final` of her call that set the task going last and starts her
+  report turn the way a greeting starts: no viewer line and no kickoff, streamed by `GET live`, in
+  text unless the chat's reply mode is voice. The turn carries the nudge `taskEndedNudge(call)`,
+  stored as her developer `context` block, which says the task ended and its result is in her call's
+  return. A cancelled task gets its `final` and no turn, and so does one that ends once the chat is
+  no longer hers alone. During a call, the call is handed the end for her to tell there, or holds
+  it, and what she didn't tell there she tells in text once `call-ended` is stored
   ([assistant.md](assistant.md#calls)). Once shutdown begins it stores nothing.
-- **A pause** of a task of hers reaches the chat through `taskWaiting(snapshot)`, the manager's
-  `waiting` hook: during a call that takes her tasks, she points the owner to the card there,
-  whatever the chat's display; otherwise nothing happens, since the waiting bar shows it.
+- **A question** of a task of hers reaches the chat through `taskWaiting(snapshot)`, the manager's
+  `waiting` hook. During a call that takes her tasks, she asks it there, whatever the chat's
+  display, unless it is settled first. Otherwise nothing happens, since the waiting bar shows it.
 - **A plan getting further** reaches the chat through `taskProgress(snapshot)`, the manager's
   `progress` hook: during a call that takes her tasks, in a verbose chat alone, she tells the owner
   how far the plan has got, at most once every 30 s ([assistant.md](assistant.md#display));
@@ -1060,14 +1062,14 @@ The runner (`apps/bot/src/local/chats/runner.ts`) keeps one `JsonlChatStore` at
   - **Reaching the page:** no stream carries it, since its turn's streams have closed by then and
     the page may have none open. `GET chats/:id` lists the tool in `lateTools` until what it
     brought is stored. While that list isn't empty, the page reads the chat again every 2 s and
-    shows the tool's quiet line, so the photo appears without a reload. `start_task` may be listed
-    there too, for the moment its interrupted turn's start is still being made, and so may
-    `steer_task` and `stop_task`, which an interruption doesn't cancel either.
+    shows the tool's quiet line, so the photo appears without a reload. Her task tools, which an
+    interruption doesn't cancel but for `check_task`, may be listed there too, for the moment the
+    manager takes to answer.
   - **What ends it:** stop and a new message leave it running. `DELETE` and shutdown cancel it.
 
 | Method and path (under `/api/local`) | Body | Answer |
 | --- | --- | --- |
-| `GET chats` | | `LocalChatSummary[]`, newest activity first: each `ChatSummary` plus `unread` (persona messages, spoken `tool-call`s, and non-`voice-failed` `turn-failed` items past `<data home>/chats/read.json`, mode 0600) and `active` (whether a send, reply, `start_task` start or task report, late tool, or call runs) |
+| `GET chats` | | `LocalChatSummary[]`, newest activity first: each `ChatSummary` plus `unread` (persona messages, spoken `tool-call`s, and non-`voice-failed` `turn-failed` items past `<data home>/chats/read.json`, mode 0600) and `active` (whether a send, a reply, a task's report, a task call of hers still being answered, a late tool or a call runs) |
 | `POST chats` | `{ participants: [id] }`, 1 to 6 personas, each once | `201 { id }`; one persona's greeting then runs |
 | `GET chats/:id?afterSeq=n` | | `{ header, events, lateTools, hearingRefusal, missingCallKeys, call, groupCall, defaultDisplay, defaultPermissions }`: the events after `afterSeq`; the tools interrupted turns left running; why a voice message can't be heard now, in `POST voice`'s words, or null; while no persona in it can be called for want of a key, the accounts their calls lack one for, as Settings names them, else none; the call on in the chat, `{ id, persona, group? }`, or null; whether its personas can be called together now; and the app's `chats.display` and `assistant.permissions` as the read was made, which the chat follows until a `settings` event of its own sets a `display` or `permissions` |
 | `POST chats/:id/files?filename=` | A file the viewer sends with a line, as it is: a text file as any `text/*` type, UTF-8, at most 1 MB, named by `filename`, or as any other type an image, a PNG, JPEG, WebP or GIF by its bytes, at most 50 MB and 64 megapixels | `201` with its attachment, kept in `files/` by its hash, an image as `normalizeImage` made it, and in no event until a line names it ([The viewer's files](#the-viewers-files)). `415` for bytes that aren't one, `413` past the size, `400` for an empty body |
@@ -1079,9 +1081,9 @@ The runner (`apps/bot/src/local/chats/runner.ts`) keeps one `JsonlChatStore` at
 | `DELETE chats/:id/call/screen` | | `204`; the viewer stopped sharing their screen |
 | `POST chats/:id/typing` | | `204`; the viewer is typing, so a group's answer waiting for them to be quiet waits on ([The chain](#the-chain)); nothing else changes |
 | `POST chats/:id/read` | `{ seq }`, a whole number from 0 | `200 { ok }` and stores the chat's read watermark in `read.json` without changing `updatedAt` |
-| `PATCH chats/:id` | `{ title }`, 1 to 80 characters on one line, `{ chainLimit }`, a whole number from 0 to 100, `{ waitWhileTyping }`, `true` or `false`, `{ replyMode }`, `auto`, `text` or `voice`, `{ display }`, `focus`, `normal` or `verbose`, or `{ permissions }`, `ask`, `auto` or `full`; one per request | Appends a `title`, or a `settings` that applies from the next viewer line; a `display` applies at once, during a call too, whose feed carries it, and starts no turn; `permissions` reaches her tasks there at their next question, and her texts at her next turn, a call's included, and starts no turn |
+| `PATCH chats/:id` | `{ title }`, 1 to 80 characters on one line, `{ chainLimit }`, a whole number from 0 to 100, `{ waitWhileTyping }`, `true` or `false`, `{ replyMode }`, `auto`, `text` or `voice`, `{ display }`, `focus`, `normal` or `verbose`, or `{ permissions }`, `ask`, `auto` or `full`; one per request | Appends a `title`, or a `settings` that applies from the next viewer line; a `display` applies at once, during a call too, whose feed carries it, and starts no turn; `permissions` applies to her tasks there from their next action, decides anew what one waits to be allowed, reaches her texts at her next turn, a call's included, and starts no turn |
 | `POST chats/:id/participants` | `{ add?: [id], remove?: [id] }`, at least one persona, none in both | `200 { ok }` and a `participants` event, dropping the follow-ups of those removed; `400` when it adds one already there, removes one who isn't, or leaves fewer than 1 or more than 6 |
-| `DELETE chats/:id` | | Stops any reply and cancels a voice message being heard, whose `POST voice` answers `502`; stops the chat's live tasks, after any `start_task` still being answered; then removes `chats/<id>/` and the chat's follow-ups, and nothing else, leaving the tasks' records. `409 chat-in-call` during a call, stopping and cancelling nothing; a call still opening when it comes is refused `404 unknown-chat` |
+| `DELETE chats/:id` | | Stops any reply and cancels a voice message being heard, whose `POST voice` answers `502`; stops the chat's live tasks, after any task call of hers still being answered; then removes `chats/<id>/` and the chat's follow-ups, and nothing else, leaving the tasks' records. `409 chat-in-call` during a call, stopping and cancelling nothing; a call still opening when it comes is refused `404 unknown-chat` |
 | `GET chats/:id/follow-ups` | | `{ followUps, enabled }`: the follow-ups planned in the chat still to come, soonest first, each `{ id, persona, at, note, createdAt }`, `at` in ms, with `source` when a mod planned it; and the app's `chats.followUps`, while which is off none is sent ([Follow-ups](#follow-ups)). `404 unknown-chat` |
 | `DELETE chats/:id/follow-ups/:followUp` | | Cancels one still to come, answering as `GET` does. `400` for an id that isn't one, `404 unknown-chat`, and `404 unknown-follow-up` when none still to come in the chat has it |
 | `GET chats/:id/files/:name` | | The attachment: its type, a text file's with `charset=utf-8`, `nosniff`, a sandbox CSP and `Cache-Control: private, max-age=31536000, immutable`; an `<img>` or `<audio>` reads it with the cookie alone. It answers a single `Range` with a `206` and an unsatisfiable one with a `416` (`ranges.ts`), and always sends `Accept-Ranges: bytes`, with a `Content-Length` on a `200` or `206`, since Safari plays audio only from a server that takes ranges |
@@ -1132,16 +1134,17 @@ The runner (`apps/bot/src/local/chats/runner.ts`) keeps one `JsonlChatStore` at
     ends the call, and a second call moving her mouth on the stage it made.
   - **Tasks,** with the assistant role on an OpenRouter account at the fake server: her greeting
     offered neither `start_task` nor its hint, her `start_task` call for the viewer's line and her
-    line after it, reading the task's status; 弄好了吗 answered from the status block before and
-    after Allow Once on the card; at a path outside the task's folders, `check_task`'s detail and
-    a line passed on through `steer_task`, which the card lists until Allow Once lets the run read
-    it; the task done, her `final`, and her report turn, offered none of her task tools, reading
-    the final as her call's result after the nudge. Then, in the same chat, a second task she
-    stops with `stop_task`, with no turn telling of it; a third in each of the chat's displays,
-    its words before her call shown above its card, stopped with `/stop`; and a fourth she starts
-    on a call, shown on the video screen, which opens with no stale status block: her `start_task`
-    for a line the fake hearing hears, stored in the chat among the call's lines, her pointer to the
-    card when the task pauses, the end she speaks on the call, and no report in text after it
+    line after it, reading that the task runs; 弄好了吗 answered from the status block,
+    `check_task`'s detail, and a change passed on through `message_task`, which the worker reads at
+    its next step; the task done, her `final`, and her report turn, offered none of her task tools,
+    reading the final as her call's result after the nudge; then the same task taken up again by
+    `message_task`, and told again. In the same chat, a second task she stops with `stop_task`,
+    with no turn telling of it; a third in each of the chat's displays, its words before her call
+    shown above its card, stopped with `/stop`; and a fourth she starts on a call, shown on the
+    video screen, which opens with no stale status block: her `start_task` for a line the fake
+    hearing hears, stored in the chat among the call's lines, her question in words when the task
+    waits, the viewer's spoken yes through `answer_task`, the end she speaks on the call, and no
+    report in text after it. Last, a task under each permission level
     ([web-app.md](web-app.md#the-browser-smoke-test)).
 - `pnpm director-decisions` after changing the director's questions, state or thresholds
   ([Calibrating](#calibrating)).
@@ -1165,7 +1168,7 @@ The runner (`apps/bot/src/local/chats/runner.ts`) keeps one `JsonlChatStore` at
   writes first, in her own words, never calling it a reminder, and the chat list counts it unread.
 - **By hand, billed:** with Assistant Mode on a model you pick, ask milky-green on OpenRouter for a
   page in a new folder. She must call `start_task` with a brief the worker can follow alone, say
-  the card asks to start it, and, once you allow the start, retell the result in her own voice.
+  she is on it, and, once the task ends, retell the result in her own voice.
   Her status answers, her task tools and a task on a call have checks of their own
   ([assistant.md](assistant.md#checking-her-side)).
 

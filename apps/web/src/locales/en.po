@@ -195,10 +195,6 @@ msgstr "{count, plural, one {The settings files have # problem Eidolon ignores} 
 msgid "{count, plural, one {This deletes the # memory {name} keeps of you, for good. Other personas keep theirs.} other {This deletes all # memories {name} keeps of you, for good. Other personas keep theirs.}}"
 msgstr "{count, plural, one {This deletes the # memory {name} keeps of you, for good. Other personas keep theirs.} other {This deletes all # memories {name} keeps of you, for good. Other personas keep theirs.}}"
 
-#: src/features/tasks/cards.tsx
-msgid "{count, plural, one {This folder has # skill of its own. Trust it?} other {This folder has # skills of its own. Trust them?}}"
-msgstr "{count, plural, one {This folder has # skill of its own. Trust it?} other {This folder has # skills of its own. Trust them?}}"
-
 #: src/features/studio/videos-section.tsx
 msgid "{count, plural, one {Transcribe # video} other {Transcribe # videos}}"
 msgstr "{count, plural, one {Transcribe # video} other {Transcribe # videos}}"
@@ -708,10 +704,6 @@ msgstr "A photo from {name}"
 msgid "A PNG, JPEG or WebP image, up to {max}. Without one, her avatar shows her initials."
 msgstr "A PNG, JPEG or WebP image, up to {max}. Without one, her avatar shows her initials."
 
-#: src/features/chats/labels.ts
-msgid "A review on the task's model lets routine actions through and asks you about the rest. Each review bills the task."
-msgstr "A review on the task's model lets routine actions through and asks you about the rest. Each review bills the task."
-
 #: src/features/call/transcript-view.tsx
 #: src/features/call/video-call.tsx
 msgid "A selfie from {name}"
@@ -752,10 +744,6 @@ msgstr "About {duration} in all."
 #: src/features/settings/permissions-notes.ts
 msgid "Accessibility"
 msgstr "Accessibility"
-
-#: src/features/tasks/parts.tsx
-msgid "Account"
-msgstr "Account"
 
 #: src/components/persona-badges.tsx
 #: src/features/studio/model-list.tsx
@@ -964,13 +952,21 @@ msgstr "All Time"
 msgid "All Voices"
 msgstr "All Voices"
 
-#: src/features/tasks/cards.tsx
-msgid "Allow Any Site"
-msgstr "Allow Any Site"
+#: src/features/tasks/question.tsx
+msgid "Allow"
+msgstr "Allow"
 
-#: src/features/tasks/cards.tsx
-msgid "Allow Any Site lets this task fetch from any site without asking again."
-msgstr "Allow Any Site lets this task fetch from any site without asking again."
+#: src/features/tasks/question.tsx
+msgid "Allow All"
+msgstr "Allow All"
+
+#: src/features/tasks/question.tsx
+msgid "Allow All lets it do this and whatever it would ask about later in this task."
+msgstr "Allow All lets it do this and whatever it would ask about later in this task."
+
+#: src/features/tasks/question.tsx
+msgid "Allow also lets it write anything else in {folder} for the rest of this task."
+msgstr "Allow also lets it write anything else in {folder} for the rest of this task."
 
 #: src/features/call/call-notices.tsx
 msgid "Allow LAPLACE Eidolon to record your screen in System Settings, then share again."
@@ -984,33 +980,9 @@ msgstr "Allow microphone access for this page in your browser's site settings, t
 msgid "Allow microphone access for this page in your browser's site settings, then try again."
 msgstr "Allow microphone access for this page in your browser's site settings, then try again."
 
-#: src/features/tasks/cards.tsx
-msgid "Allow Once"
-msgstr "Allow Once"
-
-#: src/features/tasks/labels.ts
-msgid "Allow Once lets this task read {path} alone until it ends; Deny tells it it can't."
-msgstr "Allow Once lets this task read {path} alone until it ends; Deny tells it it can't."
-
-#: src/features/tasks/labels.ts
-msgid "Allow Once lets this task read and write {path} alone until it ends; Deny tells it it can't."
-msgstr "Allow Once lets this task read and write {path} alone until it ends; Deny tells it it can't."
-
-#: src/features/tasks/labels.ts
-msgid "Allow Once lets this task read and write everything in {folder} until it ends; Deny tells it it can't."
-msgstr "Allow Once lets this task read and write everything in {folder} until it ends; Deny tells it it can't."
-
-#: src/features/tasks/labels.ts
-msgid "Allow Once lets this task read everything in {folder} until it ends; Deny tells it it can't."
-msgstr "Allow Once lets this task read everything in {folder} until it ends; Deny tells it it can't."
-
 #: src/components/settings-form/labels.ts
 msgid "Allowed Browser Origins"
 msgstr "Allowed Browser Origins"
-
-#: src/features/settings/commands-card.tsx
-msgid "Allowed Commands"
-msgstr "Allowed Commands"
 
 #: src/features/studio/add-videos.tsx
 msgid "Already added"
@@ -1020,29 +992,9 @@ msgstr "Already added"
 msgid "Also show a running task's steps"
 msgstr "Also show a running task's steps"
 
-#: src/features/tasks/cards.tsx
-msgid "Always Allow This Folder"
-msgstr "Always Allow This Folder"
-
-#: src/features/tasks/labels.ts
-msgid "Always Allow This Folder adds {folder} to Assistant Mode's folders: from then on every task may read and write in it, and tasks start there without asking."
-msgstr "Always Allow This Folder adds {folder} to Assistant Mode's folders: from then on every task may read and write in it, and tasks start there without asking."
-
-#: src/features/tasks/cards.tsx
-msgid "Always Allow This Folder adds it to Assistant Mode's folders, where tasks start without asking."
-msgstr "Always Allow This Folder adds it to Assistant Mode's folders, where tasks start without asking."
-
-#: src/features/tasks/cards.tsx
-msgid "Always Allow This Tool"
-msgstr "Always Allow This Tool"
-
 #: src/features/settings/mcp-card.tsx
 msgid "Always Allowed"
 msgstr "Always Allowed"
-
-#: src/features/tasks/cards.tsx
-msgid "Always in This Folder"
-msgstr "Always in This Folder"
 
 #: src/lib/labels.ts
 msgid "An account a persona uses can't be removed: pick another for her first."
@@ -1066,8 +1018,8 @@ msgid "An image goes up to 50 MB, a text file up to 1 MB."
 msgstr "An image goes up to 50 MB, a text file up to 1 MB."
 
 #: src/features/settings/mcp-card.tsx
-msgid "An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions and outside the task's folders. Each call asks you first, unless you chose Always for that tool. Every task reads how it describes its tools, and unlike a web page, that doesn't make what you allowed for good ask again."
-msgstr "An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions and outside the task's folders. Each call asks you first, unless you chose Always for that tool. Every task reads how it describes its tools, and unlike a web page, that doesn't make what you allowed for good ask again."
+msgid "An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions, and every task reads how it describes its tools."
+msgstr "An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions, and every task reads how it describes its tools."
 
 #: src/features/studio/call-sound-card.tsx
 msgid "An MP3, AAC, M4A, Ogg, WAV, FLAC or WebM file of up to {max}, played as it is."
@@ -1129,13 +1081,13 @@ msgstr "Another eidolon is at {path}."
 msgid "Another run is already working on this persona."
 msgstr "Another run is already working on this persona."
 
+#: src/features/chats/labels.ts
+msgid "Answering the task…"
+msgstr "Answering the task…"
+
 #: src/components/voice-picker/library.tsx
 msgid "Any Language"
 msgstr "Any Language"
-
-#: src/features/tasks/labels.ts
-msgid "Any Site"
-msgstr "Any Site"
 
 #: src/components/settings-form/account-key-field.tsx
 #: src/features/settings/account-dialog.tsx
@@ -1180,46 +1132,6 @@ msgstr "Apply"
 msgid "Approve for Me"
 msgstr "Approve for Me"
 
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: its review couldn't tell what this does."
-msgstr "Approve for Me asks you: its review couldn't tell what this does."
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: its review didn't answer, so it lets nothing through."
-msgstr "Approve for Me asks you: its review didn't answer, so it lets nothing through."
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this changes files outside the task's folder."
-msgstr "Approve for Me asks you: this changes files outside the task's folder."
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this changes system settings or other programs."
-msgstr "Approve for Me asks you: this changes system settings or other programs."
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could delete or overwrite files outside the task's folder."
-msgstr "Approve for Me asks you: this could delete or overwrite files outside the task's folder."
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could read keys, passwords or other private files."
-msgstr "Approve for Me asks you: this could read keys, passwords or other private files."
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could send data off this computer."
-msgstr "Approve for Me asks you: this could send data off this computer."
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could spend money."
-msgstr "Approve for Me asks you: this could spend money."
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this reaches beyond this computer, such as a push or a deploy."
-msgstr "Approve for Me asks you: this reaches beyond this computer, such as a push or a deploy."
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this runs code from the internet."
-msgstr "Approve for Me asks you: this runs code from the internet."
-
 #: src/features/subspace/relay-account-card.tsx
 msgid "Approve this computer in your browser by entering the verification code below:"
 msgstr "Approve this computer in your browser by entering the verification code below:"
@@ -1236,13 +1148,9 @@ msgstr "As Exported"
 msgid "Ask for Approval"
 msgstr "Ask for Approval"
 
-#: src/features/tasks/labels.ts
-msgid "Ask for Each Site"
-msgstr "Ask for Each Site"
-
 #: src/features/settings/route.tsx
-msgid "Ask her in a chat to do real work on this computer, such as writing and editing files or looking things up, and she starts a task for it. Tasks run on the account and model chosen here, or a kind's below, never on her chat model, and one that needs a folder outside the folders below asks you in the chat first."
-msgstr "Ask her in a chat to do real work on this computer, such as writing and editing files or looking things up, and she starts a task for it. Tasks run on the account and model chosen here, or a kind's below, never on her chat model, and one that needs a folder outside the folders below asks you in the chat first."
+msgid "Ask her in a chat to do real work on this computer, such as writing files, running programs or looking things up, and she starts a task for it at once. Tasks run on the account and model chosen here, or a kind's below, never on her chat model."
+msgstr "Ask her in a chat to do real work on this computer, such as writing files, running programs or looking things up, and she starts a task for it at once. Tasks run on the account and model chosen here, or a kind's below, never on her chat model."
 
 #: src/features/tasks/list.tsx
 msgid "Ask her in a chat to do something on this computer, and the task shows here while she works on it."
@@ -1255,6 +1163,10 @@ msgstr "Ask Skydive"
 #: src/components/settings-form/model-picker.tsx
 msgid "Asking the provider for its models…"
 msgstr "Asking the provider for its models…"
+
+#: src/features/tasks/parts.tsx
+msgid "asks at {amount}"
+msgstr "asks at {amount}"
 
 #: src/components/settings-form/labels.ts
 msgid "Assistant Commands"
@@ -1273,7 +1185,7 @@ msgstr "Assistant Folders"
 msgid "Assistant Mode"
 msgstr "Assistant Mode"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Assistant Mode is off, so this task can't go on. You can still stop it."
 msgstr "Assistant Mode is off, so this task can't go on. You can still stop it."
 
@@ -1281,7 +1193,7 @@ msgstr "Assistant Mode is off, so this task can't go on. You can still stop it."
 msgid "Assistant Mode is off. Turn it on in Settings."
 msgstr "Assistant Mode is off. Turn it on in Settings."
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Assistant Mode isn't ready, so this can't go on yet."
 msgstr "Assistant Mode isn't ready, so this can't go on yet."
 
@@ -1354,10 +1266,6 @@ msgstr "Avatar removed."
 #: src/features/studio/identity-section.tsx
 msgid "Avatar saved."
 msgstr "Avatar saved."
-
-#: src/features/tasks/labels.ts
-msgid "Awaiting Approval"
-msgstr "Awaiting Approval"
 
 #: src/features/setup/step-card.tsx
 msgid "Back"
@@ -1890,10 +1798,6 @@ msgstr "Coding Tasks"
 msgid "Coding tasks run on Assistant Mode's model for now"
 msgstr "Coding tasks run on Assistant Mode's model for now"
 
-#: src/features/settings/commands-card.tsx
-msgid "Commands a task runs without asking, each only in its folder and its shell, and only exactly as written, unless the task has fetched a page, searched the web or called an MCP server; what its own commands download doesn't count. Always in This Folder on a task's card adds one."
-msgstr "Commands a task runs without asking, each only in its folder and its shell, and only exactly as written, unless the task has fetched a page, searched the web or called an MCP server; what its own commands download doesn't count. Always in This Folder on a task's card adds one."
-
 #: src/features/settings/permissions-card.tsx
 msgid "Commands and MCP servers started by Assistant Mode inherit LAPLACE Eidolon's macOS privacy access. Only grant these when a skill or tool uses them."
 msgstr "Commands and MCP servers started by Assistant Mode inherit LAPLACE Eidolon's macOS privacy access. Only grant these when a skill or tool uses them."
@@ -1901,10 +1805,6 @@ msgstr "Commands and MCP servers started by Assistant Mode inherit LAPLACE Eidol
 #: src/features/chats/composer.tsx
 msgid "Commands and Skills"
 msgstr "Commands and Skills"
-
-#: src/features/tasks/cards.tsx
-msgid "Commands run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, and reach the network."
-msgstr "Commands run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, and reach the network."
 
 #: src/features/call/call-notices.tsx
 msgid "Connect a microphone, then call again."
@@ -1945,7 +1845,7 @@ msgstr "Connection timed out. Check the host, port, and macOS Local Network sett
 #: src/features/setup/memory-step.tsx
 #: src/features/setup/persona-step.tsx
 #: src/features/setup/voice-step.tsx
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Continue"
 msgstr "Continue"
 
@@ -2170,7 +2070,7 @@ msgstr "demo"
 msgid "Denied"
 msgstr "Denied"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Deny"
 msgstr "Deny"
 
@@ -2237,9 +2137,9 @@ msgstr "Disk Space"
 msgid "Dismiss"
 msgstr "Dismiss"
 
-#: src/features/tasks/cards.tsx
-msgid "Don't Trust"
-msgstr "Don't Trust"
+#: src/features/tasks/question.tsx
+msgid "Don't Ask Again"
+msgstr "Don't Ask Again"
 
 #: src/features/jobs/labels.ts
 msgid "done"
@@ -2336,10 +2236,6 @@ msgstr "e.g. A Chinese VTuber who streams on Bilibili and loves cats"
 msgid "e.g. 明前奶绿"
 msgstr "e.g. 明前奶绿"
 
-#: src/features/tasks/cards.tsx
-msgid "Each call to an MCP server waits for you, with what it sends. Run Once runs this call; Always Allow This Tool lets tasks call {tool} on {server} without asking, even when something they read asks them to, until you take it back in Settings; Deny refuses these inputs for the rest of the task."
-msgstr "Each call to an MCP server waits for you, with what it sends. Run Once runs this call; Always Allow This Tool lets tasks call {tool} on {server} without asking, even when something they read asks them to, until you take it back in Settings; Deny refuses these inputs for the rest of the task."
-
 #: src/lib/labels.ts
 msgid "Each link must be a full http or https URL."
 msgstr "Each link must be a full http or https URL."
@@ -2411,10 +2307,6 @@ msgstr "Eidolon answers only at localhost or 127.0.0.1. Open it at one of those.
 #: src/features/setup/keys-step.tsx
 msgid "Eidolon calls paid services with your own keys. Keep the recommended providers or pick others you have keys for: one provider can fill more than one part. Each needs credit on its account."
 msgstr "Eidolon calls paid services with your own keys. Keep the recommended providers or pick others you have keys for: one provider can fill more than one part. Each needs credit on its account."
-
-#: src/features/tasks/cards.tsx
-msgid "Eidolon can't price what this task's model spends, so its spend pause can't work. Continuing turns its spend pause off."
-msgstr "Eidolon can't price what this task's model spends, so its spend pause can't work. Continuing turns its spend pause off."
 
 #: src/features/studio/model-motions.tsx
 msgid "Eidolon can't read that Unity clip: it must be a humanoid clip."
@@ -2495,10 +2387,6 @@ msgstr "Eidolon sent a reply this page couldn't read."
 #: src/features/jobs/detail.tsx
 msgid "Eidolon stopped while this job ran"
 msgstr "Eidolon stopped while this job ran"
-
-#: src/features/tasks/cards.tsx
-msgid "Eidolon stopped while this task ran. Continue picks it up where it stopped."
-msgstr "Eidolon stopped while this task ran. Continue picks it up where it stopped."
 
 #: src/features/setup/persona-fields.tsx
 msgid "Eidolon uses that word itself. Pick another id."
@@ -2594,10 +2482,6 @@ msgstr "Enter a remote Eidolon server on your local network. LAPLACE Eidolon tes
 #: src/components/settings-form/labels.ts
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
-
-#: src/features/tasks/cards.tsx
-msgid "Enter an amount of 0 or more."
-msgstr "Enter an amount of 0 or more."
 
 #: src/features/studio/model-outfits.tsx
 msgid "Entry {entry}"
@@ -2830,13 +2714,9 @@ msgstr "Focus is on for this chat"
 msgid "Folder"
 msgstr "Folder"
 
-#: src/features/settings/trusted-folders-card.tsx
-msgid "Folder Trust"
-msgstr "Folder Trust"
-
 #: src/components/settings-form/labels.ts
-msgid "Folders every task may read and write besides its own, one per line."
-msgstr "Folders every task may read and write besides its own, one per line."
+msgid "Folders every task may write in besides its own, one per line. A task reads anywhere on this computer but your keys."
+msgstr "Folders every task may write in besides its own, one per line. A task reads anywhere on this computer but your keys."
 
 #: src/features/studio/model-controls.tsx
 msgid "Follow Pointer"
@@ -2864,7 +2744,6 @@ msgid "Force this job to stop?"
 msgstr "Force this job to stop?"
 
 #: src/features/home/memory-panel.tsx
-#: src/features/settings/trusted-folders-card.tsx
 msgid "Forget"
 msgstr "Forget"
 
@@ -2993,6 +2872,10 @@ msgstr "Go Back"
 #: src/components/title-strip.tsx
 msgid "Go Forward"
 msgstr "Go Forward"
+
+#: src/features/tasks/question.tsx
+msgid "Go On"
+msgstr "Go On"
 
 #: src/features/setup/done-step.tsx
 msgid "Go to Home"
@@ -3167,12 +3050,16 @@ msgid "Her settings the other sections don't show: where her prompt and index li
 msgstr "Her settings the other sections don't show: where her prompt and index live, the ids Mem0 files her memories under, and how many rounds of a reply may call her tools."
 
 #: src/features/chats/labels.ts
-msgid "Her tasks ask you before working outside your folders, visiting a site, running a command or using a tool."
-msgstr "Her tasks ask you before working outside your folders, visiting a site, running a command or using a tool."
+msgid "Her tasks ask you before each command that does more than look, each script, each file outside your folders, each MCP call and each web address they made up."
+msgstr "Her tasks ask you before each command that does more than look, each script, each file outside your folders, each MCP call and each web address they made up."
 
 #: src/features/chats/labels.ts
-msgid "Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold."
-msgstr "Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold."
+msgid "Her tasks do anything on this computer as you, without asking. Only the spend pause still holds."
+msgstr "Her tasks do anything on this computer as you, without asking. Only the spend pause still holds."
+
+#: src/features/chats/labels.ts
+msgid "Her tasks get on with it, and ask you only about real risks, such as deleting your files, sending something or spending money. The task's model reviews what they do, billed to the task."
+msgstr "Her tasks get on with it, and ask you only about real risks, such as deleting your files, sending something or spending money. The task's model reviews what they do, billed to the task."
 
 #: src/features/settings/mods-card.tsx
 msgid "Her tools:"
@@ -3277,8 +3164,8 @@ msgid "How many times personas may answer each other after each of your lines, o
 msgstr "How many times personas may answer each other after each of your lines, once two or more are in the chat. At 0 they only answer you."
 
 #: src/components/settings-form/labels.ts
-msgid "How much her tasks ask you, until a chat picks its own level beside its message box. Ask for Approval asks about every folder outside yours, site, command and MCP call you haven't allowed. Approve for Me has the task's own model review each of those first, billed to the task, and asks only about the risky ones. Full Access asks about none, so commands run as you unasked. At every level your Denies, spend pauses and No Web hold, and tasks never touch Eidolon's data, your keys or a .git folder with their file tools. Default Ask for Approval."
-msgstr "How much her tasks ask you, until a chat picks its own level beside its message box. Ask for Approval asks about every folder outside yours, site, command and MCP call you haven't allowed. Approve for Me has the task's own model review each of those first, billed to the task, and asks only about the risky ones. Full Access asks about none, so commands run as you unasked. At every level your Denies, spend pauses and No Web hold, and tasks never touch Eidolon's data, your keys or a .git folder with their file tools. Default Ask for Approval."
+msgid "How much her tasks ask you, until a chat picks its own level beside its message box. Approve for Me lets them get on with it: the task's own model reviews what does more than look, billed to the task, and only real risks come to you, such as deleting your files, sending something or spending money. Ask for Approval asks about each command that does more than look, each script, each file outside your folders, each MCP call and each web address they made up. Full Access asks about none of it. At every level the spend pause holds, and a task's file tools never touch your keys or Eidolon's own, and never write in a .git folder. Default Approve for Me."
+msgstr "How much her tasks ask you, until a chat picks its own level beside its message box. Approve for Me lets them get on with it: the task's own model reviews what does more than look, billed to the task, and only real risks come to you, such as deleting your files, sending something or spending money. Ask for Approval asks about each command that does more than look, each script, each file outside your folders, each MCP call and each web address they made up. Full Access asks about none of it. At every level the spend pause holds, and a task's file tools never touch your keys or Eidolon's own, and never write in a .git folder. Default Approve for Me."
 
 #: src/components/settings-form/labels.ts
 msgid "How much of her tasks each chat shows, until the chat picks its own with /focus, /normal or /verbose. Focus hides task cards, and Verbose opens her newest running task's steps and, on a call, has her say how far a task's plan has got, which costs a reply each time. Default Normal."
@@ -3433,10 +3320,6 @@ msgstr "in the last 90 days"
 msgid "In This Chat"
 msgstr "In This Chat"
 
-#: src/features/tasks/cards.tsx
-msgid "In US dollars. 0 turns this task's spend pauses off."
-msgstr "In US dollars. 0 turns this task's spend pauses off."
-
 #: src/features/studio/knowledge-section.tsx
 msgid "Index"
 msgstr "Index"
@@ -3529,8 +3412,8 @@ msgid "Instructions"
 msgstr "Instructions"
 
 #: src/features/settings/skills-card.tsx
-msgid "Instructions a task follows for one kind of work, such as your house style or how you ship a change. A task loads a skill when its work calls for it, or from its start when you name the skill to her. Eidolon comes with a few skills built in, and one of yours by the same name is used instead. A task also finds the skills in its own folder's .agents/skills, once you trust that folder on its card."
-msgstr "Instructions a task follows for one kind of work, such as your house style or how you ship a change. A task loads a skill when its work calls for it, or from its start when you name the skill to her. Eidolon comes with a few skills built in, and one of yours by the same name is used instead. A task also finds the skills in its own folder's .agents/skills, once you trust that folder on its card."
+msgid "Instructions a task follows for one kind of work, such as your house style or how you ship a change. A task loads a skill when its work calls for it, or from its start when you name the skill to her. Eidolon comes with a few skills built in, and one of yours by the same name is used instead. A task also finds the skills in its own folder's .agents/skills."
+msgstr "Instructions a task follows for one kind of work, such as your house style or how you ship a change. A task loads a skill when its work calls for it, or from its start when you name the skill to her. Eidolon comes with a few skills built in, and one of yours by the same name is used instead. A task also finds the skills in its own folder's .agents/skills."
 
 #: src/features/chats/why-answered.tsx
 msgid "Interested"
@@ -3550,37 +3433,41 @@ msgstr "Interrupted"
 msgid "Invites a reply: {score}"
 msgstr "Invites a reply: {score}"
 
-#: src/features/tasks/cards.tsx
-msgid "It asked for this path, which none of its folders hold."
-msgstr "It asked for this path, which none of its folders hold."
-
-#: src/features/tasks/cards.tsx
-msgid "It asks before it fetches from a site for the first time. Allow Once lets this task use this site until it ends; Deny tells it it can't."
-msgstr "It asks before it fetches from a site for the first time. Allow Once lets this task use this site until it ends; Deny tells it it can't."
-
-#: src/features/tasks/labels.ts
-msgid "It asks you before it fetches from a site for the first time."
-msgstr "It asks you before it fetches from a site for the first time."
+#: src/features/tasks/question.tsx
+msgid "It asks each time it spends another {step}. Settings has the amount."
+msgstr "It asks each time it spends another {step}. Settings has the amount."
 
 #: src/features/tasks/transcript-view.tsx
 msgid "It called these tools:"
 msgstr "It called these tools:"
 
 #: src/features/tasks/labels.ts
-msgid "It can't fetch anything from the web, and each call to an MCP server asks you first."
-msgstr "It can't fetch anything from the web, and each call to an MCP server asks you first."
+msgid "It could change system or account settings, or act as the administrator."
+msgstr "It could change system or account settings, or act as the administrator."
 
 #: src/features/tasks/labels.ts
-msgid "It can't search or fetch from the web, and each call to an MCP server asks you first."
-msgstr "It can't search or fetch from the web, and each call to an MCP server asks you first."
+msgid "It could change what other people see or use, such as a push, a deploy or a post."
+msgstr "It could change what other people see or use, such as a push, a deploy or a post."
 
-#: src/features/tasks/cards.tsx
-msgid "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level."
-msgstr "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level."
+#: src/features/tasks/labels.ts
+msgid "It could delete or overwrite something of yours for good."
+msgstr "It could delete or overwrite something of yours for good."
 
-#: src/features/tasks/cards.tsx
-msgid "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level. Run Once runs it this time only; Deny tells it it can't."
-msgstr "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level. Run Once runs it this time only; Deny tells it it can't."
+#: src/features/tasks/labels.ts
+msgid "It could read keys, passwords or private files it has no need for."
+msgstr "It could read keys, passwords or private files it has no need for."
+
+#: src/features/tasks/labels.ts
+msgid "It could run code from a source you haven't named."
+msgstr "It could run code from a source you haven't named."
+
+#: src/features/tasks/labels.ts
+msgid "It could send a message, or your files, to someone else."
+msgstr "It could send a message, or your files, to someone else."
+
+#: src/features/tasks/labels.ts
+msgid "It could spend money, or sign you up for something."
+msgstr "It could spend money, or sign you up for something."
 
 #: src/features/jobs/detail.tsx
 msgid "It ended before reporting a result. The end of its technical log usually says why."
@@ -3590,71 +3477,51 @@ msgstr "It ended before reporting a result. The end of its technical log usually
 msgid "It goes on below: scroll the box to read all of it."
 msgstr "It goes on below: scroll the box to read all of it."
 
-#: src/features/tasks/cards.tsx
-msgid "It has spent {spent}, and pauses each time its spend crosses another {each}."
-msgstr "It has spent {spent}, and pauses each time its spend crosses another {each}."
+#: src/features/tasks/question.tsx
+msgid "It has spent {spent}. Let it go on?"
+msgstr "It has spent {spent}. Let it go on?"
 
 #: src/features/studio/model-list.tsx
 msgid "It holds more than one model. Import the one you want on its own."
 msgstr "It holds more than one model. Import the one you want on its own."
 
+#: src/features/tasks/labels.ts
+msgid "It isn't clear what this really does."
+msgstr "It isn't clear what this really does."
+
 #: src/features/jobs/detail.tsx
 msgid "It keeps running when you close this page."
 msgstr "It keeps running when you close this page."
-
-#: src/features/tasks/labels.ts
-msgid "It may fetch from any public site without asking."
-msgstr "It may fetch from any public site without asking."
 
 #: src/features/chats/chat-view.tsx
 msgid "It may have been deleted. Pick another, or start a new one."
 msgstr "It may have been deleted. Pick another, or start a new one."
 
-#: src/features/tasks/labels.ts
-msgid "It may search the web and fetch from any public site without asking."
-msgstr "It may search the web and fetch from any public site without asking."
-
-#: src/features/tasks/labels.ts
-msgid "It may search the web without asking, and asks you before it fetches from a site for the first time."
-msgstr "It may search the web without asking, and asks you before it fetches from a site for the first time."
-
-#: src/features/tasks/cards.tsx
-msgid "It paused, and waits for you to let it go on."
-msgstr "It paused, and waits for you to let it go on."
-
-#: src/features/tasks/cards.tsx
-msgid "It pauses each time its spend crosses another {step}."
-msgstr "It pauses each time its spend crosses another {step}."
-
-#: src/features/tasks/labels.ts
-msgid "It reached its spend pause."
-msgstr "It reached its spend pause."
-
-#: src/features/tasks/labels.ts
-msgid "It repeated the same steps three turns running."
-msgstr "It repeated the same steps three turns running."
+#: src/features/tasks/question.tsx
+msgid "It put this address together itself, so the address could carry your data away. Allow also lets it open anything else on {site} for the rest of this task."
+msgstr "It put this address together itself, so the address could carry your data away. Allow also lets it open anything else on {site} for the rest of this task."
 
 #: src/features/studio/voice-styles-card.tsx
 msgid "It replaces the environment's style by this name, which <0>{replacing}</0> sets."
 msgstr "It replaces the environment's style by this name, which <0>{replacing}</0> sets."
 
-#: src/features/tasks/cards.tsx
-msgid "It runs in {shell} in this folder:"
-msgstr "It runs in {shell} in this folder:"
+#: src/features/tasks/question.tsx
+msgid "It runs as you in {folder}, with {shell} and no sandbox."
+msgstr "It runs as you in {folder}, with {shell} and no sandbox."
+
+#: src/features/tasks/question.tsx
+msgid "It runs as you in {folder}, with Node and no sandbox."
+msgstr "It runs as you in {folder}, with Node and no sandbox."
 
 #: src/features/settings/mods-card.tsx
 msgid "It runs no mods, whatever is turned on below."
 msgstr "It runs no mods, whatever is turned on below."
 
-#: src/features/tasks/cards.tsx
-msgid "It runs with Node in this folder:"
-msgstr "It runs with Node in this folder:"
-
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "It sends no arguments."
 msgstr "It sends no arguments."
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "It sends these:"
 msgstr "It sends these:"
 
@@ -3664,8 +3531,8 @@ msgstr "It still hasn't stopped since you cancelled it. Force Stop ends it at on
 
 #: src/features/tasks/stop-picker.tsx
 #: src/features/tasks/task-card.tsx
-msgid "It stops at once and can't go on afterwards. The files it already wrote stay."
-msgstr "It stops at once and can't go on afterwards. The files it already wrote stay."
+msgid "It stops at once. The files it already wrote stay, and she can take it up again if you ask her to."
+msgstr "It stops at once. The files it already wrote stay, and she can take it up again if you ask her to."
 
 #: src/features/jobs/detail.tsx
 msgid "It stops once it has finished what it is writing."
@@ -3675,10 +3542,6 @@ msgstr "It stops once it has finished what it is writing."
 msgid "It takes no key."
 msgstr "It takes no key."
 
-#: src/features/tasks/labels.ts
-msgid "It waited for your answer."
-msgstr "It waited for your answer."
-
 #: src/features/settings/new-skill-dialog.tsx
 msgid "It will be used instead of the built-in skill of the same name."
 msgstr "It will be used instead of the built-in skill of the same name."
@@ -3687,25 +3550,13 @@ msgstr "It will be used instead of the built-in skill of the same name."
 msgid "It will be used instead of the shared skill of the same name."
 msgstr "It will be used instead of the shared skill of the same name."
 
-#: src/features/tasks/cards.tsx
-msgid "It works in this folder on its own once you allow it. Eidolon makes the folder if it doesn't exist yet."
-msgstr "It works in this folder on its own once you allow it. Eidolon makes the folder if it doesn't exist yet."
-
 #: src/features/studio/identity-section.tsx
 msgid "It's {time} for her now."
 msgstr "It's {time} for her now."
 
-#: src/features/tasks/cards.tsx
-msgid "Its .agents/skills holds them. A skill is instructions a task follows, which can have it run commands or send data off this computer: trust a folder only if you trust its files."
-msgstr "Its .agents/skills holds them. A skill is instructions a task follows, which can have it run commands or send data off this computer: trust a folder only if you trust its files."
-
 #: src/features/tasks/transcript-view.tsx
 msgid "Its arguments couldn't be read, so it never ran."
 msgstr "Its arguments couldn't be read, so it never ran."
-
-#: src/features/tasks/cards.tsx
-msgid "Its calls to the task's own tools get the same checks as its other calls, and any that would ask you fails inside the script instead. Run Once runs it this time only; Deny tells it it can't."
-msgstr "Its calls to the task's own tools get the same checks as its other calls, and any that would ask you fails inside the script instead. Run Once runs it this time only; Deny tells it it can't."
 
 #: src/features/studio/model-list.tsx
 msgid "Its file and settings are deleted from her folder."
@@ -3732,8 +3583,8 @@ msgid "Its messages and photos are deleted from this computer. What she remember
 msgstr "Its messages and photos are deleted from this computer. What she remembers about you stays."
 
 #: src/components/settings-form/field.tsx
-msgid "Its path has a comma, a line break or a space at an end. Rename the folder, or use Allow Once when a task asks for it."
-msgstr "Its path has a comma, a line break or a space at an end. Rename the folder, or use Allow Once when a task asks for it."
+msgid "Its path has a comma, a line break or a space at an end, which this list can't hold. Rename the folder first."
+msgstr "Its path has a comma, a line break or a space at an end, which this list can't hold. Rename the folder first."
 
 #: src/features/settings/mods-card.tsx
 msgid "Its server.js failed:"
@@ -3750,14 +3601,6 @@ msgstr "Its server.js runs on this computer."
 #: src/features/settings/mods-card.tsx
 msgid "Its server.js runs while the mod is on."
 msgstr "Its server.js runs while the mod is on."
-
-#: src/features/tasks/labels.ts
-msgid "Its spend couldn't be counted."
-msgstr "Its spend couldn't be counted."
-
-#: src/features/tasks/cards.tsx
-msgid "Its spend pauses are off."
-msgstr "Its spend pauses are off."
 
 #: src/features/studio/voice-styles-card.tsx
 msgid "Its Voice"
@@ -3950,27 +3793,23 @@ msgstr "Let another LAPLACE Eidolon app connect to this computer over your local
 msgid "Let go to send, or slide off the button to cancel."
 msgstr "Let go to send, or slide off the button to cancel."
 
-#: src/features/tasks/cards.tsx
-msgid "Let it fetch from {host}?"
-msgstr "Let it fetch from {host}?"
+#: src/features/tasks/question.tsx
+msgid "Let it open this page?"
+msgstr "Let it open this page?"
 
-#: src/features/tasks/cards.tsx
-msgid "Let it read outside its folders?"
-msgstr "Let it read outside its folders?"
-
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Let it run {tool} on {server}?"
 msgstr "Let it run {tool} on {server}?"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Let it run this command?"
 msgstr "Let it run this command?"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Let it run this script?"
 msgstr "Let it run this script?"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Let it write outside its folders?"
 msgstr "Let it write outside its folders?"
 
@@ -4287,7 +4126,6 @@ msgstr "Missing: {names}. Calls can't start without them."
 
 #: src/features/setup/keys-step.tsx
 #: src/features/tasks/list.tsx
-#: src/features/tasks/parts.tsx
 #: src/features/tasks/task-card.tsx
 #: src/features/usage/tables.tsx
 msgid "Model"
@@ -4628,10 +4466,6 @@ msgstr "No speech"
 msgid "No speech was heard in this audio."
 msgstr "No speech was heard in this audio."
 
-#: src/features/tasks/parts.tsx
-msgid "no spend pause"
-msgstr "no spend pause"
-
 #: src/features/usage/route.tsx
 msgid "No spending was recorded {during}. Calls, video jobs and MCP searches record theirs here as they run."
 msgstr "No spending was recorded {during}. Calls, video jobs and MCP searches record theirs here as they run."
@@ -4688,10 +4522,6 @@ msgstr "No voices match."
 msgid "No voices of your own yet"
 msgstr "No voices of your own yet"
 
-#: src/features/tasks/labels.ts
-msgid "No Web"
-msgstr "No Web"
-
 #: src/features/chats/chat-log.tsx
 msgid "No words could be heard in it."
 msgstr "No words could be heard in it."
@@ -4711,8 +4541,6 @@ msgstr "None"
 msgid "None is active, so she shows her picture. Make one active to use it as her look."
 msgstr "None is active, so she shows her picture. Make one active to use it as her look."
 
-#: src/features/settings/commands-card.tsx
-#: src/features/settings/trusted-folders-card.tsx
 #: src/features/studio/model-motions.tsx
 msgid "None yet."
 msgstr "None yet."
@@ -4771,10 +4599,6 @@ msgstr "Not saved: this glossary doesn't parse"
 #: src/features/chats/chat-log.tsx
 msgid "Not sent"
 msgstr "Not sent"
-
-#: src/features/settings/trusted-folders-card.tsx
-msgid "Not Trusted"
-msgstr "Not Trusted"
 
 #: src/features/studio/videos-section.tsx
 msgid "Nothing is left to transcribe, refine or index."
@@ -4875,10 +4699,6 @@ msgstr "On"
 msgid "On the Desktop"
 msgstr "On the Desktop"
 
-#: src/components/settings-form/labels.ts
-msgid "On, a task may ask to run commands and scripts on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good; nothing allows a script for good. Off, no task starts either. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
-msgstr "On, a task may ask to run commands and scripts on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good; nothing allows a script for good. Off, no task starts either. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
-
 #: src/features/settings/mods-card.tsx
 msgid "On, and failed in a window:"
 msgstr "On, and failed in a window:"
@@ -4890,6 +4710,10 @@ msgstr "On, but not in this window, which is in safe mode."
 #: src/components/settings-form/labels.ts
 msgid "On, each persona remembers what she learns about you across calls and chats. Default on."
 msgstr "On, each persona remembers what she learns about you across calls and chats. Default on."
+
+#: src/components/settings-form/labels.ts
+msgid "On, tasks run commands and scripts on this computer, as Task Permissions lets them. Off, no task starts one. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
+msgstr "On, tasks run commands and scripts on this computer, as Task Permissions lets them. Off, no task starts one. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
 
 #: src/components/settings-form/labels.ts
 msgid "On, when you mention something ahead, such as an exam tomorrow, she may plan to come back to it, and messages you first when it's due, which costs a reply each time. A chat's header lists what she planned there. Default on."
@@ -4982,8 +4806,8 @@ msgid "Open one's studio to build her up, or make another the one your calls rea
 msgstr "Open one's studio to build her up, or make another the one your calls reach."
 
 #: src/features/settings/permissions-card.tsx
-#: src/features/tasks/cards.tsx
 #: src/features/tasks/list.tsx
+#: src/features/tasks/question.tsx
 msgid "Open Settings"
 msgstr "Open Settings"
 
@@ -5219,17 +5043,9 @@ msgstr "Paste video links, or the link of a playlist, series or channel. Each li
 msgid "Pause Voice Message"
 msgstr "Pause Voice Message"
 
-#: src/features/tasks/labels.ts
-msgid "Paused"
-msgstr "Paused"
-
 #: src/features/tasks/transcript-view.tsx
-msgid "Paused at {time}: {reason}"
-msgstr "Paused at {time}: {reason}"
-
-#: src/features/tasks/parts.tsx
-msgid "pauses at {amount}"
-msgstr "pauses at {amount}"
+msgid "Paused at {time}"
+msgstr "Paused at {time}"
 
 #: src/features/studio/appearance-labels.ts
 msgctxt "motion"
@@ -5286,10 +5102,6 @@ msgstr "Pick a .p2lrt file from PSD2Live, a .vrm 3D model, or a folder or zip ho
 #: src/features/chats/route.tsx
 msgid "Pick a chat, or start a new one"
 msgstr "Pick a chat, or start a new one"
-
-#: src/features/tasks/parts.tsx
-msgid "Pick a model for this account."
-msgstr "Pick a model for this account."
 
 #: src/features/setup/avatar-picker.tsx
 msgid "Pick a PNG, JPEG or WebP image."
@@ -5415,8 +5227,8 @@ msgid "Profile"
 msgstr "Profile"
 
 #: src/features/settings/mcp-card.tsx
-msgid "Programs that give tasks more tools, from {path}. A task asks you before each call it makes to one, unless you chose Always for that tool."
-msgstr "Programs that give tasks more tools, from {path}. A task asks you before each call it makes to one, unless you chose Always for that tool."
+msgid "Programs that give tasks more tools, from {path}. Task Permissions decides which calls to them ask you; the tools in a server's alwaysAllow there never do."
+msgstr "Programs that give tasks more tools, from {path}. Task Permissions decides which calls to them ask you; the tools in a server's alwaysAllow there never do."
 
 #: src/features/jobs/detail.tsx
 msgid "Progress"
@@ -5646,7 +5458,6 @@ msgstr "Relay sign-in failed."
 msgid "Reload without Mods"
 msgstr "Reload without Mods"
 
-#: src/features/settings/commands-card.tsx
 #: src/features/settings/desktop-card.tsx
 #: src/features/setup/avatar-picker.tsx
 #: src/features/studio/call-sound-card.tsx
@@ -5961,14 +5772,6 @@ msgstr "Run {name}"
 msgid "Run <0>{usage}</0> in a terminal, such as <1>{example}</1>. With no arguments, it opens LAPLACE Eidolon."
 msgstr "Run <0>{usage}</0> in a terminal, such as <1>{example}</1>. With no arguments, it opens LAPLACE Eidolon."
 
-#: src/features/tasks/cards.tsx
-msgid "Run Once"
-msgstr "Run Once"
-
-#: src/features/tasks/cards.tsx
-msgid "Run Once runs it this time only. Always in This Folder also runs exactly this command in this folder from now on without asking, whatever the folder's files then say, in later tasks too; Settings lists it, where you can remove it. Deny tells it it can't."
-msgstr "Run Once runs it this time only. Always in This Folder also runs exactly this command in this folder from now on without asking, whatever the folder's files then say, in later tasks too; Settings lists it, where you can remove it. Deny tells it it can't."
-
 #: src/features/studio/videos-section.tsx
 msgid "Run, about {usd}"
 msgstr "Run, about {usd}"
@@ -6099,10 +5902,6 @@ msgstr "Screen"
 #: src/features/settings/permissions-notes.ts
 msgid "Screen Recording"
 msgstr "Screen Recording"
-
-#: src/features/tasks/cards.tsx
-msgid "Scripts run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, reach the network and run other programs."
-msgstr "Scripts run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, reach the network and run other programs."
 
 #: src/features/studio/knowledge-section.tsx
 msgid "Search"
@@ -6380,10 +6179,6 @@ msgstr "She marks each task she starts as quick, coding or research. A kind runs
 msgid "She needs a name and a short name."
 msgstr "She needs a name and a short name."
 
-#: src/features/tasks/parts.tsx
-msgid "She passed these on, and it reads them first when it goes on:"
-msgstr "She passed these on, and it reads them first when it goes on:"
-
 #: src/features/home/memory-panel.tsx
 msgid "She picks these up in your calls, and only she reads them: each persona remembers on her own."
 msgstr "She picks these up in your calls, and only she reads them: each persona remembers on her own."
@@ -6458,7 +6253,7 @@ msgstr "Show"
 msgid "Show {count} More"
 msgstr "Show {count} More"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Show All"
 msgstr "Show All"
 
@@ -6494,7 +6289,7 @@ msgstr "Show in Explorer"
 msgid "Show in Finder"
 msgstr "Show in Finder"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Show Less"
 msgstr "Show Less"
 
@@ -6674,6 +6469,10 @@ msgstr "Skydive, which watches your screen, and screenshots or screen inspection
 msgid "Skydive's connection dropped."
 msgstr "Skydive's connection dropped."
 
+#: src/features/tasks/parts.tsx
+msgid "some of it has no known price"
+msgstr "some of it has no known price"
+
 #: src/features/jobs/detail.tsx
 msgid "Some of the work failed"
 msgstr "Some of the work failed"
@@ -6759,10 +6558,6 @@ msgstr "Spend"
 msgid "Spend and usage per provider, the costliest first."
 msgstr "Spend and usage per provider, the costliest first."
 
-#: src/features/tasks/cards.tsx
-msgid "Spend Pause"
-msgstr "Spend Pause"
-
 #: src/features/usage/route.tsx
 msgid "Spend per day"
 msgstr "Spend per day"
@@ -6820,10 +6615,6 @@ msgstr "Start one with any persona, or with several at once. Each chat keeps its
 #: src/features/studio/videos-section.tsx
 msgid "Start the billed run?"
 msgstr "Start the billed run?"
-
-#: src/features/tasks/cards.tsx
-msgid "Start this task?"
-msgstr "Start this task?"
 
 #: src/features/studio/voice-styles-card.tsx
 msgid "Start with a lowercase letter, then use lowercase letters, digits or _."
@@ -6919,6 +6710,7 @@ msgstr "Stop Sharing"
 msgid "Stop Sharing Screen"
 msgstr "Stop Sharing Screen"
 
+#: src/features/tasks/question.tsx
 #: src/features/tasks/task-card.tsx
 msgid "Stop Task"
 msgstr "Stop Task"
@@ -6969,7 +6761,6 @@ msgstr "Stopping the task…"
 msgid "Stopping…"
 msgstr "Stopping…"
 
-#: src/features/tasks/cards.tsx
 #: src/features/tasks/task-card.tsx
 msgid "Stops at {time}"
 msgstr "Stops at {time}"
@@ -7269,10 +7060,6 @@ msgid "That file type isn't supported."
 msgstr "That file type isn't supported."
 
 #: src/lib/labels.ts
-msgid "That folder's answer isn't saved anymore."
-msgstr "That folder's answer isn't saved anymore."
-
-#: src/lib/labels.ts
 msgid "That follow-up is no longer planned."
 msgstr "That follow-up is no longer planned."
 
@@ -7341,16 +7128,12 @@ msgid "That Subspace server is no longer saved."
 msgstr "That Subspace server is no longer saved."
 
 #: src/lib/labels.ts
-msgid "That task is waiting for an approval. Answer it first."
-msgstr "That task is waiting for an approval. Answer it first."
+msgid "That task isn't waiting for this answer anymore."
+msgstr "That task isn't waiting for this answer anymore."
 
 #: src/lib/labels.ts
-msgid "That task isn't paused."
-msgstr "That task isn't paused."
-
-#: src/lib/labels.ts
-msgid "That task isn't waiting for an answer."
-msgstr "That task isn't waiting for an answer."
+msgid "That task isn't waiting to be continued."
+msgstr "That task isn't waiting to be continued."
 
 #: src/lib/labels.ts
 msgid "That value isn't valid for this setting."
@@ -7359,10 +7142,6 @@ msgstr "That value isn't valid for this setting."
 #: src/features/studio/model-list.tsx
 msgid "That zip can't be read here. Unzip it, then import the model inside."
 msgstr "That zip can't be read here. Unzip it, then import the model inside."
-
-#: src/features/tasks/cards.tsx
-msgid "That's the server's own claim."
-msgstr "That's the server's own claim."
 
 #: src/features/studio/voice-styles-card.tsx
 msgid "The {name} style is removed."
@@ -7714,9 +7493,9 @@ msgstr "The request wasn't valid JSON."
 msgid "The request wasn't valid."
 msgstr "The request wasn't valid."
 
-#: src/features/tasks/cards.tsx
-msgid "The same steps came three turns running, so it paused. Continue lets it try again."
-msgstr "The same steps came three turns running, so it paused. Continue lets it try again."
+#: src/features/tasks/labels.ts
+msgid "The review didn't answer, so this one is yours to decide."
+msgstr "The review didn't answer, so this one is yours to decide."
 
 #: src/features/subspace/servers-card.tsx
 msgid "The saved pairing key and device token will be removed from this computer."
@@ -7997,17 +7776,13 @@ msgstr "This provider offers nothing to check a key against, so it wasn't verifi
 msgid "This setting can't be changed here."
 msgstr "This setting can't be changed here."
 
-#: src/features/tasks/cards.tsx
-msgid "This task has no web access, so tools you always allow ask again."
-msgstr "This task has no web access, so tools you always allow ask again."
-
-#: src/features/tasks/cards.tsx
-msgid "This task has read the web or an MCP server, so tools you always allow ask again."
-msgstr "This task has read the web or an MCP server, so tools you always allow ask again."
-
 #: src/lib/labels.ts
 msgid "This task is running elsewhere, such as in a terminal. Try again once it stops."
 msgstr "This task is running elsewhere, such as in a terminal. Try again once it stops."
+
+#: src/features/tasks/question.tsx
+msgid "This task stopped partway. Continue picks it up where it left off."
+msgstr "This task stopped partway. Continue picks it up where it left off."
 
 #: src/features/tasks/task-card.tsx
 msgid "This task works without MCP servers: {error}"
@@ -8134,18 +7909,6 @@ msgstr "Trigger Words"
 #: src/features/studio/voice-styles-card.tsx
 msgid "Trigger words: {words}"
 msgstr "Trigger words: {words}"
-
-#: src/features/tasks/cards.tsx
-msgid "Trust"
-msgstr "Trust"
-
-#: src/features/tasks/cards.tsx
-msgid "Trust loads them in this task and every later one in this folder or a folder inside it. Don't Trust leaves them out, and tasks there stop asking. Settings lists your answer, where you can forget it."
-msgstr "Trust loads them in this task and every later one in this folder or a folder inside it. Don't Trust leaves them out, and tasks there stop asking. Settings lists your answer, where you can forget it."
-
-#: src/features/settings/trusted-folders-card.tsx
-msgid "Trusted"
-msgstr "Trusted"
 
 #: src/features/studio/model-moods.tsx
 msgid "Try"
@@ -8588,82 +8351,47 @@ msgstr "Waiting for a reply…"
 msgid "Waiting for browser sign-in…"
 msgstr "Waiting for browser sign-in…"
 
+#: src/features/tasks/labels.ts
 #: src/features/tasks/waiting-bar.tsx
 msgid "Waiting for You"
 msgstr "Waiting for You"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Waiting for you to continue it"
 msgstr "Waiting for you to continue it"
-
-#: src/features/tasks/cards.tsx
-msgid "Waiting for you to trust or refuse the skills in {folder}"
-msgstr "Waiting for you to trust or refuse the skills in {folder}"
 
 #: src/features/settings/desktop-notes.ts
 msgid "Waiting for your OK in System Settings: turn LAPLACE Eidolon on under General → Login Items."
 msgstr "Waiting for your OK in System Settings: turn LAPLACE Eidolon on under General → Login Items."
 
-#: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to fetch from {host}"
-msgstr "Waiting for your OK to fetch from {host}"
+#: src/features/tasks/question.tsx
+msgid "Waiting for your OK to open a page on {host}"
+msgstr "Waiting for your OK to open a page on {host}"
 
-#: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to go on"
-msgstr "Waiting for your OK to go on"
-
-#: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to go on after repeating itself"
-msgstr "Waiting for your OK to go on after repeating itself"
-
-#: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to go on without spend pauses"
-msgstr "Waiting for your OK to go on without spend pauses"
-
-#: src/features/tasks/labels.ts
-msgid "Waiting for your OK to read {path}"
-msgstr "Waiting for your OK to read {path}"
-
-#: src/features/tasks/labels.ts
-msgid "Waiting for your OK to read and write {path}"
-msgstr "Waiting for your OK to read and write {path}"
-
-#: src/features/tasks/labels.ts
-msgid "Waiting for your OK to read and write everything in {folder}"
-msgstr "Waiting for your OK to read and write everything in {folder}"
-
-#: src/features/tasks/labels.ts
-msgid "Waiting for your OK to read everything in {folder}"
-msgstr "Waiting for your OK to read everything in {folder}"
-
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Waiting for your OK to run {tool} on {server}"
 msgstr "Waiting for your OK to run {tool} on {server}"
 
-#: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to run a {shell} command in {folder}"
-msgstr "Waiting for your OK to run a {shell} command in {folder}"
+#: src/features/tasks/question.tsx
+msgid "Waiting for your OK to run a command in {folder}"
+msgstr "Waiting for your OK to run a command in {folder}"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Waiting for your OK to run a script in {folder}"
 msgstr "Waiting for your OK to run a script in {folder}"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Waiting for your OK to spend more than {spent}"
 msgstr "Waiting for your OK to spend more than {spent}"
 
-#: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to work in {folder}"
-msgstr "Waiting for your OK to work in {folder}"
+#: src/features/tasks/question.tsx
+msgid "Waiting for your OK to write {path}"
+msgstr "Waiting for your OK to write {path}"
 
 #: src/features/studio/appearance-labels.ts
 msgctxt "motion"
 msgid "Waking Up"
 msgstr "Waking Up"
-
-#: src/features/tasks/parts.tsx
-msgid "Web Access"
-msgstr "Web Access"
 
 #: src/lib/labels.ts
 msgid "Web Search"
@@ -8948,17 +8676,13 @@ msgctxt "chat speaker"
 msgid "You"
 msgstr "You"
 
-#: src/features/tasks/cards.tsx
-msgid "You allowed this command for good in this folder, but this task has read the web or an MCP server, so it asks again."
-msgstr "You allowed this command for good in this folder, but this task has read the web or an MCP server, so it asks again."
-
 #: src/features/chats/chat-settings.tsx
 msgid "You can also type /focus, /normal or /verbose in the message box."
 msgstr "You can also type /focus, /normal or /verbose in the message box."
 
 #: src/features/tasks/task-card.tsx
-msgid "You denied it when it asked to start."
-msgstr "You denied it when it asked to start."
+msgid "You let this task do anything without asking."
+msgstr "You let this task do anything without asking."
 
 #: src/features/setup/done-step.tsx
 msgid "You're all set"
@@ -8984,10 +8708,6 @@ msgstr "You're up to date"
 #: src/features/setup/voice-choice.tsx
 msgid "Your {provider} voice or reference ID. Leave it empty to use the server's default."
 msgstr "Your {provider} voice or reference ID. Leave it empty to use the server's default."
-
-#: src/features/settings/trusted-folders-card.tsx
-msgid "Your answers when a task's folder came with skills of its own, in its .agents/skills. A task in a folder you trust, or in a folder inside it, loads that folder's skills; one in a folder you don't trust leaves them out without asking. Forget an answer, and the next task there follows the closest answer saved above it, or asks when there's none."
-msgstr "Your answers when a task's folder came with skills of its own, in its .agents/skills. A task in a folder you trust, or in a folder inside it, loads that folder's skills; one in a folder you don't trust leaves them out without asking. Forget an answer, and the next task there follows the closest answer saved above it, or asks when there's none."
 
 #: src/features/setup/keys-step.tsx
 msgid "Your API Keys"

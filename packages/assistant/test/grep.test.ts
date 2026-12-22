@@ -389,16 +389,7 @@ describe("grep's search", () => {
     });
   });
 
-  it("refuses a path outside the task's folder, naming it for an approval", async () => {
-    const outside = await tempFolder();
-
-    const result = await grep({ pattern: "x", path: outside });
-
-    expect(result.isError).toBe(true);
-    expect(result.refused).toEqual({ path: outside, access: "read" });
-  });
-
-  it("refuses a denied path with nothing to ask for", async () => {
+  it("refuses a path the guard denies", async () => {
     write(".netrc", "needle");
     const netrc = join(testDir, ".netrc");
     const tool = createGrepTool(folderGuard(testDir, [netrc]));
@@ -406,7 +397,6 @@ describe("grep's search", () => {
     const result = await tool.execute({ pattern: "needle", path: ".netrc" }, toolContext());
 
     expect(result.isError).toBe(true);
-    expect(result.refused).toBeUndefined();
     expect(result.content).toContain(netrc);
   });
 

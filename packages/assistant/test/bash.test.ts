@@ -392,8 +392,7 @@ describe("bash's arguments", () => {
     expect(bashCommand({ command: over })).toBeNull();
     const refused = await bash(tool, { command: over });
     expect(refused).toEqual({
-      content:
-        "This command is too long to show the owner. Write a script with write, then run it.",
+      content: "This command is too long to run as one. Write a script with write, then run it.",
       isError: true,
     });
     expect(ran).toEqual([]);

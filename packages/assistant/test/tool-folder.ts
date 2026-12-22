@@ -1,4 +1,4 @@
-// A temporary folder for the file tools' tests, and a guard that allows nothing outside it.
+// A temporary folder for the file tools' tests, and a guard that allows no write outside it.
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
@@ -26,8 +26,8 @@ function isInside(path: string, root: string): boolean {
 }
 
 /**
- * A guard allowing `folder` alone, both ways, with every path under `denied` refused as
- * FolderPolicy's deny list refuses it; `resolved` collects each path it was asked about.
+ * A guard allowing any read, and writes in `folder` alone, with every path under `denied` refused
+ * as FolderPolicy refuses the owner's keys; `resolved` collects each path it was asked about.
  */
 export function folderGuard(
   folder: string,
@@ -43,7 +43,9 @@ export function folderGuard(
       if (denied.some((root) => isInside(absolute, root))) {
         throw new PathRefused(absolute, access, "denied");
       }
-      if (!isInside(absolute, folder)) throw new PathRefused(absolute, access, "outside");
+      if (access === "write" && !isInside(absolute, folder)) {
+        throw new PathRefused(absolute, access, "outside");
+      }
       return absolute;
     },
   };

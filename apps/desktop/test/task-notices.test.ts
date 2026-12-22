@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type {
   PersonaSummary,
-  TaskPending,
+  TaskAction,
   TaskSnapshot,
   TaskStatus,
 } from "../../bot/src/local/api.ts";
@@ -33,7 +33,7 @@ const notice: Notice = {
   chat: CHAT,
   personaId: "milky-green",
   persona: "Milky Green",
-  kind: "start",
+  kind: "command",
   goal: "Write a React TodoMVC in one index.html",
 };
 
@@ -41,7 +41,7 @@ describe("noticeText", () => {
   test("is titled with her name, and says the kind's line, then her goal", () => {
     expect(noticeText(notice, en)).toEqual({
       title: "Milky Green",
-      body: "Waiting for your OK to start a task\nWrite a React TodoMVC in one index.html",
+      body: "Waiting for your OK to run a command\nWrite a React TodoMVC in one index.html",
     });
     expect(noticeText({ ...notice, kind: "succeeded" }, en)).toEqual({
       title: "Milky Green",
@@ -191,24 +191,25 @@ function snapshot(id: string, fields: Partial<TaskSnapshot> = {}): TaskSnapshot 
   };
 }
 
-/** Paused on the owner's answer to `pending`. */
-function asking(pending: TaskPending): Partial<TaskSnapshot> {
+const ASKED_AT = 1_763_856_060_000;
+
+/** Waiting on the owner's answer to `id`, for `action`. */
+function asking(id: string, action: TaskAction): Partial<TaskSnapshot> {
   return {
-    status: "paused",
-    pending,
-    pause: { reason: "approval", detail: "It waits on the owner" },
+    status: "waiting",
+    pending: { kind: "approval", id, at: ASKED_AT, call: `call-${id}`, action },
   };
 }
 
-const START: Partial<TaskSnapshot> = { status: "awaiting-approval", pending: { kind: "start" } };
-const RUN_TESTS = asking({ kind: "command", call: "call-1", command: "npm test", timeout: 120 });
-const BUILD = asking({ kind: "command", call: "call-2", command: "npm run build", timeout: 120 });
-const WRITE = asking({
-  kind: "path",
-  path: "/Users/t/.zshrc",
-  access: "write",
-  folder: "/Users/t",
-});
+/** Waiting on the owner to let it spend more. */
+function spending(id: string, spentUsd = 10.2): Partial<TaskSnapshot> {
+  return { status: "waiting", pending: { kind: "spend", id, at: ASKED_AT, spentUsd } };
+}
+
+const SPEND = spending("spend");
+const RUN_TESTS = asking("test", { kind: "command", command: "npm test" });
+const BUILD = asking("build", { kind: "command", command: "npm run build" });
+const WRITE = asking("write", { kind: "write", path: "/Users/t/.zshrc", folder: "/Users/t" });
 
 /** A ready server's tasks and personas, each request it gets recorded. */
 function taskServer() {
@@ -346,7 +347,7 @@ describe("TaskWatch", () => {
     backend.tasks = [
       snapshot(TASK, RUN_TESTS),
       snapshot(TASK_B, { status: "succeeded" }),
-      snapshot(TASK_C, START),
+      snapshot(TASK_C, SPEND),
     ];
     watch.ready();
     await time.advance(0);
@@ -361,7 +362,7 @@ describe("TaskWatch", () => {
     backend.tasks = [snapshot(TASK)];
     watch.ready();
     await time.advance(0);
-    backend.tasks = [snapshot(TASK, RUN_TESTS), snapshot(TASK_B, START)];
+    backend.tasks = [snapshot(TASK, RUN_TESTS), snapshot(TASK_B, SPEND)];
     await time.advance(3_000);
     expect(shown.map((entry) => entry.notice)).toEqual([
       {
@@ -377,59 +378,34 @@ describe("TaskWatch", () => {
         chat: CHAT,
         personaId: MILKY.id,
         persona: "明前奶绿",
-        kind: "start",
+        kind: "spend",
         goal: GOAL,
       },
     ]);
     await time.advance(30_000);
-    expect(told(shown)).toEqual(["A command", "B start"]);
+    expect(told(shown)).toEqual(["A command", "B spend"]);
     expect(backend.paths()).toEqual([TASKS, TASKS, PERSONAS, TASKS]);
     watch.stop();
   });
 
   test("names what it waits for, or how it ended, and nothing a worker wrote", async () => {
     const cases: [NoticeKind, Partial<TaskSnapshot>][] = [
-      ["start", START],
-      ["read", asking({ kind: "path", path: "/Users/t/notes.md", access: "read" })],
-      ["write", WRITE],
-      ["fetch", asking({ kind: "fetch", host: "example.com" })],
       ["command", RUN_TESTS],
       [
-        "mcp",
-        asking({
-          kind: "mcp",
-          server: "files",
-          tool: "remove",
-          call: "call-3",
-          key: "k",
-          args: [],
-        }),
-      ],
-      [
         "script",
-        asking({
+        asking("script", {
           kind: "script",
-          call: "call-4",
-          key: "k",
           head: "await tools.ls({});",
           chars: 19,
           lines: 1,
-          timeout: 120,
         }),
       ],
-      [
-        "trust",
-        {
-          status: "paused",
-          pause: { reason: "approval", detail: "trust its folder's own skills" },
-          pending: { kind: "trust", folder: "/Users/t/site", skills: 2 },
-        },
-      ],
-      ["spend", { status: "paused", pause: { reason: "spend", detail: "It spent $1.02" } }],
-      ["stall", { status: "paused", pause: { reason: "stall", detail: "Three turns alike" } }],
-      ["unpriced", { status: "paused", pause: { reason: "unpriced", detail: "No price" } }],
+      ["write", WRITE],
+      ["mcp", asking("mcp", { kind: "mcp", server: "files", tool: "remove", args: [] })],
+      ["fetch", asking("fetch", { kind: "fetch", url: "https://example.com/a?b=c" })],
+      ["spend", SPEND],
       ["interrupted", { status: "interrupted" }],
-      ["waiting", { status: "paused", pause: { reason: "approval", detail: "" } }],
+      ["waiting", { status: "waiting" }],
       ["succeeded", { status: "succeeded", outcome: { status: "succeeded", report: "Wrote it" } }],
       ["failed", { status: "failed", outcome: { status: "failed", error: "The model refused" } }],
       ["cancelled", { status: "cancelled", outcome: { status: "cancelled" } }],
@@ -463,25 +439,30 @@ describe("TaskWatch", () => {
     watch.stop();
   });
 
-  test("a pause after a Continue the polls missed is told anew", async () => {
+  test("a question after an answer the polls missed is told anew", async () => {
     const { time, backend, shown, watch } = watching();
-    const spent = (detail: string): Partial<TaskSnapshot> => ({
-      status: "paused",
-      pause: { reason: "spend", detail },
-    });
     backend.tasks = [snapshot(TASK)];
     watch.ready();
     await time.advance(0);
-    backend.tasks = [snapshot(TASK, spent("Spent $1.02; it pauses at 1."))];
+    backend.tasks = [snapshot(TASK, spending("one", 10.2))];
     await time.advance(3_000);
-    backend.tasks = [snapshot(TASK, spent("Spent $2.01; it pauses at 1."))];
+    backend.tasks = [snapshot(TASK, spending("two", 20.1))];
     await time.advance(30_000);
     expect(told(shown)).toEqual(["A spend closed", "A spend"]);
-    backend.tasks = [
-      snapshot(TASK, { status: "paused", pause: { reason: "stall", detail: "The same calls" } }),
-    ];
-    await time.advance(30_000);
-    expect(told(shown)).toEqual(["A spend closed", "A spend closed", "A stall"]);
+    watch.stop();
+  });
+
+  test("a task she takes up again is told when it ends again", async () => {
+    const { time, backend, shown, watch } = watching();
+    backend.tasks = [snapshot(TASK, { status: "succeeded" }), snapshot(TASK_B)];
+    watch.ready();
+    await time.advance(0);
+    backend.tasks = [snapshot(TASK), snapshot(TASK_B)];
+    await time.advance(3_000);
+    expect(shown).toEqual([]);
+    backend.tasks = [snapshot(TASK, { status: "succeeded" }), snapshot(TASK_B)];
+    await time.advance(3_000);
+    expect(told(shown)).toEqual(["A succeeded"]);
     watch.stop();
   });
 
@@ -604,9 +585,9 @@ describe("TaskWatch", () => {
   });
 
   test("a task without a chat is told without a name, and asks for none", async () => {
-    const { notices, paths } = await afterChange({ ...START, chat: undefined });
+    const { notices, paths } = await afterChange({ ...SPEND, chat: undefined });
     expect(notices).toEqual([
-      { task: TASK, chat: null, personaId: null, persona: null, kind: "start", goal: GOAL },
+      { task: TASK, chat: null, personaId: null, persona: null, kind: "spend", goal: GOAL },
     ]);
     expect(paths).toEqual([TASKS, TASKS]);
   });
@@ -622,10 +603,10 @@ describe("TaskWatch", () => {
     ];
     for (const [goal, line] of goals) {
       const brief = { ...snapshot(TASK).brief, goal } as TaskSnapshot["brief"];
-      const { notices } = await afterChange({ ...START, brief });
+      const { notices } = await afterChange({ ...SPEND, brief });
       expect([goal, notices.map((each) => each.goal)]).toEqual([goal, [line]]);
     }
-    const { notices } = await afterChange({ ...START, brief: undefined });
+    const { notices } = await afterChange({ ...SPEND, brief: undefined });
     expect(notices.map((each) => each.goal)).toEqual([""]);
   });
 
@@ -750,10 +731,10 @@ describe("TaskWatch", () => {
     backend.tasks = [
       snapshot(TASK, { status: "succeeded" }),
       snapshot(TASK_B),
-      snapshot(TASK_C, START),
+      snapshot(TASK_C, SPEND),
     ];
     await time.advance(30_000);
-    expect(told(shown)).toEqual(["C start"]);
+    expect(told(shown)).toEqual(["C spend"]);
     expect(lines).toEqual([]);
     watch.stop();
   });
@@ -765,11 +746,11 @@ describe("TaskWatch", () => {
     await time.advance(0);
     backend.tasks = [
       snapshot(TASK, RUN_TESTS),
-      snapshot(TASK_B, START),
+      snapshot(TASK_B, SPEND),
       snapshot(TASK_C, { status: "succeeded" }),
     ];
     await time.advance(3_000);
-    expect(told(shown)).toEqual(["A command", "B start", "C succeeded"]);
+    expect(told(shown)).toEqual(["A command", "B spend", "C succeeded"]);
     // Allowed and denied on their cards before the next poll, then Settings' Restart.
     watch.stop();
     backend.tasks = [
@@ -779,10 +760,10 @@ describe("TaskWatch", () => {
     ];
     watch.ready();
     await time.advance(0);
-    expect(told(shown)).toEqual(["A command closed", "B start closed", "C succeeded"]);
+    expect(told(shown)).toEqual(["A command closed", "B spend closed", "C succeeded"]);
     backend.tasks = [snapshot(TASK, BUILD), ...backend.tasks.slice(1)];
     await time.advance(3_000);
-    expect(told(shown)).toEqual(["A command closed", "B start closed", "C succeeded", "A command"]);
+    expect(told(shown)).toEqual(["A command closed", "B spend closed", "C succeeded", "A command"]);
     watch.stop();
   });
 
@@ -825,18 +806,17 @@ describe("TaskWatch", () => {
     await time.advance(30_000);
     expect(told(shown)).toEqual(["A command closed"]);
 
-    backend.tasks = [snapshot(TASK_B, WRITE), snapshot(TASK_C, START)];
+    backend.tasks = [snapshot(TASK_B, WRITE), snapshot(TASK_C, SPEND)];
     await time.advance(30_000);
-    expect(told(shown)).toEqual(["A command closed", "C start"]);
+    expect(told(shown)).toEqual(["A command closed", "C spend"]);
     watch.stop();
   });
 });
 
 /** Every status a task has. */
 const STATUSES = Object.keys({
-  "awaiting-approval": null,
   running: null,
-  paused: null,
+  waiting: null,
   interrupted: null,
   succeeded: null,
   failed: null,

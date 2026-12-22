@@ -10,6 +10,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   expandPath,
+  isNetworkPath,
   normalizeWindowsShellPath,
   resolveReadPath,
   resolveToCwd,
@@ -193,4 +194,12 @@ describe("normalizeWindowsShellPath", () => {
       expect(normalizeWindowsShellPath(kept)).toBe(kept);
     }
   });
+});
+
+it("a path goes over the network on Windows when it names a host, and nowhere else", () => {
+  for (const path of ["\\\\host\\share\\x", "//host/share/x", "\\\\?\\UNC\\host\\share"]) {
+    expect(isNetworkPath(path, "win32")).toBe(true);
+    expect(isNetworkPath(path, "darwin")).toBe(false);
+  }
+  expect(isNetworkPath("C:\\Users\\t", "win32")).toBe(false);
 });

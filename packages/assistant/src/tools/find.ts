@@ -260,19 +260,27 @@ function isIgnored(scopes: readonly IgnoreScope[], path: string, isDirectory: bo
 }
 
 /**
- * The .gitignore files above `root` that apply in it: up to its repository's top, and no further
- * than the task may read. None when they ignore `root` itself, which fd and rg still search when
- * asked to.
+ * The .gitignore files above `root` that apply in it: up to its repository's top or, outside one,
+ * the task's folder, so a home folder's own never hides what is in it. None when they ignore `root`
+ * itself, which fd and rg still search when asked to.
  */
 async function scopesAbove(root: string, guard: PathGuard): Promise<IgnoreScope[]> {
-  const scopes: IgnoreScope[] = [];
+  let scopes: IgnoreScope[] = [];
   if (await pathExists(join(root, ".git"))) return scopes;
-  for (let dir = dirname(root); await readable(guard, dir); dir = dirname(dir)) {
+  const folder = await guard.resolve(".", "read").catch(() => guard.folder);
+  let inFolder: IgnoreScope[] = [];
+  for (let dir = dirname(root); ; dir = dirname(dir)) {
     const rules = await readIgnoreFile(dir);
     if (rules) {
-      scopes.unshift({ rules, lead: `${relative(dir, root).split(sep).join("/")}/`, strip: 0 });
+      const lead = `${relative(dir, root).split(sep).join("/")}/`;
+      scopes = [{ rules, lead, strip: 0 }, ...scopes];
     }
-    if (dir === dirname(dir) || (await pathExists(join(dir, ".git")))) break;
+    if (dir === folder) inFolder = scopes;
+    if (await pathExists(join(dir, ".git"))) break;
+    if (dir === dirname(dir)) {
+      scopes = inFolder;
+      break;
+    }
   }
   for (let i = scopes.length - 1; i >= 0; i--) {
     const { rules, lead } = scopes[i];

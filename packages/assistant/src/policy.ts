@@ -1,54 +1,96 @@
-// What a task may touch: its folder and the folders granted it, and never this app, its data or the
-// owner's keys, nor a repository's git directory to write. It may also read the folders of the
-// skills it loads. Every decision is made on where a path lies on disk, so `..` and symlinks,
-// dangling ones included, can't lead a task outside.
+// What a task's file tools may touch. They read anything on the computer but keys: the owner's and
+// this app's own, and any other project's by their names. They write in the task's folder and the
+// places granted it; a write anywhere else, this app's own files among it, is `outside`, which the
+// task's permission level decides, and one to a key or inside a repository's git directory is
+// refused at every level. Every decision is made on where a path lies on disk, so `..` and symlinks,
+// dangling ones included, can't lead a write elsewhere.
 import { realpathSync } from "node:fs";
-import { lstat, readlink, realpath } from "node:fs/promises";
+import { lstat, readdir, readlink, realpath, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { startsAtHome } from "@eidolon/config";
-import { pathExists, resolveReadPath, resolveToCwd } from "./tools/path.ts";
+import { isNetworkPath, pathExists, resolveReadPath, resolveToCwd } from "./tools/path.ts";
 import { type PathGuard, PathRefused } from "./types.ts";
 
-export interface FolderGrant {
-  /** Absolute, or under ~. */
-  readonly path: string;
-  readonly access: "read" | "read-write";
-}
-
 export interface FolderPolicyOptions {
-  /** The task's own folder, granted read-write. */
+  /**
+   * The task's own folder, which it may write, unless that is or holds home: commands' PATH leaves
+   * out every folder a task may write (shellEnv), and home holds ~/.local/bin and its like.
+   */
   readonly folder: string;
-  readonly grants: readonly FolderGrant[];
+  /** The other places it may write, folders or files: absolute, or under ~. */
+  readonly grants: readonly string[];
   readonly home: string;
   readonly dataHome: string;
-  /** EIDOLON_APP_ROOT, or the checkout. */
-  readonly appRoot: string;
-  /**
-   * The .env the app reads (findDotenv's), with the owner's keys. A linked worktree's is its main
-   * checkout's, and that checkout is denied with it, unless the worktree lies inside it.
-   */
+  /** The .env the app reads (findDotenv's), with the owner's keys. */
   readonly dotenv?: string | null;
-  /**
-   * The run's skill folders (skillGrants), each its realpath as the scan found it, read-only: a
-   * read the rest refuses, denied or outside, is allowed inside one, never of a dot-file or
-   * dot-folder there; one that is or holds home or a denied place grants nothing.
-   */
-  readonly skills?: readonly string[];
-}
-
-/** A grant of the home folder, or of a folder holding it: no task gets the whole home. */
-export class GrantRefused extends Error {
-  override name = "GrantRefused";
-  readonly path: string;
-
-  constructor(path: string) {
-    super(`No task may be granted ${path}: it is or holds the home folder`);
-    this.path = path;
-  }
 }
 
 /** Under home, the owner's keys and credentials. */
-const SECRETS = [".ssh", ".gnupg", ".aws", join(".config", "gh"), ".netrc", ".git-credentials"];
+const SECRETS = [
+  ".ssh",
+  ".gnupg",
+  ".aws",
+  ".azure",
+  ".kube",
+  ".password-store",
+  ".appstoreconnect",
+  ".fly",
+  ".s3cfg",
+  ".wrangler",
+  join(".cache", "huggingface", "token"),
+  join(".config", "configstore"),
+  join(".config", "doctl"),
+  join(".config", "gcloud"),
+  join(".config", "gh"),
+  join(".config", "github-copilot"),
+  join(".config", "hub"),
+  join(".config", "stripe"),
+  join(".docker", "config.json"),
+  join("Library", "Keychains"),
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  ".git-credentials",
+];
+
+/** The local app's own token, in the data home: who has it can do in the app what its owner can. */
+export const APP_TOKEN = "local-token";
+
+/** In the data home, the app's keys, sign-ins and pairings, and the MCP servers' own keys. */
+const APP_SECRETS = ["credentials.json", "chatgpt.json", "mcp.json", APP_TOKEN, "subspace"];
+
+/**
+ * Names that files with keys in them go by, wherever they are. One in a place the task may write is
+ * its project's own, and read as the rest of the project is.
+ */
+const KEY_NAMES: readonly RegExp[] = [
+  /^\.env(?:rc)?(?!\.(?:example|sample|template)$)(?:\..+)?$/i,
+  /^\.?(?:credentials|secrets?)(?:\.(?:csv|db|ini|json|tfrc\.json|toml|ya?ml))?$/i,
+  /\.(?:jks|kdbx|key|p12|p8|pem|pfx)$/i,
+  /^id_(?:dsa|ecdsa|ed25519|rsa)/i,
+  // Sign-ins of command line tools and other agents, and their MCP servers' keys.
+  /^(?:\.claude|\.?mcp|auth|claude_desktop_config|client_secret.*|oauth_creds|token)\.json$/i,
+  /^(?:\.my\.cnf|\.pgpass|\.vault-token|rclone\.conf)$/i,
+  // What browsers keep.
+  /^(?:cookies(?:\.(?:binarycookies|sqlite|txt))?|key\d\.db|login data.*|logins\.json)$/i,
+];
+
+/** The most entries a searched folder may hold for their names to be checked: a source tree's. */
+const LOOKED_THROUGH = 5_000;
+
+/**
+ * macOS's other name for the startup disk's own folders, home among them, which realpath leaves as
+ * it is: those that lie at / too.
+ */
+const FIRMLINKED =
+  /^\/System\/Volumes\/Data(?=\/(?:Applications|Library|Users|Volumes|opt|private|usr\/local)(?:\/|$))/;
+
+/** A process's environment on Linux, the keys it was started with among it. */
+const ENVIRONMENT = /^\/proc\/.*\/environ$/;
+
+/** macOS's ways to any file that realpath doesn't follow: by its number, or its path after a prefix. */
+const PAST_REALPATH = /^\/\.(?:vol|nofollow|resolve)(?:\/|$)/;
 
 // APFS and NTFS match names in any case, so a denied folder not made yet has every spelling.
 export const fold =
@@ -78,15 +120,22 @@ function withHome(path: string, home: string): string {
  */
 function real(path: string): string {
   try {
-    return realpathSync.native(path);
+    return realpathSync.native(path).replace(FIRMLINKED, "");
   } catch {
     return path;
   }
 }
 
 /** Why `path`, an absolute folder, can't be granted: it is or holds `home` on disk. Else null. */
-export function grantRefusal(path: string, home: string): GrantRefused | null {
-  return isInside(real(resolve(home)), real(path)) ? new GrantRefused(path) : null;
+export function grantRefusal(path: string, home: string): string | null {
+  return isInside(real(resolve(home)), real(path))
+    ? `No task may be granted ${path}: it is or holds the home folder`
+    : null;
+}
+
+/** The computer's temporary folders, which every task may write: scratch files are no one's. */
+export function tempFolders(): string[] {
+  return process.platform === "win32" ? [tmpdir()] : [tmpdir(), "/tmp"];
 }
 
 /**
@@ -95,7 +144,7 @@ export function grantRefusal(path: string, home: string): GrantRefused | null {
  */
 async function onDisk(path: string): Promise<string> {
   try {
-    return await realpath(path);
+    return (await realpath(path)).replace(FIRMLINKED, "");
   } catch (error) {
     if (!isMissing(error)) throw error;
   }
@@ -149,46 +198,42 @@ async function inGitDirectory(target: string): Promise<boolean> {
   }
 }
 
+const isKeyName = (name: string) => KEY_NAMES.some((pattern) => pattern.test(name));
+
 export class FolderPolicy implements PathGuard {
   readonly folder: string;
-  readonly #home: string;
+  readonly home: string;
   readonly #realHome: string;
-  readonly #grants: readonly FolderGrant[];
+  readonly #dataHome: string;
+  readonly #grants: string[];
   readonly #denied: readonly string[];
-  readonly #skills: readonly string[];
+  #looked: { readonly at: number; readonly places: Promise<string[]> } | null = null;
 
-  /** Throws GrantRefused for a grant, the folder included, that is or holds the home folder. */
   constructor(options: FolderPolicyOptions) {
     const home = resolve(options.home);
-    const absolute = (path: string) => resolve(withHome(path, home));
-    this.#home = home;
-    this.folder = absolute(options.folder);
-    this.#grants = [
-      { path: this.folder, access: "read-write" },
-      ...options.grants.map((grant) => ({ path: absolute(grant.path), access: grant.access })),
-    ];
-    this.#skills = options.skills ?? [];
+    this.home = home;
     this.#realHome = real(home);
-    for (const grant of this.#grants) {
-      const refused = grantRefusal(grant.path, home);
-      if (refused !== null) throw refused;
-    }
-    const appRoot = resolve(options.appRoot);
-    const dotenv = options.dotenv ? resolve(options.dotenv) : null;
-    // The .env is denied where it leads, and its folder with it when that doesn't hold the app root,
-    // as a linked worktree's main checkout doesn't; one found above the checkout is denied alone.
-    const dotenvPlaces =
-      dotenv === null
-        ? []
-        : isInside(real(appRoot), real(dirname(dotenv)))
-          ? [dotenv]
-          : [dotenv, dirname(dotenv)];
+    this.#dataHome = resolve(options.dataHome);
+    this.folder = this.#absolute(options.folder);
+    this.#grants = options.grants.map((path) => this.#absolute(path));
     this.#denied = [
-      resolve(options.dataHome),
-      appRoot,
-      ...dotenvPlaces,
       ...SECRETS.map((name) => join(home, name)),
+      ...APP_SECRETS.map((name) => join(this.#dataHome, name)),
+      ...(options.dotenv ? [resolve(options.dotenv)] : []),
     ];
+  }
+
+  /** Lets the task write `path`, and what is in it, from now on. */
+  grant(path: string): void {
+    this.#grants.push(this.#absolute(path));
+  }
+
+  /**
+   * Whether the whole of `folder`, a path on disk, may be opened to the task along with a file in it:
+   * home and this app's own folder never are.
+   */
+  async mayOpen(folder: string): Promise<boolean> {
+    return !isInside(this.#realHome, folder) && !isInside(await onDisk(this.#dataHome), folder);
   }
 
   /**
@@ -196,90 +241,113 @@ export class FolderPolicy implements PathGuard {
    * allowed; for a read of a name that isn't there, the spelling macOS may have given it.
    */
   async resolve(path: string, access: "read" | "write"): Promise<string> {
-    const wanted = resolveToCwd(withHome(path, this.#home), this.folder);
+    const wanted = resolveToCwd(withHome(path, this.home), this.folder);
+    // Even a look for the file sends its name there, and a web page can have told the task to look.
+    const own = [this.folder, ...this.#grants];
+    if (isNetworkPath(wanted) && !own.some((place) => isInside(wanted, place))) {
+      throw new PathRefused(wanted, access, "denied");
+    }
     const found = await this.#allow(wanted, access);
     if (access === "write" || (await pathExists(found))) return found;
     const spelled = await resolveReadPath(wanted, this.folder);
     return spelled === wanted ? found : this.#allow(spelled, access);
   }
 
-  async #allow(path: string, access: "read" | "write"): Promise<string> {
-    const [target, denied, grants] = await Promise.all([
-      onDisk(path),
-      Promise.all(this.#denied.map(onDisk)),
-      Promise.all(
-        this.#grants.map((grant) =>
-          this.#place(grant.path).then((place) =>
-            place === null ? null : { ...grant, path: place },
-          ),
-        ),
-      ),
-    ]);
-    if (denied.some((place) => isInside(fold(target), fold(place)))) {
-      return this.#refuse(target, access, "denied", denied);
+  /**
+   * Whether a search of all that is in `path` may read what the task may not; with `depth`, whether a
+   * pattern that names things that many folders down in it may.
+   */
+  async mayHoldKeys(path: string, depth?: number): Promise<boolean> {
+    const place = await onDisk(resolveToCwd(withHome(path, this.home), this.folder));
+    if ((await this.#deniedPlaces()).some((secret) => isInside(secret, fold(place)))) return true;
+    // Its own places are as big as they are, and a key's name is no matter there.
+    if (depth === undefined && (await this.#mayWrite(place))) return false;
+    // A file was checked by its own name, and what isn't there, as a search's words are, has none.
+    const isFolder = (await stat(place).catch(() => null))?.isDirectory() === true;
+    let folders = isFolder ? [place] : [];
+    let left = LOOKED_THROUGH;
+    for (let down = 1; folders.length > 0 && down <= (depth ?? down); down++) {
+      const inside: string[] = [];
+      for (const folder of folders) {
+        for (const entry of await readdir(folder, { withFileTypes: true })) {
+          if (left-- === 0) return true;
+          const at = join(folder, entry.name);
+          if (entry.isDirectory()) inside.push(at);
+          if (entry.isSymbolicLink()) {
+            // A search passes by the links it finds; a pattern goes on through them.
+            if (depth === undefined) continue;
+            if (down < depth) return true;
+          } else if (!isKeyName(entry.name)) continue;
+          if (!(await this.#allow(at, "read").catch(() => null))) return true;
+        }
+      }
+      folders = inside;
     }
-    // git runs what a repository's own config and hooks say (core.fsmonitor on `git status`), and
-    // shows no change to them.
+    return false;
+  }
+
+  #absolute(path: string): string {
+    return resolve(withHome(path, this.home));
+  }
+
+  /** Shared for 100 ms: a grep asks about each file, and 3,000 of them made 257,000 fs calls. */
+  #deniedPlaces(): Promise<string[]> {
+    const now = performance.now();
+    if (this.#looked === null || now - this.#looked.at > 100) {
+      const places = Promise.all(this.#denied.map(onDisk)).then((all) => all.map(fold));
+      this.#looked = { at: now, places };
+    }
+    return this.#looked.places;
+  }
+
+  async #allow(path: string, access: "read" | "write"): Promise<string> {
+    const [target, denied] = await Promise.all([onDisk(path), this.#deniedPlaces()]);
     if (
-      access === "write" &&
-      (target.split(sep).some((part) => fold(part) === ".git") || (await inGitDirectory(target)))
+      denied.some((place) => isInside(fold(target), place)) ||
+      ENVIRONMENT.test(target) ||
+      PAST_REALPATH.test(target)
     ) {
       throw new PathRefused(target, access, "denied");
     }
-    const granted = grants.some(
-      (grant) =>
-        grant !== null &&
-        (access === "read" || grant.access === "read-write") &&
-        isInside(target, grant.path),
-    );
-    if (!granted) {
-      // No grant may hold home, so there is nothing to ask the owner for.
-      return this.#refuse(
-        target,
-        access,
-        isInside(this.#realHome, target) ? "denied" : "outside",
-        denied,
-      );
+    if (access === "read") {
+      const names = relative(this.#realHome, target).split(sep);
+      if (!names.some(isKeyName) || (await this.#mayWrite(target))) return target;
+      throw new PathRefused(target, access, "outside");
     }
-    return target;
+    // git runs what a repository's own config and hooks say (core.fsmonitor on `git status`), and
+    // shows no change to them. And no grant may hold home, so there is nothing to ask for there.
+    if (
+      target.split(sep).some((part) => fold(part) === ".git") ||
+      isInside(this.#realHome, target) ||
+      (await inGitDirectory(target))
+    ) {
+      throw new PathRefused(target, access, "denied");
+    }
+    if (await this.#mayWrite(target)) return target;
+    throw new PathRefused(target, access, "outside");
   }
 
   /**
-   * Refuses `access` to `target`, but a read in one of the run's skill folders; `denied` is the
-   * denied places as they lie on disk.
+   * Whether `target`, a path on disk, is in a place the task may write. What is in this app's own
+   * folder says what the app runs and what a task may do, so there only a place in that folder
+   * counts, and never the task's folder when that is all of it.
    */
-  async #refuse(
-    target: string,
-    access: "read" | "write",
-    why: "denied" | "outside",
-    denied: readonly string[],
-  ): Promise<string> {
-    if (access === "read" && this.#inSkill(target, denied)) return target;
-    throw new PathRefused(target, access, why);
-  }
-
-  /**
-   * Whether `target`, a realpath, lies in one of the run's skill folders where its scan found it,
-   * as a realpath: a folder a link has replaced since leads elsewhere, and grants nothing there,
-   * nor does one that is or holds home or one of `denied`.
-   */
-  #inSkill(target: string, denied: readonly string[]): boolean {
-    return this.#skills.some(
-      (dir) =>
-        isInside(target, dir) &&
-        // A folder skill's .agents/skills/x linking back to a task folder of ~/.config gives
-        // ~/.config as its folder, which would open ~/.config/gh.
-        ![this.#realHome, ...denied].some((place) => isInside(fold(place), fold(dir))) &&
-        // A key, or a git remote's token, lives in a dot-file.
-        !relative(dir, target)
-          .split(sep)
-          .some((part) => part.startsWith(".")),
+  async #mayWrite(target: string): Promise<boolean> {
+    const app = await onDisk(this.#dataHome);
+    const [folder, ...grants] = await Promise.all(
+      [this.folder, ...this.#grants].map((path) => this.#place(path)),
+    );
+    return [folder === app ? null : folder, ...grants].some(
+      (place) =>
+        place != null &&
+        isInside(target, place) &&
+        (!isInside(target, app) || isInside(place, app)),
     );
   }
 
   /**
-   * Where a grant lies on disk; null when it leads nowhere, or home: a link past a missing folder
-   * can, once the task makes that folder.
+   * Where a place it may write lies on disk; null when it leads nowhere, or home: a link past a
+   * missing folder can, once the task makes that folder.
    */
   #place(path: string): Promise<string | null> {
     return onDisk(path).then(

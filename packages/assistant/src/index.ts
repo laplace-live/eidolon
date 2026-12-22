@@ -2,17 +2,10 @@
 // inside its folders, the worker's prompt and the task's files. Only the local app and the CLI
 // import it; production never has the assistant.
 export { runScript } from "./codemode/run.ts";
-export {
-  CODEMODE,
-  scriptCode,
-  scriptHead,
-  scriptKey,
-  scriptTimeoutSeconds,
-} from "./codemode/script.ts";
+export { CODEMODE, scriptCode, scriptHead } from "./codemode/script.ts";
 export { COMPACTION_INSTRUCTIONS, COMPACTION_SYSTEM } from "./compaction.ts";
 export { writeEidolonCommand } from "./eidolon-command.ts";
 export {
-  isMcpToolName,
   type McpConfig,
   type McpPatchResult,
   type McpProblem,
@@ -39,15 +32,13 @@ export {
   type McpCallDetails,
   type McpLeftOut,
   mcpArgumentList,
-  mcpCallKey,
 } from "./mcp/tools.ts";
-export { readsOutside } from "./outside.ts";
+export { givenBy, readsOutside } from "./outside.ts";
 export {
-  type FolderGrant,
   FolderPolicy,
   type FolderPolicyOptions,
-  GrantRefused,
   grantRefusal,
+  tempFolders,
 } from "./policy.ts";
 export {
   buildTaskPrompt,
@@ -56,7 +47,10 @@ export {
   type TaskPromptInput,
   taskDate,
 } from "./prompt.ts";
+export { isReadOnlyCommand } from "./read-only.ts";
 export {
+  actionKey,
+  actionLine,
   parseReview,
   REVIEW_REASONS,
   REVIEW_RISKS,
@@ -66,8 +60,8 @@ export {
   type ReviewReason,
   type ReviewRisk,
   type ReviewVerdict,
-  reviewable,
   reviewPrompt,
+  unreviewed,
 } from "./review.ts";
 export {
   byName,
@@ -86,7 +80,6 @@ export {
   type SkillScan,
   type SkillSource,
   scanSkills,
-  skillGrants,
   skillLocation,
   skillNames,
   skillSwitchesPath,
@@ -102,7 +95,6 @@ export {
   BASH_OUTPUT,
   type BashOperations,
   bashCommand,
-  bashTimeoutSeconds,
   createLocalBashOperations,
   DEFAULT_TIMEOUT_S,
   MAX_BACKGROUND,
@@ -125,7 +117,6 @@ export { withFileMutationQueue } from "./tools/mutation-queue.ts";
 export { expandPath, pathExists, resolveReadPath, resolveToCwd } from "./tools/path.ts";
 export { createLocalPowerShellOperations, POWERSHELL } from "./tools/powershell.ts";
 export {
-  COMMAND_SHELLS,
   type CommandShell,
   commandShells,
   killProcessTree,
@@ -148,10 +139,9 @@ export {
 export {
   createWebFetchTool,
   WEB_FETCH,
-  type WebAccess,
   type WebFetchDetails,
   type WebFetchOptions,
-  webFetchHost,
+  webFetchUrl,
 } from "./tools/web-fetch.ts";
 export {
   createWebSearchTool,
@@ -170,20 +160,16 @@ export {
   replaceJsonFile,
   TASK_PROFILES,
   TASK_STATUSES,
-  TASK_WEB_MODES,
+  type TaskAction,
   type TaskChat,
-  type TaskInboxLines,
-  type TaskPause,
   type TaskPending,
   type TaskProfile,
+  type TaskRefusal,
   type TaskSnapshot,
   type TaskStatus,
-  type TaskWebAccess,
-  type TaskWebMode,
   taskLockKey,
   tasksDir,
   transcriptPath,
   writeSnapshot,
 } from "./transcript.ts";
-export { readTrustedFolders, type TrustedFolder, trustedFoldersPath, trustOf } from "./trust.ts";
 export { type AssistantTool, type PathGuard, PathRefused } from "./types.ts";

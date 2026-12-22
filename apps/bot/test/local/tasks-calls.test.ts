@@ -111,7 +111,7 @@ describe("herStart", () => {
     const old = callOf("c1");
     const oldStart = resultOf("c1", "started", { task: "t-old", status: "running" });
     const call = callOf("c1");
-    const started = resultOf("c1", "started", { task: "t1", status: "awaiting-approval" });
+    const started = resultOf("c1", "started", { task: "t1", status: "running" });
     const events = [line(null, "帮我写个网页"), old, oldStart, call, started, line(HER, "好")];
     expect(herStart(events, HER, "c1")).toEqual(drafted(call, started));
     expect(herStart(events, OTHER, "c1")).toEqual([]);

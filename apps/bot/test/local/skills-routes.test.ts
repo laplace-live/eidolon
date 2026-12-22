@@ -10,26 +10,24 @@ import type { RouteHandler } from "../../src/app.ts";
 import type { ErrorBody, SkillsResponse } from "../../src/local/api.ts";
 import { createLocalRouter } from "../../src/local/router.ts";
 import { skillsRoutes } from "../../src/local/routes/skills.ts";
-import { TaskManager } from "../../src/local/tasks/manager.ts";
 import { ensureDataHome } from "../../src/local/write.ts";
-import { type CapturedLogs, captureLogs } from "../fakes.ts";
 import { type ServedRoutes, serveRoutes } from "../serve.ts";
+import { taskBench } from "./tasks-harness.ts";
+
+// Taken before the bench's fetch that fails: the tests' own requests reach their servers by it.
+const realFetch = globalThis.fetch;
+const bench = taskBench("ask");
 
 const AUTH = "Bearer test-secret";
 
-let logs: CapturedLogs;
-const managers: TaskManager[] = [];
 const servers: Promise<ServedRoutes>[] = [];
 
 beforeEach(() => {
   ensureDataHome();
-  logs = captureLogs();
 });
 
 afterEach(async () => {
   for (const server of servers.splice(0)) await (await server).stop();
-  for (const tasks of managers.splice(0)) await tasks.stop();
-  logs.restore();
   rmSync(join(dataHome(), "skills"), { recursive: true, force: true });
   rmSync(skillSwitchesPath(dataHome()), { force: true });
   rmSync(sharedSkillsDir(), { recursive: true, force: true });
@@ -45,29 +43,13 @@ function skill(dir: string, name: string, description: string): void {
 
 /** The skills routes over a fresh manager, as the local router serves them to the session. */
 function serve(): (method: string, path: string, body?: unknown) => Promise<Response> {
-  const tasks = new TaskManager({
-    dataHome: dataHome(),
-    builtinSkills: join(dataHome(), "builtin-skills"),
-    settings: () => ({
-      enabled: true,
-      folders: [],
-      bash: true,
-      spendPauseUsd: 1,
-      contextTokens: 128_000,
-      permissions: "ask",
-    }),
-    addFolder: () => {},
-    problem: () => null,
-    report: async () => {},
-  });
-  managers.push(tasks);
-  const router: RouteHandler = createLocalRouter(skillsRoutes(tasks), (request) =>
+  const router: RouteHandler = createLocalRouter(skillsRoutes(bench.manager()), (request) =>
     request.headers.get("authorization") === AUTH ? "bearer" : null,
   );
   const listening = serveRoutes({ "/api/local/*": router });
   servers.push(listening);
   return async (method, path, body) =>
-    fetch(`${(await listening).url}${path}`, {
+    realFetch(`${(await listening).url}${path}`, {
       method,
       headers: {
         authorization: AUTH,

@@ -11,9 +11,8 @@ afterEach(() => {
 });
 
 const STATUSES: readonly TaskStatus[] = [
-  "awaiting-approval",
   "running",
-  "paused",
+  "waiting",
   "interrupted",
   "succeeded",
   "failed",
@@ -27,7 +26,7 @@ function task(id: string, status: TaskStatus): TaskSnapshot {
     createdAt: Number(id),
     status,
     chat: { id: "chat", persona: "mio", call: `call-${id}` },
-    brief: { goal: id, deliverable: id, folder: "/Users/me/todo", check: "Check it" },
+    brief: { goal: id, folder: "/Users/me/todo" },
     model: { account: "openrouter", model: "x-ai/grok-5" },
     grants: [],
     spendPauseUsd: 1,
@@ -57,19 +56,19 @@ function serve(tasks: readonly TaskSnapshot[]) {
 
 describe("what turning Assistant Mode off stops", () => {
   test("a task waiting for the owner's OK, though none runs", async () => {
-    serve([task("1", "awaiting-approval")]);
+    serve([task("1", "waiting")]);
     expect(await stoppedByTurningOff(new QueryClient())).toBe(1);
   });
 
-  test("every task that hasn't ended: running, waiting to start, paused or interrupted", async () => {
+  test("every task that hasn't ended: running, waiting or interrupted", async () => {
     serve(STATUSES.map((status, i) => task(String(i + 1), status)));
-    expect(await stoppedByTurningOff(new QueryClient())).toBe(4);
+    expect(await stoppedByTurningOff(new QueryClient())).toBe(3);
   });
 
   test("is read afresh, not from the list the nav last read", async () => {
     const client = new QueryClient();
     client.setQueryData(tasksQuery.queryKey, { tasks: [] });
-    serve([task("1", "paused")]);
+    serve([task("1", "waiting")]);
     expect(await stoppedByTurningOff(client)).toBe(1);
   });
 

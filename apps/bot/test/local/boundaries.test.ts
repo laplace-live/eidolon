@@ -257,7 +257,6 @@ describe("the route table", () => {
         contextTokens: 1,
         permissions: "ask",
       }),
-      addFolder: () => {},
       problem: () => null,
       report: async () => {},
     });

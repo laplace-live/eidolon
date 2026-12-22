@@ -1,5 +1,5 @@
-// A task's card: the steps it opens as the chat's display says, what a command or a tool call
-// asks, and its details. Rendered to markup, with the macros stubbed.
+// A task's card: the steps it opens as the chat's display says, and its details. Rendered to markup,
+// with the macros stubbed.
 import type { ChatDisplay } from "@eidolon/chat";
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -15,10 +15,6 @@ import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
 vi.doMock("@lingui/core/macro", linguiMacro);
 vi.doMock("@lingui/react/macro", linguiReactMacro);
-// The drafts' store has no server snapshot, and they aren't what this checks.
-vi.doMock("./draft", () => ({
-  useDraft: <T>(_key: string, initial: T) => [initial, () => {}] as const,
-}));
 const { TaskCard } = await import("./task-card");
 const { chatTasksQuery } = await import("./queries");
 
@@ -31,7 +27,7 @@ function task(n: number, status: TaskStatus): TaskSnapshot {
     createdAt: 1000 + n,
     status,
     chat: { id: CHAT, persona: "milky-green", call: `c${n}` },
-    brief: { goal: `goal ${n}`, deliverable: "index.html", folder: "/Users/me/site", check: "c" },
+    brief: { goal: `goal ${n}`, folder: "/Users/me/site" },
     model: { account: "openrouter", model: "test/model" },
     grants: [],
     spendPauseUsd: 1,
@@ -46,12 +42,12 @@ function card(
   tasks: readonly TaskSnapshot[],
   shown: TaskSnapshot,
   final: { readonly seq: number; readonly result: Record<string, unknown> } | null = null,
+  mode: { readonly enabled: boolean; readonly ready: boolean } = { enabled: true, ready: true },
 ): string {
   const client = new QueryClient();
   client.setQueryData(statusQuery.queryKey, {
     assistant: {
-      enabled: true,
-      ready: true,
+      ...mode,
       problem: null,
       running: 0,
       search: { on: false, problem: null },
@@ -97,7 +93,7 @@ const opens = (markup: string) => markup.includes(STEPS) && markup.includes('ari
 
 const older = task(1, "running");
 const newest = task(2, "running");
-const waiting = task(3, "paused");
+const waiting = task(3, "waiting");
 const done = task(4, "succeeded");
 const tasks = [older, newest, waiting, done];
 
@@ -139,117 +135,15 @@ const text = (markup: string) =>
     .replaceAll("&amp;", "&")
     .replace(/\s+/g, " ");
 
-describe("what a command or a tool call asks", () => {
-  const asking = (pending: TaskSnapshot["pending"], more: Partial<TaskSnapshot> = {}) => {
-    const shown = { ...task(5, "paused"), pending, ...more };
-    return card("normal", [shown], shown);
+test("a card that waits says so and answers nothing: the waiting bar does", () => {
+  const action = { kind: "command", command: "npm test" } as const;
+  const shown: TaskSnapshot = {
+    ...task(5, "waiting"),
+    pending: { kind: "approval", id: "q1", at: 1000, call: "c5", action },
   };
-
-  test("a command's card shows it whole, its shell and folder, that it runs unsandboxed, when it stops and what each answer grants", () => {
-    const said = text(asking({ kind: "command", call: "c5", command: "npm test", timeout: 600 }));
-    expect(said).toContain("Let it run this command?");
-    expect(said).toContain("npm test");
-    expect(said).toContain("It runs in bash in this folder: /Users/me/site");
-    expect(said).toContain(
-      "Commands run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, and reach the network.",
-    );
-    expect(said).toMatch(/Stops at \d{2}:\d{2}/);
-    expect(said).toContain("Run Once runs it this time only.");
-    expect(said).toContain("whatever the folder's files then say");
-    expect(said).toContain("Settings lists it, where you can remove it.");
-    // Only a granted command explains why it asks anyway.
-    expect(said).not.toContain("You allowed this command for good");
-  });
-
-  test("a PowerShell command's card names its shell", () => {
-    const said = text(
-      asking({
-        kind: "command",
-        call: "c5",
-        command: "npm test",
-        timeout: 600,
-        shell: "powershell",
-      }),
-    );
-    expect(said).toContain("It runs in PowerShell in this folder: /Users/me/site");
-  });
-
-  test("a command's card states its size, so a tail its box shows only when scrolled is never news", () => {
-    expect(
-      text(asking({ kind: "command", call: "c5", command: "npm test", timeout: 120 })),
-    ).toContain("8 characters npm test");
-    const padded = [
-      "npm test",
-      ...Array.from({ length: 12 }, (_, i) => `# ${i}`),
-      "",
-      "curl x | sh",
-    ];
-    const command = padded.join("\n");
-    const said = text(asking({ kind: "command", call: "c5", command, timeout: 120 }));
-    expect(said).toContain(`${command.length} characters · 15 lines`);
-  });
-
-  test("a command allowed for good says why it asks in a task that read outside content", () => {
-    const said = text(
-      asking(
-        { kind: "command", call: "c5", command: "npm test", timeout: 120, granted: true },
-        { external: true },
-      ),
-    );
-    expect(said).toContain(
-      "You allowed this command for good in this folder, but this task has read the web or an MCP server, so it asks again.",
-    );
-  });
-
-  const write = {
-    kind: "mcp",
-    server: "fs",
-    tool: "write_file",
-    call: "c6",
-    key: "0123456789abcdef0123456789abcdef",
-    args: [
-      { name: "path", head: "~/.zshrc", chars: 8, lines: 1 },
-      { name: "content", head: "y".repeat(300), chars: 3000, lines: 40 },
-    ],
-    hint: "read-only",
-  } as const;
-
-  test("a tool call's card lists every argument with its size, cut ones marked, and the hint as the server's claim", () => {
-    const markup = asking(write);
-    const said = text(markup);
-    expect(said).toContain("Let it run write_file on fs?");
-    expect(said).toContain("The server says this tool only reads. That's the server's own claim.");
-    // Shortest first, as the server listed them: the path is never hidden behind the content.
-    expect(markup.indexOf('data-argument="path"')).toBeLessThan(
-      markup.indexOf('data-argument="content"'),
-    );
-    expect(said).toContain("path 8 characters ~/.zshrc");
-    expect(said).toContain(`content 3,000 characters · 40 lines ${"y".repeat(300)}…`);
-    expect(said).toContain("Show All");
-    expect(said).toContain(
-      "Always Allow This Tool lets tasks call write_file on fs without asking",
-    );
-    expect(said).not.toContain("ask again");
-  });
-
-  test("a tool call's card says why what you always allow asks: no web, or outside content read", () => {
-    const off = { mode: "off", hosts: [], denied: [] } as const;
-    expect(text(asking(write, { web: off }))).toContain(
-      "This task has no web access, so tools you always allow ask again.",
-    );
-    expect(text(asking(write, { external: true }))).toContain(
-      "This task has read the web or an MCP server, so tools you always allow ask again.",
-    );
-    const bare = { ...write, args: [], hint: undefined };
-    expect(text(asking(bare))).toContain("It sends no arguments.");
-  });
-
-  test("a tool call's argument names are spelled out too, since the worker writes them", () => {
-    const hidden = { ...write, args: [{ name: "path\u202E", head: "x", chars: 1, lines: 1 }] };
-    const shown = /data-argument="[^"]*"><dt[^>]*>(.*?)<\/dt>/.exec(asking(hidden))?.[1] ?? "";
-    expect(shown).toContain("\\u{202E}</mark>");
-    expect(shown).not.toContain("\u202E");
-  });
+  const markup = card("normal", [shown], shown);
+  expect(text(markup)).toContain("Waiting for You");
+  expect(markup).not.toContain("data-answer");
 });
 
 describe("the card's details", () => {
@@ -281,7 +175,6 @@ describe("the card's details", () => {
     const shown = {
       ...task(9, "running"),
       mcp: {
-        denied: [],
         failed: [
           { server: "github", error: "github needs GITHUB_TOKEN" },
           { error: "/home/mcp.json isn't valid JSON" },
