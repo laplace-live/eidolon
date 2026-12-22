@@ -510,8 +510,15 @@ describe("the session", () => {
       halted: true,
       turn: { id: 1, source: "voice", outcome: "stopped" },
     });
-    await hands.exchange({ received: [], talking: true, view: VIEW });
-    const again = await hear(hands, batch(3, [{ type: "computer.click", button: "left" }]));
+    // Nor does what it had sent before it could hear them run, though it comes with their request.
+    const late = batch(3, [{ type: "computer.click", button: "left" }]);
+    for (const asked of [{ talking: true }, { instruct: "Click it." }]) {
+      await hands.stop();
+      const { send } = await hands.exchange({ received: [late], view: VIEW, ...asked });
+      expect(JSON.parse(send[0] ?? "{}").results).toMatchObject([{ code: "stopped" }]);
+    }
+    expect(executor.ran).toHaveLength(1);
+    const again = await hear(hands, batch(4, [{ type: "computer.click", button: "left" }]));
     expect(again.state).toMatchObject({ halted: false, turn: { id: 2, outcome: null } });
     expect(executor.ran).toHaveLength(2);
   });

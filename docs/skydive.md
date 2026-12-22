@@ -122,9 +122,9 @@ As Skydive's own app does by default, the owner's pointer stays parked while Sky
 - **Taking it back:** the owner moving the mouse more than 6 points while it is parked shows it
   where it is at once and ends the request (`takeover`), and so does Stop in the island's pill,
   keeping the session. What Skydive still sends then is refused (`halted`), and the overlay shows
-  none of it, until the owner asks again, typing or pressing to talk, since the mic goes off with it. A
-  request of keys alone parks nothing: moving the mouse doesn't end it, but clicking anywhere does,
-  since the keys would go where the owner clicked.
+  none of it, until the owner asks again, typing or pressing to talk, since the mic goes off with it;
+  what it sent before they did stays refused. A request of keys alone parks nothing: moving the mouse
+  doesn't end it, but clicking anywhere does, since the keys would go where the owner clicked.
 - **The helper** is a JavaScript for Automation script osascript keeps running, posting
   CoreGraphics events, so nothing native is built or shipped: `bindFunction` gives it the private
   call and a buffer for `CGEventKeyboardSetUnicodeString`, so text is typed as Unicode key events

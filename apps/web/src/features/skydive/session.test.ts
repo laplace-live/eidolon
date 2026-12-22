@@ -9,6 +9,8 @@ const HALTED: HandsState = { ...OPEN, halted: true };
 
 /** Every exchange the page made, in order, and how the test answers each. */
 let exchanges: { readonly body: HandsExchangeRequest; readonly answer: (s: HandsState) => void }[];
+/** How often the page ended the server's session. */
+let ended: number;
 let channel: { onmessage?: (event: { readonly data: string }) => void };
 /** The display's track, and what happens as the server takes the page's offer. */
 let video: MediaStreamTrack;
@@ -31,9 +33,9 @@ function send(x: number): void {
   channel.onmessage?.({ data: JSON.stringify({ type: "computer.commands", updates }) });
 }
 
-const open = () =>
+const open = (signal = new AbortController().signal) =>
   openSkydive({
-    signal: new AbortController().signal,
+    signal,
     screen: {
       source: "screen:1:0",
       display: { x: 0, y: 0, width: 1280, height: 800 },
@@ -49,6 +51,7 @@ const open = () =>
 
 beforeEach(async () => {
   exchanges = [];
+  ended = 0;
   shown = [];
   channel = {};
   offered = () => {};
@@ -99,6 +102,7 @@ beforeEach(async () => {
       });
     }
     if (url.endsWith("/stop")) return Response.json(HALTED);
+    if (init.method === "DELETE") ended++;
     if (init.method !== "POST") return Response.json(OPEN);
     offered();
     return Response.json({ sdp: "v=0 answer" });
@@ -111,26 +115,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("after a stop, Skydive's commands show again from when the owner asks, as they run again", async () => {
+test("after a stop, only what Skydive sends once the server hears the owner ask again shows", async () => {
   const stopping = link.stop();
   send(1);
   await stopping;
-  expect(shown).toHaveLength(0);
-  // They ask while the refused batch is still out: its answer is from before.
+  // They ask while the refused batch is still out: what comes before their request goes is refused.
   link.talk(track());
+  send(2);
   exchanges[0]?.answer(HALTED);
   await settle();
-  expect(exchanges[1]?.body).toMatchObject({ received: [], talking: true });
-  send(2);
-  expect(shown).toMatchObject([{ command_id: "cmd_2" }]);
+  expect(shown).toHaveLength(0);
+  expect(exchanges[1]?.body).toMatchObject({ received: [expect.any(String)], talking: true });
+  send(3);
+  expect(shown).toMatchObject([{ command_id: "cmd_3" }]);
   // Stopped once more, by the server this time.
   exchanges[1]?.answer(HALTED);
   await settle();
-  send(3);
+  send(4);
   expect(shown).toHaveLength(1);
 });
 
-test("a stop takes back what the owner asked for while the server was busy", async () => {
+test("a stop takes back what the owner asked for, whether it has gone to the server or not", async () => {
+  link.talk(track());
   link.note();
   link.instruct("Open Notes");
   link.talk(track());
@@ -140,12 +146,18 @@ test("a stop takes back what the owner asked for while the server was busy", asy
   await settle();
   expect(shown).toHaveLength(0);
   expect(exchanges.map(({ body }) => Object.keys(body))).toEqual([
-    ["received", "view", "front"],
+    ["received", "view", "talking"],
     ["received", "view"],
   ]);
 });
 
-test("a display that goes while Skydive answers opens nothing", async () => {
+test("a display that goes while Skydive answers opens nothing, and ends the server's session", async () => {
   offered = () => Object.assign(video, { readyState: "ended" });
   await expect(open()).rejects.toThrow("The display's video ended");
+  expect(ended).toBe(1);
+  // By the time a newer attempt has taken over, the session there is that one's.
+  const superseded = new AbortController();
+  offered = () => superseded.abort();
+  await expect(open(superseded.signal)).rejects.toThrow("The display's video ended");
+  expect(ended).toBe(1);
 });

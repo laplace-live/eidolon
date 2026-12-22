@@ -89,6 +89,9 @@ export class HandsSession {
     const send: string[] = [];
     if (input.front === "note") await this.#deps.executor.noteFront().catch(() => {});
     const text = input.instruct?.trim() ?? "";
+    const halted = this.#halted;
+    // Skydive sent these before it heard the request they come with: once stopped, they stay so.
+    if (halted) await this.#hear(input.received, send);
     if (text !== "" || input.talking === true) this.#halted = false;
     if (text !== "") {
       if (input.front === "restore") await this.#deps.executor.restoreFront().catch(() => {});
@@ -96,15 +99,7 @@ export class HandsSession {
       this.#arm(turn, this.#deps.unansweredMs ?? UNANSWERED_MS);
       send.push(JSON.stringify(textAppend(text)));
     }
-    for (const raw of input.received) {
-      let event: unknown;
-      try {
-        event = JSON.parse(raw);
-      } catch {
-        continue;
-      }
-      if (isPlainObject(event)) await this.#event(event, send);
-    }
+    if (!halted) await this.#hear(input.received, send);
     return { send, state: this.state() };
   }
 
@@ -142,6 +137,18 @@ export class HandsSession {
     this.#view = view;
     if (this.#cursor === null) this.#cursor = new Cursor(view.frame);
     else this.#cursor.resize(view.frame);
+  }
+
+  async #hear(received: readonly string[], send: string[]): Promise<void> {
+    for (const raw of received) {
+      let event: unknown;
+      try {
+        event = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (isPlainObject(event)) await this.#event(event, send);
+    }
   }
 
   async #event(event: Record<string, unknown>, send: string[]): Promise<void> {

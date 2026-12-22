@@ -133,6 +133,8 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     video.stop();
     quiet.close();
   };
+  /** The window stays up, so main has nothing to tell the server, whose batch would click on blind. */
+  const end = (): void => void call("DELETE /api/local/skydive").catch(() => {});
 
   try {
     const codecs = h264First(RTCRtpSender.getCapabilities("video")?.codecs ?? []);
@@ -155,6 +157,8 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     if (video.readyState === "ended") throw new Error("The display's video ended");
   } catch (error) {
     close();
+    // Once superseded, the session there is the newer attempt's.
+    if (!options.signal.aborted) end();
     throw error;
   }
 
@@ -167,10 +171,8 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
   let noted = false;
   let exchanging = false;
   let working = false;
-  /** The server, by its last answer, runs nothing Skydive sends until the owner asks again. */
+  /** The server runs nothing Skydive sends until it hears the owner ask again. */
   let halted = false;
-  /** They have, and the server's answer to that is still to come. */
-  let asking = false;
   /** How many states were shown: a poll's answer that one overtook is older than it. */
   let shows = 0;
 
@@ -182,8 +184,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
   const lost = (): void => {
     if (closed) return;
     close();
-    // The window stays up, so main has nothing to tell the server, whose batch would click on blind.
-    void call("DELETE /api/local/skydive").catch(() => {});
+    end();
     options.onLost();
   };
   const show = (state: HandsState): void => {
@@ -212,6 +213,8 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     if (closed || exchanging) return;
     if (received.length === 0 && instruct === undefined && front === undefined && !talking) return;
     exchanging = true;
+    // This one says they have: the server runs what Skydive sends from here on.
+    if (instruct !== undefined || talking) halted = false;
     // The server answers once the whole batch has run, and a spoken request is first heard of there:
     // asking meanwhile shows it, and lets it be stopped.
     askLater();
@@ -223,8 +226,6 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     exchanging = false;
     if (answer === null) return lost();
     if (closed) return;
-    // Answered, but for what they asked while it was out.
-    asking = instruct !== undefined || talking === true;
     for (const message of answer.send) {
       if (channel.readyState === "open") channel.send(message);
       else outbox.push(message);
@@ -237,7 +238,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     if (typeof event.data !== "string") return;
     try {
       const parsed: { type?: unknown; updates?: unknown } | null = JSON.parse(event.data);
-      if (parsed?.type === "computer.commands" && (asking || !halted)) {
+      if (parsed?.type === "computer.commands" && !halted) {
         options.onCommands(Array.isArray(parsed.updates) ? parsed.updates : []);
       }
     } catch {
@@ -269,7 +270,6 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
 
   return {
     instruct(text) {
-      asking = true;
       instruct = text;
       if (noted) front = "restore";
       noted = false;
@@ -284,7 +284,6 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     talk(mic) {
       void audio.sender.replaceTrack(mic ?? quiet.track);
       if (mic === null) return;
-      asking = true;
       talking = true;
       void flush();
     },
@@ -292,7 +291,6 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     async stop() {
       // Nothing runs from here until they ask again: not what Skydive sends, nor what has yet to go.
       halted = true;
-      asking = false;
       instruct = undefined;
       front = undefined;
       talking = undefined;
