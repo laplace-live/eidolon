@@ -218,6 +218,21 @@ describe("macOS's menu bar", () => {
     expect(calls).toEqual(["companion true", "companion false"]);
     expect(itemsOf(macMenu(zh, actions, MAC)[3]).map((item) => item.label)).toContain("桌面形象");
   });
+
+  test("the Window menu's Skydive is a checkbox too, and absent where Skydive isn't offered", () => {
+    const { actions, calls } = recordingActions();
+    const skydiveOf = (skydive: boolean | null) =>
+      itemsOf(macMenu(en, actions, { ...MAC, skydive })[3]).find(
+        (item) => item.label === "Skydive",
+      );
+    expect(skydiveOf(null)).toBeUndefined();
+    for (const skydive of [false, true]) {
+      const item = skydiveOf(skydive);
+      expect(item).toMatchObject({ type: "checkbox", checked: skydive });
+      click(item);
+    }
+    expect(calls).toEqual(["skydive true", "skydive false"]);
+  });
 });
 
 test("Windows' menu holds View's zoom roles alone, whose accelerators work with no menu bar", () => {

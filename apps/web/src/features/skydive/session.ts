@@ -11,6 +11,8 @@ const CHANNEL = "skydive_v1";
 const GATHER_MS = 5000;
 /** How often the page asks how a request is going, while the server runs a batch included. */
 const POLL_MS = 1000;
+/** Between requests too: a session the server ended, as signing out does, must stop the video. */
+const IDLE_POLL_MS = 5000;
 const STATS_MS = 2000;
 /** The video's longest side: a Retina display sent at its points, not its pixels. */
 const MAX_EDGE = 1920;
@@ -31,6 +33,8 @@ export interface SkydiveLink {
 }
 
 export interface SkydiveOptions {
+  /** Aborted once the page wants another session instead: this one then asks for nothing. */
+  readonly signal: AbortSignal;
   readonly screen: SkydiveScreen;
   readonly model: HandsModel;
   readonly onState: (state: HandsState) => void;
@@ -140,7 +144,10 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     await sending.sender.setParameters(parameters);
     await pc.setLocalDescription(await pc.createOffer());
     await gathered(pc);
+    // One asked for after a newer would end that one on the server.
+    options.signal.throwIfAborted();
     const opened = await call("POST /api/local/skydive", {
+      signal: options.signal,
       body: { sdp: pc.localDescription?.sdp ?? "", model: options.model },
     });
     await pc.setRemoteDescription({ type: "answer", sdp: opened.sdp });
@@ -154,26 +161,34 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
   const outbox: string[] = [];
   let instruct: string | undefined;
   let front: "note" | "restore" | undefined;
+  let talking: true | undefined;
   let noted = false;
   let exchanging = false;
+  let working = false;
   /** How many states were shown: a poll's answer that one overtook is older than it. */
   let shows = 0;
 
   const askLater = (): void => {
     clearTimeout(poll);
-    if (!closed) poll = setTimeout(() => void ask(), POLL_MS);
-  };
-  const show = (state: HandsState): void => {
-    shows++;
-    options.onState(state);
-    clearTimeout(poll);
-    const working = state.turn !== null && state.turn.outcome === null;
-    if (working || exchanging) askLater();
+    const ms = working || exchanging ? POLL_MS : IDLE_POLL_MS;
+    if (!closed) poll = setTimeout(() => void ask(), ms);
   };
   const lost = (): void => {
     if (closed) return;
     close();
+    // The window stays up, so main has nothing to tell the server, whose batch would click on blind.
+    void call("DELETE /api/local/skydive").catch(() => {});
     options.onLost();
+  };
+  const show = (state: HandsState): void => {
+    if (state.phase === "closed") {
+      lost();
+      return;
+    }
+    shows++;
+    working = state.turn !== null && state.turn.outcome === null;
+    options.onState(state);
+    askLater();
   };
   const ask = async (): Promise<void> => {
     if (closed) return;
@@ -188,14 +203,15 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
   /** One exchange at a time, each carrying everything that came while the last was out. */
   const flush = async (): Promise<void> => {
     if (closed || exchanging) return;
-    if (received.length === 0 && instruct === undefined && front === undefined) return;
+    if (received.length === 0 && instruct === undefined && front === undefined && !talking) return;
     exchanging = true;
     // The server answers once the whole batch has run, and a spoken request is first heard of there:
     // asking meanwhile shows it, and lets it be stopped.
     askLater();
-    const body = { received: received.splice(0), view: view(), instruct, front };
+    const body = { received: received.splice(0), view: view(), instruct, front, talking };
     instruct = undefined;
     front = undefined;
+    talking = undefined;
     const answer = await call("POST /api/local/skydive/exchange", { body }).catch(() => null);
     exchanging = false;
     if (answer === null) return lost();
@@ -240,6 +256,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
       });
     });
   }, STATS_MS);
+  askLater();
 
   return {
     instruct(text) {
@@ -256,6 +273,9 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     },
     talk(mic) {
       void audio.sender.replaceTrack(mic ?? quiet.track);
+      if (mic === null) return;
+      talking = true;
+      void flush();
     },
     frame: () => frame,
     async stop() {

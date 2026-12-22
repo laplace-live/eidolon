@@ -409,13 +409,14 @@ function run(): void {
     unsaved: () => unloads.unsaved,
     strings,
     icon,
-    approved: () => {
+    approved: async () => {
       updates?.stop();
       chatWatch.stop();
       watch?.stop();
       companion?.quit();
       tray?.destroy();
       tray = null;
+      await skydive?.quit();
     },
   });
   const unloads = new PageUnloads(() => flow.quitting);
@@ -472,12 +473,10 @@ function run(): void {
     process.platform === "darwin" && !background
       ? skydiveWindow({
           changed: () => setMenus(),
-          closed: () => {
+          closed: async () => {
             const url = `${APP_ORIGIN}/api/local/skydive`;
-            void backend
-              .handle(new Request(url, { method: "DELETE" }))
-              .then((response) => response.arrayBuffer())
-              .catch(() => {});
+            const answer = await backend.handle(new Request(url, { method: "DELETE" }));
+            await answer.arrayBuffer().catch(() => {});
           },
         })
       : null;

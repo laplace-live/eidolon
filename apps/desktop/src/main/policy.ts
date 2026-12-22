@@ -163,12 +163,9 @@ export function checkAllows(
   requestingOrigin: string,
   details: { readonly window: boolean; readonly skydive?: boolean; readonly mediaType?: string },
 ): boolean {
-  if (details.skydive === true && isAppOrigin(requestingOrigin) && permission === "media") {
-    return details.mediaType === "audio" || details.mediaType === "video";
-  }
-  if (!details.window || !isAppOrigin(requestingOrigin)) return false;
+  if (!(details.window || details.skydive) || !isAppOrigin(requestingOrigin)) return false;
   if (permission === "media") return details.mediaType === "audio";
-  return permission === "clipboard-sanitized-write";
+  return details.window && permission === "clipboard-sanitized-write";
 }
 
 /**

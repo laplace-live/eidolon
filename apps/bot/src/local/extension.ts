@@ -93,7 +93,7 @@ export function localRouteModules(
     ...statusRoutes(app, defaultStatusDeps, tasks),
     ...settingsRoutes(app, (enabled) => tasks.modeChanged(enabled)),
     ...credentialsRoutes(app),
-    ...chatgptRoutes(chatgpt),
+    ...chatgptRoutes(chatgpt, skydive),
     ...skydiveRoutes(skydive),
     ...accountsRoutes(app),
     ...personasRoutes(app),

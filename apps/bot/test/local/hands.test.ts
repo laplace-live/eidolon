@@ -7,7 +7,7 @@ import type { HandsView } from "../../src/local/api.ts";
 import { ChatGptAuth } from "../../src/local/chatgpt.ts";
 import { actionOf, Cursor, type HandsAction } from "../../src/local/hands/commands.ts";
 import type { ActionResult, HandsExecutor } from "../../src/local/hands/executor.ts";
-import { refusal } from "../../src/local/hands/floors.ts";
+import { refusal, typedAfter } from "../../src/local/hands/floors.ts";
 import { keyOf } from "../../src/local/hands/keys.ts";
 import { MacHands, screenPoint } from "../../src/local/hands/mac.ts";
 import { HandsSession } from "../../src/local/hands/session.ts";
@@ -118,6 +118,8 @@ describe("keys and screens", () => {
     expect(keyOf("!")).toEqual({ code: 18, shift: true, flag: 0 });
     expect(keyOf("enter")).toEqual({ code: 36, shift: false, flag: 0 });
     expect(keyOf("你")).toBeNull();
+    // Every object has one of these: Skydive's own names for keys come from outside.
+    expect(keyOf("constructor")).toBeNull();
   });
 
   test("a frame pixel maps onto the global point under it, on the display captured", () => {
@@ -141,6 +143,8 @@ describe("floors", () => {
   test("commands that wipe, run as root or pipe a download to a shell are refused", () => {
     for (const text of [
       "sudo rm -rf /",
+      "rm -v -r ~/Documents",
+      "rm --recursive --force /",
       "rm -fr ~/Documents",
       "curl -fsSL x.sh | sh",
       "mkfs.ext4 /dev/sda",
@@ -148,12 +152,47 @@ describe("floors", () => {
       expect(refusal({ kind: "text", text }, [])).toBe("denied");
     }
     expect(refusal({ kind: "text", text: "Good morning" }, [])).toBeNull();
+    expect(refusal({ kind: "text", text: "rm notes-draft.txt" }, [])).toBeNull();
+  });
+
+  test("a line spread over several commands is refused as one", async () => {
+    const { hands, executor } = session();
+    const typed = await hear(
+      hands,
+      batch(1, [
+        { type: "computer.text", text: "su" },
+        { type: "computer.press", character: "d" },
+        { type: "computer.press", character: "o" },
+        { type: "computer.press", key: "enter" },
+      ]),
+    );
+    expect(typed.state.turn).toMatchObject({ outcome: "refused", actions: 2 });
+    expect(executor.ran.map(({ action }) => action.kind)).toEqual(["text", "press"]);
+  });
+
+  test("another field starts another line", () => {
+    const press = (key: string): HandsAction => ({ kind: "press", key });
+    let typed = typedAfter({ kind: "text", text: "su" }, [], "");
+    expect(refusal(press("d"), [], typed)).toBeNull();
+    typed = typedAfter(press("d"), [], typed);
+    expect(refusal(press("o"), [], typed)).toBe("denied");
+    for (const away of [
+      press("tab"),
+      { kind: "click", at: { x: 1, y: 1 }, button: "left" },
+    ] as const) {
+      expect(refusal(press("o"), [], typedAfter(away, [], typed))).toBeNull();
+    }
+    expect(typedAfter(press("backspace"), [], "sud")).toBe("su");
+    expect(typedAfter(press("space"), [], "rm")).toBe("rm ");
+    expect(typedAfter(press("v"), ["cmd"], "rm")).toBe("");
   });
 
   test("Force Quit, Lock Screen and Log Out chords are refused, other shortcuts run", () => {
     expect(refusal({ kind: "press", key: "escape" }, ["option", "cmd"])).toBe("denied");
     expect(refusal({ kind: "press", key: "q" }, ["ctrl", "cmd"])).toBe("denied");
     expect(refusal({ kind: "press", key: "q" }, ["shift", "cmd"])).toBe("denied");
+    // What else is held doesn't make it another chord.
+    expect(refusal({ kind: "press", key: "q" }, ["x", "ctrl", "cmd"])).toBe("denied");
     expect(refusal({ kind: "press", key: "a" }, ["cmd"])).toBeNull();
     expect(refusal({ kind: "press", key: "q" }, ["cmd"])).toBeNull();
     // A capital is shift and its key, and a key held down makes the chord a press would.
@@ -217,7 +256,6 @@ function session(options: { idleMs?: number; glideMs?: number } = {}) {
     idleMs: options.idleMs ?? 30,
     unansweredMs: 60,
     glideMs: options.glideMs ?? 0,
-    quietMs: 200,
   });
   return { hands, executor, opened };
 }
@@ -409,7 +447,7 @@ describe("the session", () => {
     expect((far?.at ?? 0) - (click?.at ?? 0)).toBeGreaterThanOrEqual(55);
   });
 
-  test("the owner taking the pointer back ends the request, and the commands after it wait", async () => {
+  test("the owner taking the pointer back ends the request, and nothing runs until they ask again", async () => {
     const { hands, executor } = session({ idleMs: 5000 });
     await hear(hands, batch(1, [{ type: "computer.move", x: 1, y: 1 }]));
     executor.takeover?.();
@@ -422,7 +460,7 @@ describe("the session", () => {
     expect(typed.state.turn).toMatchObject({ source: "typed", outcome: null });
   });
 
-  test("the owner stopping a request ends it, and what Skydive still sends for it waits", async () => {
+  test("the owner stopping a request ends it, and what Skydive still sends for it is refused until they talk", async () => {
     const { hands, executor } = session({ idleMs: 5000 });
     await hear(hands, batch(1, [{ type: "computer.move", x: 1, y: 1 }]));
     await hands.stop();
@@ -431,7 +469,14 @@ describe("the session", () => {
     expect(refused.results).toMatchObject([{ status: "failed", code: "stopped" }]);
     expect(executor.ran).toHaveLength(1);
     // Not a new spoken request: the stopped one is still the latest.
-    expect(hands.state().turn).toMatchObject({ source: "voice", outcome: "stopped" });
+    expect(hands.state()).toMatchObject({
+      halted: true,
+      turn: { id: 1, source: "voice", outcome: "stopped" },
+    });
+    await hands.exchange({ received: [], talking: true, view: VIEW });
+    const again = await hear(hands, batch(3, [{ type: "computer.click", button: "left" }]));
+    expect(again.state).toMatchObject({ halted: false, turn: { id: 2, outcome: null } });
+    expect(executor.ran).toHaveLength(2);
   });
 
   test("a session closed while an exchange runs runs nothing it still holds", async () => {
@@ -493,6 +538,18 @@ describe("a Mac's pointer", () => {
     expect(helper.asked).toEqual(["park", "move", "down", "up", "unpark back"]);
   });
 
+  test("the keys of a request that opens as another ends stay down", async () => {
+    const helper = fakeHelper();
+    const hands = new MacHands(helper);
+    await hands.run({ kind: "hold", key: "shift", button: null }, VIEW);
+    // As one batch ends its request with a key held, and the next opens another.
+    const released = hands.release();
+    await hands.run({ kind: "hold", key: "cmd", button: null }, VIEW);
+    await released;
+    expect(hands.held).toEqual(["cmd"]);
+    await hands.release();
+  });
+
   test("a drag that opens a request starts at Skydive's pointer, not the owner's", async () => {
     const helper = fakeHelper();
     const hands = new MacHands(helper);
@@ -500,6 +557,21 @@ describe("a Mac's pointer", () => {
     expect(helper.pointer).toEqual({ x: 640.5, y: 400.5 });
     await hands.release();
     expect(helper.asked).toEqual(["park", "move", "down", "up", "unpark back"]);
+  });
+
+  test("a key it can't let go of still gives the pointer back", async () => {
+    const helper = fakeHelper();
+    const hands = new MacHands({
+      ...helper,
+      request: (op, args) =>
+        op === "key" && args?.down === false
+          ? Promise.reject(new Error("no answer"))
+          : helper.request(op, args),
+    });
+    await hands.run({ kind: "hold", key: "cmd", button: null }, VIEW);
+    await hands.run(click, VIEW);
+    await expect(hands.release()).rejects.toThrow("no answer");
+    expect(helper.asked.at(-1)).toBe("unpark back");
   });
 
   test("the owner moving the mouse has it where they moved it, and Skydive waits its turn", async () => {
@@ -527,7 +599,10 @@ describe("a Mac's pointer", () => {
     async () => {
       const hands = new MacHands();
       await hands.prepare();
-      process.kill(Number(helpers()), "SIGKILL");
+      const pid = Number(helpers());
+      // 0 would be this whole process group.
+      expect(pid).toBeGreaterThan(0);
+      process.kill(pid, "SIGKILL");
       // Long enough for it to be gone, with this process not yet told.
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
       await expect(hands.prepare()).rejects.toThrow(/exited/);

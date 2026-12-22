@@ -229,13 +229,11 @@ describe("permission requests", () => {
       expect([why, requestAction(permission, asker)]).toEqual([why, "deny"]);
     }
     expect(requestAction("clipboard-sanitized-write", skydive)).toBe("deny");
-    expect(
-      checkAllows("media", "eidolon-app://app", {
-        window: false,
-        skydive: true,
-        mediaType: "video",
-      }),
-    ).toBe(true);
+    const checks = (permission: string, mediaType?: string) =>
+      checkAllows(permission, "eidolon-app://app", { window: false, skydive: true, mediaType });
+    expect(checks("media", "audio")).toBe(true);
+    expect(checks("media", "video")).toBe(false);
+    expect(checks("clipboard-sanitized-write")).toBe(false);
   });
 
   test("clipboard writes for the same frame at the app's origin, by origin rather than URL", () => {

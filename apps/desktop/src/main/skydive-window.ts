@@ -3,6 +3,7 @@
 // session, draws Skydive's cursor and shows the island; main hands it the display to capture, and
 // Skydive's shortcut while it is on.
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   app,
   BrowserWindow,
@@ -26,11 +27,15 @@ const SKYDIVE_SHORTCUT = "Control+Alt+Space";
 const SHORTCUT_LABEL = "⌃⌥Space";
 /** A loaded page that hasn't asked for its screen by then isn't Skydive's: no server answered. */
 const ASK_MS = 10_000;
+/** The longest a quit waits for the server to end Skydive's session: it answers in a few ms. */
+const QUIT_MS = 1000;
 
 export interface SkydiveWindow {
   readonly on: () => boolean;
   /** On over the display the pointer is on. */
   setOn(on: boolean): void;
+  /** Off for a quit, once the server has heard: one this app didn't start runs on after it. */
+  quit(): Promise<void>;
   contents(): WebContents | null;
 }
 
@@ -38,17 +43,16 @@ export interface SkydiveDeps {
   /** Skydive went on or off: the menus' checkbox follows. */
   readonly changed: () => void;
   /** The window is gone, however it went: the backend ends the session its page held. */
-  readonly closed: () => void;
+  readonly closed: () => Promise<void>;
 }
 
-/** The capture source for `display`: the screen source of its id, or the only one there is. */
+/** The capture source for `display`: the screen source of its id. */
 async function sourceOf(display: Display): Promise<string | null> {
   const sources = await desktopCapturer.getSources({
     types: ["screen"],
     thumbnailSize: { width: 0, height: 0 },
   });
-  const own = sources.find((source) => source.display_id === String(display.id));
-  return own?.id ?? (sources.length === 1 ? (sources[0]?.id ?? null) : null);
+  return sources.find((source) => source.display_id === String(display.id))?.id ?? null;
 }
 
 export function skydiveWindow(deps: SkydiveDeps): SkydiveWindow {
@@ -56,6 +60,8 @@ export function skydiveWindow(deps: SkydiveDeps): SkydiveWindow {
   let display: Display | null = null;
   /** Skydive's page asked for its screen: until then, what the window loaded may be the waiting page. */
   let asked = false;
+  /** The last window's end, as the server hears of it. */
+  let ended: Promise<void> = Promise.resolve();
   const current = (): BrowserWindow | null => (win !== null && !win.isDestroyed() ? win : null);
 
   function open(): void {
@@ -134,7 +140,7 @@ export function skydiveWindow(deps: SkydiveDeps): SkydiveWindow {
       screen.off("display-metrics-changed", displaysChanged);
       globalShortcut.unregister(SKYDIVE_SHORTCUT);
       deps.changed();
-      deps.closed();
+      ended = deps.closed();
     });
     const talk = (): void => current()?.webContents.send(BRIDGE.skydiveTalk);
     if (!globalShortcut.register(SKYDIVE_SHORTCUT, talk)) {
@@ -196,6 +202,14 @@ export function skydiveWindow(deps: SkydiveDeps): SkydiveWindow {
     setOn(on) {
       if (on) open();
       else close();
+    },
+    async quit() {
+      const w = current();
+      if (w === null) return;
+      const gone = new Promise<void>((resolve) => w.once("closed", () => resolve()));
+      w.destroy();
+      await gone;
+      await Promise.race([ended, delay(QUIT_MS)]);
     },
     contents: () => current()?.webContents ?? null,
   };

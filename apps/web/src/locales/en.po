@@ -6643,6 +6643,10 @@ msgid "Skydive can't hear you: the microphone didn't start."
 msgstr "Skydive can't hear you: the microphone didn't start."
 
 #: src/features/skydive/route.tsx
+msgid "Skydive can't hear you: the microphone went away."
+msgstr "Skydive can't hear you: the microphone went away."
+
+#: src/features/skydive/route.tsx
 msgid "Skydive found nothing to do."
 msgstr "Skydive found nothing to do."
 
@@ -7876,8 +7880,8 @@ msgid "This chat is in a call. Hang up first."
 msgstr "This chat is in a call. Hang up first."
 
 #: src/lib/labels.ts
-msgid "This ChatGPT account can't use Skydive. It needs a paid plan."
-msgstr "This ChatGPT account can't use Skydive. It needs a paid plan."
+msgid "This ChatGPT account can't use Skydive. It may need a paid plan."
+msgstr "This ChatGPT account can't use Skydive. It may need a paid plan."
 
 #: src/components/settings-form/check-result.tsx
 msgid "This checked the key from the environment, which wins over the one saved here."

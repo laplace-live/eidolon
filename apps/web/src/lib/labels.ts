@@ -112,7 +112,7 @@ const ERRORS: Readonly<Record<ErrorCode | ClientErrorCode | "unknown", MessageDe
   "skydive-unavailable": msg`Skydive needs Eidolon to run on a Mac.`,
   "skydive-accessibility": msg`macOS hasn't let Eidolon control your computer. Turn it on under Privacy & Security → Accessibility.`,
   "chatgpt-signed-out": msg`Sign in with ChatGPT in Settings → Providers first.`,
-  "skydive-forbidden": msg`This ChatGPT account can't use Skydive. It needs a paid plan.`,
+  "skydive-forbidden": msg`This ChatGPT account can't use Skydive. It may need a paid plan.`,
   "skydive-rate-limited": msg`Your ChatGPT plan's Skydive quota is used up for now.`,
   "assistant-off": msg`Assistant Mode is off. Turn it on in Settings.`,
   "assistant-not-ready": msg`Assistant Mode needs a model, and a key for its account. Set them in Settings.`,

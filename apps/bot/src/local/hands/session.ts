@@ -6,7 +6,6 @@
 import { abortableSleep, errorText, isPlainObject, logger } from "@eidolon/config";
 import {
   HANDS_GLIDE_MS,
-  HANDS_QUIET_MS,
   type HandsExchangeRequest,
   type HandsExchangeResponse,
   type HandsModel,
@@ -18,7 +17,7 @@ import {
 import type { ChatGptAuth } from "../chatgpt.ts";
 import { actionOf, Cursor } from "./commands.ts";
 import type { HandsExecutor } from "./executor.ts";
-import { refusal } from "./floors.ts";
+import { refusal, typedAfter } from "./floors.ts";
 import {
   type CommandResult,
   commandResults,
@@ -53,7 +52,6 @@ export interface HandsSessionDeps {
   readonly idleMs?: number;
   readonly unansweredMs?: number;
   readonly glideMs?: number;
-  readonly quietMs?: number;
 }
 
 export class HandsSession {
@@ -63,8 +61,10 @@ export class HandsSession {
   #turns = 0;
   #cursor: Cursor | null = null;
   #view: HandsView | null = null;
-  /** Until then, the owner has just taken the pointer back and Skydive's commands wait. */
-  #quietUntil = 0;
+  /** The owner stopped it or took the pointer back, and has asked for nothing since. */
+  #halted = false;
+  /** What Skydive has typed where it is typing, which the floors read as one line. */
+  #typed = "";
 
   constructor(deps: HandsSessionDeps) {
     this.#deps = deps;
@@ -87,9 +87,9 @@ export class HandsSession {
     const send: string[] = [];
     if (input.front === "note") await this.#deps.executor.noteFront().catch(() => {});
     const text = input.instruct?.trim() ?? "";
+    if (text !== "" || input.talking === true) this.#halted = false;
     if (text !== "") {
       if (input.front === "restore") await this.#deps.executor.restoreFront().catch(() => {});
-      this.#quietUntil = 0;
       const turn = this.#begin("typed", text);
       this.#arm(turn, this.#deps.unansweredMs ?? UNANSWERED_MS);
       send.push(JSON.stringify(textAppend(text)));
@@ -107,17 +107,19 @@ export class HandsSession {
   }
 
   state(): HandsState {
-    if (this.#turn === null) return { phase: this.#phase, turn: null };
+    const halted = this.#halted;
+    if (this.#turn === null) return { phase: this.#phase, turn: null, halted };
     const { id, source, text, actions, labels, outcome } = this.#turn;
     return {
       phase: this.#phase,
       turn: { id, source, text, actions, labels: [...labels], outcome },
+      halted,
     };
   }
 
   /**
-   * The owner stopped Skydive: the request ends, the pointer and keys are theirs again, and the
-   * commands Skydive still sends for it wait out the quiet, as after a takeover.
+   * The owner stopped Skydive: the request ends, the pointer and keys are theirs again, and what
+   * Skydive still sends for it is refused until they ask for something, as after a takeover.
    */
   async stop(): Promise<void> {
     this.#interrupt("stopped");
@@ -175,7 +177,7 @@ export class HandsSession {
     );
     if (ready.length === 0) return [];
     // Closed while the exchange ran: nothing it still holds is run.
-    if (this.#phase === "closed" || this.#now() < this.#quietUntil) {
+    if (this.#phase === "closed" || this.#halted) {
       return ready.map((update) => this.#answer(update.command_id, "stopped"));
     }
     const turn = this.#under();
@@ -221,12 +223,14 @@ export class HandsSession {
         );
         return this.#answer(id, "unsupported");
     }
-    const refused = refusal(action, this.#deps.executor.held);
+    const { held } = this.#deps.executor;
+    const refused = refusal(action, held, this.#typed);
     if (refused !== null) {
       logger.warning(`[skydive] A ${action.kind} was refused; the request ends`);
       this.#end(turn, "refused");
       return this.#answer(id, refused);
     }
+    this.#typed = typedAfter(action, held, this.#typed);
     if (Math.hypot(cursor.at.x - from.x, cursor.at.y - from.y) >= 1) {
       // The page's cursor glides there meanwhile, from the same command.
       await abortableSleep(this.#deps.glideMs ?? HANDS_GLIDE_MS, turn.over.signal).catch(() => {});
@@ -267,9 +271,9 @@ export class HandsSession {
     turn.timer.unref?.();
   }
 
-  /** The owner cut the request short: what Skydive still sends for it waits out the quiet. */
+  /** The owner cut the request short: Skydive isn't theirs to send on until they ask again. */
   #interrupt(outcome: HandsOutcome): void {
-    this.#quietUntil = this.#now() + (this.#deps.quietMs ?? HANDS_QUIET_MS);
+    this.#halted = true;
     this.#end(this.#turn, outcome);
   }
 

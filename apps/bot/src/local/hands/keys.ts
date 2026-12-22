@@ -115,9 +115,10 @@ const SHIFTED: Readonly<Record<string, string>> = {
 /** The key Skydive names, or whose character it gives; null for one with no key here. */
 export function keyOf(name: string): Key | null {
   const lower = name.toLowerCase();
-  const modifier = MODIFIERS[lower];
+  // Skydive names keys in its own words: `constructor` is every object's, and no key.
+  const modifier = Object.hasOwn(MODIFIERS, lower) ? MODIFIERS[lower] : undefined;
   if (modifier !== undefined) return { ...modifier, shift: false };
-  const named = NAMED_KEYS[lower];
+  const named = Object.hasOwn(NAMED_KEYS, lower) ? NAMED_KEYS[lower] : undefined;
   if (named !== undefined) return { code: named, shift: false, flag: 0 };
   if ([...name].length !== 1) return null;
   const plain = CHARACTERS[name];

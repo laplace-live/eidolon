@@ -149,6 +149,7 @@ export class ChatGptAuth {
   #refreshing: Promise<Stored> | null = null;
   #flow: Flow | null = null;
   #failure: ChatGptSignInFailure | null = null;
+  #starting: Promise<unknown> = Promise.resolve();
 
   constructor(options: ChatGptAuthOptions = {}) {
     this.#fetch = options.fetch ?? fetch;
@@ -176,7 +177,14 @@ export class ChatGptAuth {
    * the loopback port, which the Codex CLI's own sign-in shares; while that holds it, the address
    * the browser ends on is pasted into `finish` instead.
    */
-  async start(): Promise<ChatGptStatus> {
+  start(): Promise<ChatGptStatus> {
+    // One at a time: two at once would leave the first's port held with nothing to let it go.
+    const started = this.#starting.then(() => this.#start());
+    this.#starting = started;
+    return started;
+  }
+
+  async #start(): Promise<ChatGptStatus> {
     this.cancel();
     this.#failure = null;
     const verifier = randomBytes(32).toString("base64url");
@@ -379,7 +387,8 @@ export class ChatGptAuth {
       return;
     }
     const flow = this.#flow;
-    if (flow === null || flow.state !== state) {
+    // Another sign-in's tab, or any page that finds the port, ends nothing here.
+    if (flow === null || flow.state !== state || url.searchParams.get("state") !== state) {
       page(response, 410, "This sign-in has ended", "Start it again from Eidolon's settings.");
       return;
     }

@@ -4,11 +4,10 @@
 
 import { useCallback, useId, useRef, useState } from "react";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
-import type { HANDS_GLIDE_MS, HANDS_QUIET_MS } from "@/lib/api";
+import type { HANDS_GLIDE_MS } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const GLIDE_MS: typeof HANDS_GLIDE_MS = 240;
-const QUIET_MS: typeof HANDS_QUIET_MS = 2000;
 /** How long a line Skydive wrote stays. */
 const LABEL_MS = 8000;
 const LABEL_FADE_MS = 250;
@@ -144,7 +143,6 @@ export function useOverlay(frame: () => Size, onPointer: () => void) {
   /** The run of `play` under way, by number; `cut` ends it. */
   const run = useRef(0);
   const playing = useRef(false);
-  const quietUntil = useRef(0);
   const next = useRef(0);
   const pointed = useRef(onPointer);
   pointed.current = onPointer;
@@ -228,8 +226,6 @@ export function useOverlay(frame: () => Size, onPointer: () => void) {
 
   const take = useCallback(
     (updates: readonly unknown[]) => {
-      // The server refuses these, so nothing of them happens to show.
-      if (performance.now() < quietUntil.current) return;
       let pointing = false;
       for (const update of updates) {
         if (typeof update !== "object" || update === null) continue;
@@ -247,16 +243,20 @@ export function useOverlay(frame: () => Size, onPointer: () => void) {
     [play],
   );
 
-  /**
-   * What hasn't played yet won't happen: the request ended, or a new one took its place. `quiet`
-   * as the owner stopped it or took the pointer back: what Skydive sends next is refused a while.
-   */
-  const cut = useCallback((quiet = false) => {
+  /** What hasn't played yet won't happen: the request ended, or a new one took its place. */
+  const cut = useCallback(() => {
     run.current++;
     playing.current = false;
     queue.current = [];
-    quietUntil.current = quiet ? performance.now() + QUIET_MS : 0;
   }, []);
+
+  /** A new session: Skydive's pointer starts in the middle, as the server's does. */
+  const restart = useCallback(() => {
+    cut();
+    at.current = { x: 0.5, y: 0.5 };
+    resting.current = true;
+    setShown(false);
+  }, [cut]);
 
   /** The request is over: the cursor fades where it is, and the next one's first place drops it in. */
   const rest = useCallback(() => {
@@ -264,7 +264,7 @@ export function useOverlay(frame: () => Size, onPointer: () => void) {
     setShown(false);
   }, []);
 
-  return { cursor, shown, ripples, labels, take, cut, rest };
+  return { cursor, shown, ripples, labels, take, cut, restart, rest };
 }
 
 export function Overlay({

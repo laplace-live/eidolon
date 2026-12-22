@@ -1,6 +1,6 @@
 // Flat Wouter routing over lazily loaded feature pages (`src/features/<feature>/route.tsx`, each
-// exporting `Component`). `/companion` stays outside the session gate; every other path checks the
-// session and primes `statusQuery` before mounting any page.
+// exporting `Component`). `/companion` and `/skydive` stay outside the session gate; every other path
+// checks the session and primes `statusQuery` before mounting any page.
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import {
   type ComponentType,
@@ -23,6 +23,7 @@ import { UpdateDialogHost } from "@/components/update-dialog";
 import { WindowDragStrip } from "@/components/window-drag-strip";
 import { CompanionError, Nothing } from "@/features/companion/quiet";
 import { firstRunRedirect } from "@/features/setup/first-run";
+import { SkydiveError } from "@/features/skydive/quiet";
 import { useSubspaceHostEpoch, useSubspaceHostSync } from "@/features/subspace/queries";
 import { useUiFolder, useUiLayoutState } from "@/hooks/use-ui";
 import { ApiError, call, type Status } from "@/lib/api";
@@ -321,7 +322,7 @@ function RouterView({ store }: { readonly store: SessionStore }) {
       </Route>
       <Route path="/skydive">
         {() => (
-          <RouteBoundary fallback={() => <Nothing />}>
+          <RouteBoundary fallback={() => <SkydiveError />}>
             <Suspense fallback={<Nothing />}>
               <SkydiveRoute />
             </Suspense>

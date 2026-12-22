@@ -518,6 +518,15 @@ describe("Local server Subspace proxy & host switching", () => {
     );
     expect(tunneledMethodNotAllowed.status).toBe(405);
     expect(tunneledMethodNotAllowed.headers.get("allow")).toBe("POST");
+
+    // This computer's own: its look, its screen's Skydive, and the ChatGPT sign-in that runs it.
+    for (const path of ["ui", "skydive", "skydive/exchange", "chatgpt", "chatgpt/sign-in"]) {
+      const refused = await client.proxyFetch(
+        new Request(`http://subspace.local/api/local/${path}`),
+        `/api/local/${path}`,
+      );
+      expect([path, refused.status]).toEqual([path, 403]);
+    }
   });
 });
 

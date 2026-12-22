@@ -9,6 +9,11 @@ import { join } from "node:path";
 import { dataHome } from "@eidolon/config";
 import { afterEach, describe, expect, test } from "vitest";
 import { ChatGptAuth, ChatGptSignedOut } from "../../src/local/chatgpt.ts";
+import { DryHands } from "../../src/local/hands/executor.ts";
+import { SkydiveHost } from "../../src/local/hands/host.ts";
+import { HandsSession } from "../../src/local/hands/session.ts";
+import type { LocalRequestContext } from "../../src/local/router.ts";
+import { chatgptRoutes } from "../../src/local/routes/chatgpt.ts";
 
 const NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
 const DAY = 24 * 60 * 60 * 1000;
@@ -145,13 +150,15 @@ describe("signing in", () => {
     expect(JSON.stringify(auth?.status())).not.toMatch(/refresh-1|eyJ/);
   });
 
-  test("a callback from another sign-in fails it, and one the owner refused says so", async () => {
+  test("another sign-in's callback leaves it waiting, its address pasted fails it, and a refusal says so", async () => {
     const port = await freePort();
     auth = new ChatGptAuth({ fetch: tokenEndpoint([]).fetch, callbackPort: port });
     await auth.start();
     const wrong = await fetch(`http://127.0.0.1:${port}/auth/callback?code=c1&state=other`);
-    expect(wrong.status).toBe(400);
-    expect(auth.status().signIn).toEqual({ state: "failed", reason: "mismatch" });
+    expect(wrong.status).toBe(410);
+    expect(auth.status().signIn).toMatchObject({ state: "waiting" });
+    const pasted = await auth.finish("?code=c1&state=other");
+    expect(pasted.signIn).toEqual({ state: "failed", reason: "mismatch" });
 
     const status = await auth.start();
     if (status.signIn.state !== "waiting") throw new Error("Not waiting");
@@ -217,6 +224,27 @@ describe("credentials", () => {
     // A fresh process reads the rotated token, not the spent one.
     const again = new ChatGptAuth({ fetch: tokenEndpoint([]).fetch, now: () => now });
     expect((await again.credentials()).accessToken).toBe(a.accessToken);
+  });
+
+  test("signing out ends the Skydive session that runs on it", async () => {
+    const { auth } = await signedIn([]);
+    const host = new SkydiveHost(
+      () =>
+        new HandsSession({
+          auth,
+          executor: new DryHands(() => {}),
+          open: async () => ({ id: "rtc_1", sdp: "v=0 answer" }),
+        }),
+    );
+    await host.open("v=0 offer", "sd-fast");
+    const signOut = chatgptRoutes(auth, host).find(
+      (each) => each.route === "DELETE /api/local/chatgpt",
+    );
+    await signOut?.handler(new Request("http://127.0.0.1/x", { method: "DELETE" }), {
+      params: {},
+    } as unknown as LocalRequestContext);
+    expect(host.current()).toBeNull();
+    expect(auth.status().account).toBeNull();
   });
 
   test("signing out while a refresh is out stays signed out, whatever the refresh answers", async () => {

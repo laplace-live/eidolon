@@ -5,7 +5,7 @@ import type { HandsAction } from "./commands.ts";
 import { keyOf } from "./keys.ts";
 
 const REFUSED_TEXT: readonly RegExp[] = [
-  /\brm\s+-[a-z]*[rf]/i,
+  /\brm(?:\s+-[\w-]*)*\s+(?:-[a-z]*[rf]|--(?:recursive|force)\b)/i,
   /\bsudo\b/,
   /\bmkfs\b/,
   /\bdd\s+[^\n]*\bif=/,
@@ -15,31 +15,58 @@ const REFUSED_TEXT: readonly RegExp[] = [
   /\b(curl|wget)\b[^\n]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b/,
 ];
 
-/** Each chord as its modifiers, sorted, and its key. */
-const REFUSED_CHORDS: readonly (readonly [string, string])[] = [
-  // Force Quit Applications, and the app in front without asking.
-  ["cmd+option", "escape"],
-  ["cmd+option+shift", "escape"],
+/** Each chord's modifiers and key, whatever else is held with them. */
+const REFUSED_CHORDS: readonly (readonly [readonly string[], string])[] = [
+  // Force Quit Applications; with shift, the app in front without asking.
+  [["cmd", "option"], "escape"],
   // Lock Screen.
-  ["cmd+ctrl", "q"],
-  // Log Out, and Log Out without asking.
-  ["cmd+shift", "q"],
-  ["cmd+option+shift", "q"],
+  [["cmd", "ctrl"], "q"],
+  // Log Out; with option, without asking.
+  [["cmd", "shift"], "q"],
 ];
 
-/** Why `action` is refused with `held` down; null when it may run. */
-export function refusal(action: HandsAction, held: readonly string[]): string | null {
-  if (action.kind === "text") {
-    return REFUSED_TEXT.some((pattern) => pattern.test(action.text)) ? "denied" : null;
+/** A line's worth, and more: what a refused command can be spread over. */
+const MAX_TYPED_CHARS = 4000;
+
+/**
+ * What stands typed once `action` runs, after `typed`: Skydive can spread one command over several
+ * texts and single keys. Any other key, or a click, starts afresh.
+ */
+export function typedAfter(action: HandsAction, held: readonly string[], typed: string): string {
+  switch (action.kind) {
+    case "text":
+      return (typed + action.text).slice(-MAX_TYPED_CHARS);
+    case "press": {
+      const key = action.key.toLowerCase();
+      if (key === "backspace") return typed.slice(0, -1);
+      if (held.some((name) => name !== "shift")) return "";
+      if (key === "space") return `${typed} `;
+      return [...action.key].length === 1 ? typed + action.key : "";
+    }
+    case "click":
+    case "hotkey":
+      return "";
+    default:
+      return typed;
+  }
+}
+
+/** Why `action` is refused with `held` down after `typed`; null when it may run. */
+export function refusal(action: HandsAction, held: readonly string[], typed = ""): string | null {
+  if (action.kind === "text" || action.kind === "press") {
+    const line = typedAfter(action, held, typed);
+    if (REFUSED_TEXT.some((pattern) => pattern.test(line))) return "denied";
   }
   // A held key goes down as a press does, and makes the same chord.
   if ((action.kind === "press" || action.kind === "hold") && action.key !== null) {
-    const mods = new Set(held);
+    const down = new Set(held);
     // A press of `Q` is shift and `q`; a hold takes the key alone.
-    if (action.kind === "press" && keyOf(action.key)?.shift) mods.add("shift");
-    const made = [...mods].sort().join("+");
+    if (action.kind === "press" && keyOf(action.key)?.shift) down.add("shift");
     const key = action.key.toLowerCase();
-    return REFUSED_CHORDS.some(([chord, at]) => chord === made && at === key) ? "denied" : null;
+    const made = REFUSED_CHORDS.some(
+      ([mods, at]) => at === key && mods.every((mod) => down.has(mod)),
+    );
+    return made ? "denied" : null;
   }
   return null;
 }

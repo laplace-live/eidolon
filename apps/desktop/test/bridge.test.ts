@@ -8,6 +8,7 @@ import {
   desktopBridge,
   type PreloadIpc,
   shellBridge,
+  skydiveBridge,
 } from "../src/preload/bridges.ts";
 import {
   accepts,
@@ -45,6 +46,7 @@ import {
   permissionRequestResultOf,
   permissionsStateOf,
   playVoiceCommand,
+  SKYDIVE_SWITCH,
   safeModeUrl,
   updateCheckOutcomeOf,
   updateStateOf,
@@ -239,6 +241,7 @@ describe("accepts", () => {
 test("a preload's window is the companion's only with her switch among its arguments", async () => {
   const { GLASS_SWITCH, hasGlassSwitch } = await import("../src/shared/bridge.ts");
   expect(windowKindOf(["/Eidolon", "--type=renderer", COMPANION_SWITCH])).toBe("companion");
+  expect(windowKindOf(["/Eidolon", "--type=renderer", SKYDIVE_SWITCH])).toBe("skydive");
   expect(windowKindOf(["/Eidolon", "--type=renderer"])).toBe("main");
   expect(windowKindOf([])).toBe("main");
   expect(windowKindOf(["--eidolon-window=companion-x", "eidolon-window=companion"])).toBe("main");
@@ -663,6 +666,42 @@ describe("the preload's bridges", () => {
     expect(bridgeFor("eidolon-app://shell/loading", true, "companion")).toBeNull();
     expect(bridgeFor("https://example.com/", true, "companion")).toBeNull();
     expect(bridgeFor("about:blank", true, "companion")).toBeNull();
+  });
+
+  test("in Skydive's window, its page gets its own, and nothing else gets one", () => {
+    expect(bridgeFor("eidolon-app://app/skydive", true, "skydive")).toBe("skydive");
+    expect(bridgeFor("eidolon-app://app/skydive", false, "skydive")).toBeNull();
+    expect(bridgeFor("eidolon-app://shell/loading", true, "skydive")).toBeNull();
+  });
+
+  test("Skydive's bridge sends only values main takes, and hands on only a screen in its shape", async () => {
+    const screen = {
+      source: "screen:1:0",
+      recording: true,
+      display: { x: -1512, y: 98, width: 1512, height: 982 },
+      menuBar: 33,
+      shortcut: "⌃⌥Space",
+    };
+    const { ipc, sent } = fakeIpc([
+      { ...screen, extra: 1 },
+      { ...screen, source: null, recording: false },
+      { ...screen, source: 5 },
+      { ...screen, recording: "yes" },
+      { ...screen, menuBar: -1 },
+      { ...screen, display: { ...screen.display, width: 0 } },
+    ]);
+    const bridge = skydiveBridge(ipc);
+    bridge.hit(true);
+    bridge.hit(1 as never);
+    bridge.off();
+    expect(sent).toEqual([
+      [BRIDGE.skydiveHit, true],
+      [BRIDGE.skydiveHit, false],
+      [BRIDGE.skydiveOff],
+    ]);
+    expect(await bridge.screen()).toEqual(screen);
+    expect(await bridge.screen()).toEqual({ ...screen, source: null, recording: false });
+    for (let i = 0; i < 4; i++) await expect(bridge.screen()).rejects.toThrow("no screen");
   });
 
   test("the app's bridge carries the platform and versions and sends only values main takes", () => {

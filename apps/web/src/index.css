@@ -657,7 +657,8 @@ html[data-skydive] .skydive-ripple {
   html[data-skydive] .skydive-orb[data-mode],
   html[data-skydive] .skydive-orb[data-mode]::before,
   html[data-skydive] .skydive-cursor[data-dropped],
-  html[data-skydive] .skydive-halo {
+  html[data-skydive] .skydive-halo,
+  html[data-skydive] .skydive-ripple {
     animation: none;
   }
 }

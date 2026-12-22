@@ -322,8 +322,8 @@ export class MacHands implements HandsExecutor {
   #tookBack = false;
   /** The app the owner was in before they typed into the composer, to give the keyboard back to. */
   #front: string | null = null;
-  /** The action whose events are still going out: the pointer is given back once they all have. */
-  #acting: Promise<unknown> = Promise.resolve();
+  /** What the helper was last asked to do: an action, or giving the pointer back. One at a time. */
+  #last: Promise<unknown> = Promise.resolve();
 
   constructor(helper: Pick<MacHelper, "request" | "close"> = new MacHelper()) {
     this.#helper = helper;
@@ -357,9 +357,15 @@ export class MacHands implements HandsExecutor {
   }
 
   run(action: HandsAction, view: HandsView): Promise<ActionResult> {
-    const acted = this.#act(action, view);
-    this.#acting = acted;
-    return acted;
+    return this.#next(() => this.#act(action, view));
+  }
+
+  /** `step` once the one before it is done: a click's last event goes out before the pointer is
+   * given back, and a new request's keys go down after the last one's are up. */
+  #next<T>(step: () => Promise<T>): Promise<T> {
+    const done = this.#last.then(step);
+    this.#last = done.catch(() => {});
+    return done;
   }
 
   async #act(action: HandsAction, view: HandsView): Promise<ActionResult> {
@@ -416,11 +422,23 @@ export class MacHands implements HandsExecutor {
     }
   }
 
-  async release(): Promise<void> {
-    await this.#acting;
-    await this.#letGo();
-    await this.#unpark();
-    this.#tookBack = false;
+  release(): Promise<void> {
+    return this.#next(async () => {
+      try {
+        await this.#giveBack();
+      } finally {
+        this.#tookBack = false;
+      }
+    });
+  }
+
+  /** Lets go of what is held, and gives the pointer back even if that fails. */
+  async #giveBack(): Promise<void> {
+    try {
+      await this.#letGo();
+    } finally {
+      await this.#unpark();
+    }
   }
 
   close(): void {
@@ -482,9 +500,7 @@ export class MacHands implements HandsExecutor {
       `[skydive] The owner moved the pointer ${Math.round(moved)} points: it is theirs again`,
     );
     this.#tookBack = true;
-    await this.#acting;
-    await this.#letGo().catch(() => {});
-    await this.#unpark().catch(() => {});
+    await this.#next(() => this.#giveBack()).catch(() => {});
     this.#takeover?.();
   }
 

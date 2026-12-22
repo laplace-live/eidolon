@@ -134,9 +134,12 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
   // One session for each attempt and model; a new one ends the last.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each Try Again opens a new session.
   useEffect(() => {
+    const superseded = new AbortController();
     let gone = false;
     let opened: SkydiveLink | null = null;
     let recording = true;
+    /** The server refuses what Skydive sends now, so none of it shows. */
+    let halted = false;
     setProblem(null);
     setState(null);
     void (async () => {
@@ -146,13 +149,15 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
         setScreen(shown);
         recording = shown.recording;
         opened = await openSkydive({
+          signal: superseded.signal,
           screen: shown,
           model,
           onState: (next) => {
+            halted = next.halted;
             if (!gone) setState(next);
           },
           onCommands: (updates) => {
-            if (!gone) overlay.take(updates);
+            if (!gone && !halted) overlay.take(updates);
           },
           onLost: () => {
             if (gone) return;
@@ -172,6 +177,7 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
     })();
     return () => {
       gone = true;
+      superseded.abort();
       opened?.close();
       setLink(null);
     };
@@ -180,41 +186,43 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
   // won't enter again, so the app in front is noted now.
   useEffect(() => link?.note(), [link]);
 
-  // The mic starts as the owner first talks to Skydive, and is let go with the page.
+  // The mic is on only while the owner talks: macOS shows it in use, and headphones sound worse.
   useEffect(() => {
-    if (!talking || link === null || mic !== null) return;
+    if (!talking || link === null) return;
+    let gone = false;
+    let stream: MediaStream | null = null;
+    const letGo = () => {
+      for (const track of stream?.getTracks() ?? []) track.stop();
+    };
+    const deaf = (text: string, detail?: string) => {
+      if (gone) return;
+      setTalking(false);
+      say({ kind: "error", text, detail }, OUTCOME_MS);
+    };
     navigator.mediaDevices
       .getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
       .then(
-        (stream) => {
-          // Its device went: the next one is asked for, now or as the owner next talks.
-          stream.getAudioTracks()[0]?.addEventListener("ended", () => {
-            setMic((now) => (now === stream ? null : now));
+        (started) => {
+          stream = started;
+          if (gone) return letGo();
+          started.getAudioTracks()[0]?.addEventListener("ended", () => {
+            deaf(t`Skydive can't hear you: the microphone went away.`);
           });
-          setMic(stream);
+          setMic(started);
         },
         (error: unknown) => {
-          setTalking(false);
-          say(
-            {
-              kind: "error",
-              text: t`Skydive can't hear you: the microphone didn't start.`,
-              detail: errorDetail(error),
-            },
-            OUTCOME_MS,
-          );
+          deaf(t`Skydive can't hear you: the microphone didn't start.`, errorDetail(error));
         },
       );
-  }, [talking, link, mic, say, t]);
-  useEffect(
-    () => () => {
-      for (const track of mic?.getTracks() ?? []) track.stop();
-    },
-    [mic],
-  );
+    return () => {
+      gone = true;
+      letGo();
+      setMic(null);
+    };
+  }, [talking, link, say, t]);
   useEffect(() => {
-    link?.talk(talking ? (mic?.getAudioTracks()[0] ?? null) : null);
-  }, [talking, link, mic]);
+    link?.talk(mic?.getAudioTracks()[0] ?? null);
+  }, [link, mic]);
 
   // The bridge keeps each listener for the page's life: one, however often this mounts.
   const subscribed = useRef(false);
@@ -226,12 +234,14 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
     });
   }, [bridge]);
 
-  const wasTalking = useRef(false);
+  // The first note once the mic is on, which is when to start talking.
+  const heard = useRef(false);
   useEffect(() => {
-    if (talking === wasTalking.current) return;
-    wasTalking.current = talking;
-    chime(talking ? "listen" : "done");
-  }, [talking]);
+    const hears = mic !== null;
+    if (hears === heard.current) return;
+    heard.current = hears;
+    chime(hears ? "listen" : "done");
+  }, [mic]);
 
   const turn = state?.turn ?? null;
   const turnId = turn?.id ?? null;
@@ -253,17 +263,19 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
       // A new session counts its requests afresh, and nothing of the last one's plays on.
       ended.current = null;
       drivenUntil.current = 0;
-      overlay.cut();
+      overlay.restart();
       return;
     }
     if (outcome === null || ended.current === turnId) return;
     ended.current = turnId;
     drivenUntil.current = 0;
-    overlay.cut(outcome === "stopped" || outcome === "takeover");
+    overlay.cut();
+    // Theirs again, the pointer takes the mic along: Skydive hears them once they press to talk.
+    if (outcome === "takeover") setTalking(false);
     if (outcome === "lost") return;
     const [kind, words] = OUTCOMES[outcome];
     say({ kind, text: t(words) }, outcome === "rate-limited" ? SPENT_MS : OUTCOME_MS);
-  }, [turnId, outcome, overlay.cut, say, t]);
+  }, [turnId, outcome, overlay.cut, overlay.restart, say, t]);
 
   const shortcut = screen?.shortcut ?? "";
   const open = link !== null && state?.phase === "open";
@@ -274,8 +286,7 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
     say({ kind: "info", text: t`Or press ${shortcut} to talk.` }, HINT_MS);
   }, [open, say, t, shortcut]);
 
-  const lost = problem === "lost" || state?.phase === "closed";
-  const live = problem === null && !lost;
+  const live = problem === null;
   const listening = live && talking;
   let mode: "composer" | "listening" | "working" = "composer";
   if (listening) mode = "listening";
@@ -333,8 +344,9 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
   else activity = latest ?? turn?.text ?? t`Working…`;
 
   let failure: Notice | null = null;
-  if (lost) failure = { kind: "error", text: t`Skydive's connection dropped.`, retry: true };
-  else if (problem === "recording") {
+  if (problem === "lost") {
+    failure = { kind: "error", text: t`Skydive's connection dropped.`, retry: true };
+  } else if (problem === "recording") {
     failure = {
       kind: "error",
       text: t`macOS hasn't let Eidolon see your screen. Turn it on under Privacy & Security → Screen Recording, then open Eidolon again.`,

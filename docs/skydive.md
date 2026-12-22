@@ -19,8 +19,8 @@ OAuth and PKCE through Codex CLI's public client, the one Skydive accepts
   `http://localhost:1455/auth/callback`, the only redirect that client takes. The server listens on
   `127.0.0.1:1455` only while a sign-in waits, for at most ten minutes. The Codex CLI's own sign-in
   uses the same port: while it holds it, the page asks for the address the browser ended on instead
-  (`POST /api/local/chatgpt/sign-in/finish`), and a callback whose `state` isn't the sign-in's fails
-  it.
+  (`POST /api/local/chatgpt/sign-in/finish`). A callback whose `state` isn't the sign-in's changes
+  nothing: it is another sign-in's tab, or any page that found the port.
 - **The tokens** go to the data home's `chatgpt.json`, mode 0600, and no answer carries one: the
   card shows the account's email and plan. Sign Out deletes the file.
 - **Refresh:** an access token lasts ten days and is refreshed within five minutes of its end, or
@@ -77,15 +77,17 @@ since the post carries the sign-in; Skydive takes no trickle, so the offer goes 
 are gathered. The page then carries the data channel's messages to the server and back, one
 exchange at a time (`POST /api/local/skydive/exchange`), with the frame's size from `getStats` and
 the display's bounds, and the server decides what each means (`apps/bot/src/local/hands/session.ts`).
-One session at a time (`SkydiveHost`): opening another ends it, and so does Skydive's window
-closing, however it closes, which main tells the server.
+One session at a time (`SkydiveHost`): opening another ends it, and so do signing out of ChatGPT and
+Skydive's window closing, however it closes, which main tells the server. The page looks at the
+session every 5 s between requests, so one that ended without it stops the video; and a connection or
+a video that goes ends the session on the server too, whose batch would click on blind.
 
 What live sessions showed (`apps/bot/test/local/hands-probe.ts`, on a drawn screen):
 
 - **Events:** `session.created` (Skydive's keyboard: its key names and `en-US` layout),
   `input.accepted` for typed text, and `computer.commands`, batches of updates whose `ready` ones
   are run in order and answered in one `computer.command.results`, each with its `command_id`, a
-  status and the epoch ms it started at. An update whose `op` is another (skyphone names `begin`,
+  status and an epoch-ms time: when an action started, or when anything else was answered. An update whose `op` is another (skyphone names `begin`,
   `delta` and `cancelled`) is a preview, never run or answered.
 - **Commands:** `move` and `click` (`{absolute}`, a bare number, or `{relative}` to the pointer),
   `text`, `hold` (a key held for the presses after it), `press` (`key` or `character`), `release`,
@@ -112,13 +114,14 @@ As Skydive's own app does by default, the owner's pointer stays parked while Sky
 - **The owner's pointer** is hidden where it was at a request's first pointer command, through the
   private `CGSSetConnectionProperty(…, "SetsCursorInBackground", true)` that lets a process that
   isn't frontmost hide it, as Skydive's own app does, and comes back there when the request ends.
-  macOS shows a pointer hidden so again as soon as another app comes to the front, which Skydive's
-  clicks do, so the helper hides it again whenever the front app changes and every 400 ms while it
-  is parked. The clicks are real events at Skydive's place, so they reach any app.
+  That hide ends as soon as another app comes to the front, which Skydive's clicks do, so the
+  helper hides the pointer again whenever the front app changes and every 400 ms while it is
+  parked. The clicks are real events at Skydive's place, so they reach any app.
 - **Taking it back:** the owner moving the mouse more than 6 points while it is parked shows it
-  where it is at once, ends the request (`takeover`), and refuses Skydive's commands for 2 s
-  (`HANDS_QUIET_MS`), which the overlay doesn't show either; a typed request runs at once. Stop in
-  the island's pill ends a request the same way, keeping the session for the next.
+  where it is at once and ends the request (`takeover`), and so does Stop in the island's pill,
+  keeping the session. What Skydive still sends then is refused (`halted`), and the overlay shows
+  none of it, until the owner asks again, typing or pressing to talk; a takeover turns the mic off. A
+  request of keys alone parks nothing, so moving the mouse doesn't end it.
 - **The helper** is a JavaScript for Automation script osascript keeps running, posting
   CoreGraphics events, so nothing native is built or shipped: `bindFunction` gives it the private
   call and a buffer for `CGEventKeyboardSetUnicodeString`, so text is typed as Unicode key events
@@ -132,9 +135,9 @@ have done.
 ## What keeps it safe
 
 - **Floors** (`apps/bot/src/local/hands/floors.ts`), whoever asked: typed text that wipes a disk,
-  runs as root or pipes a download into a shell, and the Force Quit, Lock Screen and Log Out chords,
-  are refused, and the request ends there (`refused`). A request ending lets go of every key and
-  button still held.
+  runs as root or pipes a download into a shell, read as the line it makes however many texts and keys
+  it comes in, and the Force Quit, Lock Screen and Log Out chords, are refused, and the request ends
+  there (`refused`). A request ending lets go of every key and button still held.
 - **Turning it on** is the owner's each time, and the island shows while it is on. Its display going
   away, moving or changing size turns it off, since its clicks would land in the wrong places, and
   so does its page dying or never coming up.

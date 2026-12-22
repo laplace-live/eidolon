@@ -177,7 +177,11 @@ function Waiting({
             autoComplete="off"
             spellCheck={false}
           />
-          <Button type="submit" variant="secondary" disabled={finish.isPending || pasted === ""}>
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={finish.isPending || pasted.trim() === ""}
+          >
             {finish.isPending && <Spinner />}
             {t`Finish`}
           </Button>

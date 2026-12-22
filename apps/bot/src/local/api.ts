@@ -668,8 +668,6 @@ export type HandsModel = (typeof HANDS_MODELS)[number];
  * this long before each command that moves the pointer, so the click lands as the cursor arrives.
  */
 export const HANDS_GLIDE_MS = 240;
-/** After the owner stops Skydive or takes the pointer back, how long its commands are refused. */
-export const HANDS_QUIET_MS = 2000;
 
 /** The screen Skydive sees: the video frame it receives, and the display it was captured from. */
 export interface HandsView {
@@ -719,6 +717,9 @@ export interface HandsState {
   readonly phase: "opening" | "open" | "closed";
   /** The latest request. */
   readonly turn: HandsTurn | null;
+  /** The owner stopped Skydive or took the pointer back, and has asked for nothing since: whatever
+   * Skydive still sends is refused. */
+  readonly halted: boolean;
 }
 
 export interface HandsOpenRequest {
@@ -742,6 +743,8 @@ export interface HandsExchangeRequest {
    * `restore` with the typed request: that app is brought forward again, for Skydive's keys.
    */
   readonly front?: "note" | "restore";
+  /** The owner's mic just came on: what Skydive sends next may be theirs to ask for again. */
+  readonly talking?: boolean;
   readonly view: HandsView;
 }
 
