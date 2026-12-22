@@ -62,7 +62,8 @@ describe.skipIf(process.platform !== "darwin")("the Mac helper", () => {
     dir = mkdtempSync(join(tmpdir(), "skydive-hands-"));
     program = join(dir, "skydive-hands");
     buildSkydiveHands(join(import.meta.dirname, "skydive-hands.m"), program);
-  });
+    // clang has taken 13 s on a busy CI runner, and a hook gets 10 by default.
+  }, 60_000);
   afterEach(() => {
     for (const { hands } of open) hands.close();
   });
