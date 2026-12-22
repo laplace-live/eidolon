@@ -288,6 +288,14 @@ describe("answer_task", () => {
     expect(await call("answer_task", { allow: true })).toEqual({
       error: "Name the task: 1 (waiting), 2 (waiting).",
     });
+    has(
+      () => task(),
+      () => waiting(COMMAND),
+      () => waiting(COMMAND),
+    );
+    expect(await call("answer_task", { task: 1, allow: true })).toEqual({
+      error: "The owner's line can only answer the question of task 2 or 3.",
+    });
     for (const allow of [undefined, "yes", 1]) {
       expect(await call("answer_task", { task: 1, allow })).toEqual({
         error: "answer_task needs allow, true or false.",
@@ -295,7 +303,7 @@ describe("answer_task", () => {
     }
     expect(sent).toEqual([]);
     refusal = new TaskRefused(409, "nothing-pending", "The task asks something else now");
-    expect(await call("answer_task", { task: 1, allow: true })).toEqual({
+    expect(await call("answer_task", { task: 2, allow: true })).toEqual({
       error: "The task asks something else now",
     });
   });

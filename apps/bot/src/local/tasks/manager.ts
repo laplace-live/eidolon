@@ -263,6 +263,8 @@ type Settled = "allow" | "deny" | "message" | "again";
 interface Asking {
   /** What an answer changes of the task. */
   readonly changes: (answer: Answer) => Changes;
+  /** The permission level an action was asked about under; none for a spend. */
+  readonly level?: PermissionLevel;
   readonly settle: (as: Settled) => void;
 }
 
@@ -480,12 +482,13 @@ export class TaskManager {
         }
       }
     }
-    const unreported = this.#oldestFirst().filter(
-      ({ snapshot }) => isEnded(snapshot.status) && snapshot.reported !== true,
-    );
+    // Each end as it stands now: a line may have its task running again before its turn comes.
+    const unreported = this.#oldestFirst()
+      .map((task) => ({ task, ended: task.snapshot }))
+      .filter(({ ended }) => isEnded(ended.status) && ended.reported !== true);
     void (async () => {
-      for (const task of unreported)
-        if (!this.#stopping.signal.aborted) await this.#reportEnd(task);
+      for (const { task, ended } of unreported)
+        if (!this.#stopping.signal.aborted) await this.#reportEnd(task, ended);
     })();
   }
 
@@ -740,8 +743,12 @@ export class TaskManager {
         await this.#end(task);
         return null;
       }
-      task.run.cancel.abort();
-      return task.run;
+      const { run } = task;
+      run.cancel.abort();
+      // What it hadn't read is dropped now, not as it ends: a start after a crash in between would
+      // go on with it.
+      if (task.snapshot.inbox !== undefined) await this.#change(task, { inbox: undefined }, true);
+      return run;
     });
     await run?.settled;
     // A run the server's stop left first is interrupted, and still to end.
@@ -765,15 +772,18 @@ export class TaskManager {
   }
 
   /**
-   * The permission level of `chat`, or the app's, changed: what a task there waits to be allowed is
-   * decided anew.
+   * The permission level of `chat`, or the app's, changed: what a task waits to be allowed is
+   * decided anew, unless its chat's level is still the one it was asked under.
    */
   permissionsChanged(chat?: string): void {
     for (const task of this.#tasks.values()) {
       const { run, snapshot } = task;
-      if (!run?.asking || snapshot.pending?.kind !== "approval") continue;
-      if (chat !== undefined && snapshot.chat?.id !== chat) continue;
-      void this.#settleAsking(task, run, "again", {});
+      const asking = run?.asking;
+      if (!asking?.level || (chat !== undefined && snapshot.chat?.id !== chat)) continue;
+      void this.#levelOf(snapshot).then((level) => {
+        if (level === asking.level || run?.asking !== asking) return;
+        return this.#settleAsking(task, run, "again", {});
+      });
     }
   }
 
@@ -877,9 +887,11 @@ export class TaskManager {
     try {
       const last = (await openTaskStore(task.dir).entries()).at(-1);
       let changes: Changes = { status: "interrupted", pending: undefined };
-      // The crash came between the run's last entry and task.json.
-      if (last?.type === "end") changes = endedChanges(last.outcome, last.at);
-      else if (last?.type === "pause") changes = { ...changes, held: true };
+      // The crash came between the run's last entry and task.json. After an end, a line still
+      // waiting had the task going on, and the crash came before that run stored anything.
+      if (last?.type === "end") {
+        if (!task.snapshot.inbox?.length) changes = endedChanges(last.outcome, last.at);
+      } else if (last?.type === "pause") changes = { ...changes, held: true };
       await this.#change(task, changes, true);
     } finally {
       release();
@@ -1380,7 +1392,11 @@ export class TaskManager {
           action: shown,
           ...(verdict === null ? {} : { review: verdict.reason }),
         },
-        (answer) => this.#answered(task.snapshot, answer, { key, line: actionLine(action) }, opens),
+        {
+          level,
+          changes: (answer) =>
+            this.#answered(task.snapshot, answer, { key, line: actionLine(action) }, opens),
+        },
       );
       if (settled === "again") continue;
       if (settled === "message") return MESSAGE_FIRST;
@@ -1414,7 +1430,10 @@ export class TaskManager {
       task,
       run,
       { kind: "spend", id: newId(), at: this.#now(), spentUsd },
-      (answer) => (answer === "allow-all" ? { spendPauseUsd: 0 } : { spendOkUsd: spentUsd }),
+      {
+        changes: (answer) =>
+          answer === "allow-all" ? { spendPauseUsd: 0 } : { spendOkUsd: spentUsd },
+      },
     );
     return task.snapshot.spendPauseUsd !== 0;
   }
@@ -1424,10 +1443,10 @@ export class TaskManager {
     task: Task,
     run: Run,
     pending: TaskPending,
-    changes: Asking["changes"],
+    asking: Omit<Asking, "settle">,
   ): Promise<Settled> {
     const { promise, resolve: settle } = Promise.withResolvers<Settled>();
-    run.asking = { changes, settle };
+    run.asking = { ...asking, settle };
     // What a review of it cost isn't in the snapshot yet.
     const spentUsd = run.meter.spentUsd();
     await this.#change(task, { status: "waiting", pending, spentUsd }, true);
@@ -1568,11 +1587,7 @@ export class TaskManager {
       task,
       outcome === null
         ? { status: "interrupted", pending: undefined }
-        : {
-            ...endedChanges(outcome, this.#now()),
-            // Stop drops what was still to be read, even when it came as the run ended by itself.
-            ...(run.cancel.signal.aborted ? { inbox: undefined } : {}),
-          },
+        : endedChanges(outcome, this.#now()),
       true,
     );
     // A line may have it running again before this is on disk.

@@ -460,9 +460,13 @@ describe("TaskWatch", () => {
     backend.tasks = [snapshot(TASK), snapshot(TASK_B)];
     await time.advance(3_000);
     expect(shown).toEqual([]);
-    backend.tasks = [snapshot(TASK, { status: "succeeded" }), snapshot(TASK_B)];
+    backend.tasks = [snapshot(TASK, { status: "succeeded", endedAt: 1 }), snapshot(TASK_B)];
     await time.advance(3_000);
     expect(told(shown)).toEqual(["A succeeded"]);
+    // Taken up again, it ended before the next poll.
+    backend.tasks = [snapshot(TASK, { status: "succeeded", endedAt: 2 }), snapshot(TASK_B)];
+    await time.advance(3_000);
+    expect(told(shown)).toEqual(["A succeeded closed", "A succeeded"]);
     watch.stop();
   });
 

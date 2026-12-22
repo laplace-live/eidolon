@@ -92,6 +92,9 @@ const ENVIRONMENT = /^\/proc\/.*\/environ$/;
 /** macOS's ways to any file that realpath doesn't follow: by its number, or its path after a prefix. */
 const PAST_REALPATH = /^\/\.(?:vol|nofollow|resolve)(?:\/|$)/;
 
+/** Where `/proc/self/cwd` leads this process on Linux. A command's own leads to another folder. */
+const OWN_CWD = new RegExp(`^/proc/${process.pid}/(?:task/\\d+/)?cwd$`);
+
 // APFS and NTFS match names in any case, so a denied folder not made yet has every spelling.
 export const fold =
   process.platform === "darwin" || process.platform === "win32"
@@ -172,6 +175,20 @@ async function linkTarget(folder: string, target: string): Promise<string> {
     at = part === ".." ? await realpath(`${at}${sep}..`) : join(at, part);
   }
   return at;
+}
+
+/** Whether `path`, which onDisk could follow, leads through OWN_CWD, by its name or by a link. */
+async function throughOwnCwd(path: string): Promise<boolean> {
+  const left = path.split("/");
+  for (let at = "/"; left.length > 0; ) {
+    const next = join(at, left.shift() as string);
+    if (OWN_CWD.test(next)) return true;
+    const target = await readlink(next).catch(() => null);
+    if (target === null) at = next;
+    else if (isAbsolute(target)) at = "/";
+    left.unshift(...(target?.split("/") ?? []));
+  }
+  return false;
 }
 
 /**
@@ -277,7 +294,7 @@ export class FolderPolicy implements PathGuard {
             // A search passes by the links it finds; a pattern goes on through them.
             if (depth === undefined) continue;
             if (down < depth) return true;
-          } else if (!isKeyName(entry.name)) continue;
+          } else if (!isKeyName(entry.name) && !ENVIRONMENT.test(at)) continue;
           if (!(await this.#allow(at, "read").catch(() => null))) return true;
         }
       }
@@ -305,7 +322,8 @@ export class FolderPolicy implements PathGuard {
     if (
       denied.some((place) => isInside(fold(target), place)) ||
       ENVIRONMENT.test(target) ||
-      PAST_REALPATH.test(target)
+      PAST_REALPATH.test(target) ||
+      (process.platform === "linux" && target !== path && (await throughOwnCwd(path)))
     ) {
       throw new PathRefused(target, access, "denied");
     }

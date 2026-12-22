@@ -60,11 +60,15 @@ function numberOf(given: unknown): number | null {
 const isLeftOut = (given: unknown): boolean =>
   given === undefined || given === null || given === "";
 
-/** The task `given` names among hers. */
-function named(tasks: readonly NumberedTask[], given: unknown): NumberedTask | string {
+function find(tasks: readonly NumberedTask[], given: unknown): NumberedTask | undefined {
   const n = numberOf(given);
   const id = typeof given === "string" ? given.trim() : null;
-  const found = tasks.find((each) => (n !== null ? each.n === n : each.snapshot.id === id));
+  return tasks.find((each) => (n !== null ? each.n === n : each.snapshot.id === id));
+}
+
+/** The task `given` names among hers. */
+function named(tasks: readonly NumberedTask[], given: unknown): NumberedTask | string {
+  const found = find(tasks, given);
   if (found !== undefined) return found;
   const shown =
     typeof given === "string" || typeof given === "number" ? given : JSON.stringify(given);
@@ -242,7 +246,8 @@ export function answerTaskTool(
         return { error: `${ANSWER_TASK} needs allow, true or false.` };
       const found = isLeftOut(args.task)
         ? theOne(asked, "No task waits for the owner's answer.")
-        : named(asked, args.task);
+        : (find(asked, args.task) ??
+          `The owner's line can only answer the question of task ${asked.map(({ n }) => n).join(" or ")}.`);
       if (typeof found === "string") return { error: found };
       const { n, snapshot } = found;
       return orRefusal(async () => {

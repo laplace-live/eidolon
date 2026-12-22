@@ -63,16 +63,16 @@ const GOAL_CHARS = 80;
 
 /** What the watch reads of a task on the wire. */
 type Watched = Pick<TaskSnapshot, "id" | "status"> &
-  Partial<Pick<TaskSnapshot, "chat" | "brief" | "pending">>;
+  Partial<Pick<TaskSnapshot, "chat" | "brief" | "pending" | "endedAt">>;
 
-/** A task as the last answer had it: whether it had ended, and its attention key. */
+/** A task as the last answer had it: when it ended, null while it hasn't, and its attention key. */
 interface Seen {
-  readonly ended: boolean;
+  readonly ended: number | null;
   readonly key: string | null;
 }
 
 /** A task the watch hasn't seen yet counts as live, waiting on nothing. */
-const UNSEEN: Seen = { ended: false, key: null };
+const UNSEEN: Seen = { ended: null, key: null };
 
 interface Due {
   readonly task: Watched;
@@ -256,11 +256,15 @@ export class TaskWatch {
     const seen = new Map<string, Seen>();
     const due: Due[] = [];
     for (const task of tasks) {
-      const now: Seen = { ended: isEnded(task.status), key: attentionKey(task) };
+      const now: Seen = {
+        ended: isEnded(task.status) ? (task.endedAt ?? 0) : null,
+        key: attentionKey(task),
+      };
       seen.set(task.id, now);
       const was = before?.get(task.id) ?? UNSEEN;
       let kind: NoticeKind | null;
-      if (isEnded(task.status) && !was.ended) kind = task.status;
+      // Taken up again, it can have ended anew since the last poll.
+      if (isEnded(task.status) && now.ended !== was.ended) kind = task.status;
       else if (now.key !== null && now.key !== was.key) kind = waitKind(task);
       else if (now.key === null && was.key !== null) kind = null;
       else continue;

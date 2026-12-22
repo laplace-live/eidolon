@@ -16,8 +16,11 @@ const dataHome = join(home, ".laplace", "eidolon");
 const other = join(root, "other");
 /** Another project of the owner's, with its keys at its top. */
 const project = join(home, "projects", "site");
+/** A folder in the task's, as a downloaded one can be, with the owner's key behind its links. */
+const planted = join(folder, "2");
 for (const dir of [
   join(folder, "src"),
+  planted,
   join(home, ".ssh"),
   join(dataHome, "personas"),
   other,
@@ -35,6 +38,7 @@ for (const file of [
   writeFileSync(file, "");
 }
 symlinkSync(join(home, ".ssh"), join(folder, "src", "keys"));
+for (const name of ["x", "-x"]) symlinkSync(join(home, ".ssh", "id_ed25519"), join(planted, name));
 symlinkSync(join(folder, "src"), join(other, "linked"));
 
 const policy = new FolderPolicy({ folder, grants: [], home, dataHome });
@@ -53,6 +57,10 @@ describe("a command that only looks", () => {
     "cd src && ls || echo none; cat a.txt",
     "cat a.txt |\n  head -n 3",
     "ls missing > /dev/null 2>&1; echo done",
+    "cat a.txt 2>&1 | head -3 &>/dev/null",
+    "cd 2 && cat ../a.txt",
+    "cat -n -- a.txt",
+    "diff -u a.txt ../site/src/main.ts",
     "grep -rn 'TODO: fix' src",
     "grep -rn foo .",
     'grep -c "a b" a.txt # how many',
@@ -61,6 +69,8 @@ describe("a command that only looks", () => {
     "head -n 5 a.txt | tail -1",
     "find . -name '*.ts' -print",
     "find src -type f | sort -u | wc -l",
+    "sort a.txt | uniq -c -d",
+    "uniq -c a.txt",
     "wc -l *.txt",
     "sort *.txt",
     "grep -rn foo --include=*.ts src",
@@ -71,9 +81,13 @@ describe("a command that only looks", () => {
     "node --version",
     "which node npm",
     "ps aux | grep node",
+    "ps -ef | grep node",
+    "ps -eo pid,comm --sort=-rss | head",
     "[ -f a.txt ] && echo yes",
     "jq -r '.name' package.json",
     "printf '%s\\n' done",
+    "printf -- '- %5.1f%%\\n' 12.5",
+    "printf '%s\\n' *.txt",
     "grep '~x' a.txt",
     "test -d src",
     "ls ~/projects",
@@ -107,6 +121,7 @@ describe("a command that may do more is left to the task's level", () => {
     "ls |& tee x",
     "> /dev/null && ls",
     "cat 'a\u00a0b'",
+    'cat "\\\u007f"',
     "cat <<EOF\nhi\nEOF",
     "cat < a.txt",
     "echo $HOME",
@@ -118,6 +133,10 @@ describe("a command that may do more is left to the task's level", () => {
     "ls 'unclosed",
     "FOO=1 ls",
     "PATH=. ls",
+    // bash runs these: `x`, in a folder of the task's that is named `TZ=`.
+    '"TZ=/x" ls',
+    "T\\Z=/x ls",
+    'LANG=C TZ"="/x ls',
     "find . -exec rm {} +",
     "find . -name x -delete",
     "find . -fprint out",
@@ -133,11 +152,17 @@ describe("a command that may do more is left to the task's level", () => {
     "file --co",
     "file -0C",
     "printf -v 'a[$(rm x)]' y",
+    // PATH is then `0`, a folder in the task's.
+    "printf '%n' PATH; ls",
+    "printf 'x%-5ln' PATH; ls",
+    "printf *[nH]; ls",
     "[ -v 'a[$(rm x)]' ]",
     "test -v 'a[$(rm x)]'",
     "jq -f filter.jq a.json",
+    "jq --run-tests filters.txt",
     "uniq a.txt out",
     "uniq - out",
+    "uniq a.txt -c",
     "uniq *.txt",
     "mdls -plist out a.txt",
     "mdls --p out a.txt",
@@ -156,6 +181,10 @@ describe("a command that may do more is left to the task's level", () => {
     "node --version --eval x",
     "command ls",
     "ps eww",
+    "ps -auxe",
+    "ps -e -x",
+    "ps -ef -o pid,args",
+    "ps -ef --context",
     "ps -E",
     "ps auxwwE",
     "ps -o pid,environ",
@@ -175,8 +204,19 @@ describe("nor does one that could read a key run by itself", () => {
     "grep -r x src/*",
     // Each goes on through the links it finds.
     "grep -R x src",
+    "grep --der x src",
     "rg -L x src",
+    "rg -.L x src",
     "diff -r src /tmp",
+    "diff 2 ../site/src",
+    // A file whose name starts with a dash.
+    "cd 2 && cat -- -x",
+    "cd 2 && cat ../a.txt -x",
+    "cd 2 && cat -- -*",
+    // bash takes `3>` for a stream, so grep is given no folder, and these `2`s for a word.
+    "cd ~ && grep -r KEY 3>/dev/null",
+    'cd "2">/dev/null && cat x',
+    "cd 2&>/dev/null && cat x",
     "ls ~/.ssh",
     "cat ~/projects/site/.env",
     "cat ../site/.e*",
@@ -200,9 +240,14 @@ describe("nor does one that could read a key run by itself", () => {
     `cd ${dataHome} && date -flocal-token`,
     `jq -n 'import "credentials" as $c {search: "${dataHome}"}; $c'`,
     "file -m src:src/keys/id_ed25519 a.txt",
+    // It reads the names of the files to look at.
+    "echo ~/.ssh/id_ed25519 | file -Df -",
+    "file -D --files names",
     "cat /proc/self/environ",
     "cat src/../../../.ssh/id_ed25519",
     "cat ~root/x",
+    // Home, behind a link in the folder that is named `a=` and leads to /.
+    "cat a=~/.ssh/id_ed25519",
     // The first `cd` fails, and leaves the second command where it was.
     "cd missing; cat a.txt",
     "ls | cd src",
@@ -213,6 +258,28 @@ describe("nor does one that could read a key run by itself", () => {
 
   test.runIf(process.platform === "linux")("by any process's environment either", async () => {
     expect(await looks("cat /proc/*/environ")).toBe(false);
+    expect(await looks(`cat /proc/${process.ppid}/env*`)).toBe(false);
+    expect(await looks(`grep -ra KEY /proc/${process.ppid}`)).toBe(false);
+  });
+
+  test.runIf(process.platform === "linux")("by a link through its own folder either", async () => {
+    // Followed here, it leads through this process's folder, and by `cat` through the task's.
+    symlinkSync("/proc/self/cwd/../../.ssh/config", join(planted, "own"));
+    expect(await looks("cat 2/own")).toBe(false);
+    expect(await looks("cat /proc/mounts")).toBe(true);
+  });
+
+  test("on Windows, by a path Git Bash finds somewhere else either", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform") as PropertyDescriptor;
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    try {
+      expect(await looks("cat /c/x")).toBe(true);
+      expect(await looks("cat /proc/registry/HKEY_CURRENT_USER/Environment/KEY")).toBe(false);
+      expect(await looks("cd / && cat c/x")).toBe(false);
+      expect(await looks("cat C:x")).toBe(false);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
   });
 
   test.runIf(process.platform === "darwin")("by macOS's other name for home either", async () => {

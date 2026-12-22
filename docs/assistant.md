@@ -296,7 +296,8 @@ through it: they can do what the owner can, so the level decides about them whol
   entry that is home or holds it. One that comes from the environment keeps tasks from starting.
 - **Every decision is about where a path really leads on disk,** so `..` and links can't get around
   it. macOS and Windows compare names in any letter case. macOS can also open a file through
-  `/.vol`, `/.nofollow` or `/.resolve`, where that can't be told, so nothing there is opened.
+  `/.vol`, `/.nofollow` or `/.resolve`, where that can't be told, so nothing there is opened. On
+  Linux `/proc/self/cwd` is another folder to each process, so nothing is opened through it.
 
 A refused path is an error that the worker reads and goes on from.
 
@@ -345,6 +346,8 @@ a command runs at every level, with no question and no review.
 - It must name no place that the file tools may not read, and search no folder that holds one. A
   folder of more than 5,000 entries that the task may not write is too much to look through, and so
   is a search that follows links.
+- On Windows it must name no path from Git Bash's own root, such as `/etc` or `/proc`. Windows finds
+  something else there, so the app can't tell what the command would read.
 - A pattern such as `*.txt` counts by what the shell could make of it: a file whose name starts
   with a dash becomes an option, and `.*` also finds the folder above.
 

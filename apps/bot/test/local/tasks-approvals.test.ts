@@ -285,8 +285,12 @@ describe("Ask for Approval", () => {
     const tasks = await leveled();
     const { id } = await tasks.start({ goal: "Raised", folder: folder("raised") }, ORIGIN);
     const first = await asked(tasks, id);
+    // The app's level changed, and its chat has one of its own.
+    tasks.permissionsChanged();
+    await delay(20);
     level = "auto";
     tasks.permissionsChanged(ELSEWHERE.id);
+    await delay(20);
     expect((await tasks.get(id)).pending).toEqual(first);
     tasks.permissionsChanged(ORIGIN.id);
     const second = await asked(tasks, id, first);

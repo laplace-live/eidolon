@@ -632,6 +632,22 @@ describe("a restart", () => {
     expect(bench.minds.requests).toEqual([]);
   });
 
+  test("an ended task a crash caught being taken up again goes on with the line it was given", async () => {
+    // Its MCP servers were still starting, so the new run had stored nothing after the old end.
+    const seeded = await bench.seed(
+      { status: "running", inbox: [`${STEER_PREFIX}Make it blue.`] },
+      [
+        { type: "assistant", text: "Done.", calls: [], finishReason: "stop" },
+        { type: "end", outcome: { status: "succeeded", report: "Done." } },
+      ],
+    );
+    bench.minds.script("Seeded", [says("It's blue now.")]);
+    const tasks = await bench.booted();
+    const ended = await reach(tasks, seeded.id, "succeeded");
+    expect(ended.outcome).toEqual({ status: "succeeded", report: "It's blue now." });
+    expect(userLines(bench.minds.for("Seeded")[0]).at(-1)).toBe(`${STEER_PREFIX}Make it blue.`);
+  });
+
   test("a task an earlier version paused goes on once the owner continues it, past the spend it stopped at", async () => {
     // Written before a pause waited inside the run.
     const seeded = await bench.seed({ status: "running", spentUsd: 1.02 }, [
@@ -732,15 +748,17 @@ describe("stopping", () => {
     expect(bench.reports.map(({ status }) => status)).toEqual(["cancelled"]);
   });
 
-  test("drops a line the task hadn't read", async () => {
+  test("drops a line the task hadn't read, before the task has ended", async () => {
     bench.minds.script("Stop me", [held(never()), says("Went on.")]);
-    const tasks = await bench.booted();
+    const seen: TaskSnapshot[] = [];
+    const tasks = await bench.booted({ changed: (snapshot) => seen.push(snapshot) });
     const { id } = await tasks.start({ goal: "Stop me", folder: folder("s") }, ORIGIN);
     await until(() => bench.minds.for("Stop me").length === 1);
     await tasks.message(id, { text: "Make it blue.", call: "call-2" });
     const stopped = await tasks.cancel(id);
     expect(stopped.status).toBe("cancelled");
     expect(stopped).not.toHaveProperty("inbox");
+    expect(seen.findLast(({ status }) => status === "running")).not.toHaveProperty("inbox");
     expect(bench.minds.for("Stop me")).toHaveLength(1);
   });
 
@@ -841,6 +859,33 @@ describe("reports", () => {
     await bench.booted();
     await delay(30);
     expect(bench.reports).toHaveLength(2);
+  });
+
+  test("a start still reports an end whose task a line took up again before its turn came", async () => {
+    const over = (report: string): Partial<TaskSnapshot> => ({
+      status: "succeeded",
+      outcome: { status: "succeeded", report },
+      endedAt: bench.clock,
+    });
+    await bench.seed(over("One."));
+    bench.clock++;
+    const second = await bench.seed(over("Two."));
+    bench.clock++;
+    const busy = deferred();
+    const reports: TaskSnapshot[] = [];
+    bench.minds.script("Seeded", [held(never(), says("Never."))]);
+    const tasks = await bench.booted({
+      report: async (snapshot) => {
+        reports.push(snapshot);
+        if (reports.length === 1) await busy.promise;
+      },
+    });
+    await tasks.message(second.id, { text: "再改改", call: "c2" });
+    busy.resolve();
+    await until(() => reports.length === 2);
+    await delay(20);
+    expect(reports[1]).toEqual(second);
+    expect(await tasks.get(second.id)).not.toHaveProperty("reported");
   });
 
   test("laplace-task's tasks are never listed, marked, resumed or reported", async () => {
