@@ -736,7 +736,7 @@ export interface HandsOpenResponse {
 }
 
 export interface HandsExchangeRequest {
-  /** The data channel's messages since the last exchange, as received. */
+  /** The data channel's messages, as received: all older than a request that comes with them. */
   readonly received: readonly string[];
   /** A request the owner typed. */
   readonly instruct?: string;

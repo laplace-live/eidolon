@@ -168,6 +168,8 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
   let instruct: string | undefined;
   let front: "note" | "restore" | undefined;
   let talking: true | undefined;
+  /** How many of `received` came before the owner began to talk, which Skydive hears from then on. */
+  let before = 0;
   let noted = false;
   let exchanging = false;
   let working = false;
@@ -193,6 +195,8 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
       return;
     }
     shows++;
+    // Cut short since they began to talk, which turns their mic off: they have yet to ask again.
+    if (state.halted && !halted) talking = undefined;
     halted = state.halted;
     working = state.turn !== null && state.turn.outcome === null;
     options.onState(state);
@@ -213,12 +217,13 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     if (closed || exchanging) return;
     if (received.length === 0 && instruct === undefined && front === undefined && !talking) return;
     exchanging = true;
-    // This one says they have: the server runs what Skydive sends from here on.
+    // This one says they have. What came since they began to talk may answer them: it goes next.
     if (instruct !== undefined || talking) halted = false;
+    const count = talking ? before : received.length;
     // The server answers once the whole batch has run, and a spoken request is first heard of there:
     // asking meanwhile shows it, and lets it be stopped.
     askLater();
-    const body = { received: received.splice(0), view: view(), instruct, front, talking };
+    const body = { received: received.splice(0, count), view: view(), instruct, front, talking };
     instruct = undefined;
     front = undefined;
     talking = undefined;
@@ -238,7 +243,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     if (typeof event.data !== "string") return;
     try {
       const parsed: { type?: unknown; updates?: unknown } | null = JSON.parse(event.data);
-      if (parsed?.type === "computer.commands" && !halted) {
+      if (parsed?.type === "computer.commands" && (talking || !halted)) {
         options.onCommands(Array.isArray(parsed.updates) ? parsed.updates : []);
       }
     } catch {
@@ -284,6 +289,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     talk(mic) {
       void audio.sender.replaceTrack(mic ?? quiet.track);
       if (mic === null) return;
+      before = received.length;
       talking = true;
       void flush();
     },

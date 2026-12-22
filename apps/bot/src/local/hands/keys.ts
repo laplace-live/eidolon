@@ -112,6 +112,12 @@ const SHIFTED: Readonly<Record<string, string>> = {
   "~": "`",
 };
 
+/** What a key types with shift held, by the character it types without. */
+export function shifted(character: string): string {
+  const made = Object.keys(SHIFTED).find((each) => SHIFTED[each] === character);
+  return made ?? character.toUpperCase();
+}
+
 /** The key Skydive names, or whose character it gives; null for one with no key here. */
 export function keyOf(name: string): Key | null {
   const lower = name.toLowerCase();

@@ -2,14 +2,15 @@
 // disk, runs as root or pipes a download into a shell, or press a chord that force-quits apps,
 // locks the screen or logs the owner out. Each refusal ends the request it came in.
 import type { HandsAction } from "./commands.ts";
-import { keyOf } from "./keys.ts";
+import { keyOf, shifted } from "./keys.ts";
 
+/** In any case: a Mac's file system finds `SUDO` as well. */
 const REFUSED_TEXT: readonly RegExp[] = [
   /\brm(?:\s+-[\w-]*)*\s+(?:-[a-z]*[rf]|--(?:recursive|force)\b)/i,
-  /\bsudo\b/,
-  /\bmkfs\b/,
+  /\bsudo\b/i,
+  /\bmkfs\b/i,
   /\bdiskutil\s+(erase|zero|secureerase|partition)/i,
-  /\bcsrutil\s+disable\b/,
+  /\bcsrutil\s+disable\b/i,
   /:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/,
 ];
 /**
@@ -17,8 +18,8 @@ const REFUSED_TEXT: readonly RegExp[] = [
  * of any length, where one pattern with `.*` between them wouldn't.
  */
 const REFUSED_PAIRS: readonly (readonly [RegExp, RegExp])[] = [
-  [/\bdd\s/, /\bif=/],
-  [/\b(?:curl|wget)\b/, /\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b/],
+  [/\bdd\s/i, /\bif=/i],
+  [/\b(?:curl|wget)\b/i, /\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b/i],
 ];
 
 function refusedText(text: string): boolean {
@@ -43,8 +44,12 @@ const REFUSED_CHORDS: readonly (readonly [readonly string[], string])[] = [
   [["cmd", "shift"], "q"],
 ];
 
+function isModifier(name: string): boolean {
+  return (keyOf(name)?.flag ?? 0) !== 0;
+}
+
 /**
- * What stands typed once `action` runs, after `typed`: Skydive can spread one command over texts,
+ * What stands typed once `action` has run, after `typed`: Skydive can spread one command over texts,
  * single keys and lines. Whatever else it does (a click, an arrow key, a shortcut) may have taken it
  * elsewhere, so what it types next starts a new line.
  */
@@ -52,13 +57,19 @@ export function typedAfter(action: HandsAction, held: readonly string[], typed: 
   switch (action.kind) {
     case "text":
       return typed + action.text;
-    case "press": {
-      if (held.some((name) => name !== "shift")) return `${typed}\n`;
+    case "press":
+    case "hold": {
+      // A button goes down at a place, as a click's does.
+      if (action.key === null) return `${typed}\n`;
       const key = action.key.toLowerCase();
+      // A modifier types nothing by itself, nor does a key that is held again.
+      if (isModifier(key) || (action.kind === "hold" && held.includes(key))) return typed;
+      if (held.some((name) => name !== "shift" && isModifier(name))) return `${typed}\n`;
       // Only what was typed since: elsewhere, there is none of the rest to take back.
-      if (key === "backspace") return typed.endsWith("\n") ? typed : typed.slice(0, -1);
+      if (key === "backspace") return typed.replace(/[^\n]$/u, "");
       if (key === "space") return `${typed} `;
-      return typed + ([...action.key].length === 1 ? action.key : "\n");
+      if ([...action.key].length !== 1) return `${typed}\n`;
+      return typed + (held.includes("shift") ? shifted(action.key) : action.key);
     }
     case "click":
     case "hotkey":
@@ -70,11 +81,9 @@ export function typedAfter(action: HandsAction, held: readonly string[], typed: 
 
 /** Why `action` is refused with `held` down after `typed`; null when it may run. */
 export function refusal(action: HandsAction, held: readonly string[], typed = ""): string | null {
-  // A text on its own as well: what came before it, typed or only tried, can't hide it.
+  // A text on its own as well: the owner may have gone elsewhere since the last, which can't hide it.
   if (action.kind === "text" && refusedText(action.text)) return "denied";
-  if (action.kind === "text" || action.kind === "press") {
-    if (refusedText(typedAfter(action, held, typed))) return "denied";
-  }
+  if (refusedText(typedAfter(action, held, typed))) return "denied";
   // A held key goes down as a press does, and makes the same chord.
   if ((action.kind === "press" || action.kind === "hold") && action.key !== null) {
     const down = new Set(held);

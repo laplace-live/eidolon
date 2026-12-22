@@ -115,24 +115,52 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("after a stop, only what Skydive sends once the server hears the owner ask again shows", async () => {
+/** What each exchange carried: Skydive's clicks, and what the owner asked for. */
+const carried = () =>
+  exchanges.map(({ body: { received, view: _, ...asked } }) => ({
+    clicks: received.map((raw) => JSON.parse(raw).updates[0].command.x),
+    ...asked,
+  }));
+
+test("after a stop, what Skydive sends shows from when the owner talks, and the server hears of it in that order", async () => {
   const stopping = link.stop();
   send(1);
   await stopping;
-  // They ask while the refused batch is still out: what comes before their request goes is refused.
+  send(2);
+  expect(shown).toHaveLength(0);
+  // The refused batch is still out as they talk, and as Skydive answers them.
   link.talk(track());
+  send(3);
+  exchanges[0]?.answer(HALTED);
+  await settle();
+  send(4);
+  exchanges[1]?.answer(OPEN);
+  await settle();
+  expect(shown).toMatchObject([{ command_id: "cmd_3" }, { command_id: "cmd_4" }]);
+  expect(carried()).toEqual([{ clicks: [1] }, { clicks: [2], talking: true }, { clicks: [3, 4] }]);
+});
+
+test("after a stop, what Skydive sends shows once a typed request has gone, and goes with it before", async () => {
+  const stopping = link.stop();
+  send(1);
+  await stopping;
+  link.instruct("Open Notes");
   send(2);
   exchanges[0]?.answer(HALTED);
   await settle();
-  expect(shown).toHaveLength(0);
-  expect(exchanges[1]?.body).toMatchObject({ received: [expect.any(String)], talking: true });
   send(3);
   expect(shown).toMatchObject([{ command_id: "cmd_3" }]);
-  // Stopped once more, by the server this time.
-  exchanges[1]?.answer(HALTED);
+  expect(carried()).toEqual([{ clicks: [1] }, { clicks: [2], instruct: "Open Notes" }]);
+});
+
+test("the owner taking the pointer back while they talk ends what they were saying too", async () => {
+  send(1);
+  link.talk(track());
+  exchanges[0]?.answer(HALTED);
   await settle();
-  send(4);
-  expect(shown).toHaveLength(1);
+  send(2);
+  expect(shown).toMatchObject([{ command_id: "cmd_1" }]);
+  expect(carried()).toEqual([{ clicks: [1] }, { clicks: [2] }]);
 });
 
 test("a stop takes back what the owner asked for, whether it has gone to the server or not", async () => {
@@ -145,10 +173,7 @@ test("a stop takes back what the owner asked for, whether it has gone to the ser
   exchanges[0]?.answer(HALTED);
   await settle();
   expect(shown).toHaveLength(0);
-  expect(exchanges.map(({ body }) => Object.keys(body))).toEqual([
-    ["received", "view", "talking"],
-    ["received", "view"],
-  ]);
+  expect(carried()).toEqual([{ clicks: [], talking: true }, { clicks: [1] }]);
 });
 
 test("a display that goes while Skydive answers opens nothing, and ends the server's session", async () => {

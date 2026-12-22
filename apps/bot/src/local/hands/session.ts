@@ -65,8 +65,10 @@ export class HandsSession {
   #view: HandsView | null = null;
   /** The last request was cut short, and the owner has asked for nothing since. */
   #halted = false;
-  /** What Skydive has typed, or tried to, which the floors read as one text. */
+  /** What Skydive has typed, which the floors read as one text. */
   #typed = "";
+  /** The same with what failed, which may be there all the same. */
+  #tried = "";
 
   constructor(deps: HandsSessionDeps) {
     this.#deps = deps;
@@ -87,19 +89,29 @@ export class HandsSession {
     if (this.#phase === "closed") return { send: [], state: this.state() };
     this.#look(input.view);
     const send: string[] = [];
-    if (input.front === "note") await this.#deps.executor.noteFront().catch(() => {});
-    const text = input.instruct?.trim() ?? "";
     const halted = this.#halted;
-    // Skydive sent these before it heard the request they come with: once stopped, they stay so.
-    if (halted) await this.#hear(input.received, send);
-    if (text !== "" || input.talking === true) this.#halted = false;
+    if (input.front === "note") await this.#deps.executor.noteFront().catch(() => {});
+    for (const raw of input.received) {
+      let event: unknown;
+      try {
+        event = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (isPlainObject(event)) await this.#event(event, send);
+    }
+    const text = input.instruct?.trim() ?? "";
+    // The owner asked after all of that, but before a stop that came as it ran, which ends this too.
+    if ((text === "" && input.talking !== true) || (this.#halted && !halted)) {
+      return { send, state: this.state() };
+    }
+    this.#halted = false;
     if (text !== "") {
       if (input.front === "restore") await this.#deps.executor.restoreFront().catch(() => {});
       const turn = this.#begin("typed", text);
       this.#arm(turn, this.#deps.unansweredMs ?? UNANSWERED_MS);
       send.push(JSON.stringify(textAppend(text)));
     }
-    if (!halted) await this.#hear(input.received, send);
     return { send, state: this.state() };
   }
 
@@ -137,18 +149,6 @@ export class HandsSession {
     this.#view = view;
     if (this.#cursor === null) this.#cursor = new Cursor(view.frame);
     else this.#cursor.resize(view.frame);
-  }
-
-  async #hear(received: readonly string[], send: string[]): Promise<void> {
-    for (const raw of received) {
-      let event: unknown;
-      try {
-        event = JSON.parse(raw);
-      } catch {
-        continue;
-      }
-      if (isPlainObject(event)) await this.#event(event, send);
-    }
   }
 
   async #event(event: Record<string, unknown>, send: string[]): Promise<void> {
@@ -233,7 +233,7 @@ export class HandsSession {
         return this.#answer(id, "unsupported");
     }
     const { held } = this.#deps.executor;
-    const refused = refusal(action, held, this.#typed);
+    const refused = refusal(action, held, this.#typed) ?? refusal(action, held, this.#tried);
     if (refused !== null) {
       logger.warning(`[skydive] A ${action.kind} was refused; the request ends`);
       this.#interrupt("refused");
@@ -244,10 +244,12 @@ export class HandsSession {
       await abortableSleep(this.#deps.glideMs ?? HANDS_GLIDE_MS, turn.over.signal).catch(() => {});
       if (turn.outcome !== null) return this.#answer(id, "stopped");
     }
-    // However it goes: one that fails may have typed some of it.
-    this.#typed = typedAfter(action, held, this.#typed).slice(-MAX_TYPED_CHARS);
+    const typed = typedAfter(action, held, this.#typed).slice(-MAX_TYPED_CHARS);
+    const tried = typedAfter(action, held, this.#tried).slice(-MAX_TYPED_CHARS);
     const started = this.#now();
     const ran = await this.#deps.executor.run(action, view);
+    if (ran.ok) this.#typed = typed;
+    if (ran.ok || ran.code === "failed") this.#tried = tried;
     if (ran.ok) turn.actions++;
     else if (ran.code === "takeover") this.#end(turn, "takeover");
     return this.#answer(id, ran.ok ? undefined : ran.code, started);

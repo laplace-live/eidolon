@@ -13,8 +13,8 @@ export interface HandsExecutor {
   readonly held: readonly string[];
   /**
    * A pointer or key action: move, click, hold, release, scroll, press, hotkey or text. A failure
-   * carries the code Skydive is told; `takeover` when the owner moved the pointer since the last
-   * action.
+   * carries the code Skydive is told: `failed` when some of it may be done all the same, `takeover`
+   * when the owner moved the pointer since the last action. Any but `failed` did nothing.
    */
   run(action: HandsAction, view: HandsView): Promise<ActionResult>;
   /** Lets go of every key and button it holds down, and gives the owner's pointer back. */
