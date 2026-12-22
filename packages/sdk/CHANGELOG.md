@@ -1,5 +1,17 @@
 # @laplace.live/eidolon-sdk
 
+## 0.8.0
+
+### Minor Changes
+
+- 1610db4: Lean the desktop companion when dragged or poked, with chest and hips taps
+- 591dbde: Move VRM models with motions by category, bundled or imported
+- f61a279: Add the mouthLevels offer option and typed mouth server messages
+
+### Patch Changes
+
+- fd23755: Keep VRM companions' feet on the edge as they idle, and their nods in sight
+
 ## 0.7.1
 
 ### Patch Changes

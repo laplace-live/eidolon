@@ -1,5 +1,25 @@
 # @laplace.live/eidolon
 
+## 0.31.0
+
+### Minor Changes
+
+- ed1e635: Use OpenAI's Skydive from the desktop app, signed in with your ChatGPT plan
+- 3edfa0d: Answer a task's question by telling her yes or no, typed or spoken
+- 2454c33: Keep your own mouse while Skydive works, and stop it with Esc twice
+- 1610db4: Lean the desktop companion when dragged or poked, with chest and hips taps
+- ccc4c29: Share your screen with her on a call, and she sees it as she answers
+- 591dbde: Move VRM models with motions by category, bundled or imported
+- 1fc1400: Speak in MOSS's voices, in calls and in a chat's voice messages
+- f61a279: Send push notifications to paired phones for her replies and tasks
+- 3edfa0d: Let her tasks work without asking, except before something harmful
+- f61a279: Send her voice's loudness on calls that ask, to move an avatar's mouth
+- 3edfa0d: Pick up a finished task where it left off when you ask her for more
+
+### Patch Changes
+
+- bb537e2: Load only the motions a call plays as it starts
+
 ## 0.30.0
 
 ### Minor Changes
