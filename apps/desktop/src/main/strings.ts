@@ -85,6 +85,7 @@ export interface Strings {
     readonly chooseFolderButton: string;
     /** The tray's and macOS's Window menu's checkbox for her. */
     readonly desktopCompanion: string;
+    readonly skydive: string;
     /** Her own menu's items. */
     readonly call: string;
     readonly hangUp: string;
@@ -248,6 +249,7 @@ const en: Strings = {
     chooseFolderTitle: "Choose a Folder",
     chooseFolderButton: "Choose",
     desktopCompanion: "Desktop Companion",
+    skydive: "Skydive",
     call: "Call",
     hangUp: "Hang Up",
     muteMicrophone: "Mute Microphone",
@@ -405,6 +407,7 @@ const zhHans: Strings = {
     chooseFolderTitle: "选择文件夹",
     chooseFolderButton: "选择",
     desktopCompanion: "桌面形象",
+    skydive: "Skydive",
     call: "通话",
     hangUp: "挂断",
     muteMicrophone: "关闭麦克风",

@@ -5,6 +5,8 @@ import { pageAt, SCHEME } from "../shared/bridge.ts";
 
 /** The desktop companion's one page. */
 export const COMPANION_PAGE = `${SCHEME}://app/companion`;
+/** Skydive's one page, over the display it works on. */
+export const SKYDIVE_PAGE = `${SCHEME}://app/skydive`;
 
 /** What a link the page opens in a new window becomes; no window ever opens. */
 export type OpenAction = "browser" | "download" | "deny";
@@ -94,6 +96,10 @@ export function isCompanionPage(url: string): boolean {
   return parse(url)?.href === COMPANION_PAGE;
 }
 
+export function isSkydivePage(url: string): boolean {
+  return parse(url)?.href === SKYDIVE_PAGE;
+}
+
 /** `url` for main.log: no user name, password, query or fragment, which can hold secrets. */
 export function loggedUrl(url: string): string {
   const parsed = parse(url);
@@ -117,6 +123,8 @@ export function loggedText(text: string): string {
 export interface PermissionAsker {
   /** Whether the request came from the app window's webContents. */
   readonly window: boolean;
+  /** Whether it came from Skydive's window instead, at its one page. */
+  readonly skydive?: boolean;
   readonly mainFrame: boolean;
   /** For `media`: what it asks for. */
   readonly mediaTypes?: readonly string[];
@@ -129,14 +137,16 @@ export interface PermissionAsker {
 /**
  * The microphone goes only to the app window's main frame at eidolon-app://app, audio alone; so
  * does a screen to share, its video alone, which the display media handler then picks; clipboard
- * writes go only to that frame too. Everything else, the camera included, is denied.
+ * writes go only to that frame too. Skydive's window gets the microphone, and the display main
+ * handed it, video alone: getUserMedia asks for a desktopCapturer source as display-capture.
+ * Everything else, the camera included, is denied.
  */
 export function requestAction(permission: string, asker: PermissionAsker): RequestAction {
-  if (!asker.window || !asker.mainFrame) return "deny";
+  if (!(asker.window || asker.skydive) || !asker.mainFrame) return "deny";
   if (permission === "media") return asksOnly(asker, "audio") ? "microphone" : "deny";
   if (permission === "display-capture") return asksOnly(asker, "video") ? "grant" : "deny";
   if (permission === "clipboard-sanitized-write") {
-    return isAppOrigin(asker.frameOrigin) ? "grant" : "deny";
+    return asker.window && isAppOrigin(asker.frameOrigin) ? "grant" : "deny";
   }
   return "deny";
 }
@@ -151,11 +161,11 @@ function asksOnly(asker: PermissionAsker, type: "audio" | "video"): boolean {
 export function checkAllows(
   permission: string,
   requestingOrigin: string,
-  details: { readonly window: boolean; readonly mediaType?: string },
+  details: { readonly window: boolean; readonly skydive?: boolean; readonly mediaType?: string },
 ): boolean {
-  if (!details.window || !isAppOrigin(requestingOrigin)) return false;
+  if (!(details.window || details.skydive) || !isAppOrigin(requestingOrigin)) return false;
   if (permission === "media") return details.mediaType === "audio";
-  return permission === "clipboard-sanitized-write";
+  return details.window && permission === "clipboard-sanitized-write";
 }
 
 /**

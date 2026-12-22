@@ -57,9 +57,10 @@ apps/desktop/
                          update-signature, strings, shell-pages, log-filter, log-files,
                          background, app-invokes, folder-dialog, system-options, terminal-command,
                          desktop-permissions, task-notices, companion, companion-flow), and thin Electron layers over
-                         them (index, instance, protocol, window, companion-window, senders,
-                         chrome, menu, tray, permissions, navigation, native, quit, updater, log)
-  src/preload/           the sandboxed CommonJS preload, in both windows: each page's marks and
+                         them (index, instance, protocol, window, companion-window, skydive-window,
+                         senders, chrome, menu, tray, permissions, navigation, native, quit, updater,
+                         log)
+  src/preload/           the sandboxed CommonJS preload, in every window: each page's marks and
                          bridge, and the port main pairs the app page and hers with
   src/shared/bridge.ts   the IPC channels, update state/outcome types, and who may send on each; it
                          imports only types
@@ -451,7 +452,8 @@ app's second, with rules of its own.
   to share (`display-capture`, a call's Share Screen) goes to that frame too, its video alone. On
   macOS 15 and later the OS's own picker chooses it, a screen or a window
   (`setDisplayMediaRequestHandler`'s `useSystemPicker`); elsewhere the handler shares the screen
-  the app window is on. Clipboard writes go to that frame too. Everything else, the camera
+  the app window is on. Clipboard writes go to that frame too. Skydive's window gets the microphone
+  and its display's video ([skydive.md](skydive.md#the-window)). Everything else, the camera
   included, is denied, and so is everything the desktop companion's page asks: it has the app's
   origin, in another window, whose webContents isn't the app window's. Windows has no per-app prompt: with its privacy setting off,
   `getUserMedia` fails and apps/web shows its microphone error.
@@ -629,7 +631,8 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
   else is cancelled; a landing anywhere else, a `pushState` or a fragment included, loads her page
   again; and no `<webview>` is attached. The main window's guard and its web links are never hers.
 - **No permission.** The session's handlers grant the microphone, a screen to share and clipboard
-  writes to the main window's webContents alone, so her page gets none of them, nor anything else. Main takes from her page
+  writes to the main window's webContents, and the first two to Skydive's, so her page gets none of
+  them, nor anything else. Main takes from her page
   only her own channels (`SENDERS`), and her preload gives her `window.eidolonCompanion` alone:
   `platform`, `link`, `hit`, `drag`, `shape`, `drawn`, `follow`, `onCursor`, `onPlace` and `menu`,
   whose senders send only what main takes, while `onCursor` and `onPlace` hear main's answers.
@@ -667,6 +670,11 @@ when she is made, shown, moved and closed, both without Electron (`test/companio
   and a minimized window with another app in front, Show at Login, the quit box above
   her, and her renderer's cost. What it
   finds goes in this section, dated, with any fallback it applies to her window's options.
+
+## Skydive
+
+Window → Skydive opens its own window over the display the pointer is on, with ⌃⌥Space while it
+is on, and the page at `eidolon-app://app/skydive`: [skydive.md](skydive.md#the-window).
 
 ## Notifications
 

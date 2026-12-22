@@ -17,8 +17,8 @@ export interface QuitOptions {
   readonly strings: () => Strings;
   /** Windows' box takes the app's icon; macOS draws it on its warning icon. */
   readonly icon?: NativeImage;
-  /** Once a quit is approved, before the backend stops: the tray icon goes. */
-  readonly approved: () => void;
+  /** Once a quit is approved, before the backend stops, which waits for it: the tray icon goes. */
+  readonly approved: () => Promise<void>;
 }
 
 export function installQuit(options: QuitOptions): QuitFlow {
@@ -34,13 +34,17 @@ export function installQuit(options: QuitOptions): QuitFlow {
     },
     log: mainLog,
   });
+  let approved = Promise.resolve();
   const flow = new QuitFlow({
     confirm: (purpose) => confirmation.confirm(purpose),
     hideWindows: () => {
       hideWindow();
-      options.approved();
+      approved = options.approved();
     },
-    stopBackend: () => options.backend.stop(),
+    stopBackend: async () => {
+      await approved;
+      await options.backend.stop();
+    },
     quit: () => app.quit(),
     log: mainLog,
   });

@@ -83,6 +83,7 @@ import {
 import { installQuit, watchSession } from "./quit.ts";
 import { HideNotice } from "./quit-flow.ts";
 import { senderWindow } from "./senders.ts";
+import { skydiveWindow } from "./skydive-window.ts";
 import { STRINGS, shellLanguage } from "./strings.ts";
 import {
   loginItemQuery,
@@ -408,13 +409,14 @@ function run(): void {
     unsaved: () => unloads.unsaved,
     strings,
     icon,
-    approved: () => {
+    approved: async () => {
       updates?.stop();
       chatWatch.stop();
       watch?.stop();
       companion?.quit();
       tray?.destroy();
       tray = null;
+      await skydive?.quit();
     },
   });
   const unloads = new PageUnloads(() => flow.quitting);
@@ -435,6 +437,7 @@ function run(): void {
     licenses: () => open(licensesFile(paths)),
     about: () => native.aboutPanel(aboutOptions()),
     companion: (on) => companion?.setOn(on),
+    skydive: (on) => skydive?.setOn(on),
     reloadWithoutMods: () => {
       openWindow();
       // The app's page alone, the one it shows: a loading or failure page has no mods to leave out.
@@ -465,6 +468,23 @@ function run(): void {
   });
   senderWindow("main", () => mainWindow()?.webContents ?? null);
   senderWindow("companion", () => herWindow.contents());
+  // Skydive acts through macOS's own input, and a background run records no screen.
+  const skydive =
+    process.platform === "darwin" && !background
+      ? skydiveWindow({
+          changed: () => setMenus(),
+          closed: async () => {
+            const url = `${APP_ORIGIN}/api/local/skydive`;
+            try {
+              const answer = await backend.handle(new Request(url, { method: "DELETE" }));
+              await answer.arrayBuffer();
+            } catch (error) {
+              mainLog.info(`Eidolon: the server didn't hear Skydive go off: ${String(error)}`);
+            }
+          },
+        })
+      : null;
+  senderWindow("skydive", () => skydive?.contents() ?? null);
 
   /** Hands the app page and hers each an end of a new channel; main never reads it. */
   function pairPorts(): void {
@@ -500,12 +520,12 @@ function run(): void {
 
   /**
    * The application menu and the tray's, in the shell's language, as the updater stands and with
-   * the desktop companion's checkbox as she is.
+   * the desktop companion's checkbox and Skydive's as they are.
    */
   function setMenus(): void {
     const updatesMenu = menuUpdates();
     const on = companion?.on ?? false;
-    setApplicationMenu(strings(), actions, updatesMenu, on);
+    setApplicationMenu(strings(), actions, updatesMenu, on, skydive?.on() ?? null);
     tray?.relabel(strings(), updatesMenu, on);
   }
 
@@ -624,6 +644,7 @@ function run(): void {
       // Before the first load: with no handlers, Electron grants every request.
       guardPermissions(session.defaultSession, {
         isWindow: (contents) => contents !== null && contents === mainWindow()?.webContents,
+        isSkydive: (contents) => contents !== null && contents === skydive?.contents(),
         strings,
       });
       saveDownloads(session.defaultSession);

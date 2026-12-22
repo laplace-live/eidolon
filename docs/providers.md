@@ -108,7 +108,9 @@ A role's `provider` setting names an account. Every provider has a default accou
 id, so `LLM_PROVIDER=openai` and `mind.provider: openai` mean OpenAI's, and Settings → Providers
 in the local app adds more, as many of one provider as there are keys: the second OpenAI account
 is `openai-2`, and `mind.provider: openai-2` picks it. A persona picks an account per role in her
-studio.
+studio. The ChatGPT card on that page is no account: it signs in with the owner's ChatGPT
+plan for the desktop app's Skydive, and no role names it
+([skydive.md](skydive.md#the-chatgpt-sign-in)).
 
 A default account is the one the environment configures, so a server needs no file:
 
