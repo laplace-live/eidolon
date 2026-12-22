@@ -91,6 +91,8 @@ export class HandsSession {
     const send: string[] = [];
     const halted = this.#halted;
     if (input.front === "note") await this.#deps.executor.noteFront().catch(() => {});
+    // Before what comes with the request runs: its keys are for that app too.
+    if (input.front === "restore") await this.#deps.executor.restoreFront().catch(() => {});
     for (const raw of input.received) {
       let event: unknown;
       try {
@@ -100,14 +102,14 @@ export class HandsSession {
       }
       if (isPlainObject(event)) await this.#event(event, send);
     }
-    const text = input.instruct?.trim() ?? "";
-    // The owner asked after all of that, but before a stop that came as it ran, which ends this too.
-    if ((text === "" && input.talking !== true) || (this.#halted && !halted)) {
+    // The owner asked after all of that was sent, but before a stop, a takeover, a refusal or the
+    // session's end that came as it ran, which ends what they asked as well.
+    if (this.state().phase === "closed" || (this.#halted && !halted)) {
       return { send, state: this.state() };
     }
-    this.#halted = false;
+    const text = input.instruct?.trim() ?? "";
+    if (text !== "" || input.talking === true) this.#halted = false;
     if (text !== "") {
-      if (input.front === "restore") await this.#deps.executor.restoreFront().catch(() => {});
       const turn = this.#begin("typed", text);
       this.#arm(turn, this.#deps.unansweredMs ?? UNANSWERED_MS);
       send.push(JSON.stringify(textAppend(text)));

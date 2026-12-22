@@ -264,7 +264,8 @@ class FakeExecutor implements HandsExecutor {
   problem: SkydiveRefusal | null = null;
   next: ActionResult[] = [];
   releases = 0;
-  fronts: string[] = [];
+  /** Every call that brings an app forward or acts, in order. */
+  readonly order: string[] = [];
   takeover: (() => void) | null = null;
 
   async prepare(): Promise<SkydiveRefusal | null> {
@@ -273,6 +274,7 @@ class FakeExecutor implements HandsExecutor {
 
   async run(action: HandsAction): Promise<ActionResult> {
     this.ran.push({ action, at: performance.now() });
+    this.order.push(action.kind);
     if (action.kind === "hold" && action.key !== null) this.held.push(action.key);
     if (action.kind === "release") this.held = [];
     return this.next.shift() ?? { ok: true };
@@ -288,11 +290,11 @@ class FakeExecutor implements HandsExecutor {
   }
 
   async noteFront(): Promise<void> {
-    this.fronts.push("note");
+    this.order.push("note");
   }
 
   async restoreFront(): Promise<void> {
-    this.fronts.push("restore");
+    this.order.push("restore");
   }
 
   close(): void {}
@@ -408,21 +410,28 @@ describe("the session", () => {
     expect(answered.results.at(-1)).toMatchObject({ status: "failed", code: "unsupported" });
   });
 
-  test("a refused command ends the request, and the rest of its batch isn't run", async () => {
+  test("a refused command ends the request, and neither the rest of its batch nor what came with it runs", async () => {
     const { hands, executor } = session();
-    const answered = await hear(
-      hands,
-      batch(1, [
-        { type: "computer.text", text: "sudo rm -rf /" },
-        { type: "computer.press", key: "enter" },
-      ]),
-    );
+    const { send, state } = await hands.exchange({
+      received: [
+        batch(1, [
+          { type: "computer.text", text: "sudo rm -rf /" },
+          { type: "computer.press", key: "enter" },
+        ]),
+      ],
+      instruct: "Open Notes.",
+      view: VIEW,
+    });
     expect(executor.ran).toHaveLength(0);
-    expect(answered.results).toMatchObject([
-      { status: "failed", code: "denied" },
-      { status: "failed", code: "stopped" },
+    expect(send.map((message) => JSON.parse(message))).toMatchObject([
+      {
+        results: [
+          { status: "failed", code: "denied" },
+          { status: "failed", code: "stopped" },
+        ],
+      },
     ]);
-    expect(answered.state.turn?.outcome).toBe("refused");
+    expect(state).toMatchObject({ halted: true, turn: { id: 1, outcome: "refused" } });
     await until(() => executor.releases > 0);
   });
 
@@ -467,10 +476,14 @@ describe("the session", () => {
     expect(hands.state().turn?.outcome).toBe("nothing");
 
     await ask(hands, "Again.");
-    const closed = await hear(hands, JSON.stringify({ type: "closed" }));
-    expect(closed.state).toMatchObject({ phase: "closed", turn: { outcome: "lost" } });
-    // A closed session sends nothing more.
-    expect((await ask(hands, "Third.")).send).toEqual([]);
+    const received = [JSON.stringify({ type: "closed" })];
+    const closed = await hands.exchange({ received, instruct: "Third.", view: VIEW });
+    // A closed session sends nothing more, and takes no request.
+    expect(closed).toMatchObject({
+      send: [],
+      state: { phase: "closed", turn: { text: "Again.", outcome: "lost" } },
+    });
+    expect((await ask(hands, "Fourth.")).send).toEqual([]);
   });
 
   test("a spent quota ends the request as such", async () => {
@@ -519,7 +532,7 @@ describe("the session", () => {
     expect(typed.state.turn).toMatchObject({ source: "typed", outcome: null });
   });
 
-  test("the owner stopping a request ends it, and what Skydive still sends for it is refused until they talk", async () => {
+  test("the owner stopping a request ends it, and what Skydive still sends for it is refused until they ask again", async () => {
     const { hands, executor } = session({ idleMs: 5000 });
     await hear(hands, batch(1, [{ type: "computer.move", x: 1, y: 1 }]));
     await hands.stop();
@@ -534,15 +547,14 @@ describe("the session", () => {
     });
     // Nor does what it had sent before it could hear them run, though it comes with their request.
     const late = batch(3, [{ type: "computer.click", button: "left" }]);
-    for (const asked of [{ talking: true }, { instruct: "Click it." }]) {
+    for (const [i, asked] of [{ talking: true }, { instruct: "Click it." }].entries()) {
       await hands.stop();
       const { send } = await hands.exchange({ received: [late], view: VIEW, ...asked });
       expect(JSON.parse(send[0] ?? "{}").results).toMatchObject([{ code: "stopped" }]);
+      const again = await hear(hands, batch(4, [{ type: "computer.click", button: "left" }]));
+      expect(again.state).toMatchObject({ halted: false, turn: { id: i + 2, outcome: null } });
+      expect(executor.ran).toHaveLength(i + 2);
     }
-    expect(executor.ran).toHaveLength(1);
-    const again = await hear(hands, batch(4, [{ type: "computer.click", button: "left" }]));
-    expect(again.state).toMatchObject({ halted: false, turn: { id: 2, outcome: null } });
-    expect(executor.ran).toHaveLength(2);
   });
 
   test("a session closed while an exchange runs runs nothing it still holds", async () => {
@@ -560,17 +572,18 @@ describe("the session", () => {
     expect(hands.state()).toMatchObject({ phase: "closed", turn: { outcome: "stopped" } });
   });
 
-  test("typing into the composer notes the app in front, and the request brings it back first", async () => {
+  test("typing into the composer notes the app in front, and the request brings it back for all it comes with", async () => {
     const { hands, executor } = session();
     await hands.exchange({ received: [], front: "note", view: VIEW });
     const sent = await hands.exchange({
-      received: [],
+      received: [batch(1, [{ type: "computer.press", key: "enter" }])],
       instruct: "Type hello.",
       front: "restore",
       view: VIEW,
     });
-    expect(executor.fronts).toEqual(["note", "restore"]);
-    expect(sent.send).toHaveLength(1);
+    expect(executor.order).toEqual(["note", "restore", "press"]);
+    expect(sent.send).toHaveLength(2);
+    expect(sent.state.turn).toMatchObject({ id: 2, text: "Type hello.", outcome: null });
   });
 });
 
