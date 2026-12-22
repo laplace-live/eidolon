@@ -30,6 +30,8 @@ import {
 const IDLE_MS = 4000;
 /** A request it took and hasn't acted on by then needed nothing done. */
 const UNANSWERED_MS = 15_000;
+/** How much of what Skydive typed the floors look back over: a line's worth, and more. */
+const MAX_TYPED_CHARS = 4000;
 
 interface Turn {
   readonly id: number;
@@ -230,7 +232,7 @@ export class HandsSession {
       this.#end(turn, "refused");
       return this.#answer(id, refused);
     }
-    this.#typed = typedAfter(action, held, this.#typed);
+    this.#typed = typedAfter(action, held, this.#typed).slice(-MAX_TYPED_CHARS);
     if (Math.hypot(cursor.at.x - from.x, cursor.at.y - from.y) >= 1) {
       // The page's cursor glides there meanwhile, from the same command.
       await abortableSleep(this.#deps.glideMs ?? HANDS_GLIDE_MS, turn.over.signal).catch(() => {});

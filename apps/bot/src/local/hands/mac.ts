@@ -62,6 +62,10 @@ function where() {
   const at = $.CGEventGetLocation($.CGEventCreate(null));
   return { x: at.x, y: at.y };
 }
+function clicks() {
+  const count = (type) => Number($.CGEventSourceCounterForEventType($.kCGEventSourceStateHIDSystemState, type));
+  return count($.kCGEventLeftMouseDown) + count($.kCGEventRightMouseDown);
+}
 function type(text) {
   const data = $(text).dataUsingEncoding($.NSUTF16LittleEndianStringEncoding);
   const units = data.length / 2;
@@ -124,7 +128,7 @@ function handle(m) {
     case "check":
       return { trusted: $.AXIsProcessTrusted() };
     case "where":
-      return where();
+      return Object.assign({ clicks: clicks() }, where());
     case "front": {
       const app = front();
       return { bundle: ObjC.unwrap(app.bundleIdentifier) || null };
@@ -316,6 +320,8 @@ export class MacHands implements HandsExecutor {
   #lastClick: { readonly at: Point; readonly time: number; readonly count: number } | null = null;
   /** The owner's pointer is parked: hidden, and put back when the request ends. */
   #parked = false;
+  /** How often the owner had clicked as Skydive's keys began, while the pointer is theirs. */
+  #clicked: number | null = null;
   #watch: ReturnType<typeof setInterval> | undefined;
   #takeover: (() => void) | null = null;
   /** The owner took the pointer back: nothing parks or moves it again until the request ends. */
@@ -397,11 +403,13 @@ export class MacHands implements HandsExecutor {
           return { ok: true };
         }
         case "press":
+          await this.#watchClicks();
           return await this.#press(action.key, flags);
         case "hotkey":
           if (action.name !== "spotlight" || this.#keys.length > 0) {
             return { ok: false, code: "unsupported" };
           }
+          await this.#watchClicks();
           // Spotlight's own shortcut, Command-Space.
           await this.#helper.request("key", { code: 55, down: true, flags: 0x100000 });
           await this.#helper.request("key", { code: 49, down: true, flags: 0x100000 });
@@ -411,6 +419,7 @@ export class MacHands implements HandsExecutor {
         case "text":
           // A held modifier would make the text shortcuts; Skydive itself refuses it so.
           if (this.#keys.length > 0) return { ok: false, code: "keys_held" };
+          await this.#watchClicks();
           if (action.text !== "") await this.#helper.request("type", { text: action.text });
           return { ok: true };
         default:
@@ -471,6 +480,19 @@ export class MacHands implements HandsExecutor {
     const parked = await this.#helper.request("park");
     if (parked.hidden !== true) logger.warning("[skydive] macOS didn't hide the owner's pointer");
     // Its polls are also when the helper renews the hide.
+    this.#startWatching();
+  }
+
+  /** While Skydive only types, the pointer is the owner's, and a click of theirs would take the keys
+   * where they clicked: it ends the request, as moving a parked pointer does. */
+  async #watchClicks(): Promise<void> {
+    if (this.#parked || this.#clicked !== null) return;
+    this.#clicked = Number((await this.#helper.request("where")).clicks);
+    this.#startWatching();
+  }
+
+  #startWatching(): void {
+    this.#stopWatching();
     this.#watch = setInterval(() => void this.#look(), WATCH_MS);
     this.#watch.unref?.();
   }
@@ -478,6 +500,7 @@ export class MacHands implements HandsExecutor {
   /** Gives the owner's pointer back: where it was, or where they have it once they took it back. */
   async #unpark(): Promise<void> {
     this.#stopWatching();
+    this.#clicked = null;
     if (!this.#parked) return;
     this.#parked = false;
     this.#placed = null;
@@ -488,17 +511,26 @@ export class MacHands implements HandsExecutor {
     clearInterval(this.#watch);
   }
 
-  /** The owner moved the mouse since Skydive last put the pointer somewhere: it is theirs again. */
+  /** The owner moved the mouse since Skydive last put the pointer somewhere, or clicked while
+   * Skydive typed: it is theirs again. */
   async #look(): Promise<void> {
+    const parked = this.#parked;
     const placed = this.#placed;
-    if (placed === null || !this.#parked) return;
-    const now = await this.#where().catch(() => null);
-    if (now === null || this.#placed !== placed) return;
-    const moved = Math.hypot(now.x - placed.x, now.y - placed.y);
-    if (moved <= TAKEOVER_POINTS) return;
-    logger.info(
-      `[skydive] The owner moved the pointer ${Math.round(moved)} points: it is theirs again`,
-    );
+    const clicked = this.#clicked;
+    if (parked ? placed === null : clicked === null) return;
+    const now = await this.#helper.request("where").catch(() => null);
+    if (now === null || this.#tookBack) return;
+    if (this.#parked !== parked || this.#placed !== placed || this.#clicked !== clicked) return;
+    if (placed !== null) {
+      const moved = Math.hypot(Number(now.x) - placed.x, Number(now.y) - placed.y);
+      if (moved <= TAKEOVER_POINTS) return;
+      logger.info(
+        `[skydive] The owner moved the pointer ${Math.round(moved)} points: it is theirs`,
+      );
+    } else {
+      if (now.clicks === clicked) return;
+      logger.info("[skydive] The owner clicked while Skydive typed: the keyboard is theirs");
+    }
     this.#tookBack = true;
     await this.#next(() => this.#giveBack()).catch(() => {});
     this.#takeover?.();
@@ -541,6 +573,7 @@ export class MacHands implements HandsExecutor {
     const key = keyOf(name);
     if (key === null) return { ok: false, code: "unsupported" };
     if (this.held.includes(name)) return { ok: true };
+    await this.#watchClicks();
     this.#keys.push({ ...key, name });
     await this.#helper.request("key", { code: key.code, down: true, flags: this.#flags() });
     return { ok: true };
@@ -558,10 +591,5 @@ export class MacHands implements HandsExecutor {
     await this.#helper.request("key", { code: key.code, down: true, flags: held | key.flag });
     await this.#helper.request("key", { code: key.code, down: false, flags: held });
     return { ok: true };
-  }
-
-  async #where(): Promise<Point> {
-    const now = await this.#helper.request("where");
-    return { x: Number(now.x) || 0, y: Number(now.y) || 0 };
   }
 }

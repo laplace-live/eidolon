@@ -475,8 +475,12 @@ function run(): void {
           changed: () => setMenus(),
           closed: async () => {
             const url = `${APP_ORIGIN}/api/local/skydive`;
-            const answer = await backend.handle(new Request(url, { method: "DELETE" }));
-            await answer.arrayBuffer().catch(() => {});
+            try {
+              const answer = await backend.handle(new Request(url, { method: "DELETE" }));
+              await answer.arrayBuffer();
+            } catch {
+              // The server went first, and its session with it.
+            }
           },
         })
       : null;

@@ -95,7 +95,7 @@ export function skydiveRoutes(host: SkydiveHost): LocalRouteSpec[] {
         const body = await readJson(request);
         if (!body.ok) return body.response;
         const value = isPlainObject(body.value) ? body.value : {};
-        const { received, instruct, front } = value;
+        const { received, instruct, front, talking } = value;
         const view = viewOf(value.view);
         if (!Array.isArray(received) || !received.every((item) => typeof item === "string")) {
           return localError(400, "bad-request", "`received` lists the data channel's messages");
@@ -112,7 +112,10 @@ export function skydiveRoutes(host: SkydiveHost): LocalRouteSpec[] {
         if (front !== undefined && front !== "note" && front !== "restore") {
           return localError(400, "bad-request", "`front` is note or restore");
         }
-        return localJson(200, await session.exchange({ received, view, instruct, front }));
+        if (talking !== undefined && typeof talking !== "boolean") {
+          return localError(400, "bad-request", "`talking` is a boolean");
+        }
+        return localJson(200, await session.exchange({ received, view, instruct, front, talking }));
       },
     },
     {

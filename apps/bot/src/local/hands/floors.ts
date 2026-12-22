@@ -25,9 +25,6 @@ const REFUSED_CHORDS: readonly (readonly [readonly string[], string])[] = [
   [["cmd", "shift"], "q"],
 ];
 
-/** A line's worth, and more: what a refused command can be spread over. */
-const MAX_TYPED_CHARS = 4000;
-
 /**
  * What stands typed once `action` runs, after `typed`: Skydive can spread one command over several
  * texts and single keys. Any other key, or a click, starts afresh.
@@ -35,7 +32,7 @@ const MAX_TYPED_CHARS = 4000;
 export function typedAfter(action: HandsAction, held: readonly string[], typed: string): string {
   switch (action.kind) {
     case "text":
-      return (typed + action.text).slice(-MAX_TYPED_CHARS);
+      return typed + action.text;
     case "press": {
       const key = action.key.toLowerCase();
       if (key === "backspace") return typed.slice(0, -1);

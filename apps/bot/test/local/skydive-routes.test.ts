@@ -83,6 +83,10 @@ describe("the Skydive routes", () => {
     });
     const next = await hit(host, EXCHANGE, { received: [], instruct: "Click Open.", view: VIEW });
     expect(next.body).toMatchObject({ state: { turn: { text: "Click Open.", outcome: null } } });
+    // Pressing to talk asks again too, as typing did.
+    await hit(host, STOP);
+    const talking = await hit(host, EXCHANGE, { received: [], talking: true, view: VIEW });
+    expect(talking.body).toMatchObject({ state: { halted: false } });
   });
 
   test("opening another ends the one there was", async () => {
@@ -104,6 +108,7 @@ describe("the Skydive routes", () => {
     for (const body of [
       { received: [], view: { ...VIEW, display: { x: 0, y: 0, width: 0, height: 1 } } },
       { received: [], view: VIEW, front: "steal" },
+      { received: [], view: VIEW, talking: "yes" },
     ]) {
       expect((await hit(host, EXCHANGE, body)).status).toBe(400);
     }

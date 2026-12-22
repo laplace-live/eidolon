@@ -153,6 +153,8 @@ describe("floors", () => {
     }
     expect(refusal({ kind: "text", text: "Good morning" }, [])).toBeNull();
     expect(refusal({ kind: "text", text: "rm notes-draft.txt" }, [])).toBeNull();
+    // The whole of it, however much follows.
+    expect(refusal({ kind: "text", text: `sudo -n true${" ".repeat(5000)}` }, [])).toBe("denied");
   });
 
   test("a line spread over several commands is refused as one", async () => {
@@ -511,7 +513,7 @@ describe("the session", () => {
 /** In the osascript helper's place: each op it is asked, in order, and the pointer it moves. */
 function fakeHelper() {
   const asked: string[] = [];
-  const pointer = { x: 100, y: 100 };
+  const pointer = { x: 100, y: 100, clicks: 7 };
   return {
     asked,
     pointer,
@@ -554,7 +556,7 @@ describe("a Mac's pointer", () => {
     const helper = fakeHelper();
     const hands = new MacHands(helper);
     await hands.run({ kind: "hold", key: null, button: "left", at: { x: 640, y: 400 } }, VIEW);
-    expect(helper.pointer).toEqual({ x: 640.5, y: 400.5 });
+    expect(helper.pointer).toMatchObject({ x: 640.5, y: 400.5 });
     await hands.release();
     expect(helper.asked).toEqual(["park", "move", "down", "up", "unpark back"]);
   });
@@ -588,6 +590,26 @@ describe("a Mac's pointer", () => {
     expect(await hands.run(click, VIEW)).toEqual({ ok: false, code: "takeover" });
     await hands.release();
     expect(await hands.run(click, VIEW)).toEqual({ ok: true });
+    await hands.release();
+  });
+
+  test("while it only types, the owner's click ends it, and moving the mouse doesn't", async () => {
+    const helper = fakeHelper();
+    const hands = new MacHands(helper);
+    let taken = false;
+    hands.onTakeover(() => {
+      taken = true;
+    });
+    await hands.run({ kind: "text", text: "Dear" }, VIEW);
+    helper.pointer.x += 400;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(taken).toBe(false);
+    helper.pointer.clicks++;
+    await until(() => taken);
+    expect(await hands.run({ kind: "text", text: " Sam" }, VIEW)).toMatchObject({
+      code: "takeover",
+    });
+    expect(helper.asked).toEqual(["type"]);
     await hands.release();
   });
 

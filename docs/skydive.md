@@ -79,16 +79,18 @@ exchange at a time (`POST /api/local/skydive/exchange`), with the frame's size f
 the display's bounds, and the server decides what each means (`apps/bot/src/local/hands/session.ts`).
 One session at a time (`SkydiveHost`): opening another ends it, and so do signing out of ChatGPT and
 Skydive's window closing, however it closes, which main tells the server. The page looks at the
-session every 5 s between requests, so one that ended without it stops the video; and a connection or
-a video that goes ends the session on the server too, whose batch would click on blind.
+session every 5 s between requests, so the video stops once a session has ended without it. Losing
+the video or the connection ends the session on the server too, so a batch already sent stops
+clicking.
 
 What live sessions showed (`apps/bot/test/local/hands-probe.ts`, on a drawn screen):
 
 - **Events:** `session.created` (Skydive's keyboard: its key names and `en-US` layout),
   `input.accepted` for typed text, and `computer.commands`, batches of updates whose `ready` ones
   are run in order and answered in one `computer.command.results`, each with its `command_id`, a
-  status and an epoch-ms time: when an action started, or when anything else was answered. An update whose `op` is another (skyphone names `begin`,
-  `delta` and `cancelled`) is a preview, never run or answered.
+  status and an epoch-ms time: when an action started, or when anything else was answered. An update
+  whose `op` is another (skyphone names `begin`, `delta` and `cancelled`) is a preview, never run or
+  answered.
 - **Commands:** `move` and `click` (`{absolute}`, a bare number, or `{relative}` to the pointer),
   `text`, `hold` (a key held for the presses after it), `press` (`key` or `character`), `release`,
   and `label`, a line it writes for the owner, which the overlay shows beside the place it names, or
@@ -121,7 +123,8 @@ As Skydive's own app does by default, the owner's pointer stays parked while Sky
   where it is at once and ends the request (`takeover`), and so does Stop in the island's pill,
   keeping the session. What Skydive still sends then is refused (`halted`), and the overlay shows
   none of it, until the owner asks again, typing or pressing to talk; a takeover turns the mic off. A
-  request of keys alone parks nothing, so moving the mouse doesn't end it.
+  request of keys alone parks nothing: moving the mouse doesn't end it, but clicking anywhere does,
+  since the keys would go where the owner clicked.
 - **The helper** is a JavaScript for Automation script osascript keeps running, posting
   CoreGraphics events, so nothing native is built or shipped: `bindFunction` gives it the private
   call and a buffer for `CGEventKeyboardSetUnicodeString`, so text is typed as Unicode key events
