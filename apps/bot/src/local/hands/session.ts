@@ -63,7 +63,7 @@ export class HandsSession {
   #turns = 0;
   #cursor: Cursor | null = null;
   #view: HandsView | null = null;
-  /** The owner stopped it or took the pointer back, and has asked for nothing since. */
+  /** The last request was cut short, and the owner has asked for nothing since. */
   #halted = false;
   /** What Skydive has typed where it is typing, which the floors read as one line. */
   #typed = "";
@@ -229,7 +229,7 @@ export class HandsSession {
     const refused = refusal(action, held, this.#typed);
     if (refused !== null) {
       logger.warning(`[skydive] A ${action.kind} was refused; the request ends`);
-      this.#end(turn, "refused");
+      this.#interrupt("refused");
       return this.#answer(id, refused);
     }
     this.#typed = typedAfter(action, held, this.#typed).slice(-MAX_TYPED_CHARS);
@@ -273,7 +273,7 @@ export class HandsSession {
     turn.timer.unref?.();
   }
 
-  /** The owner cut the request short: Skydive isn't theirs to send on until they ask again. */
+  /** The request is cut short, by the owner or a floor: nothing more of it runs until they ask again. */
   #interrupt(outcome: HandsOutcome): void {
     this.#halted = true;
     this.#end(this.#turn, outcome);

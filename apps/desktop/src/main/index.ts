@@ -478,8 +478,8 @@ function run(): void {
             try {
               const answer = await backend.handle(new Request(url, { method: "DELETE" }));
               await answer.arrayBuffer();
-            } catch {
-              // The server went first, and its session with it.
+            } catch (error) {
+              mainLog.info(`Eidolon: the server didn't hear Skydive go off: ${String(error)}`);
             }
           },
         })

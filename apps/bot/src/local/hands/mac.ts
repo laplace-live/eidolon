@@ -64,7 +64,7 @@ function where() {
 }
 function clicks() {
   const count = (type) => Number($.CGEventSourceCounterForEventType($.kCGEventSourceStateHIDSystemState, type));
-  return count($.kCGEventLeftMouseDown) + count($.kCGEventRightMouseDown);
+  return count($.kCGEventLeftMouseDown) + count($.kCGEventRightMouseDown) + count($.kCGEventOtherMouseDown);
 }
 function type(text) {
   const data = $(text).dataUsingEncoding($.NSUTF16LittleEndianStringEncoding);
@@ -366,8 +366,10 @@ export class MacHands implements HandsExecutor {
     return this.#next(() => this.#act(action, view));
   }
 
-  /** `step` once the one before it is done: a click's last event goes out before the pointer is
-   * given back, and a new request's keys go down after the last one's are up. */
+  /**
+   * `step` once the one before it is done: a click's last event goes out before the pointer is
+   * given back, and a new request's keys go down after the last one's are up.
+   */
   #next<T>(step: () => Promise<T>): Promise<T> {
     const done = this.#last.then(step);
     this.#last = done.catch(() => {});
@@ -483,8 +485,10 @@ export class MacHands implements HandsExecutor {
     this.#startWatching();
   }
 
-  /** While Skydive only types, the pointer is the owner's, and a click of theirs would take the keys
-   * where they clicked: it ends the request, as moving a parked pointer does. */
+  /**
+   * While Skydive only types, the pointer is the owner's, and a click of theirs would take the keys
+   * where they clicked: it ends the request, as moving a parked pointer does.
+   */
   async #watchClicks(): Promise<void> {
     if (this.#parked || this.#clicked !== null) return;
     this.#clicked = Number((await this.#helper.request("where")).clicks);
@@ -511,8 +515,10 @@ export class MacHands implements HandsExecutor {
     clearInterval(this.#watch);
   }
 
-  /** The owner moved the mouse since Skydive last put the pointer somewhere, or clicked while
-   * Skydive typed: it is theirs again. */
+  /**
+   * The owner moved the mouse since Skydive last put the pointer somewhere, or clicked while
+   * Skydive typed: it is theirs again.
+   */
   async #look(): Promise<void> {
     const parked = this.#parked;
     const placed = this.#placed;

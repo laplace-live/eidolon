@@ -8,12 +8,28 @@ const REFUSED_TEXT: readonly RegExp[] = [
   /\brm(?:\s+-[\w-]*)*\s+(?:-[a-z]*[rf]|--(?:recursive|force)\b)/i,
   /\bsudo\b/,
   /\bmkfs\b/,
-  /\bdd\s+[^\n]*\bif=/,
   /\bdiskutil\s+(erase|zero|secureerase|partition)/i,
   /\bcsrutil\s+disable\b/,
   /:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/,
-  /\b(curl|wget)\b[^\n]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b/,
 ];
+/**
+ * Refused where one line has the first and, after it, the second. Two searches stay linear in a
+ * text of any length, where one pattern with `.*` between them wouldn't.
+ */
+const REFUSED_PAIRS: readonly (readonly [RegExp, RegExp])[] = [
+  [/\bdd\s/, /\bif=/],
+  [/\b(?:curl|wget)\b/, /\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b/],
+];
+
+function refusedText(text: string): boolean {
+  if (REFUSED_TEXT.some((pattern) => pattern.test(text))) return true;
+  return text.split("\n").some((line) =>
+    REFUSED_PAIRS.some(([first, then]) => {
+      const at = line.search(first);
+      return at >= 0 && then.test(line.slice(at));
+    }),
+  );
+}
 
 /** Each chord's modifiers and key, whatever else is held with them. */
 const REFUSED_CHORDS: readonly (readonly [readonly string[], string])[] = [
@@ -51,8 +67,7 @@ export function typedAfter(action: HandsAction, held: readonly string[], typed: 
 /** Why `action` is refused with `held` down after `typed`; null when it may run. */
 export function refusal(action: HandsAction, held: readonly string[], typed = ""): string | null {
   if (action.kind === "text" || action.kind === "press") {
-    const line = typedAfter(action, held, typed);
-    if (REFUSED_TEXT.some((pattern) => pattern.test(line))) return "denied";
+    if (refusedText(typedAfter(action, held, typed))) return "denied";
   }
   // A held key goes down as a press does, and makes the same chord.
   if ((action.kind === "press" || action.kind === "hold") && action.key !== null) {

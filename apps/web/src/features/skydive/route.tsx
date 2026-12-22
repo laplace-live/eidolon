@@ -270,8 +270,8 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
     ended.current = turnId;
     drivenUntil.current = 0;
     overlay.cut();
-    // Theirs again, the pointer takes the mic along: Skydive hears them once they press to talk.
-    if (outcome === "takeover") setTalking(false);
+    // Nothing runs until they ask again, so the mic goes off too: pressing to talk asks.
+    if (outcome === "takeover" || outcome === "refused") setTalking(false);
     if (outcome === "lost") return;
     const [kind, words] = OUTCOMES[outcome];
     say({ kind, text: t(words) }, outcome === "rate-limited" ? SPENT_MS : OUTCOME_MS);

@@ -717,8 +717,10 @@ export interface HandsState {
   readonly phase: "opening" | "open" | "closed";
   /** The latest request. */
   readonly turn: HandsTurn | null;
-  /** The owner stopped Skydive or took the pointer back, and has asked for nothing since: whatever
-   * Skydive still sends is refused. */
+  /**
+   * The owner stopped the request or took the pointer back, or a floor refused it, and they have
+   * asked for nothing since: whatever Skydive still sends is refused.
+   */
   readonly halted: boolean;
 }
 
