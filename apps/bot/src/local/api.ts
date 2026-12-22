@@ -29,9 +29,9 @@ export const LOCAL_ROUTES = [
   "POST /api/local/chatgpt/sign-in",
   "POST /api/local/chatgpt/sign-in/finish",
   "DELETE /api/local/chatgpt/sign-in",
-  "GET /api/local/skydive",
   "POST /api/local/skydive",
   "POST /api/local/skydive/exchange",
+  "POST /api/local/skydive/poll",
   "POST /api/local/skydive/stop",
   "DELETE /api/local/skydive",
   "GET /api/local/accounts",
@@ -669,25 +669,29 @@ export type HandsModel = (typeof HANDS_MODELS)[number];
  */
 export const HANDS_GLIDE_MS = 240;
 
+/** A place on the screen, in global points. */
+export interface HandsRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** The screen Skydive sees: the video frame it receives, and the display it was captured from. */
 export interface HandsView {
   /** The encoded frame, in pixels: what Skydive's coordinates are on. */
   readonly frame: { readonly width: number; readonly height: number };
-  /** The captured display's bounds, in global points, as the desktop app reads them. */
-  readonly display: {
-    readonly x: number;
-    readonly y: number;
-    readonly width: number;
-    readonly height: number;
-  };
+  /** The captured display's bounds, as the desktop app reads them. */
+  readonly display: HandsRect;
 }
 
 /** Who asked Skydive for something: typed into its composer, or said into the mic. */
 export type HandsSource = "typed" | "voice";
 
 /**
- * How a request ended: done, nothing to do, stopped by the owner, the owner took the pointer, a
- * refused command (`refused`), the session gone (`lost`), or the plan's Skydive quota spent.
+ * How a request ended: done, nothing to do, stopped by the owner, what the owner did held back its
+ * last steps and Skydive took no more (`takeover`), a refused command (`refused`), the session
+ * gone (`lost`), or the plan's Skydive quota spent.
  */
 export type HandsOutcome =
   | "done"
@@ -718,8 +722,8 @@ export interface HandsState {
   /** The latest request. */
   readonly turn: HandsTurn | null;
   /**
-   * The owner stopped the request or took the pointer back, or a floor refused it, and they have
-   * asked for nothing since: whatever Skydive still sends is refused.
+   * The owner stopped the request, or a floor refused it, and they have asked for nothing since:
+   * whatever Skydive still sends is refused.
    */
   readonly halted: boolean;
 }
@@ -754,6 +758,19 @@ export interface HandsExchangeResponse {
   /** What the page sends Skydive, in order. */
   readonly send: readonly string[];
   readonly state: HandsState;
+  /**
+   * What the owner did held back some of Skydive's commands, which leaves its pointer here, in the
+   * frame's pixels.
+   */
+  readonly cut?: { readonly x: number; readonly y: number };
+}
+
+export interface HandsPollRequest {
+  /**
+   * Where the page shows Stop while a request goes on, else null: its window lets every click
+   * through then, so the server is who sees the owner's.
+   */
+  readonly stop: HandsRect | null;
 }
 
 /**
@@ -1427,10 +1444,11 @@ export interface LocalApi {
   "POST /api/local/chatgpt/sign-in/finish": Endpoint<ChatGptFinishRequest, ChatGptStatus>;
   /** Ends the sign-in under way. */
   "DELETE /api/local/chatgpt/sign-in": Endpoint<undefined, ChatGptStatus>;
-  "GET /api/local/skydive": Endpoint<undefined, HandsState>;
   /** Opens a Skydive session for the page's offer, ending the one there was. */
   "POST /api/local/skydive": Endpoint<HandsOpenRequest, HandsOpenResponse>;
   "POST /api/local/skydive/exchange": Endpoint<HandsExchangeRequest, HandsExchangeResponse>;
+  /** How the request is going. */
+  "POST /api/local/skydive/poll": Endpoint<HandsPollRequest, HandsState>;
   /** Stops what Skydive is doing; the session stays for the next request. */
   "POST /api/local/skydive/stop": Endpoint<undefined, HandsState>;
   /** Stops Skydive and forgets its session; the page closes its connection. */

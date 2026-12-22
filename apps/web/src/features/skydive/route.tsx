@@ -1,7 +1,7 @@
 // Skydive's page, alone in the desktop app's transparent window over one display: the island under
 // the menu bar where the owner asks Skydive for something, typed or said, and Skydive's own cursor,
-// which glides to each place it clicks while the owner's pointer stays parked. Every click but the
-// island's goes through to the app beneath. In a browser it renders nothing.
+// which glides to each place it clicks while the owner's arrow stays where they left it. Every click
+// but the island's goes through to the app beneath. In a browser it renders nothing.
 
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -48,7 +48,7 @@ const OUTCOMES: Record<
   done: ["done", msg`Done.`],
   nothing: ["info", msg`Skydive found nothing to do.`],
   stopped: ["info", msg`Stopped.`],
-  takeover: ["info", msg`You took the pointer back.`],
+  takeover: ["info", msg`Skydive stopped because you used the mouse or keyboard.`],
   refused: ["error", msg`Stopped: that is something Skydive never does here.`],
   "rate-limited": ["error", msg`Your ChatGPT plan's Skydive quota is used up for now.`],
 };
@@ -82,6 +82,7 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
   const [noticeOn, setNoticeOn] = useState(false);
   const linkRef = useRef(link);
   linkRef.current = link;
+  const stopRef = useRef<HTMLButtonElement>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   /** Shows `shown` in the pill under the composer for `ms`; it fades as it was. */
@@ -156,6 +157,15 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
           onCommands: (updates) => {
             if (!gone) overlay.take(updates);
           },
+          onCut: (at) => {
+            if (!gone) overlay.cut(at);
+          },
+          stopButton: () => {
+            const shows = stopRef.current?.getBoundingClientRect();
+            if (shows === undefined) return null;
+            const { x, y } = shown.display;
+            return { x: x + shows.x, y: y + shows.y, width: shows.width, height: shows.height };
+          },
           onLost: () => {
             if (gone) return;
             setLink(null);
@@ -178,7 +188,7 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
       opened?.close();
       setLink(null);
     };
-  }, [bridge, model, attempt, overlay.take]);
+  }, [bridge, model, attempt, overlay.take, overlay.cut]);
   // A session can come up under a pointer already on the composer, as after a change of speed: it
   // won't enter again, so the app in front is noted now.
   useEffect(() => link?.note(), [link]);
@@ -244,6 +254,7 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
   const turnId = turn?.id ?? null;
   const working = turn !== null && turn.outcome === null;
   const outcome = turn?.outcome ?? null;
+  const halted = state?.halted ?? false;
 
   // Skydive's cursor rests once a request has ended; the next one's first command drops it in.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a request can end before it shows as working.
@@ -268,11 +279,11 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
     drivenUntil.current = 0;
     overlay.cut();
     // Nothing runs until they ask again, so the mic goes off too: pressing to talk asks.
-    if (outcome === "takeover" || outcome === "refused") setTalking(false);
+    if (halted) setTalking(false);
     if (outcome === "lost") return;
     const [kind, words] = OUTCOMES[outcome];
     say({ kind, text: t(words) }, outcome === "rate-limited" ? SPENT_MS : OUTCOME_MS);
-  }, [turnId, outcome, overlay.cut, overlay.restart, say, t]);
+  }, [turnId, outcome, halted, overlay.cut, overlay.restart, say, t]);
 
   const shortcut = screen?.shortcut ?? "";
   const open = link !== null && state?.phase === "open";
@@ -311,8 +322,8 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
     hit(false);
   };
   const stop = () => {
-    if (talking) setTalking(false);
-    else void link?.stop();
+    setTalking(false);
+    if (working) void link?.stop();
   };
   const switchSpeed = () => {
     const next: HandsModel = model === "sd-fast" ? "sd-ultrafast" : "sd-fast";
@@ -384,8 +395,9 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
           <Activity
             shown={mode !== "composer"}
             listening={listening}
+            working={working}
             text={activity}
-            stopLabel={listening ? t`Stop Listening` : t`Stop`}
+            stopRef={stopRef}
             onStop={stop}
             mic={mic}
             hover={hover}

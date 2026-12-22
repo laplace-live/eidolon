@@ -394,6 +394,7 @@ export async function macSignPaths(payload: string): Promise<string[]> {
       ...macSignPathsInDir(join(DESKTOP, "assets"), "Resources/assets"),
       ...macSignPathsInDir(join(DESKTOP, "launchers", "mac"), "Resources/bin"),
       "Resources/native/mac_notify.node",
+      "Resources/native/skydive-hands",
     ]),
   ].sort();
 }

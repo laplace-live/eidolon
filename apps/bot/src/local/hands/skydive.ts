@@ -22,7 +22,7 @@ export const MAX_OFFER_CHARS = 64 * 1024;
 
 /** Why a session didn't open, each its own answer to the page. */
 export type SkydiveRefusal =
-  /** Nothing here can act on the screen: this computer isn't a Mac. */
+  /** Nothing here can act on the screen: only the desktop app, on a Mac, ships what does. */
   | "unavailable"
   /** macOS hasn't given this app Accessibility, which posting clicks and keys needs. */
   | "accessibility"
@@ -156,7 +156,8 @@ export function textAppend(text: string): Record<string, unknown> {
 
 export interface CommandResult {
   readonly command_id: string;
-  readonly status: "succeeded" | "failed";
+  /** `skipped` and `interrupted` are the owner's doing: Skydive looks again before it goes on. */
+  readonly status: "succeeded" | "failed" | "skipped" | "interrupted";
   /** Epoch ms as a float, taken as the command started. */
   readonly timestamp: number;
   readonly code?: string;

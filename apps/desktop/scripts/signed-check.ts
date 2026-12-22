@@ -778,15 +778,9 @@ function checkMac(record: (check: Check) => void): void {
   record(macSignerCheck(run("codesign", ["-dvvv", app])));
   record(gatekeeperCheck(run("spctl", ["--assess", "--type", "execute", "--verbose=4", app])));
   record(stapleCheck(run("xcrun", ["stapler", "validate", app])));
-  const macNotify = join(app, "Contents", "Resources", "native", "mac_notify.node");
-  if (existsSync(macNotify)) {
-    record(nativeCheck("native/mac_notify.node", run("codesign", ["-dvvv", macNotify])));
-  } else {
-    record({
-      name: "native/mac_notify.node ships in Contents/Resources/native",
-      pass: false,
-      detail: `missing: ${macNotify}`,
-    });
+  for (const name of ["mac_notify.node", "skydive-hands"]) {
+    const native = join(app, "Contents", "Resources", "native", name);
+    record(nativeCheck(`native/${name}`, run("codesign", ["-dvvv", native])));
   }
   checkProvisioningProfile(app, record);
   const payload = join(app, "Contents", "Resources", "eidolon");

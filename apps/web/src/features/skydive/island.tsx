@@ -239,21 +239,25 @@ export function Composer({
 export function Activity({
   shown,
   listening,
+  working,
   text,
-  stopLabel,
+  stopRef,
   onStop,
   mic,
   hover,
 }: {
   readonly shown: boolean;
   readonly listening: boolean;
+  /** A request goes on, which Stop ends. */
+  readonly working: boolean;
   readonly text: string;
-  readonly stopLabel: string;
+  readonly stopRef: Ref<HTMLButtonElement>;
   readonly onStop: () => void;
   /** The owner's mic while Skydive listens, which the orb swells with. */
   readonly mic: MediaStream | null;
   readonly hover: Hover;
 }) {
+  const { t } = useLingui();
   const orb = useRef<HTMLDivElement>(null);
   // Still while hidden: its window covers the display, and would be drawn again for nothing.
   let mode: OrbMode = "idle";
@@ -280,9 +284,10 @@ export function Activity({
           {text}
         </span>
         <button
+          ref={stopRef}
           type="button"
-          aria-label={stopLabel}
-          title={stopLabel}
+          aria-label={working ? t`Stop` : t`Stop Listening`}
+          title={working ? t`Stop (Esc twice)` : t`Stop Listening`}
           onClick={onStop}
           className="skydive-solid grid size-6 shrink-0 place-items-center rounded-full outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-[#0a84ff]"
         >

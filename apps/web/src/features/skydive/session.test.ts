@@ -1,14 +1,24 @@
 // What the page shows of a Skydive session and tells the server, over a connection and a server
 // the test holds: each exchange is answered when the test says so.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { HandsExchangeRequest, HandsState } from "@/lib/api";
+import type { HandsExchangeRequest, HandsExchangeResponse, HandsState } from "@/lib/api";
 import { openSkydive, type SkydiveLink } from "./session";
 
 const OPEN: HandsState = { phase: "open", turn: null, halted: false };
 const HALTED: HandsState = { ...OPEN, halted: true };
+const WORKING: HandsState = {
+  ...OPEN,
+  turn: { id: 1, source: "typed", text: "Open Notes", actions: 0, labels: [], outcome: null },
+};
+const STOP = { x: 700, y: 60, width: 24, height: 24 };
 
 /** Every exchange the page made, in order, and how the test answers each. */
-let exchanges: { readonly body: HandsExchangeRequest; readonly answer: (s: HandsState) => void }[];
+let exchanges: {
+  readonly body: HandsExchangeRequest;
+  readonly answer: (state: HandsState, cut?: HandsExchangeResponse["cut"]) => void;
+}[];
+/** Where each poll said Stop shows. */
+let polled: unknown[];
 /** How often the page ended the server's session. */
 let ended: number;
 let channel: { onmessage?: (event: { readonly data: string }) => void };
@@ -16,6 +26,7 @@ let channel: { onmessage?: (event: { readonly data: string }) => void };
 let video: MediaStreamTrack;
 let offered: () => void;
 let shown: unknown[];
+let cuts: unknown[];
 let link: SkydiveLink;
 
 const track = () =>
@@ -46,13 +57,17 @@ const open = (signal = new AbortController().signal) =>
     model: "sd-fast",
     onState: () => {},
     onCommands: (updates) => shown.push(...updates),
+    onCut: (at) => cuts.push(at),
+    stopButton: () => STOP,
     onLost: () => {},
   });
 
 beforeEach(async () => {
   exchanges = [];
+  polled = [];
   ended = 0;
   shown = [];
+  cuts = [];
   channel = {};
   offered = () => {};
   video = track();
@@ -97,13 +112,21 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
     if (url.endsWith("/exchange")) {
       return new Promise((resolve) => {
-        const answer = (state: HandsState) => resolve(Response.json({ send: [], state }));
-        exchanges.push({ body: JSON.parse(String(init.body)), answer });
+        exchanges.push({
+          body: JSON.parse(String(init.body)),
+          answer: (state, cut) => resolve(Response.json({ send: [], state, cut })),
+        });
       });
     }
+    if (url.endsWith("/poll")) {
+      polled.push(JSON.parse(String(init.body)).stop);
+      return Response.json(WORKING);
+    }
     if (url.endsWith("/stop")) return Response.json(HALTED);
-    if (init.method === "DELETE") ended++;
-    if (init.method !== "POST") return Response.json(OPEN);
+    if (init.method === "DELETE") {
+      ended++;
+      return Response.json(OPEN);
+    }
     offered();
     return Response.json({ sdp: "v=0 answer" });
   });
@@ -153,7 +176,7 @@ test("after a stop, what Skydive sends shows once a typed request has gone, and 
   expect(carried()).toEqual([{ clicks: [1] }, { clicks: [2], instruct: "Open Notes" }]);
 });
 
-test("the owner taking the pointer back while they talk ends what they were saying too", async () => {
+test("a stop the server saw while they talk ends what they were saying too", async () => {
   send(1);
   link.talk(track());
   exchanges[0]?.answer(HALTED);
@@ -174,6 +197,29 @@ test("a stop takes back what the owner asked for, whether it has gone to the ser
   await settle();
   expect(shown).toHaveLength(0);
   expect(carried()).toEqual([{ clicks: [], talking: true }, { clicks: [1] }]);
+});
+
+test("what the owner held back is dropped from the overlay as its batch is answered", async () => {
+  send(1);
+  exchanges[0]?.answer(OPEN);
+  await settle();
+  send(2);
+  exchanges[1]?.answer(OPEN, { x: 10, y: 20 });
+  await settle();
+  expect(cuts).toEqual([{ x: 10, y: 20 }]);
+});
+
+test("while a request goes on, each poll says where Stop shows", async () => {
+  vi.useFakeTimers();
+  try {
+    send(1);
+    // The server runs its batch, and the page has yet to hear of a request.
+    await vi.advanceTimersByTimeAsync(250);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(polled).toEqual([null, STOP]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a display that goes while Skydive answers opens nothing, and ends the server's session", async () => {

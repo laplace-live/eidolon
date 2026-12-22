@@ -6655,8 +6655,12 @@ msgid "Skydive isn't on."
 msgstr "Skydive isn't on."
 
 #: src/lib/labels.ts
-msgid "Skydive needs Eidolon to run on a Mac."
-msgstr "Skydive needs Eidolon to run on a Mac."
+msgid "Skydive needs the server this app starts. Quit the one you started yourself, then open Eidolon again."
+msgstr "Skydive needs the server this app starts. Quit the one you started yourself, then open Eidolon again."
+
+#: src/features/skydive/route.tsx
+msgid "Skydive stopped because you used the mouse or keyboard."
+msgstr "Skydive stopped because you used the mouse or keyboard."
 
 #: src/features/settings/permissions-notes.ts
 msgid "Skydive, which clicks and types on your screen, and window control or input automation an Assistant Mode skill or MCP server asks for."
@@ -6879,13 +6883,17 @@ msgid "Still waiting for {name}. If nothing comes, say it again."
 msgstr "Still waiting for {name}. If nothing comes, say it again."
 
 #: src/features/chats/composer.tsx
-#: src/features/skydive/route.tsx
+#: src/features/skydive/island.tsx
 #: src/features/studio/add-videos.tsx
 #: src/features/studio/model-controls.tsx
 #: src/features/tasks/stop-picker.tsx
 #: src/features/tasks/task-card.tsx
 msgid "Stop"
 msgstr "Stop"
+
+#: src/features/skydive/island.tsx
+msgid "Stop (Esc twice)"
+msgstr "Stop (Esc twice)"
 
 #: src/features/studio/call-sound-card.tsx
 msgid "Stop {name}"
@@ -6899,7 +6907,7 @@ msgstr "Stop a task in this chat"
 msgid "Stop Always Allowing {tool}"
 msgstr "Stop Always Allowing {tool}"
 
-#: src/features/skydive/route.tsx
+#: src/features/skydive/island.tsx
 msgid "Stop Listening"
 msgstr "Stop Listening"
 
@@ -8951,10 +8959,6 @@ msgstr "You can also type /focus, /normal or /verbose in the message box."
 #: src/features/tasks/task-card.tsx
 msgid "You denied it when it asked to start."
 msgstr "You denied it when it asked to start."
-
-#: src/features/skydive/route.tsx
-msgid "You took the pointer back."
-msgstr "You took the pointer back."
 
 #: src/features/setup/done-step.tsx
 msgid "You're all set"

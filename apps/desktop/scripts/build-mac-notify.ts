@@ -1,7 +1,6 @@
 // Compiles apps/desktop/native/mac-notify.m into dist/native/mac_notify.node on macOS.
-import { spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { clang } from "./clang.ts";
 
 const DESKTOP = resolve(import.meta.dirname, "..");
 const SOURCE = join(DESKTOP, "native", "mac-notify.m");
@@ -13,17 +12,7 @@ export function macNotifyOutput(): string {
 
 export function buildMacNotify(platform: NodeJS.Platform = process.platform): string | null {
   if (platform !== "darwin") return null;
-  mkdirSync(dirname(OUTPUT), { recursive: true });
-  const args = [
-    "-ObjC",
-    "-fobjc-arc",
-    "-arch",
-    "arm64",
-    "-mmacosx-version-min=13.0",
-    "-O2",
-    "-Wall",
-    "-Wextra",
-    "-Werror",
+  clang(SOURCE, OUTPUT, [
     "-bundle",
     "-undefined",
     "dynamic_lookup",
@@ -33,15 +22,7 @@ export function buildMacNotify(platform: NodeJS.Platform = process.platform): st
     "UserNotifications",
     "-framework",
     "Intents",
-    SOURCE,
-    "-o",
-    OUTPUT,
-  ];
-  const run = spawnSync("/usr/bin/clang", args, { encoding: "utf8" });
-  if (run.error) throw run.error;
-  if (run.status !== 0) {
-    throw new Error(`clang failed building mac-notify (${run.status}):\n${run.stderr}`);
-  }
+  ]);
   return OUTPUT;
 }
 

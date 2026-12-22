@@ -3,14 +3,24 @@
 // go to the server, which runs each command and answers what to send back; the page only carries
 // them, one exchange at a time, in order, and hands each batch to the overlay as it arrives.
 
-import { call, type HandsModel, type HandsState, type HandsView } from "@/lib/api";
+import {
+  call,
+  type HandsExchangeResponse,
+  type HandsModel,
+  type HandsRect,
+  type HandsState,
+  type HandsView,
+} from "@/lib/api";
 import type { SkydiveScreen } from "@/lib/desktop";
 
 const CHANNEL = "skydive_v1";
 /** Skydive takes no trickle: the offer goes once its candidates are all in, or after this long. */
 const GATHER_MS = 5000;
-/** How often the page asks how a request is going, while the server runs a batch included. */
-const POLL_MS = 1000;
+/**
+ * How often the page asks how a request is going, while the server runs a batch included, and tells
+ * it where Stop shows: the owner's click on it is one the server sees.
+ */
+const POLL_MS = 250;
 /** Between requests too: a session the server ended, as signing out does, must stop the video. */
 const IDLE_POLL_MS = 5000;
 const STATS_MS = 2000;
@@ -40,6 +50,10 @@ export interface SkydiveOptions {
   readonly onState: (state: HandsState) => void;
   /** Each batch of commands the server will run, as it arrives, for the overlay to draw. */
   readonly onCommands: (updates: readonly unknown[]) => void;
+  /** What the owner did held back what was left of them: Skydive's pointer stays at `at`. */
+  readonly onCut: (at: NonNullable<HandsExchangeResponse["cut"]>) => void;
+  /** Where the window shows Stop while a request goes on. */
+  readonly stopButton: () => HandsRect | null;
   /** The session ended on its own: its connection or its server side went. */
   readonly onLost: () => void;
 }
@@ -206,7 +220,8 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     if (closed) return;
     const before = shows;
     try {
-      const state = await call("GET /api/local/skydive");
+      const stop = working ? options.stopButton() : null;
+      const state = await call("POST /api/local/skydive/poll", { body: { stop } });
       if (shows === before && !closed) show(state);
     } catch {
       lost();
@@ -231,6 +246,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     exchanging = false;
     if (answer === null) return lost();
     if (closed) return;
+    if (answer.cut !== undefined) options.onCut(answer.cut);
     for (const message of answer.send) {
       if (channel.readyState === "open") channel.send(message);
       else outbox.push(message);

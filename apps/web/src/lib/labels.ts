@@ -109,7 +109,7 @@ const ERRORS: Readonly<Record<ErrorCode | ClientErrorCode | "unknown", MessageDe
   "no-call": msg`The call has ended.`,
   "screen-unseen": msg`She can't see a shared screen on this call.`,
   "skydive-closed": msg`Skydive isn't on.`,
-  "skydive-unavailable": msg`Skydive needs Eidolon to run on a Mac.`,
+  "skydive-unavailable": msg`Skydive needs the server this app starts. Quit the one you started yourself, then open Eidolon again.`,
   "skydive-accessibility": msg`macOS hasn't let Eidolon control your computer. Turn it on under Privacy & Security → Accessibility.`,
   "chatgpt-signed-out": msg`Sign in with ChatGPT in Settings → Providers first.`,
   "skydive-forbidden": msg`This ChatGPT account can't use Skydive. It may need a paid plan.`,

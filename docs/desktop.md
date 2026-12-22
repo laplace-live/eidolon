@@ -40,6 +40,8 @@ apps/desktop/
                          (designated-requirement.mac)
   assets/                what main loads at run time through process.resourcesPath: the tray's icons
   launchers/             the eidolon command's, shipped to the app's resources/bin
+  native/                the Objective-C the macOS app ships in resources/native: notifications,
+                         and Skydive's hands
   node-shim/             the node shim's launchers, which the stage copies into the payload
   dev-app-update.yml     the release feed for EIDOLON_DESKTOP_DEV_UPDATE, read only unpackaged
   scripts/               build.ts, dev.ts, package.ts; after-pack.ts with macho.ts;
@@ -931,7 +933,7 @@ failed staging step removes its partial stage.
   version.
 - **The macOS signing list.** `.stage/darwin-arm64/mac-sign.json` names, relative to `Contents/`,
   every non-symlink Mach-O binary and nested `.app`/`.framework` bundle in Electron's darwin zip,
-  the payload, `assets/`, `launchers/mac` and `native/mac_notify.node`, so `mac.signIgnore` in
+  the payload, `assets/`, `launchers/mac` and `native/`, so `mac.signIgnore` in
   `electron-builder.release.ts` skips `@electron/osx-sign`'s per-file `codesign --timestamp` calls
   on framework symlinks and non-Mach-O data files (which `_CodeSignature/CodeResources` seals when
   the enclosing bundle is signed). Once packaged, the stage test verifies the unpacked `.app`'s
@@ -1111,7 +1113,8 @@ builds signed, from a release's tag or a `sign` dispatch ([Releasing](#releasing
   the hardened runtime, the unentitled entitlements
   (`allow-jit`, `allow-unsigned-executable-memory`, `disable-library-validation`, which ad-hoc
   signing with the hardened runtime needs, and `audio-input`; no camera), `NSUserActivityTypes`
-  (`INSendMessageIntent`), `dist/native/mac_notify.node` shipped in `Contents/Resources/native`,
+  (`INSendMessageIntent`), `dist/native`'s `mac_notify.node` and `skydive-hands`
+  ([skydive.md](skydive.md#the-pointer)) shipped in `Contents/Resources/native`,
   the microphone and local-network usage strings, and `afterPack` (`scripts/after-pack.ts`)
   rewriting each `MH_EXECUTE` (`LAPLACE Eidolon` and helpers) `LC_UUID` before signing so macOS
   Local Network Privacy does not collide with other apps on the same Electron build. The DMG writes
@@ -1276,7 +1279,7 @@ one failed. `test/signed-check.test.ts` holds its verdicts to the tools' own out
   emails or personal signers); `spctl --assess` accepts it as a notarized
   Developer ID; `stapler validate` finds the ticket; every `.node` and `.dylib` in the payload,
   plus `node-shim/node_modules/node_modules/@pnpm/exe.darwin-arm64/pnpm` and
-  `Contents/Resources/native/mac_notify.node`, has the hardened runtime and a secure timestamp from
+  what `Contents/Resources/native` holds, has the hardened runtime and a secure timestamp from
   Apple's server, which neither an ad-hoc signature nor `Signed Time` alone gives; the designated
   requirement of the app and of each helper app and framework is the requirement file's, as `csreq
   -t` prints it; and when `Contents/embedded.provisionprofile` is present (or
