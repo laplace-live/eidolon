@@ -1640,7 +1640,7 @@ describe("a group chat", () => {
   test("the permission level is kept as a settings event, and her tasks there act under it", async () => {
     const id = await greeted();
     const patch = (body: unknown) => server.call("PATCH", `/chats/${id}`, body);
-    expect(await server.runner().permissionsOf(id)).toBe("ask");
+    expect(await server.runner().permissionsOf(id)).toBe("auto");
     for (const permissions of ["full", "auto", "ask", "full"] as const) {
       expect(await json(await patch({ permissions }))).toEqual({ ok: true });
       expect(await server.runner().permissionsOf(id)).toBe(permissions);
@@ -1671,10 +1671,10 @@ describe("a group chat", () => {
     const id = await greeted();
     const saved = process.env.ASSISTANT_PERMISSIONS;
     try {
-      expect((await log(id)).defaultPermissions).toBe("ask");
-      process.env.ASSISTANT_PERMISSIONS = "Auto";
       expect((await log(id)).defaultPermissions).toBe("auto");
-      expect(await server.runner().permissionsOf(id)).toBe("auto");
+      process.env.ASSISTANT_PERMISSIONS = "Full";
+      expect((await log(id)).defaultPermissions).toBe("full");
+      expect(await server.runner().permissionsOf(id)).toBe("full");
       process.env.ASSISTANT_PERMISSIONS = "loud";
       expect(await server.runner().permissionsOf(id)).toBe("ask");
     } finally {

@@ -5,21 +5,20 @@ import "../../../../packages/config/test/isolated-guard.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import {
   newTaskId,
   openTaskStore,
-  readSnapshot,
   type TaskSnapshot,
   tasksDir,
   writeSnapshot,
 } from "@eidolon/assistant";
 import { newId } from "@eidolon/config";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { serveFetch } from "../../../../packages/config/test/http.ts";
 import { PROOF_HEADER, type Status, type TasksResponse } from "../../src/local/api.ts";
 import { type CapturedLogs, captureLogs } from "../fakes.ts";
 import { type Booted, bootFixture, cleanUpBoot, fakeIo } from "./harness.ts";
+import { onDisk, types, until } from "./tasks-harness.ts";
 
 const SITE = "http://localhost:3000";
 const ORIGIN = { id: newId(), persona: "milky-green", call: "call-1" };
@@ -53,13 +52,7 @@ let booted: Booted | null = null;
 let model: HeldModel | null = null;
 let work = "";
 let logs: CapturedLogs;
-const savedEnv = new Map<string, string | undefined>();
 const realFetch = globalThis.fetch;
-
-function setEnv(name: string, value: string): void {
-  if (!savedEnv.has(name)) savedEnv.set(name, process.env[name]);
-  process.env[name] = value;
-}
 
 beforeAll(() => {
   // Only the servers these tests start answer: anything else is a request that could bill.
@@ -85,11 +78,7 @@ afterEach(async () => {
   await model?.stop();
   model = null;
   logs.restore();
-  for (const [name, value] of savedEnv) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
-  savedEnv.clear();
+  vi.unstubAllEnvs();
   rmSync(work, { recursive: true, force: true });
   cleanUpBoot();
 });
@@ -97,10 +86,10 @@ afterEach(async () => {
 /** Assistant Mode ready, on an OpenRouter account whose API is the held model server. */
 async function readyAssistant(): Promise<HeldModel> {
   model = await heldModel();
-  setEnv("ASSISTANT_PROVIDER", "openrouter");
-  setEnv("ASSISTANT_MODEL", "test/model");
-  setEnv("OPENROUTER_API_KEY", "test-key");
-  setEnv("OPENROUTER_API_BASE", model.base);
+  vi.stubEnv("ASSISTANT_PROVIDER", "openrouter");
+  vi.stubEnv("ASSISTANT_MODEL", "test/model");
+  vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+  vi.stubEnv("OPENROUTER_API_BASE", model.base);
   return model;
 }
 
@@ -108,12 +97,7 @@ async function readyAssistant(): Promise<HeldModel> {
 async function seed(changes: Partial<TaskSnapshot>): Promise<TaskSnapshot> {
   const id = newTaskId();
   const dir = join(tasksDir(), id);
-  const brief = {
-    goal: "Seeded",
-    deliverable: "Seeded",
-    folder: join(work, "seeded"),
-    check: "It is there",
-  };
+  const brief = { goal: "Seeded", folder: join(work, "seeded") };
   await openTaskStore(dir).append({ type: "brief", brief });
   const snapshot = {
     v: 1,
@@ -131,17 +115,6 @@ async function seed(changes: Partial<TaskSnapshot>): Promise<TaskSnapshot> {
   } as TaskSnapshot;
   await writeSnapshot(dir, snapshot);
   return snapshot;
-}
-
-function onDisk(id: string): Promise<TaskSnapshot | null> {
-  return readSnapshot(join(tasksDir(), id));
-}
-
-function types(id: string): string[] {
-  return readFileSync(join(tasksDir(), id, "transcript.jsonl"), "utf8")
-    .trimEnd()
-    .split("\n")
-    .map((line) => (JSON.parse(line) as { type: string }).type);
 }
 
 function server(): Booted {
@@ -162,21 +135,13 @@ async function assistantStatus(): Promise<Status["assistant"]> {
   return ((await (await api("GET", "/api/local/status")).json()) as Status).assistant;
 }
 
-async function until(check: () => boolean | Promise<boolean>, ms = 5000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error("timed out waiting");
-    await delay(5);
-  }
-}
-
 describe("the task routes", () => {
   test("answer only the app's own pages: a listed origin gets 403, a request without the session 401", async () => {
     const task = await seed({ status: "interrupted" });
     // What a PUT below would turn off.
     const mcp = '{"mcpServers": {"fake": {"command": "x"}}}';
     writeFileSync(join(dirname(tasksDir()), "mcp.json"), mcp);
-    setEnv("EIDOLON_LOCAL_ALLOWED_ORIGINS", SITE);
+    vi.stubEnv("EIDOLON_LOCAL_ALLOWED_ORIGINS", SITE);
     booted = await bootFixture();
     const id = task.id;
     for (const [method, path, body] of [
@@ -186,10 +151,6 @@ describe("the task routes", () => {
       ["POST", `/api/local/tasks/${id}/approve`, '{"answer":"deny"}'],
       ["POST", `/api/local/tasks/${id}/continue`, "{}"],
       ["DELETE", `/api/local/tasks/${id}`, undefined],
-      ["GET", "/api/local/assistant/commands", undefined],
-      ["DELETE", `/api/local/assistant/commands/${newId()}`, undefined],
-      ["GET", "/api/local/assistant/trusted-folders", undefined],
-      ["DELETE", `/api/local/assistant/trusted-folders/${newId()}`, undefined],
       ["GET", "/api/local/mcp", undefined],
       ["PUT", "/api/local/mcp/servers/fake", '{"enabled":false}'],
     ] as const) {

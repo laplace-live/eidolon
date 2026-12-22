@@ -41,6 +41,8 @@ export function errorText(error: unknown): MessageDescriptor {
       return msg`Assistant Mode isn't set up yet on your computer.`;
     case "nothing-pending":
       return msg`That was already answered.`;
+    case "not-interrupted":
+      return msg`That task isn't waiting to be continued.`;
     case "task-locked":
       return msg`The task is busy. Try again in a moment.`;
     case "payload-too-large":

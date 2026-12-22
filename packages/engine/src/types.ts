@@ -110,6 +110,11 @@ export interface BackgroundTools {
 /** A tool whose call settles outside its turn: it is told the call's id, which its `final` answers. */
 export interface BackgroundTool extends Omit<LlmTool, "run"> {
   run(call: ToolCall & { readonly callId: string }, effects: ToolEffects): Promise<ToolResult>;
+  /**
+   * Whether `result` is the call's last though it holds no `error`: it started nothing, so it is
+   * stored as it is and no `final` follows.
+   */
+  settled?(result: ToolResult): boolean;
 }
 
 /** What a call gives each of her turns: her reply is spoken live, and her tools act on the call. */

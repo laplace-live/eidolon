@@ -122,18 +122,13 @@ export class MemoryStore implements TaskStore {
 
 export class MemoryInbox implements TaskInbox {
   readonly steering: string[] = [];
-  readonly followUps: string[] = [];
 
   hasSteering(): boolean {
     return this.steering.length > 0;
   }
 
-  takeSteering(all: boolean): readonly string[] {
-    return this.steering.splice(0, all ? this.steering.length : 1);
-  }
-
-  takeFollowUps(all: boolean): readonly string[] {
-    return this.followUps.splice(0, all ? this.followUps.length : 1);
+  takeSteering(): readonly string[] {
+    return this.steering.splice(0);
   }
 }
 
@@ -142,7 +137,6 @@ export class FakeMeter implements TaskMeter {
   input: number | null = null;
   output: number | null = null;
   model: string | undefined = undefined;
-  uncounted: string | null = null;
   /** The requests the loop said came back whole. */
   ended = 0;
 
@@ -160,10 +154,6 @@ export class FakeMeter implements TaskMeter {
 
   lastOutputTokens(): number | null {
     return this.output;
-  }
-
-  unpriced(): string | null {
-    return this.uncounted;
   }
 
   requestStarted(): void {
@@ -236,17 +226,13 @@ export function taskRequest<M extends Mind = ScriptedMind>(
   } as TaskRequest & Fakes<M>;
 }
 
-/** Every event the run yields, and its outcome. */
+/** Every event of the run, and its outcome. */
 export async function drain(
   request: TaskRequest,
-): Promise<{ readonly events: TaskEvent[]; readonly outcome: TaskOutcome }> {
+): Promise<{ readonly events: TaskEvent[]; readonly outcome: TaskOutcome | null }> {
   const events: TaskEvent[] = [];
-  const run = runTask(request);
-  for (;;) {
-    const next = await run.next();
-    if (next.done) return { events, outcome: next.value };
-    events.push(next.value);
-  }
+  const outcome = await runTask(request, (event) => events.push(event));
+  return { events, outcome };
 }
 
 /** Each tool message a request sent, as [call id, content]. */

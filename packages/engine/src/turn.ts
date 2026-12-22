@@ -104,9 +104,14 @@ const RUNS_ON: unique symbol = Symbol("runs on");
 /** What her next round reads for a call: its result, "started" (a placeholder), or null. */
 type RoundResult = Parameters<typeof toolCallMessages>[1];
 
-/** Whether a background tool's outcome started its work, rather than refusing or failing. */
-function started(outcome: ToolOutcome): outcome is ToolOutcome & { readonly result: ToolResult } {
-  return outcome.result !== null && !outcome.failed && outcome.result.error === undefined;
+/** Whether `tool`'s outcome started work, rather than refusing, failing or ending with the call. */
+function started(
+  tool: BackgroundTool | undefined,
+  outcome: ToolOutcome,
+): outcome is ToolOutcome & { readonly result: ToolResult } {
+  const { result, failed } = outcome;
+  if (tool === undefined || result === null || failed || result.error !== undefined) return false;
+  return tool.settled?.(result) !== true;
 }
 
 type ToolState = "running" | "done" | "failed" | "cancelled";
@@ -362,6 +367,8 @@ class Turn {
   /** A call on a realtime model, which this turn only prepares. */
   readonly #realtime: boolean;
   #text = "";
+  /** A background tool she called has started its work. */
+  #started = false;
   readonly #attachments: Attachment[] = [];
   #cutOff: CutOff | undefined;
   /** Her message is built: photos saved from now on go out on a later one. */
@@ -660,14 +667,15 @@ class Turn {
     const cut = group === null ? null : new SpeakerCut(group.names);
     const rounds = chatMaxRounds();
     const files = new FileCache(this.#deps.readAttachment);
-    // A background start in her tool rounds isn't offered again: the answer round then calls none.
     let started = false;
     for (let round = 1; ; round++) {
+      // A background start in her tool rounds isn't offered again: the answer round then calls none.
+      if (round <= rounds + 1) started = this.#started;
       const hidden = conversation.hiddenTools;
       const visible = parts.tools.filter((tool) => !hidden.includes(tool.schema.name));
       const answering = round > rounds;
       const background =
-        answering && !started ? visible.filter((tool) => this.#isBackground(tool)) : [];
+        answering && !started ? visible.filter((tool) => this.#backgroundOf(tool)) : [];
       const offered = background.length > 0 ? background : visible;
       const none = answering && (background.length === 0 || round > rounds + 1);
       let text = "";
@@ -749,11 +757,6 @@ class Turn {
           })),
         );
         if (this.#call === null) this.#text = "";
-        started ||=
-          !answering &&
-          kept.some((call) =>
-            visible.some((tool) => tool.schema.name === call.name && this.#isBackground(tool)),
-          );
         // pipedog runs a round's calls in parallel too, and ends the mind's response once they
         // have started.
         running = kept.map((call) => this.#runTool(parts, call, conversation));
@@ -782,8 +785,9 @@ class Turn {
     }
   }
 
-  #isBackground(tool: LlmTool): boolean {
-    return this.#background?.tools.includes(tool) ?? false;
+  /** `tool` as the background tool it is, or undefined for any other. */
+  #backgroundOf(tool: LlmTool | undefined): BackgroundTool | undefined {
+    return this.#background?.tools.find((candidate) => candidate === tool);
   }
 
   /** A call names a tool that timed out cancelled; a chat, failed. */
@@ -810,12 +814,12 @@ class Turn {
     const turnSignal = this.#signal;
     const hooks = this.#call;
     const tool = parts.tools.find((candidate) => candidate.schema.name === call.name);
-    const background = tool !== undefined && this.#isBackground(tool);
+    const background = this.#backgroundOf(tool);
     // In a call, only her own async tools take pipedog's path; handed tools run as in a chat.
     const runsOn =
       hooks !== null &&
       tool !== undefined &&
-      !background &&
+      background === undefined &&
       !this.#tools.includes(tool) &&
       isAsyncTool(tool);
     const state = (s: ToolState): void => this.#toolLine(call, runsOn, s);
@@ -868,7 +872,8 @@ class Turn {
       state("cancelled");
       return null;
     }
-    if (background && started(outcome)) {
+    if (started(background, outcome)) {
+      this.#started = true;
       this.#record([{ ...this.#toolResult(call, outcome.result), stage: "started" }]);
       state("done");
       return startedResult(outcome.result);
@@ -909,11 +914,11 @@ class Turn {
     call: MindToolCall,
     running: Promise<ToolOutcome>,
     photos: readonly Attachment[],
-    background: boolean,
+    background: BackgroundTool | undefined,
   ): Promise<readonly ChatEventDraft[]> {
     const outcome = await running.catch(() => null);
     const events: ChatEventDraft[] = [];
-    if (outcome !== null && background && started(outcome)) {
+    if (outcome !== null && started(background, outcome)) {
       events.push({ ...this.#toolResult(call, outcome.result), stage: "started" });
     } else if (outcome?.result) {
       events.push(this.#toolResult(call, outcome.result));

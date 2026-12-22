@@ -1,5 +1,5 @@
-// /api/local/mcp: the MCP servers mcp.json gives tasks, for Settings. The owner switches one or
-// takes back a tool's Always there; only a task's card adds one.
+// /api/local/mcp: the MCP servers mcp.json gives tasks, for Settings, where the owner switches one
+// or takes a tool out of its alwaysAllow. Only the file itself adds one.
 import { isPlainObject } from "@eidolon/config";
 import type { McpServerChange } from "../api.ts";
 import { writeFailure } from "../personas.ts";
@@ -10,7 +10,7 @@ import { type TaskManager, TaskRefused } from "../tasks/manager.ts";
 const MCP_BODY_LIMIT = 16 * 1024;
 const FIELDS: ReadonlySet<string> = new Set(["enabled", "revoke"]);
 
-/** The PUT's body as a change; null for anything else, an Always to add included. */
+/** The PUT's body as a change; null for anything else. */
 function changeOf(body: unknown): McpServerChange | null {
   if (!isPlainObject(body)) return null;
   const fields = Object.keys(body);

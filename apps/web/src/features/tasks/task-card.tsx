@@ -1,7 +1,7 @@
-// A task's card in the chat log, at her start_task call: what it works on and where, its state,
-// the commands it runs in the background, what she passed on that it hasn't read, what it asks the
-// owner, its plan, its latest step and the files it wrote, its steps on demand or as the chat's
-// display opens them, and Stop. Every button a task has is here or on the waiting bar.
+// A task's card in the chat log, at her call that set it going last: what it works on and where,
+// its state, the commands it runs in the background, its plan, its latest step and the files it
+// wrote, its steps on demand or as the chat's display opens them, and Stop. What it asks the owner
+// is on the waiting bar.
 
 import type { ChatDisplay } from "@eidolon/chat";
 import { ph, plural } from "@lingui/core/macro";
@@ -28,19 +28,10 @@ import { formatClock, formatDuration } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { useLang } from "@/locales/i18n";
-import { TaskPrompt } from "./cards";
 import { PROFILE_LABELS } from "./labels";
-import {
-  CommandLine,
-  FileList,
-  ModelText,
-  QueuedLines,
-  SpendText,
-  StatusBadge,
-  TodoList,
-} from "./parts";
+import { CommandLine, FileList, ModelText, SpendText, StatusBadge, TodoList } from "./parts";
 import { chatTasksQuery, useAnswering, useChatTask, useStopTask } from "./queries";
-import { ended, followsSteps, keepsLiveSteps, offers, stepsShown } from "./state";
+import { ended, followsSteps, keepsLiveSteps, stepsShown } from "./state";
 import { latestStep, toolState } from "./transcript";
 import { TranscriptLog } from "./transcript-view";
 import { useTaskEvents } from "./use-task-events";
@@ -127,7 +118,7 @@ function StopButton({ task }: { readonly task: TaskSnapshot }) {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t`Stop this task?`}</AlertDialogTitle>
-          <AlertDialogDescription>{t`It stops at once and can't go on afterwards. The files it already wrote stay.`}</AlertDialogDescription>
+          <AlertDialogDescription>{t`It stops at once. The files it already wrote stay, and she can take it up again if you ask her to.`}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t`Keep It`}</AlertDialogCancel>
@@ -162,9 +153,9 @@ export function TaskCard({
   } | null>(null);
   if (toggle !== null && toggle.display !== display) setToggle(null);
   const chosen = toggle !== null && toggle.display === display ? toggle.open : null;
-  const [live, setLive] = useState(false);
-  const shownLive = keepsLiveSteps(live, { display, newest, running });
-  if (shownLive !== live) setLive(shownLive);
+  const [kept, setKept] = useState(false);
+  const shownLive = keepsLiveSteps(kept, { display, newest, running });
+  if (shownLive !== kept) setKept(shownLive);
   const open = stepsShown({ display, chosen, newest, shownLive });
   const follows = open || newest;
   const events = useTaskEvents(item.task, running, follows);
@@ -175,7 +166,7 @@ export function TaskCard({
   const written = task?.files.written ?? item.call.final?.result.files ?? [];
   const moreWritten = task === undefined ? (item.call.final?.result.moreFiles ?? 0) : 0;
   const failure = task?.outcome?.status === "failed" ? task.outcome.error : null;
-  const offer = task === undefined ? null : offers(task);
+  const live = task !== undefined && !ended(task.status);
 
   return (
     <article
@@ -233,17 +224,17 @@ export function TaskCard({
             </Meta>
           )}
         </dl>
-        {task !== undefined && !ended(task.status) && (task.background?.length ?? 0) > 0 && (
+        {live && (task.background?.length ?? 0) > 0 && (
           <BackgroundCommands commands={task.background ?? []} />
         )}
         {task?.mcp !== undefined && <McpNotes mcp={task.mcp} />}
         {failure !== null && <p className="break-words text-destructive text-xs">{failure}</p>}
-        {task?.denied && (
-          <p className="text-muted-foreground text-xs">{t`You denied it when it asked to start.`}</p>
+        {task?.full === true && (
+          <p className="text-muted-foreground text-xs" data-full>
+            {t`You let this task do anything without asking.`}
+          </p>
         )}
-        {task !== undefined && <QueuedLines task={task} />}
       </div>
-      {task !== undefined && <TaskPrompt task={task} />}
       {((task?.todo?.length ?? 0) > 0 || written.length > 0) && (
         <div className="flex flex-col gap-3 border-t px-4 py-3">
           {task?.todo !== undefined && task.todo.length > 0 && (
@@ -273,7 +264,7 @@ export function TaskCard({
           <ChevronRightIcon className={cn("transition-transform", open && "rotate-90")} />
           {open ? t`Hide Steps` : t`Show Steps`}
         </Button>
-        {offer?.stop && task !== undefined && <StopButton task={task} />}
+        {live && <StopButton task={task} />}
       </div>
       {open && (
         <TranscriptLog

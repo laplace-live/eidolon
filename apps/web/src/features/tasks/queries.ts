@@ -7,13 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback } from "react";
-import {
-  call,
-  type TaskApproveRequest,
-  type TaskContinueRequest,
-  type TaskSnapshot,
-  type TasksResponse,
-} from "@/lib/api";
+import { call, type TaskApproveRequest, type TaskSnapshot, type TasksResponse } from "@/lib/api";
 import { toastError } from "@/lib/feedback";
 import { ended } from "./state";
 
@@ -101,8 +95,8 @@ export function useApproveTask(id: string) {
 }
 
 export function useContinueTask(id: string) {
-  return useTaskMutation(id, (body: TaskContinueRequest) =>
-    call("POST /api/local/tasks/:id/continue", { params: { id }, body }),
+  return useTaskMutation<void>(id, () =>
+    call("POST /api/local/tasks/:id/continue", { params: { id } }),
   );
 }
 
@@ -111,7 +105,7 @@ export function useStopTask(id: string) {
   return useTaskMutation<void>(id, () => call("DELETE /api/local/tasks/:id", { params: { id } }));
 }
 
-/** An answer to task `id` is on its way, from its card or the waiting bar. */
+/** An answer to task `id`, or its Stop, is on its way. */
 export function useAnswering(id: string): boolean {
   return useIsMutating({ mutationKey: mutationKey(id) }) > 0;
 }

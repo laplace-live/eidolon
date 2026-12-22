@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { TaskEntry } from "@/lib/api";
+import { STEER_PREFIX } from "../../../../bot/src/local/api.ts";
 import {
   argumentHead,
   callOf,
@@ -13,12 +14,7 @@ import {
   toolState,
 } from "./transcript";
 
-const brief = {
-  goal: "Write a TodoMVC",
-  deliverable: "index.html",
-  folder: "/tmp/todo",
-  check: "Open it",
-};
+const brief = { goal: "Write a TodoMVC", folder: "/tmp/todo" };
 
 /** A transcript as transcript.jsonl holds it, numbered from 1. */
 function entries(...bodies: readonly Record<string, unknown>[]): TaskEntry[] {
@@ -206,17 +202,14 @@ describe("reduceTranscript", () => {
     expect([row?.name, row?.head, row?.result?.content]).toEqual(["grep", "", "1 match"]);
   });
 
-  test("an edit's result carries its diff, and a refused path what it asked for", () => {
+  test("an edit's result carries its diff", () => {
     const view = reduceTranscript(
       EMPTY_TRANSCRIPT,
       entries(
         {
           type: "assistant",
           text: "",
-          calls: [
-            { id: "e", name: "edit", arguments: { path: "a.ts", edits: [] } },
-            { id: "r", name: "read", arguments: { path: "/etc/hosts" } },
-          ],
+          calls: [{ id: "e", name: "edit", arguments: { path: "a.ts", edits: [] } }],
         },
         {
           type: "tool-result",
@@ -226,29 +219,32 @@ describe("reduceTranscript", () => {
           isError: false,
           details: { diff: "-1 old\n+1 new", patch: "@@", firstChangedLine: 1 },
         },
-        {
-          type: "tool-result",
-          callId: "r",
-          name: "read",
-          content: "Refused: /etc/hosts",
-          isError: true,
-          refused: { path: "/etc/hosts", access: "read" },
-        },
       ),
     );
-    const [edit, read] = tools(view.rows);
+    const [edit] = tools(view.rows);
     expect(edit?.result?.diff).toBe("-1 old\n+1 new");
-    expect(read?.result?.diff).toBeNull();
-    expect(read?.result?.refused).toEqual({ path: "/etc/hosts", access: "read" });
+  });
+
+  test("a task taken up again goes on under its end, from the line that did it", () => {
+    const again = entries(
+      { type: "end", outcome: { status: "succeeded", report: "Done." } },
+      { type: "resume" },
+      { type: "steer", text: `${STEER_PREFIX}Make the title red` },
+      { type: "assistant", text: "Red it is.", calls: [], finishReason: "stop" },
+    );
+    const { rows } = reduceTranscript(EMPTY_TRANSCRIPT, again);
+    expect(kinds(rows)).toEqual(["end", "resume", "steer", "text"]);
+    // As she wrote it, the runtime's lead left off.
+    expect(rows[2]).toMatchObject({ kind: "steer", text: "Make the title red" });
   });
 });
 
 describe("commands, MCP tools and the runtime's notices", () => {
-  test("a notice is a line of its own, apart from what she or the owner told it", () => {
+  test("a notice is a line of its own, apart from what she wrote to it", () => {
     const view = reduceTranscript(
       EMPTY_TRANSCRIPT,
       entries(
-        { type: "steer", text: "The owner allowed read access to /x." },
+        { type: "steer", text: "Use plain CSS" },
         {
           type: "notice",
           text: "[Command 3 ended with code 0 after 47 s. bash_output with id 3 shows its output.]",
@@ -256,7 +252,7 @@ describe("commands, MCP tools and the runtime's notices", () => {
       ),
     );
     expect(view.rows).toEqual([
-      { kind: "steer", key: "1", at: 1000, text: "The owner allowed read access to /x." },
+      { kind: "steer", key: "1", at: 1000, text: "Use plain CSS" },
       {
         kind: "notice",
         key: "2",

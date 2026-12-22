@@ -804,15 +804,14 @@ describe("edit tool in a task", () => {
 
     for (const path of [target, `../${basename(outside)}/notes.txt`]) {
       expect(await edit({ path, edits: [{ oldText: "keep", newText: "lost" }] })).toEqual({
-        content: `${target} is outside the folders this task may write. If the task needs it, ask for access rather than working around it.`,
+        content: `${target} is outside the folders this task may write`,
         isError: true,
-        refused: { path: target, access: "write" },
       });
     }
     expect(readFileSync(target, "utf-8")).toBe("keep\n");
   });
 
-  it("refuses a denied path with nothing to ask for", async () => {
+  it("refuses a path the guard denies", async () => {
     const keys = join(testDir, ".aws");
     editTool = createEditTool(folderGuard(testDir, [keys]));
 

@@ -195,10 +195,6 @@ msgstr "{count, plural, other {设置文件中有 # 处问题，Eidolon 已忽�
 msgid "{count, plural, one {This deletes the # memory {name} keeps of you, for good. Other personas keep theirs.} other {This deletes all # memories {name} keeps of you, for good. Other personas keep theirs.}}"
 msgstr "{count, plural, other {这会永久删除{name}关于你的全部 # 条记忆。其他人设的记忆不受影响。}}"
 
-#: src/features/tasks/cards.tsx
-msgid "{count, plural, one {This folder has # skill of its own. Trust it?} other {This folder has # skills of its own. Trust them?}}"
-msgstr "{count, plural, other {这个文件夹自带 # 个技能，要信任吗？}}"
-
 #: src/features/studio/videos-section.tsx
 msgid "{count, plural, one {Transcribe # video} other {Transcribe # videos}}"
 msgstr "{count, plural, other {转写 # 个视频}}"
@@ -708,10 +704,6 @@ msgstr "{name}发来的照片"
 msgid "A PNG, JPEG or WebP image, up to {max}. Without one, her avatar shows her initials."
 msgstr "PNG、JPEG 或 WebP 图片，最大 {max}。不上传时，头像显示她的简称。"
 
-#: src/features/chats/labels.ts
-msgid "A review on the task's model lets routine actions through and asks you about the rest. Each review bills the task."
-msgstr "用任务自己的模型先审一遍：常规操作直接放行，其余的都会问你。每次审核都算在任务的花费里。"
-
 #: src/features/call/transcript-view.tsx
 #: src/features/call/video-call.tsx
 msgid "A selfie from {name}"
@@ -752,10 +744,6 @@ msgstr "总时长约 {duration}。"
 #: src/features/settings/permissions-notes.ts
 msgid "Accessibility"
 msgstr "辅助功能"
-
-#: src/features/tasks/parts.tsx
-msgid "Account"
-msgstr "账号"
 
 #: src/components/persona-badges.tsx
 #: src/features/studio/model-list.tsx
@@ -964,13 +952,21 @@ msgstr "全部"
 msgid "All Voices"
 msgstr "全部声音"
 
-#: src/features/tasks/cards.tsx
-msgid "Allow Any Site"
-msgstr "允许任何网站"
+#: src/features/tasks/question.tsx
+msgid "Allow"
+msgstr "允许"
 
-#: src/features/tasks/cards.tsx
-msgid "Allow Any Site lets this task fetch from any site without asking again."
-msgstr "选择「允许任何网站」后，这个任务可以从任何网站获取内容，不再询问。"
+#: src/features/tasks/question.tsx
+msgid "Allow All"
+msgstr "全部允许"
+
+#: src/features/tasks/question.tsx
+msgid "Allow All lets it do this and whatever it would ask about later in this task."
+msgstr "「全部允许」会放行这一项，之后在这个任务里它要问的也都直接放行。"
+
+#: src/features/tasks/question.tsx
+msgid "Allow also lets it write anything else in {folder} for the rest of this task."
+msgstr "「允许」也会让它在这个任务剩下的时间里写入 {folder} 里的其他内容。"
 
 #: src/features/call/call-notices.tsx
 msgid "Allow LAPLACE Eidolon to record your screen in System Settings, then share again."
@@ -984,33 +980,9 @@ msgstr "请在浏览器的网站设置中允许此页面使用麦克风，然后
 msgid "Allow microphone access for this page in your browser's site settings, then try again."
 msgstr "请在浏览器的网站设置中允许此页面使用麦克风，然后再试一次。"
 
-#: src/features/tasks/cards.tsx
-msgid "Allow Once"
-msgstr "允许一次"
-
-#: src/features/tasks/labels.ts
-msgid "Allow Once lets this task read {path} alone until it ends; Deny tells it it can't."
-msgstr "「允许一次」让这个任务在结束前可以读取 {path}，仅限它本身；「拒绝」会告诉它不能使用。"
-
-#: src/features/tasks/labels.ts
-msgid "Allow Once lets this task read and write {path} alone until it ends; Deny tells it it can't."
-msgstr "「允许一次」让这个任务在结束前可以读写 {path}，仅限它本身；「拒绝」会告诉它不能使用。"
-
-#: src/features/tasks/labels.ts
-msgid "Allow Once lets this task read and write everything in {folder} until it ends; Deny tells it it can't."
-msgstr "「允许一次」让这个任务在结束前可以读写 {folder} 里的所有内容；「拒绝」会告诉它不能使用。"
-
-#: src/features/tasks/labels.ts
-msgid "Allow Once lets this task read everything in {folder} until it ends; Deny tells it it can't."
-msgstr "「允许一次」让这个任务在结束前可以读取 {folder} 里的所有内容；「拒绝」会告诉它不能使用。"
-
 #: src/components/settings-form/labels.ts
 msgid "Allowed Browser Origins"
 msgstr "允许的浏览器来源"
-
-#: src/features/settings/commands-card.tsx
-msgid "Allowed Commands"
-msgstr "已允许的命令"
 
 #: src/features/studio/add-videos.tsx
 msgid "Already added"
@@ -1020,29 +992,9 @@ msgstr "已添加"
 msgid "Also show a running task's steps"
 msgstr "还会实时显示在做的任务的每一步"
 
-#: src/features/tasks/cards.tsx
-msgid "Always Allow This Folder"
-msgstr "始终允许这个文件夹"
-
-#: src/features/tasks/labels.ts
-msgid "Always Allow This Folder adds {folder} to Assistant Mode's folders: from then on every task may read and write in it, and tasks start there without asking."
-msgstr "选择「始终允许这个文件夹」会把 {folder} 加入助手模式的文件夹：之后每个任务都能在里面读写，在这里的任务也无需询问即可开始。"
-
-#: src/features/tasks/cards.tsx
-msgid "Always Allow This Folder adds it to Assistant Mode's folders, where tasks start without asking."
-msgstr "选择「始终允许这个文件夹」会把它加入助手模式的文件夹，以后在这里的任务无需询问即可开始。"
-
-#: src/features/tasks/cards.tsx
-msgid "Always Allow This Tool"
-msgstr "始终允许这个工具"
-
 #: src/features/settings/mcp-card.tsx
 msgid "Always Allowed"
 msgstr "始终允许"
-
-#: src/features/tasks/cards.tsx
-msgid "Always in This Folder"
-msgstr "在这个文件夹里始终允许"
 
 #: src/lib/labels.ts
 msgid "An account a persona uses can't be removed: pick another for her first."
@@ -1066,8 +1018,8 @@ msgid "An image goes up to 50 MB, a text file up to 1 MB."
 msgstr "图片最大 50 MB，文本文件最大 1 MB。"
 
 #: src/features/settings/mcp-card.tsx
-msgid "An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions and outside the task's folders. Each call asks you first, unless you chose Always for that tool. Every task reads how it describes its tools, and unlike a web page, that doesn't make what you allowed for good ask again."
-msgstr "MCP 服务器是这台电脑上的程序。每当有任务开始，Eidolon 就用 mcp.json 里的命令启动它，它以你的权限运行，不受任务文件夹的限制。每次调用都会先问你，除非你为那个工具选了「始终允许这个工具」。每个任务都会读到它对自己工具的描述；和网页不同，读过这些描述不会让你始终允许的命令和工具重新询问。"
+msgid "An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions and outside the task's folders, and every task reads how it describes its tools."
+msgstr "MCP 服务器是这台电脑上的程序。每当有任务开始，Eidolon 就用 mcp.json 里的命令启动它，它以你的权限运行，不受任务文件夹的限制；每个任务都会读到它对自己工具的描述。"
 
 #: src/features/studio/call-sound-card.tsx
 msgid "An MP3, AAC, M4A, Ogg, WAV, FLAC or WebM file of up to {max}, played as it is."
@@ -1129,13 +1081,13 @@ msgstr "{path} 已经有另一个 eidolon。"
 msgid "Another run is already working on this persona."
 msgstr "另一次运行正在处理这个人设。"
 
+#: src/features/chats/labels.ts
+msgid "Answering the task…"
+msgstr "正在答复任务…"
+
 #: src/components/voice-picker/library.tsx
 msgid "Any Language"
 msgstr "所有语言"
-
-#: src/features/tasks/labels.ts
-msgid "Any Site"
-msgstr "任何网站"
 
 #: src/components/settings-form/account-key-field.tsx
 #: src/features/settings/account-dialog.tsx
@@ -1180,46 +1132,6 @@ msgstr "应用"
 msgid "Approve for Me"
 msgstr "自动审批"
 
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: its review couldn't tell what this does."
-msgstr "自动审批要你来定：审核看不出这会做什么。"
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: its review didn't answer, so it lets nothing through."
-msgstr "自动审批要你来定：审核没有给出结果，所以不会自动放行。"
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this changes files outside the task's folder."
-msgstr "自动审批要你来定：这会改动任务文件夹以外的文件。"
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this changes system settings or other programs."
-msgstr "自动审批要你来定：这会改动系统设置或其他程序。"
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could delete or overwrite files outside the task's folder."
-msgstr "自动审批要你来定：这可能会删除或覆盖任务文件夹以外的文件。"
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could read keys, passwords or other private files."
-msgstr "自动审批要你来定：这可能会读取密钥、密码或其他私密文件。"
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could send data off this computer."
-msgstr "自动审批要你来定：这可能会把数据发到这台电脑以外。"
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could spend money."
-msgstr "自动审批要你来定：这可能会花钱。"
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this reaches beyond this computer, such as a push or a deploy."
-msgstr "自动审批要你来定：这会影响这台电脑以外的东西，比如推送或部署。"
-
-#: src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this runs code from the internet."
-msgstr "自动审批要你来定：这会运行从网上下载的代码。"
-
 #: src/features/subspace/relay-account-card.tsx
 msgid "Approve this computer in your browser by entering the verification code below:"
 msgstr "请在浏览器中输入下方的验证码以授权此电脑："
@@ -1236,13 +1148,9 @@ msgstr "原样"
 msgid "Ask for Approval"
 msgstr "需要批准"
 
-#: src/features/tasks/labels.ts
-msgid "Ask for Each Site"
-msgstr "每个网站都询问"
-
 #: src/features/settings/route.tsx
-msgid "Ask her in a chat to do real work on this computer, such as writing and editing files or looking things up, and she starts a task for it. Tasks run on the account and model chosen here, or a kind's below, never on her chat model, and one that needs a folder outside the folders below asks you in the chat first."
-msgstr "在聊天里请她在这台电脑上真正动手，比如写入和编辑文件、查找资料，她就会为此开始一个任务。任务使用这里选择的账号和模型，或下面为某一类任务选的，从不使用她的聊天模型；需要用到下面这些文件夹以外的文件夹时，会先在聊天里问你。"
+msgid "Ask her in a chat to do real work on this computer, such as writing files, running programs or looking things up, and she starts a task for it at once. Tasks run on the account and model chosen here, or a kind's below, never on her chat model."
+msgstr "在聊天里请她在这台电脑上真正动手，比如写文件、运行程序、查找资料，她就会立刻为此开始一个任务。任务使用这里选择的账号和模型，或下面为某一类任务选的，从不使用她的聊天模型。"
 
 #: src/features/tasks/list.tsx
 msgid "Ask her in a chat to do something on this computer, and the task shows here while she works on it."
@@ -1255,6 +1163,10 @@ msgstr "让 Skydive 做点什么"
 #: src/components/settings-form/model-picker.tsx
 msgid "Asking the provider for its models…"
 msgstr "正在向服务商获取模型列表…"
+
+#: src/features/tasks/parts.tsx
+msgid "asks at {amount}"
+msgstr "到 {amount} 时询问"
 
 #: src/components/settings-form/labels.ts
 msgid "Assistant Commands"
@@ -1273,7 +1185,7 @@ msgstr "助手文件夹"
 msgid "Assistant Mode"
 msgstr "助手模式"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Assistant Mode is off, so this task can't go on. You can still stop it."
 msgstr "助手模式已关闭，这个任务无法继续。你仍然可以停止它。"
 
@@ -1281,7 +1193,7 @@ msgstr "助手模式已关闭，这个任务无法继续。你仍然可以停止
 msgid "Assistant Mode is off. Turn it on in Settings."
 msgstr "助手模式已关闭，请在设置中开启。"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Assistant Mode isn't ready, so this can't go on yet."
 msgstr "助手模式还没准备好，暂时无法继续。"
 
@@ -1354,10 +1266,6 @@ msgstr "头像已移除。"
 #: src/features/studio/identity-section.tsx
 msgid "Avatar saved."
 msgstr "头像已保存。"
-
-#: src/features/tasks/labels.ts
-msgid "Awaiting Approval"
-msgstr "等待批准"
 
 #: src/features/setup/step-card.tsx
 msgid "Back"
@@ -1890,10 +1798,6 @@ msgstr "编程任务"
 msgid "Coding tasks run on Assistant Mode's model for now"
 msgstr "编程任务暂时使用助手模式的模型"
 
-#: src/features/settings/commands-card.tsx
-msgid "Commands a task runs without asking, each only in its folder and its shell, and only exactly as written, unless the task has fetched a page, searched the web or called an MCP server; what its own commands download doesn't count. Always in This Folder on a task's card adds one."
-msgstr "任务无需询问就能运行的命令，每条只在它的文件夹里、用它的 shell、只按原样生效；任务抓取过网页、搜索过网络或调用过 MCP 服务器后仍会询问，它自己运行的命令下载的内容不算在内。在任务卡片上选择「在这个文件夹里始终允许」就会加到这里。"
-
 #: src/features/settings/permissions-card.tsx
 msgid "Commands and MCP servers started by Assistant Mode inherit LAPLACE Eidolon's macOS privacy access. Only grant these when a skill or tool uses them."
 msgstr "助手模式启动的命令和 MCP 服务器会沿用 LAPLACE Eidolon 的 macOS 隐私权限。只在技能或工具需要时才开启这些权限。"
@@ -1901,10 +1805,6 @@ msgstr "助手模式启动的命令和 MCP 服务器会沿用 LAPLACE Eidolon �
 #: src/features/chats/composer.tsx
 msgid "Commands and Skills"
 msgstr "命令和技能"
-
-#: src/features/tasks/cards.tsx
-msgid "Commands run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, and reach the network."
-msgstr "命令以你的身份运行，没有沙盒：这条命令能读取、修改或删除你的任何文件，不只是这个文件夹里的，还能联网。"
 
 #: src/features/call/call-notices.tsx
 msgid "Connect a microphone, then call again."
@@ -1945,7 +1845,7 @@ msgstr "连接超时，请检查主机、端口以及 macOS 的「本地网络�
 #: src/features/setup/memory-step.tsx
 #: src/features/setup/persona-step.tsx
 #: src/features/setup/voice-step.tsx
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Continue"
 msgstr "继续"
 
@@ -2170,7 +2070,7 @@ msgstr "演示"
 msgid "Denied"
 msgstr "已拒绝"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Deny"
 msgstr "拒绝"
 
@@ -2237,9 +2137,9 @@ msgstr "磁盘空间"
 msgid "Dismiss"
 msgstr "关闭"
 
-#: src/features/tasks/cards.tsx
-msgid "Don't Trust"
-msgstr "不信任"
+#: src/features/tasks/question.tsx
+msgid "Don't Ask Again"
+msgstr "不再询问"
 
 #: src/features/jobs/labels.ts
 msgid "done"
@@ -2336,10 +2236,6 @@ msgstr "例如 A Chinese VTuber who streams on Bilibili and loves cats"
 msgid "e.g. 明前奶绿"
 msgstr "例如 明前奶绿"
 
-#: src/features/tasks/cards.tsx
-msgid "Each call to an MCP server waits for you, with what it sends. Run Once runs this call; Always Allow This Tool lets tasks call {tool} on {server} without asking, even when something they read asks them to, until you take it back in Settings; Deny refuses these inputs for the rest of the task."
-msgstr "每次调用 MCP 服务器都会等你同意，并列出它要发送的内容。「运行一次」只运行这一次调用；「始终允许这个工具」让任务以后调用 {server} 的 {tool} 时不再询问，即使是它读到的内容让它调用的，直到你在设置里收回；「拒绝」会在这个任务剩下的时间里拒绝这些输入。"
-
 #: src/lib/labels.ts
 msgid "Each link must be a full http or https URL."
 msgstr "每个链接都必须是完整的 http 或 https 网址。"
@@ -2411,10 +2307,6 @@ msgstr "Eidolon 只响应 localhost 或 127.0.0.1，请通过其中之一打开�
 #: src/features/setup/keys-step.tsx
 msgid "Eidolon calls paid services with your own keys. Keep the recommended providers or pick others you have keys for: one provider can fill more than one part. Each needs credit on its account."
 msgstr "Eidolon 用你自己的密钥调用付费服务。可以保留推荐的服务商，也可以换成你有密钥的其他服务商：一个服务商可以同时负责好几项。每个账号都需要有余额。"
-
-#: src/features/tasks/cards.tsx
-msgid "Eidolon can't price what this task's model spends, so its spend pause can't work. Continuing turns its spend pause off."
-msgstr "Eidolon 无法计算这个任务的模型花了多少钱，所以花费暂停无法生效。继续会关闭它的花费暂停。"
 
 #: src/features/studio/model-motions.tsx
 msgid "Eidolon can't read that Unity clip: it must be a humanoid clip."
@@ -2495,10 +2387,6 @@ msgstr "Eidolon 返回了此页面无法读取的响应。"
 #: src/features/jobs/detail.tsx
 msgid "Eidolon stopped while this job ran"
 msgstr "作业运行期间 Eidolon 停止了"
-
-#: src/features/tasks/cards.tsx
-msgid "Eidolon stopped while this task ran. Continue picks it up where it stopped."
-msgstr "这个任务运行期间 Eidolon 停止了。继续会从它停下的地方接着做。"
 
 #: src/features/setup/persona-fields.tsx
 msgid "Eidolon uses that word itself. Pick another id."
@@ -2594,10 +2482,6 @@ msgstr "输入局域网里一台远程 Eidolon 服务器的地址，LAPLACE Eido
 #: src/components/settings-form/labels.ts
 msgid "Enter a whole number."
 msgstr "请输入整数。"
-
-#: src/features/tasks/cards.tsx
-msgid "Enter an amount of 0 or more."
-msgstr "请输入 0 或更大的金额。"
 
 #: src/features/studio/model-outfits.tsx
 msgid "Entry {entry}"
@@ -2830,13 +2714,9 @@ msgstr "这个聊天已切换到专注"
 msgid "Folder"
 msgstr "文件夹"
 
-#: src/features/settings/trusted-folders-card.tsx
-msgid "Folder Trust"
-msgstr "文件夹信任"
-
 #: src/components/settings-form/labels.ts
-msgid "Folders every task may read and write besides its own, one per line."
-msgstr "除了任务自己的文件夹，每个任务都能读写的文件夹，每行一个。"
+msgid "Folders every task may write in besides its own, one per line. A task reads anywhere on this computer, except keys outside these folders."
+msgstr "除了任务自己的文件夹，每个任务都能写入的文件夹，每行一个。任务可以读取这台电脑上的任何地方，但这些文件夹以外的密钥除外。"
 
 #: src/features/studio/model-controls.tsx
 msgid "Follow Pointer"
@@ -2864,7 +2744,6 @@ msgid "Force this job to stop?"
 msgstr "强制停止这个作业？"
 
 #: src/features/home/memory-panel.tsx
-#: src/features/settings/trusted-folders-card.tsx
 msgid "Forget"
 msgstr "忘记"
 
@@ -2993,6 +2872,10 @@ msgstr "后退"
 #: src/components/title-strip.tsx
 msgid "Go Forward"
 msgstr "前进"
+
+#: src/features/tasks/question.tsx
+msgid "Go On"
+msgstr "继续"
 
 #: src/features/setup/done-step.tsx
 msgid "Go to Home"
@@ -3167,12 +3050,16 @@ msgid "Her settings the other sections don't show: where her prompt and index li
 msgstr "其他部分没有显示的设置：她的提示词和索引存放在哪里、Mem0 归档她的记忆所用的 id，以及一次回复里最多几轮可以调用工具。"
 
 #: src/features/chats/labels.ts
-msgid "Her tasks ask you before working outside your folders, visiting a site, running a command or using a tool."
-msgstr "她的任务在你的文件夹以外干活、访问网站、运行命令或使用工具之前，都会先问你。"
+msgid "Her tasks ask you before each command that does more than look, each script, each file they write outside your folders, each MCP call and each web address they made up."
+msgstr "只要不是单纯查看的命令，还有每段脚本、每次在你的文件夹以外写文件、每次 MCP 调用和每个它们自己拼出来的网址，她的任务都会先问你。"
 
 #: src/features/chats/labels.ts
-msgid "Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold."
-msgstr "她的任务能在你的文件夹以外干活、访问任何网站，并以你的身份运行任何命令，都不会问你。你的拒绝、花费暂停和不联网照样有效。"
+msgid "Her tasks do anything on this computer as you, without asking. The spend pause still holds."
+msgstr "她的任务能以你的身份在这台电脑上做任何事，都不会问你。花费暂停照样有效。"
+
+#: src/features/chats/labels.ts
+msgid "Her tasks get on with it, and ask you only about real risks, such as deleting your files, sending something or spending money. The task's model reviews what they do, billed to the task."
+msgstr "她的任务会直接动手，只有真正有风险时才问你，比如删除你的文件、对外发送内容或花钱。任务自己的模型会审核它们要做的事，费用算在任务里。"
 
 #: src/features/settings/mods-card.tsx
 msgid "Her tools:"
@@ -3277,8 +3164,8 @@ msgid "How many times personas may answer each other after each of your lines, o
 msgstr "聊天里有两个或更多人设时，你每说一句，她们之间最多可以互相接话几次。设为 0 时，她们只回答你。"
 
 #: src/components/settings-form/labels.ts
-msgid "How much her tasks ask you, until a chat picks its own level beside its message box. Ask for Approval asks about every folder outside yours, site, command and MCP call you haven't allowed. Approve for Me has the task's own model review each of those first, billed to the task, and asks only about the risky ones. Full Access asks about none, so commands run as you unasked. At every level your Denies, spend pauses and No Web hold, and tasks never touch Eidolon's data, your keys or a .git folder with their file tools. Default Ask for Approval."
-msgstr "她的任务要问你多少，聊天可以在输入框旁边选自己的级别，没选的就照这里。需要批准：你的文件夹以外的地方、网站、命令和 MCP 调用，只要你没允许过都会问你。自动审批：先用任务自己的模型逐个审一遍，费用算在任务里，只有有风险的才问你。完全权限：什么都不问，命令会以你的身份直接运行。无论哪个级别，你的拒绝、花费暂停和不联网都照样有效，任务的文件工具也绝不会碰 Eidolon 的数据、你的密钥或 .git 文件夹。默认是需要批准。"
+msgid "How much her tasks ask you, until a chat picks its own level beside its message box. Approve for Me lets them get on with it: the task's own model reviews what does more than look, billed to the task, and only real risks come to you, such as deleting your files, sending something or spending money. Ask for Approval asks about each command that does more than look, each script, each file they write outside your folders, each MCP call and each web address they made up. Full Access asks about none of it. At every level the spend pause holds, and a task's file tools never touch your keys or Eidolon's own, and never write in a .git folder. Default Approve for Me."
+msgstr "她的任务要问你多少，聊天可以在输入框旁边选自己的级别，没选的就照这里。自动审批：任务直接动手，凡是不只是查看的操作都先由任务自己的模型审核，费用算在任务里，只有真正有风险的才问你，比如删除你的文件、对外发送内容或花钱。需要批准：只要不是单纯查看的命令，还有每段脚本、每次在你的文件夹以外写文件、每次 MCP 调用和每个它们自己拼出来的网址，都会问你。完全权限：什么都不问。无论哪个级别，花费暂停都照样有效，任务的文件工具也绝不会碰你的密钥和 Eidolon 自己的密钥，也不会写入 .git 文件夹。默认是自动审批。"
 
 #: src/components/settings-form/labels.ts
 msgid "How much of her tasks each chat shows, until the chat picks its own with /focus, /normal or /verbose. Focus hides task cards, and Verbose opens her newest running task's steps and, on a call, has her say how far a task's plan has got, which costs a reply each time. Default Normal."
@@ -3433,10 +3320,6 @@ msgstr "近 90 天"
 msgid "In This Chat"
 msgstr "聊天成员"
 
-#: src/features/tasks/cards.tsx
-msgid "In US dollars. 0 turns this task's spend pauses off."
-msgstr "单位为美元。0 表示关闭这个任务的花费暂停。"
-
 #: src/features/studio/knowledge-section.tsx
 msgid "Index"
 msgstr "索引"
@@ -3529,8 +3412,8 @@ msgid "Instructions"
 msgstr "说明"
 
 #: src/features/settings/skills-card.tsx
-msgid "Instructions a task follows for one kind of work, such as your house style or how you ship a change. A task loads a skill when its work calls for it, or from its start when you name the skill to her. Eidolon comes with a few skills built in, and one of yours by the same name is used instead. A task also finds the skills in its own folder's .agents/skills, once you trust that folder on its card."
-msgstr "任务做某一类活时照着做的说明，比如你的排版风格，或者你提交改动的流程。任务在活需要时加载技能；你跟她点名要用某个技能时，任务一开始就会加载。Eidolon 自带几个内置技能，你有同名的技能时会用你的。任务也会用到它自己文件夹里 .agents/skills 中的技能，前提是你在任务卡片上信任了那个文件夹。"
+msgid "Instructions a task follows for one kind of work, such as your house style or how you ship a change. A task loads a skill when its work calls for it, or from its start when you name the skill to her. Eidolon comes with a few skills built in, and one of yours by the same name is used instead. A task also finds the skills in its own folder's .agents/skills."
+msgstr "任务做某一类活时照着做的说明，比如你的排版风格，或者你提交改动的流程。任务在活需要时加载技能；你跟她点名要用某个技能时，任务一开始就会加载。Eidolon 自带几个内置技能，你有同名的技能时会用你的。任务也会用到它自己文件夹里 .agents/skills 中的技能。"
 
 #: src/features/chats/why-answered.tsx
 msgid "Interested"
@@ -3550,37 +3433,41 @@ msgstr "已中断"
 msgid "Invites a reply: {score}"
 msgstr "期待回应：{score}"
 
-#: src/features/tasks/cards.tsx
-msgid "It asked for this path, which none of its folders hold."
-msgstr "它请求了这个路径，但它可用的文件夹都不包含它。"
-
-#: src/features/tasks/cards.tsx
-msgid "It asks before it fetches from a site for the first time. Allow Once lets this task use this site until it ends; Deny tells it it can't."
-msgstr "第一次从某个网站获取内容前，它会先询问。「允许一次」让这个任务在结束前都能使用这个网站；「拒绝」会告诉它不能使用。"
-
-#: src/features/tasks/labels.ts
-msgid "It asks you before it fetches from a site for the first time."
-msgstr "第一次从某个网站获取内容前，它会先问你。"
+#: src/features/tasks/question.tsx
+msgid "It asks each time it spends another {step}. Settings has the amount."
+msgstr "花费每增加 {step}，它就会问你一次。这个金额在设置里。"
 
 #: src/features/tasks/transcript-view.tsx
 msgid "It called these tools:"
 msgstr "它调用了这些工具："
 
 #: src/features/tasks/labels.ts
-msgid "It can't fetch anything from the web, and each call to an MCP server asks you first."
-msgstr "它不能从网上获取任何内容，每次调用 MCP 服务器也都会先问你。"
+msgid "It could change system or account settings, or act as the administrator."
+msgstr "它可能会改动系统或账号设置，或以管理员身份操作。"
 
 #: src/features/tasks/labels.ts
-msgid "It can't search or fetch from the web, and each call to an MCP server asks you first."
-msgstr "它不能搜索网页，也不能从网上获取内容，每次调用 MCP 服务器也都会先问你。"
+msgid "It could change what other people see or use, such as a push, a deploy or a post."
+msgstr "它可能会改动别人看到或使用的东西，比如推送、部署或发帖。"
 
-#: src/features/tasks/cards.tsx
-msgid "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level."
-msgstr "它可能会改动应用的模组：模组是应用每个窗口都会运行的代码，拥有应用的全部权限。所以无论这个聊天的权限级别如何，它每次都会询问。"
+#: src/features/tasks/labels.ts
+msgid "It could delete or overwrite something of yours for good."
+msgstr "它可能会永久删除或覆盖你的东西。"
 
-#: src/features/tasks/cards.tsx
-msgid "It could change the app's mods: code every window of the app runs, with all of the app's power. So it asks every time, whatever this chat's permission level. Run Once runs it this time only; Deny tells it it can't."
-msgstr "它可能会改动应用的模组：模组是应用每个窗口都会运行的代码，拥有应用的全部权限。所以无论这个聊天的权限级别如何，它每次都会询问。「运行一次」只运行这一次；「拒绝」会告诉它不能运行。"
+#: src/features/tasks/labels.ts
+msgid "It could read keys, passwords or private files it has no need for."
+msgstr "它可能会读取它用不着的密钥、密码或私密文件。"
+
+#: src/features/tasks/labels.ts
+msgid "It could run code from a source you haven't named."
+msgstr "它可能会运行来自你没提过的来源的代码。"
+
+#: src/features/tasks/labels.ts
+msgid "It could send a message, or your files, to someone else."
+msgstr "它可能会给别人发消息，或把你的文件发出去。"
+
+#: src/features/tasks/labels.ts
+msgid "It could spend money, or sign you up for something."
+msgstr "它可能会花钱，或替你注册、订阅什么。"
 
 #: src/features/jobs/detail.tsx
 msgid "It ended before reporting a result. The end of its technical log usually says why."
@@ -3590,71 +3477,51 @@ msgstr "它在报告结果之前就结束了。技术日志的末尾通常会说
 msgid "It goes on below: scroll the box to read all of it."
 msgstr "下面还有内容：滚动这个框，读完全部。"
 
-#: src/features/tasks/cards.tsx
-msgid "It has spent {spent}, and pauses each time its spend crosses another {each}."
-msgstr "它已花费 {spent}，花费每再增加 {each} 就会暂停一次。"
+#: src/features/tasks/question.tsx
+msgid "It has spent {spent}. Let it go on?"
+msgstr "它已花费 {spent}，让它继续吗？"
 
 #: src/features/studio/model-list.tsx
 msgid "It holds more than one model. Import the one you want on its own."
 msgstr "里面不止一个模型。请单独导入你想要的那一个。"
 
+#: src/features/tasks/labels.ts
+msgid "It isn't clear what this really does."
+msgstr "看不出这实际上会做什么。"
+
 #: src/features/jobs/detail.tsx
 msgid "It keeps running when you close this page."
 msgstr "关闭这个页面，作业也会继续运行。"
-
-#: src/features/tasks/labels.ts
-msgid "It may fetch from any public site without asking."
-msgstr "它可以不经询问从任何公开网站获取内容。"
 
 #: src/features/chats/chat-view.tsx
 msgid "It may have been deleted. Pick another, or start a new one."
 msgstr "它可能已被删除。请选择其他聊天，或开始新的聊天。"
 
-#: src/features/tasks/labels.ts
-msgid "It may search the web and fetch from any public site without asking."
-msgstr "它可以不经询问搜索网页，并从任何公开网站获取内容。"
-
-#: src/features/tasks/labels.ts
-msgid "It may search the web without asking, and asks you before it fetches from a site for the first time."
-msgstr "它可以不经询问搜索网页；第一次从某个网站获取内容前，它会先问你。"
-
-#: src/features/tasks/cards.tsx
-msgid "It paused, and waits for you to let it go on."
-msgstr "它暂停了，等你让它继续。"
-
-#: src/features/tasks/cards.tsx
-msgid "It pauses each time its spend crosses another {step}."
-msgstr "花费每增加 {step}，它就会暂停一次。"
-
-#: src/features/tasks/labels.ts
-msgid "It reached its spend pause."
-msgstr "达到了花费暂停金额。"
-
-#: src/features/tasks/labels.ts
-msgid "It repeated the same steps three turns running."
-msgstr "它连续三轮重复了相同的步骤。"
+#: src/features/tasks/question.tsx
+msgid "It put this address together itself, so the address could carry your data away. Allow also lets it open anything else on {site} for the rest of this task."
+msgstr "这个网址是它自己拼出来的，所以可能会把你的数据带出去。「允许」也会让它在这个任务剩下的时间里打开 {site} 上的其他内容。"
 
 #: src/features/studio/voice-styles-card.tsx
 msgid "It replaces the environment's style by this name, which <0>{replacing}</0> sets."
 msgstr "它会替换环境变量 <0>{replacing}</0> 设置的同名风格。"
 
-#: src/features/tasks/cards.tsx
-msgid "It runs in {shell} in this folder:"
-msgstr "它在这个文件夹里用 {shell} 运行："
+#: src/features/tasks/question.tsx
+msgid "It runs as you in {folder}, with {shell} and no sandbox."
+msgstr "它以你的身份在 {folder} 里用 {shell} 运行，没有沙盒。"
+
+#: src/features/tasks/question.tsx
+msgid "It runs as you in {folder}, with Node and no sandbox."
+msgstr "它以你的身份在 {folder} 里用 Node 运行，没有沙盒。"
 
 #: src/features/settings/mods-card.tsx
 msgid "It runs no mods, whatever is turned on below."
 msgstr "无论下面开启了哪些模组，这个窗口都不会运行。"
 
-#: src/features/tasks/cards.tsx
-msgid "It runs with Node in this folder:"
-msgstr "它在这个文件夹里用 Node 运行："
-
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "It sends no arguments."
 msgstr "它不发送任何参数。"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "It sends these:"
 msgstr "它会发送这些："
 
@@ -3664,8 +3531,8 @@ msgstr "取消之后它仍然没有停下。强制停止会立刻结束它，不
 
 #: src/features/tasks/stop-picker.tsx
 #: src/features/tasks/task-card.tsx
-msgid "It stops at once and can't go on afterwards. The files it already wrote stay."
-msgstr "它会立刻停止，之后无法再继续。已经写入的文件会保留。"
+msgid "It stops at once. The files it already wrote stay, and she can take it up again if you ask her to."
+msgstr "它会立刻停止。已经写入的文件会保留，以后你开口，她还能接着做。"
 
 #: src/features/jobs/detail.tsx
 msgid "It stops once it has finished what it is writing."
@@ -3675,10 +3542,6 @@ msgstr "写完手头的内容后，它就会停止。"
 msgid "It takes no key."
 msgstr "不需要密钥。"
 
-#: src/features/tasks/labels.ts
-msgid "It waited for your answer."
-msgstr "它在等你答复。"
-
 #: src/features/settings/new-skill-dialog.tsx
 msgid "It will be used instead of the built-in skill of the same name."
 msgstr "它会代替同名的内置技能。"
@@ -3687,25 +3550,13 @@ msgstr "它会代替同名的内置技能。"
 msgid "It will be used instead of the shared skill of the same name."
 msgstr "它会代替共享文件夹里的同名技能。"
 
-#: src/features/tasks/cards.tsx
-msgid "It works in this folder on its own once you allow it. Eidolon makes the folder if it doesn't exist yet."
-msgstr "你允许后，它会在这个文件夹里自行工作。如果文件夹还不存在，Eidolon 会创建它。"
-
 #: src/features/studio/identity-section.tsx
 msgid "It's {time} for her now."
 msgstr "她那里现在是{time}。"
 
-#: src/features/tasks/cards.tsx
-msgid "Its .agents/skills holds them. A skill is instructions a task follows, which can have it run commands or send data off this computer: trust a folder only if you trust its files."
-msgstr "它们在这个文件夹的 .agents/skills 里。技能是任务照着做的说明，可能让它运行命令或把数据发出这台电脑：只信任你信得过其中文件的文件夹。"
-
 #: src/features/tasks/transcript-view.tsx
 msgid "Its arguments couldn't be read, so it never ran."
 msgstr "它的参数无法读取，所以没有运行。"
-
-#: src/features/tasks/cards.tsx
-msgid "Its calls to the task's own tools get the same checks as its other calls, and any that would ask you fails inside the script instead. Run Once runs it this time only; Deny tells it it can't."
-msgstr "这段脚本对任务自身工具的调用，会和任务的其他调用一样经过检查；需要问你的调用会在脚本里直接失败，不会来问你。「运行一次」只运行这一次；「拒绝」会告诉它不能运行。"
 
 #: src/features/studio/model-list.tsx
 msgid "Its file and settings are deleted from her folder."
@@ -3732,8 +3583,8 @@ msgid "Its messages and photos are deleted from this computer. What she remember
 msgstr "这个聊天的消息和照片会从这台电脑上删除。她对你的记忆会保留。"
 
 #: src/components/settings-form/field.tsx
-msgid "Its path has a comma, a line break or a space at an end. Rename the folder, or use Allow Once when a task asks for it."
-msgstr "它的路径含有逗号、换行，或首尾有空格。请重命名这个文件夹，或在任务询问时使用「允许一次」。"
+msgid "Its path has a comma, a line break or a space at an end, which this list can't hold. Rename the folder first."
+msgstr "它的路径含有逗号、换行，或首尾有空格，这个列表存不下。请先重命名这个文件夹。"
 
 #: src/features/settings/mods-card.tsx
 msgid "Its server.js failed:"
@@ -3750,14 +3601,6 @@ msgstr "它的 server.js 正在这台电脑上运行。"
 #: src/features/settings/mods-card.tsx
 msgid "Its server.js runs while the mod is on."
 msgstr "模组开启时，它的 server.js 才会运行。"
-
-#: src/features/tasks/labels.ts
-msgid "Its spend couldn't be counted."
-msgstr "它的花费无法计算。"
-
-#: src/features/tasks/cards.tsx
-msgid "Its spend pauses are off."
-msgstr "它的花费暂停已关闭。"
 
 #: src/features/studio/voice-styles-card.tsx
 msgid "Its Voice"
@@ -3950,27 +3793,23 @@ msgstr "允许另一台设备上的 LAPLACE Eidolon 通过局域网、Tailscale 
 msgid "Let go to send, or slide off the button to cancel."
 msgstr "松开发送，滑出按钮取消。"
 
-#: src/features/tasks/cards.tsx
-msgid "Let it fetch from {host}?"
-msgstr "让它从 {host} 获取内容？"
+#: src/features/tasks/question.tsx
+msgid "Let it open this page?"
+msgstr "让它打开这个网页？"
 
-#: src/features/tasks/cards.tsx
-msgid "Let it read outside its folders?"
-msgstr "让它读取文件夹以外的内容？"
-
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Let it run {tool} on {server}?"
 msgstr "让它运行 {server} 的 {tool}？"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Let it run this command?"
 msgstr "让它运行这条命令？"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Let it run this script?"
 msgstr "让它运行这段脚本？"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Let it write outside its folders?"
 msgstr "让它写入文件夹以外的位置？"
 
@@ -4287,7 +4126,6 @@ msgstr "缺少：{names}。没有它们无法开始通话。"
 
 #: src/features/setup/keys-step.tsx
 #: src/features/tasks/list.tsx
-#: src/features/tasks/parts.tsx
 #: src/features/tasks/task-card.tsx
 #: src/features/usage/tables.tsx
 msgid "Model"
@@ -4628,10 +4466,6 @@ msgstr "没有语音"
 msgid "No speech was heard in this audio."
 msgstr "音频中没有识别到语音。"
 
-#: src/features/tasks/parts.tsx
-msgid "no spend pause"
-msgstr "不按花费暂停"
-
 #: src/features/usage/route.tsx
 msgid "No spending was recorded {during}. Calls, video jobs and MCP searches record theirs here as they run."
 msgstr "{during}没有花费记录。通话、视频作业和 MCP 检索运行时会在这里记录花费。"
@@ -4688,10 +4522,6 @@ msgstr "没有匹配的声音。"
 msgid "No voices of your own yet"
 msgstr "还没有你自己的声音"
 
-#: src/features/tasks/labels.ts
-msgid "No Web"
-msgstr "不联网"
-
 #: src/features/chats/chat-log.tsx
 msgid "No words could be heard in it."
 msgstr "没有听清说了什么。"
@@ -4711,8 +4541,6 @@ msgstr "不使用"
 msgid "None is active, so she shows her picture. Make one active to use it as her look."
 msgstr "还没有当前形象，所以她显示头像。把一个模型设为当前形象，就用它作为她的样子。"
 
-#: src/features/settings/commands-card.tsx
-#: src/features/settings/trusted-folders-card.tsx
 #: src/features/studio/model-motions.tsx
 msgid "None yet."
 msgstr "还没有。"
@@ -4771,10 +4599,6 @@ msgstr "未保存：词汇表无法解析"
 #: src/features/chats/chat-log.tsx
 msgid "Not sent"
 msgstr "未发送"
-
-#: src/features/settings/trusted-folders-card.tsx
-msgid "Not Trusted"
-msgstr "不信任"
 
 #: src/features/studio/videos-section.tsx
 msgid "Nothing is left to transcribe, refine or index."
@@ -4875,10 +4699,6 @@ msgstr "开"
 msgid "On the Desktop"
 msgstr "在桌面上"
 
-#: src/components/settings-form/labels.ts
-msgid "On, a task may ask to run commands and scripts on this computer, each waiting for your OK on its card unless you allowed that exact command in its folder for good; nothing allows a script for good. Off, no task starts either. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
-msgstr "开启后，任务可以请求在这台电脑上运行命令和脚本，每个都要你在任务卡片上同意，除非你在它的文件夹里始终允许过这条命令；脚本不能始终允许。关闭后，任务不会再开始运行命令或脚本。在 Windows 上，命令在 PowerShell 里运行；装了 Git Bash，或者 PATH 中有 Cygwin 或 MSYS2 的 bash 时，也能在 bash 里运行。"
-
 #: src/features/settings/mods-card.tsx
 msgid "On, and failed in a window:"
 msgstr "已开启，但在某个窗口中出错："
@@ -4890,6 +4710,10 @@ msgstr "已开启，但这个窗口处于安全模式，不会运行它。"
 #: src/components/settings-form/labels.ts
 msgid "On, each persona remembers what she learns about you across calls and chats. Default on."
 msgstr "开启后，每位人设都会在通话与聊天之间记住她了解到的你的信息。默认开启。"
+
+#: src/components/settings-form/labels.ts
+msgid "On, tasks run commands and scripts on this computer, as Task Permissions lets them. Off, no task starts one. On Windows, commands run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's bash on your PATH."
+msgstr "开启后，任务会按「任务权限」的设定在这台电脑上运行命令和脚本。关闭后，任务不会再开始运行命令或脚本。在 Windows 上，命令在 PowerShell 里运行；装了 Git Bash，或者 PATH 中有 Cygwin 或 MSYS2 的 bash 时，也能在 bash 里运行。"
 
 #: src/components/settings-form/labels.ts
 msgid "On, when you mention something ahead, such as an exam tomorrow, she may plan to come back to it, and messages you first when it's due, which costs a reply each time. A chat's header lists what she planned there. Default on."
@@ -4982,8 +4806,8 @@ msgid "Open one's studio to build her up, or make another the one your calls rea
 msgstr "打开人设的工作室来完善她，或把另一个人设设为通话对象。"
 
 #: src/features/settings/permissions-card.tsx
-#: src/features/tasks/cards.tsx
 #: src/features/tasks/list.tsx
+#: src/features/tasks/question.tsx
 msgid "Open Settings"
 msgstr "打开设置"
 
@@ -5219,17 +5043,9 @@ msgstr "粘贴视频链接，或者播放列表、合集、频道的链接。每
 msgid "Pause Voice Message"
 msgstr "暂停语音消息"
 
-#: src/features/tasks/labels.ts
-msgid "Paused"
-msgstr "已暂停"
-
 #: src/features/tasks/transcript-view.tsx
-msgid "Paused at {time}: {reason}"
-msgstr "{time} 暂停：{reason}"
-
-#: src/features/tasks/parts.tsx
-msgid "pauses at {amount}"
-msgstr "到 {amount} 时暂停"
+msgid "Paused at {time}"
+msgstr "{time} 暂停"
 
 #: src/features/studio/appearance-labels.ts
 msgctxt "motion"
@@ -5286,10 +5102,6 @@ msgstr "请选择 PSD2Live 导出的 .p2lrt 文件、.vrm 3D 模型，或包含�
 #: src/features/chats/route.tsx
 msgid "Pick a chat, or start a new one"
 msgstr "选择一个聊天，或开始新的聊天"
-
-#: src/features/tasks/parts.tsx
-msgid "Pick a model for this account."
-msgstr "请为这个账号选择模型。"
 
 #: src/features/setup/avatar-picker.tsx
 msgid "Pick a PNG, JPEG or WebP image."
@@ -5415,8 +5227,8 @@ msgid "Profile"
 msgstr "基本信息"
 
 #: src/features/settings/mcp-card.tsx
-msgid "Programs that give tasks more tools, from {path}. A task asks you before each call it makes to one, unless you chose Always for that tool."
-msgstr "给任务提供更多工具的程序，来自 {path}。任务每次调用它们之前都会先问你，除非你为那个工具选了始终允许。"
+msgid "Programs that give tasks more tools, from {path}. Task Permissions decides which calls to them ask you; the tools in a server's alwaysAllow there never do."
+msgstr "给任务提供更多工具的程序，来自 {path}。哪些调用要问你由「任务权限」决定；写在那里某个服务器的 alwaysAllow 里的工具从不询问。"
 
 #: src/features/jobs/detail.tsx
 msgid "Progress"
@@ -5646,7 +5458,6 @@ msgstr "中继账号登录失败。"
 msgid "Reload without Mods"
 msgstr "重新载入，不运行模组"
 
-#: src/features/settings/commands-card.tsx
 #: src/features/settings/desktop-card.tsx
 #: src/features/setup/avatar-picker.tsx
 #: src/features/studio/call-sound-card.tsx
@@ -5961,14 +5772,6 @@ msgstr "运行 {name}"
 msgid "Run <0>{usage}</0> in a terminal, such as <1>{example}</1>. With no arguments, it opens LAPLACE Eidolon."
 msgstr "在终端里运行 <0>{usage}</0>，例如 <1>{example}</1>。不带参数时，它会打开 LAPLACE Eidolon。"
 
-#: src/features/tasks/cards.tsx
-msgid "Run Once"
-msgstr "运行一次"
-
-#: src/features/tasks/cards.tsx
-msgid "Run Once runs it this time only. Always in This Folder also runs exactly this command in this folder from now on without asking, whatever the folder's files then say, in later tasks too; Settings lists it, where you can remove it. Deny tells it it can't."
-msgstr "「运行一次」只运行这一次。「在这个文件夹里始终允许」会让以后在这个文件夹里原样运行这条命令时不再询问，之后的任务也一样，不管那时文件夹里的文件写了什么；它会列在设置里，可以在那里移除。「拒绝」会告诉它不能运行。"
-
 #: src/features/studio/videos-section.tsx
 msgid "Run, about {usd}"
 msgstr "运行，约 {usd}"
@@ -6099,10 +5902,6 @@ msgstr "屏幕"
 #: src/features/settings/permissions-notes.ts
 msgid "Screen Recording"
 msgstr "屏幕录制"
-
-#: src/features/tasks/cards.tsx
-msgid "Scripts run as you, with no sandbox: this one can read, change or delete any of your files, not only this folder's, reach the network and run other programs."
-msgstr "脚本以你的身份运行，没有沙盒：这段脚本能读取、修改或删除你的任何文件，不只是这个文件夹里的，还能联网、运行别的程序。"
 
 #: src/features/studio/knowledge-section.tsx
 msgid "Search"
@@ -6380,10 +6179,6 @@ msgstr "她开始任务时会标上快速、编程或调研。某一类在这里
 msgid "She needs a name and a short name."
 msgstr "她需要名字和简称。"
 
-#: src/features/tasks/parts.tsx
-msgid "She passed these on, and it reads them first when it goes on:"
-msgstr "她转告的话，接着做时会先看："
-
 #: src/features/home/memory-panel.tsx
 msgid "She picks these up in your calls, and only she reads them: each persona remembers on her own."
 msgstr "这些是她在你们的通话里记下的，只有她会读到：每个人设各记各的。"
@@ -6458,7 +6253,7 @@ msgstr "显示"
 msgid "Show {count} More"
 msgstr "再显示 {count} 个"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Show All"
 msgstr "显示全部"
 
@@ -6494,7 +6289,7 @@ msgstr "在资源管理器中显示"
 msgid "Show in Finder"
 msgstr "在访达中显示"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Show Less"
 msgstr "收起"
 
@@ -6674,6 +6469,10 @@ msgstr "Skydive 查看你的屏幕，以及助手模式的技能或 MCP 服务�
 msgid "Skydive's connection dropped."
 msgstr "Skydive 的连接断了。"
 
+#: src/features/tasks/parts.tsx
+msgid "some of it has no known price"
+msgstr "其中有一部分没有价格"
+
 #: src/features/jobs/detail.tsx
 msgid "Some of the work failed"
 msgstr "部分工作失败了"
@@ -6759,10 +6558,6 @@ msgstr "花费"
 msgid "Spend and usage per provider, the costliest first."
 msgstr "各服务商的花费和用量，花费最多的在前。"
 
-#: src/features/tasks/cards.tsx
-msgid "Spend Pause"
-msgstr "花费暂停"
-
 #: src/features/usage/route.tsx
 msgid "Spend per day"
 msgstr "每日花费"
@@ -6820,10 +6615,6 @@ msgstr "和任意人设开始聊天，也可以同时拉上几位。每个聊天
 #: src/features/studio/videos-section.tsx
 msgid "Start the billed run?"
 msgstr "开始收费的运行？"
-
-#: src/features/tasks/cards.tsx
-msgid "Start this task?"
-msgstr "开始这个任务？"
 
 #: src/features/studio/voice-styles-card.tsx
 msgid "Start with a lowercase letter, then use lowercase letters, digits or _."
@@ -6919,6 +6710,7 @@ msgstr "停止共享"
 msgid "Stop Sharing Screen"
 msgstr "停止共享屏幕"
 
+#: src/features/tasks/question.tsx
 #: src/features/tasks/task-card.tsx
 msgid "Stop Task"
 msgstr "停止任务"
@@ -6969,7 +6761,6 @@ msgstr "正在停止任务…"
 msgid "Stopping…"
 msgstr "正在停止…"
 
-#: src/features/tasks/cards.tsx
 #: src/features/tasks/task-card.tsx
 msgid "Stops at {time}"
 msgstr "{time} 自动停止"
@@ -7269,10 +7060,6 @@ msgid "That file type isn't supported."
 msgstr "不支持该文件类型。"
 
 #: src/lib/labels.ts
-msgid "That folder's answer isn't saved anymore."
-msgstr "这个文件夹的答复已经不在了。"
-
-#: src/lib/labels.ts
 msgid "That follow-up is no longer planned."
 msgstr "这次约好的再聊已经不在计划里了。"
 
@@ -7341,16 +7128,12 @@ msgid "That Subspace server is no longer saved."
 msgstr "找不到该已保存的亚空间服务器。"
 
 #: src/lib/labels.ts
-msgid "That task is waiting for an approval. Answer it first."
-msgstr "该任务正在等待批准，请先答复。"
+msgid "That task isn't waiting for this answer anymore."
+msgstr "该任务已经不在等这个答复了。"
 
 #: src/lib/labels.ts
-msgid "That task isn't paused."
-msgstr "该任务没有暂停。"
-
-#: src/lib/labels.ts
-msgid "That task isn't waiting for an answer."
-msgstr "该任务没有在等待答复。"
+msgid "That task isn't waiting to be continued."
+msgstr "该任务没有在等你让它继续。"
 
 #: src/lib/labels.ts
 msgid "That value isn't valid for this setting."
@@ -7359,10 +7142,6 @@ msgstr "这项设置的值无效。"
 #: src/features/studio/model-list.tsx
 msgid "That zip can't be read here. Unzip it, then import the model inside."
 msgstr "这里读不了这个 zip。请先解压，再导入里面的模型。"
-
-#: src/features/tasks/cards.tsx
-msgid "That's the server's own claim."
-msgstr "这只是服务器自己的说法。"
 
 #: src/features/studio/voice-styles-card.tsx
 msgid "The {name} style is removed."
@@ -7714,9 +7493,9 @@ msgstr "请求不是有效的 JSON。"
 msgid "The request wasn't valid."
 msgstr "请求无效。"
 
-#: src/features/tasks/cards.tsx
-msgid "The same steps came three turns running, so it paused. Continue lets it try again."
-msgstr "它连续三轮重复了相同的步骤，所以暂停了。继续会让它再试一次。"
+#: src/features/tasks/labels.ts
+msgid "The review didn't answer, so this one is yours to decide."
+msgstr "审核没有给出结果，所以这一项由你来定。"
 
 #: src/features/subspace/servers-card.tsx
 msgid "The saved pairing key and device token will be removed from this computer."
@@ -7997,17 +7776,13 @@ msgstr "这个服务商没有提供检查密钥的方式，因此未能验证。
 msgid "This setting can't be changed here."
 msgstr "这项设置无法在此修改。"
 
-#: src/features/tasks/cards.tsx
-msgid "This task has no web access, so tools you always allow ask again."
-msgstr "这个任务不能上网，所以你始终允许的工具也会再问你。"
-
-#: src/features/tasks/cards.tsx
-msgid "This task has read the web or an MCP server, so tools you always allow ask again."
-msgstr "这个任务读过网页或 MCP 服务器的内容，所以你始终允许的工具也会再问你。"
-
 #: src/lib/labels.ts
 msgid "This task is running elsewhere, such as in a terminal. Try again once it stops."
 msgstr "这个任务正在别处运行（比如终端里），请等它停止后再试。"
+
+#: src/features/tasks/question.tsx
+msgid "This task stopped partway. Continue picks it up where it left off."
+msgstr "这个任务中途停下了。「继续」会让它从停下的地方接着做。"
 
 #: src/features/tasks/task-card.tsx
 msgid "This task works without MCP servers: {error}"
@@ -8134,18 +7909,6 @@ msgstr "触发词"
 #: src/features/studio/voice-styles-card.tsx
 msgid "Trigger words: {words}"
 msgstr "触发词：{words}"
-
-#: src/features/tasks/cards.tsx
-msgid "Trust"
-msgstr "信任"
-
-#: src/features/tasks/cards.tsx
-msgid "Trust loads them in this task and every later one in this folder or a folder inside it. Don't Trust leaves them out, and tasks there stop asking. Settings lists your answer, where you can forget it."
-msgstr "「信任」会在这个任务里加载它们，之后在这个文件夹或它里面的文件夹中的任务也一样。「不信任」会把它们排除在外，那里的任务也不会再问。你的答复会列在设置里，可以在那里忘记它。"
-
-#: src/features/settings/trusted-folders-card.tsx
-msgid "Trusted"
-msgstr "已信任"
 
 #: src/features/studio/model-moods.tsx
 msgid "Try"
@@ -8588,82 +8351,47 @@ msgstr "等待回复…"
 msgid "Waiting for browser sign-in…"
 msgstr "正在等待浏览器完成登录…"
 
+#: src/features/tasks/labels.ts
 #: src/features/tasks/waiting-bar.tsx
 msgid "Waiting for You"
 msgstr "等你处理"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Waiting for you to continue it"
 msgstr "等你让它继续"
-
-#: src/features/tasks/cards.tsx
-msgid "Waiting for you to trust or refuse the skills in {folder}"
-msgstr "等你决定是否信任 {folder} 里的技能"
 
 #: src/features/settings/desktop-notes.ts
 msgid "Waiting for your OK in System Settings: turn LAPLACE Eidolon on under General → Login Items."
 msgstr "等你在「系统设置」中同意：请在「通用 → 登录项」里打开 LAPLACE Eidolon。"
 
-#: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to fetch from {host}"
-msgstr "等你同意它从 {host} 获取内容"
+#: src/features/tasks/question.tsx
+msgid "Waiting for your OK to open a page on {host}"
+msgstr "等你同意它打开 {host} 上的网页"
 
-#: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to go on"
-msgstr "等你同意它继续"
-
-#: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to go on after repeating itself"
-msgstr "它在重复相同的步骤，等你同意它继续"
-
-#: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to go on without spend pauses"
-msgstr "等你同意它在没有花费暂停的情况下继续"
-
-#: src/features/tasks/labels.ts
-msgid "Waiting for your OK to read {path}"
-msgstr "等你同意它读取 {path}"
-
-#: src/features/tasks/labels.ts
-msgid "Waiting for your OK to read and write {path}"
-msgstr "等你同意它读写 {path}"
-
-#: src/features/tasks/labels.ts
-msgid "Waiting for your OK to read and write everything in {folder}"
-msgstr "等你同意它读写 {folder} 里的所有内容"
-
-#: src/features/tasks/labels.ts
-msgid "Waiting for your OK to read everything in {folder}"
-msgstr "等你同意它读取 {folder} 里的所有内容"
-
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Waiting for your OK to run {tool} on {server}"
 msgstr "等你同意它运行 {server} 的 {tool}"
 
-#: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to run a {shell} command in {folder}"
-msgstr "等你同意它在 {folder} 里运行一条 {shell} 命令"
+#: src/features/tasks/question.tsx
+msgid "Waiting for your OK to run a command in {folder}"
+msgstr "等你同意它在 {folder} 里运行一条命令"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Waiting for your OK to run a script in {folder}"
 msgstr "等你同意它在 {folder} 里运行一段脚本"
 
-#: src/features/tasks/cards.tsx
+#: src/features/tasks/question.tsx
 msgid "Waiting for your OK to spend more than {spent}"
 msgstr "等你同意它花费超过 {spent}"
 
-#: src/features/tasks/cards.tsx
-msgid "Waiting for your OK to work in {folder}"
-msgstr "等你同意它在 {folder} 里工作"
+#: src/features/tasks/question.tsx
+msgid "Waiting for your OK to write {path}"
+msgstr "等你同意它写入 {path}"
 
 #: src/features/studio/appearance-labels.ts
 msgctxt "motion"
 msgid "Waking Up"
 msgstr "醒来"
-
-#: src/features/tasks/parts.tsx
-msgid "Web Access"
-msgstr "联网权限"
 
 #: src/lib/labels.ts
 msgid "Web Search"
@@ -8948,17 +8676,13 @@ msgctxt "chat speaker"
 msgid "You"
 msgstr "我"
 
-#: src/features/tasks/cards.tsx
-msgid "You allowed this command for good in this folder, but this task has read the web or an MCP server, so it asks again."
-msgstr "你在这个文件夹里始终允许过这条命令，但这个任务读过网页或 MCP 服务器的内容，所以它会再问你。"
-
 #: src/features/chats/chat-settings.tsx
 msgid "You can also type /focus, /normal or /verbose in the message box."
 msgstr "也可以在消息框里输入 /focus、/normal 或 /verbose。"
 
 #: src/features/tasks/task-card.tsx
-msgid "You denied it when it asked to start."
-msgstr "它请求开始时你拒绝了。"
+msgid "You let this task do anything without asking."
+msgstr "你让这个任务做任何事都不用问你。"
 
 #: src/features/setup/done-step.tsx
 msgid "You're all set"
@@ -8984,10 +8708,6 @@ msgstr "已是最新版本"
 #: src/features/setup/voice-choice.tsx
 msgid "Your {provider} voice or reference ID. Leave it empty to use the server's default."
 msgstr "你的 {provider} 声音或参考 ID。留空则使用服务端默认值。"
-
-#: src/features/settings/trusted-folders-card.tsx
-msgid "Your answers when a task's folder came with skills of its own, in its .agents/skills. A task in a folder you trust, or in a folder inside it, loads that folder's skills; one in a folder you don't trust leaves them out without asking. Forget an answer, and the next task there follows the closest answer saved above it, or asks when there's none."
-msgstr "任务的文件夹自带技能（在它的 .agents/skills 里）时你给出的答复。在你信任的文件夹或它里面的文件夹中，任务会加载那个文件夹的技能；在你不信任的文件夹中，任务会直接把它们排除在外，不再询问。忘记一个答复后，那里的下一个任务会按它上层最近保存的答复处理；没有的话就会再问。"
 
 #: src/features/setup/keys-step.tsx
 msgid "Your API Keys"

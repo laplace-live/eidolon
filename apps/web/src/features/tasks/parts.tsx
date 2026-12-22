@@ -1,6 +1,5 @@
 // Pieces the task card, the waiting bar and the Tasks list share: a task's status, model, spend,
-// her lines it waits to read, its plan and files, a command as it runs, and the fields a start's
-// approval changes its model and web access with.
+// plan and files, and a command as it runs.
 
 import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -15,41 +14,23 @@ import {
   CircleXIcon,
   LoaderCircleIcon,
 } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
-import { ModelPicker } from "@/components/settings-form/model-picker";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { accountsQuery } from "@/lib/accounts";
-import type { TaskModel, TaskSnapshot, TaskStatus, TaskTodoItem, TaskWebMode } from "@/lib/api";
+import type { TaskModel, TaskSnapshot, TaskStatus, TaskTodoItem } from "@/lib/api";
 import { formatSpend } from "@/lib/format";
-import { providerById, providerName, providerOfAccount, roleById } from "@/lib/providers";
+import { providerName } from "@/lib/providers";
 import { cn } from "@/lib/utils";
 import { useLang } from "@/locales/i18n";
-import { type ModelChoice, WEB_MODES } from "./choice";
-import {
-  STATUS_LABELS,
-  TODO_STATUS_LABELS,
-  visibleCommand,
-  WEB_MODE_LABELS,
-  webModeHelp,
-} from "./labels";
-import { nextPauseAt, pathIn, queuedLines } from "./state";
+import { STATUS_LABELS, TODO_STATUS_LABELS, visibleCommand } from "./labels";
+import { nextPauseAt, pathIn } from "./state";
 
 /** Where Settings sets Assistant Mode up. */
 export const ASSISTANT_SETTINGS = "/settings?tab=assistant";
 
 const STATUS_ICONS = {
-  "awaiting-approval": CircleExclamationPointIcon,
   running: LoaderCircleIcon,
-  paused: CirclePauseIcon,
+  waiting: CircleExclamationPointIcon,
   interrupted: CirclePauseIcon,
   succeeded: CircleCheckIcon,
   failed: CircleXIcon,
@@ -58,9 +39,8 @@ const STATUS_ICONS = {
 
 /** Green for done, red for failed, amber for what waits on the owner, gray otherwise. */
 const STATUS_CLASS: Record<TaskStatus, string> = {
-  "awaiting-approval": "border-transparent bg-warning/10 text-warning",
   running: "bg-card",
-  paused: "border-transparent bg-warning/10 text-warning",
+  waiting: "border-transparent bg-warning/10 text-warning",
   interrupted: "border-transparent bg-warning/10 text-warning",
   succeeded: "border-transparent bg-success/10 text-success",
   failed: "border-transparent bg-destructive/10 text-destructive dark:bg-destructive/20",
@@ -78,14 +58,7 @@ export function StatusBadge({ status }: { readonly status: TaskStatus }) {
   );
 }
 
-/** An account's name as Settings lists it, else its provider's. */
-export function useAccountName(): (account: string) => string {
-  const accounts = useQuery(accountsQuery).data?.accounts;
-  return (account) =>
-    accounts?.find((entry) => entry.id === account)?.name ?? providerName(account);
-}
-
-/** "anthropic/claude-sonnet-5.5 · OpenRouter". */
+/** "anthropic/claude-sonnet-5.5 · OpenRouter": the account as Settings names it, else its provider. */
 export function ModelText({
   model,
   className,
@@ -93,33 +66,39 @@ export function ModelText({
   readonly model: TaskModel;
   readonly className?: string;
 }) {
-  const accountName = useAccountName();
+  const accounts = useQuery(accountsQuery).data?.accounts;
+  const account = accounts?.find((entry) => entry.id === model.account)?.name;
   return (
     <span className={cn("min-w-0 break-words", className)}>
       <span className="font-mono">{model.model}</span>
-      <span className="text-muted-foreground"> · {accountName(model.account)}</span>
+      <span className="text-muted-foreground"> · {account ?? providerName(model.account)}</span>
     </span>
   );
 }
 
-/** What it spent, and the spend it pauses at next. */
+/** What it spent, the spend it asks at next, and whether some of it couldn't be counted. */
 export function SpendText({
   task,
 }: {
-  readonly task: Pick<TaskSnapshot, "spentUsd" | "spendPauseUsd">;
+  readonly task: Pick<TaskSnapshot, "spentUsd" | "spendPauseUsd" | "unpriced">;
 }) {
   const { t } = useLingui();
   const lang = useLang();
-  const next = nextPauseAt(task.spentUsd, task.spendPauseUsd);
+  const { spentUsd, spendPauseUsd, unpriced } = task;
+  const next = nextPauseAt(spentUsd, spendPauseUsd);
+  const notes = [
+    next !== null && t`asks at ${ph({ amount: formatSpend(next, lang) })}`,
+    unpriced !== undefined && t`some of it has no known price`,
+  ].filter(Boolean);
   return (
     <span className="tabular-nums">
-      {formatSpend(task.spentUsd, lang)}
-      <span className="text-muted-foreground">
-        {" · "}
-        {next === null
-          ? t`no spend pause`
-          : t`pauses at ${ph({ amount: formatSpend(next, lang) })}`}
-      </span>
+      {formatSpend(spentUsd, lang)}
+      {notes.length > 0 && (
+        <span className="text-muted-foreground" title={unpriced}>
+          {" · "}
+          {notes.join(" · ")}
+        </span>
+      )}
     </span>
   );
 }
@@ -139,31 +118,6 @@ export function keyed<T>(items: readonly T[], text: (item: T) => string) {
     seen.set(said, before + 1);
     return { item, key: `${before}:${said}` };
   });
-}
-
-/** Her lines it waits to read, shown wherever an answer lets it read them: text, never markup. */
-export function QueuedLines({
-  task,
-  className,
-}: {
-  readonly task: TaskSnapshot;
-  readonly className?: string;
-}) {
-  const { t } = useLingui();
-  const lines = queuedLines(task);
-  if (lines.length === 0) return null;
-  return (
-    <div className={cn("flex flex-col gap-1.5", className)} data-queued>
-      <p className="text-muted-foreground text-xs">
-        {t`She passed these on, and it reads them first when it goes on:`}
-      </p>
-      {keyed(lines, (line) => line).map(({ item, key }) => (
-        <blockquote key={key} className="whitespace-pre-wrap break-words border-l-2 pl-3">
-          {item}
-        </blockquote>
-      ))}
-    </div>
-  );
 }
 
 /** The plan the worker keeps with its todo tool. */
@@ -248,7 +202,7 @@ export function CommandText({
   sized = false,
 }: {
   readonly command: string;
-  /** A max-height of its own, such as the waiting bar's lower one. */
+  /** A max-height of its own. */
   readonly className?: string;
   /** Its size above it: a command's, where no other line gives it. */
   readonly sized?: boolean;
@@ -334,120 +288,5 @@ export function FileList({
         <li className="text-muted-foreground text-xs">{t`and ${ph({ count: more })} more`}</li>
       )}
     </ul>
-  );
-}
-
-/**
- * The account and model a start's approval runs it on: the role picker Settings uses, its models
- * listed live where the provider lists any.
- */
-export function ModelChoiceFields({
-  base,
-  choice,
-  missing,
-  disabled,
-  onChange,
-}: {
-  /** The task's own. */
-  readonly base: TaskModel;
-  readonly choice: ModelChoice;
-  /** The account picked has no model yet. */
-  readonly missing: boolean;
-  readonly disabled: boolean;
-  readonly onChange: (choice: ModelChoice) => void;
-}) {
-  const { t } = useLingui();
-  const ids = { account: useId(), model: useId() };
-  const accounts = useQuery(accountsQuery).data?.accounts;
-  const accountName = useAccountName();
-  const role = roleById("assistant");
-  const account = choice.account || base.account;
-  const options = (accounts ?? []).filter(
-    (entry) => providerById(entry.provider)?.offers[role.category] !== undefined,
-  );
-  // A task's own account stays choosable after it is removed.
-  const listed = options.some((entry) => entry.id === base.account)
-    ? options
-    : [...options, { id: base.account, name: accountName(base.account) }];
-  return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <Field>
-        <FieldLabel htmlFor={ids.account}>{t`Account`}</FieldLabel>
-        <Select
-          value={account}
-          onValueChange={(next) => onChange({ account: next, model: "" })}
-          disabled={disabled}
-        >
-          <SelectTrigger id={ids.account} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {listed.map((entry) => (
-              <SelectItem key={entry.id} value={entry.id}>
-                {entry.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-      <Field data-invalid={missing}>
-        <FieldLabel htmlFor={ids.model}>{t`Model`}</FieldLabel>
-        <ModelPicker
-          id={ids.model}
-          account={account}
-          provider={providerOfAccount(account, accounts)}
-          category={role.category}
-          draft={choice.model}
-          fallback={account === base.account ? base.model : null}
-          invalid={missing}
-          locked={disabled}
-          onDraft={(model) => onChange({ ...choice, model })}
-        />
-        {missing && <FieldError>{t`Pick a model for this account.`}</FieldError>}
-      </Field>
-    </div>
-  );
-}
-
-/** Which sites a task may fetch from, with what the choice means. */
-export function WebAccessField({
-  value,
-  search,
-  disabled,
-  onChange,
-}: {
-  readonly value: TaskWebMode;
-  /** Tasks may search the web: the search role has an account. */
-  readonly search: boolean;
-  readonly disabled: boolean;
-  readonly onChange: (mode: TaskWebMode) => void;
-}) {
-  const { t } = useLingui();
-  const id = useId();
-  return (
-    <Field>
-      <FieldLabel id={`${id}-label`}>{t`Web Access`}</FieldLabel>
-      <ToggleGroup
-        type="single"
-        variant="outline"
-        spacing={0}
-        value={value}
-        // Clicking the chosen item again deselects it in Radix; keep the choice instead.
-        onValueChange={(next) => {
-          const mode = WEB_MODES.find((candidate) => candidate === next);
-          if (mode) onChange(mode);
-        }}
-        disabled={disabled}
-        aria-labelledby={`${id}-label`}
-        className="flex-wrap"
-      >
-        {WEB_MODES.map((mode) => (
-          <ToggleGroupItem key={mode} value={mode} className="h-8 px-3">
-            {t(WEB_MODE_LABELS[mode])}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      <FieldDescription>{t(webModeHelp(value, search))}</FieldDescription>
-    </Field>
   );
 }

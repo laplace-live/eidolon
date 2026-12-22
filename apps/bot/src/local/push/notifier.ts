@@ -23,7 +23,7 @@ import { sealPush } from "./seal.ts";
 
 /**
  * How long a notice waits before it goes, so the phone doesn't buzz for what the owner is looking
- * at: an open chat marks her reply read, and a task's card takes its answer, well within it.
+ * at: an open chat marks her reply read, and takes a task's answer, well within it.
  */
 export const PUSH_DELAY_MS = 8_000;
 
@@ -41,7 +41,7 @@ export interface PushNotifierOptions {
 }
 
 /** The statuses that wait on the owner, as the desktop's watch has them. */
-const WAITING: ReadonlySet<TaskStatus> = new Set(["awaiting-approval", "paused", "interrupted"]);
+const WAITING: ReadonlySet<TaskStatus> = new Set(["waiting", "interrupted"]);
 
 /** A task as it last stood: whether it had ended, and what it waited on the owner for. */
 interface Seen {
@@ -54,9 +54,7 @@ const UNSEEN: Seen = { ended: false, key: null };
 function seenOf(task: TaskSnapshot): Seen {
   return {
     ended: isEnded(task.status),
-    key: WAITING.has(task.status)
-      ? JSON.stringify([task.status, task.pending ?? null, task.pause ?? null])
-      : null,
+    key: WAITING.has(task.status) ? `${task.status} ${task.pending?.id ?? ""}` : null,
   };
 }
 

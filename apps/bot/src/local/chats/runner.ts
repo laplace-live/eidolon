@@ -4,7 +4,7 @@
 // or not anyone still reads it; only stop, delete, a call, shutdown and a newer viewer line stop
 // one. In a group, an answer may first wait for the viewer to stop typing. A call takes the chat
 // over while it is on: it opens on her view, and stores its lines and her task starts; her tasks'
-// ends and pauses reach her on it, and in a verbose chat their plans' progress.
+// ends and questions reach her on it, and in a verbose chat their plans' progress.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isLive } from "@eidolon/assistant";
@@ -82,13 +82,25 @@ import type {
 import { localViewer } from "../identity.ts";
 import type { ModServers } from "../mods/servers.ts";
 import { modsProvider, modTools } from "../mods/turns.ts";
+import { saidBeforeMessage, saidBeforeStart } from "../tasks/asked.ts";
 import { herStart, staleTaskContext, untoldEnds, withoutTaskContext } from "../tasks/calls.ts";
-import { herTaskTools } from "../tasks/her-tools.ts";
+import {
+  answerTaskTool,
+  askedBefore,
+  checkOf,
+  checkTaskTool,
+  type MessageTask,
+  messageTaskTool,
+  stopTaskTool,
+  tasksIn,
+} from "../tasks/her-tools.ts";
 import type { TaskManager } from "../tasks/manager.ts";
 import { gapPassed, milestoneOf } from "../tasks/milestones.ts";
 import { herTasks, tasksStatusProvider } from "../tasks/status.ts";
 import {
   assistantPromptHint,
+  CHECK_TASK,
+  MESSAGE_TASK,
   START_TASK,
   type StartTask,
   startedOf,
@@ -186,8 +198,8 @@ export interface ChatRunnerOptions {
   /**
    * Assistant Mode's tasks. Each turn of hers in a chat gets the status block of her tasks there.
    * While they are ready, her answers to the viewer's lines in a chat of one, typed, spoken or on
-   * a call, offer her start_task and its hint, and her task tools while a task of hers there is
-   * live; a deleted chat's are stopped. Without them she has none of it.
+   * a call, offer her start_task and its hint, and her tools for the tasks she has there; a deleted
+   * chat's are stopped. Without them she has none of it.
    */
   readonly tasks?: Pick<
     TaskManager,
@@ -195,9 +207,11 @@ export interface ChatRunnerOptions {
     | "offersCommands"
     | "skillNames"
     | "start"
+    | "message"
+    | "approve"
+    | "permissionsChanged"
     | "cancelChat"
     | "list"
-    | "steer"
     | "cancel"
     | "snapshotsOf"
   >;
@@ -221,6 +235,12 @@ export interface ChatRunnerOptions {
 }
 
 type Tasks = NonNullable<ChatRunnerOptions["tasks"]>;
+
+/** How her calls to tasks reach the manager from a turn of hers. */
+interface TaskCalls {
+  readonly start: StartTask;
+  readonly message: MessageTask;
+}
 
 /** How long shutdown waits for aborted replies to store what they said. */
 const STOP_WAIT_MS = 2000;
@@ -277,7 +297,7 @@ interface Chat {
   /** From the moment it opens, before its call-started is stored, until its end is asked for. */
   call: ActiveCall | null;
   /**
-   * Her start_task calls the manager has yet to answer, and on a call to store: a delete stops
+   * Her calls to tasks the manager has yet to answer, and on a call to store: a delete stops
    * their tasks too, and a task's end waits for its call.
    */
   readonly starts: Set<Promise<unknown>>;
@@ -300,11 +320,11 @@ interface ActiveCall {
   readonly seqs: Map<number, Promise<number>>;
   /** It takes her tasks: a single call off realtime, in a chat of hers alone until one joins. */
   tasks: boolean;
-  /** Her tasks' ends and pauses, for its Floor; read until it ends. */
+  /** Her tasks' ends and questions, for its Floor; read until it ends. */
   readonly outside: AsyncQueue<OutsideResult>;
   /** The screen the viewer shares on it; null on a call whose model is shown no images. */
   readonly screen: SharedScreen | null;
-  /** Her start_task calls whose call and started result its log holds. */
+  /** Her calls that started a task, or took one up again, which its log holds with their results. */
   readonly known: Set<string>;
   /** Her tasks' ends handed to it, or held for after it: each may be left for a turn after it. */
   readonly ends: HandOff[];
@@ -333,10 +353,21 @@ interface HandOff {
   state: "held" | "handed" | "asked" | "told";
 }
 
-/** Her answer to the owner's line in a chat of hers alone: typed, a voice message, or on `call`. */
+/**
+ * Her answer to the owner's line in a chat of hers alone, typed, a voice message or said on `call`.
+ * `since` is when they sent it, or began to say it: a question asked later isn't what it answers.
+ */
 interface Answering {
   readonly persona: ParticipantId;
   readonly call: ActiveCall | null;
+  readonly since: number;
+}
+
+/** What #handOnCall hands a call: the nudge her next reply answers, and the lines it goes by. */
+interface HandedNudge {
+  readonly drafts?: readonly ChatEventDraft[];
+  readonly nudge: string;
+  readonly due: () => boolean;
 }
 
 /** The turn a reply is in, from its `started` to its `ended`. */
@@ -583,12 +614,12 @@ export class ChatRunner {
   }
 
   /**
-   * An ended task's word to the chat she started it in, once no reply runs there: her start_task
-   * call's `final`, unless the chat is gone or holds one already, then, unless the owner stopped the
-   * task, her turn telling of it, as a greeting is told. During a call that takes her tasks, the
-   * call is handed the end for her to tell there, a cancel to settle her call alone; another call
-   * holds it for after it ends. Resolves once the final is stored or found not to be; after
-   * shutdown, with nothing stored, so the next start reports it.
+   * An ended task's word to the chat she started it in, once no reply runs there: the `final` of
+   * her call that started it, or took it up again last, unless the chat is gone or holds one
+   * already; then, unless the owner stopped the task, her turn telling of it, as a greeting is told.
+   * During a call that takes her tasks, the call is handed the end for her to tell there, a cancel
+   * to settle her call alone; another call holds it for after it ends. Resolves once the final is
+   * stored or found not to be; after shutdown, with nothing stored, so the next start reports it.
    */
   async report(snapshot: TaskSnapshot): Promise<void> {
     const final = taskFinal(snapshot);
@@ -618,25 +649,32 @@ export class ChatRunner {
   }
 
   /**
-   * The manager's word that a task paused for the owner: on a call of hers in its chat that takes
-   * her tasks, whatever the chat's display, her next reply without task tools points the owner to
-   * the task's card, her start first when the call's log lacks it, unless the card is answered or
-   * the task ends first. Nothing otherwise: the chat's waiting bar shows it.
+   * The manager's word that a task waits for the owner: on a call of hers in its chat that takes her
+   * tasks, whatever the chat's display, her next reply without task tools asks them, going by a
+   * check_task result the call's log is given for it, after her start when it lacks that, unless
+   * the question is settled first. Nothing otherwise: the chat's waiting bar shows it.
    */
   taskWaiting(snapshot: TaskSnapshot): void {
-    const asks = JSON.stringify([snapshot.pending, snapshot.pause]);
-    this.#handOnCall(snapshot, "pause", ({ origin, tasks }) => ({
-      nudge: taskWaitingNudge(origin.call),
-      due: () =>
-        tasks
-          .snapshotsOf(origin.id)
-          .some(
-            (now) =>
-              now.id === snapshot.id &&
-              now.status === "paused" &&
-              JSON.stringify([now.pending, now.pause]) === asks,
-          ),
-    }));
+    const asked = snapshot.pending?.id;
+    this.#handOnCall(snapshot, "question", async ({ origin, tasks, call }) => {
+      const task = herTasks(tasks.snapshotsOf(origin.id), origin.id, origin.persona).find(
+        (each) => each.snapshot.id === snapshot.id,
+      );
+      if (task === undefined || task.snapshot.pending?.id !== asked) return null;
+      const { persona } = origin;
+      const check = { persona, turn: call.id, callId: newId() };
+      return {
+        drafts: [
+          { type: "tool-call", ...check, name: CHECK_TASK, arguments: { task: task.n } },
+          { type: "tool-result", ...check, result: await checkOf(task) },
+        ],
+        nudge: taskWaitingNudge(origin.call),
+        due: () =>
+          tasks
+            .snapshotsOf(origin.id)
+            .some((now) => now.id === snapshot.id && now.pending?.id === asked),
+      };
+    });
   }
 
   /**
@@ -672,8 +710,8 @@ export class ChatRunner {
 
   /**
    * Hands the call of hers in `snapshot`'s chat, when it takes her tasks, the nudge `make` makes of
-   * the chat's log in the chat's slot, once her starts on the call are stored: her start first when
-   * the call's log lacks it. Nothing when `make` gives null.
+   * the chat's log in the chat's slot, and the lines beside it, once her starts on the call are
+   * stored: her start first when the call's log lacks it. Nothing when `make` gives null.
    */
   #handOnCall(
     snapshot: TaskSnapshot,
@@ -683,7 +721,7 @@ export class ChatRunner {
       readonly tasks: Tasks;
       readonly call: ActiveCall;
       readonly events: readonly ChatEvent[];
-    }) => { readonly nudge: string; readonly due: () => boolean } | null,
+    }) => HandedNudge | null | Promise<HandedNudge | null>,
   ): void {
     const origin = snapshot.chat;
     const chat = origin === undefined ? undefined : this.#chats.get(origin.id);
@@ -696,13 +734,13 @@ export class ChatRunner {
       await Promise.allSettled([...chat.starts]);
       const { events } = await this.store.read(origin.id);
       if (chat.call !== call || !this.#takesTasks(call, origin.persona)) return;
-      const made = make({ origin, tasks, call, events });
-      if (made === null) return;
-      const drafts = call.known.has(origin.call)
+      const made = await make({ origin, tasks, call, events });
+      if (made === null || chat.call !== call) return;
+      const start = call.known.has(origin.call)
         ? []
         : herStart(events, origin.persona, origin.call);
       call.known.add(origin.call);
-      call.outside.push({ drafts, ...made });
+      call.outside.push({ ...made, drafts: [...start, ...(made.drafts ?? [])] });
     }).catch((error: unknown) => {
       logger.exception(
         `Chat ${origin.id}: task ${snapshot.id}'s ${what} didn't reach its call`,
@@ -764,17 +802,19 @@ export class ChatRunner {
    */
   send(id: string, text: string, files: readonly Attachment[] = []): Promise<LiveTurn> {
     const chat = this.#chat(id);
+    const since = Date.now();
     return this.#trackSending(chat, () =>
       this.#serial(chat, async () => {
         if (chat.call !== null) throw new ChatInCall();
         await this.#yield(chat);
-        return this.#answerLine(id, chat, {
+        const message: MessageDraft = {
           type: "message",
           id: newId(),
           speaker: { kind: "user" },
           text,
           ...(files.length > 0 ? { attachments: [...files] } : {}),
-        });
+        };
+        return this.#answerLine(id, chat, message, since);
       }),
     );
   }
@@ -787,6 +827,7 @@ export class ChatRunner {
    */
   sendVoice(id: string, clip: AudioClip): Promise<LiveTurn> {
     const chat = this.#chat(id);
+    const since = Date.now() - (clip.durationMs ?? 0);
     return this.#trackSending(chat, () =>
       this.#serial(chat, async () => {
         // Before the hearing, which bills.
@@ -796,7 +837,7 @@ export class ChatRunner {
         const message = await this.#hear(request, this.#files(id)).catch((error: unknown) => {
           throw error instanceof ChatStoreError ? error : new HearingFailed(error);
         });
-        return this.#answerLine(id, chat, message);
+        return this.#answerLine(id, chat, message, since);
       }),
     );
   }
@@ -874,8 +915,12 @@ export class ChatRunner {
         seedMessages,
         onTranscript: (line: TranscriptLine) => this.#callLine(id, chat, call, line),
         onContext: (content: string) => this.#recorded(call, content),
-        extras: (answers: boolean) => {
-          const handed = this.#handed(id, chat, answers && call.tasks ? { persona, call } : null);
+        extras: (answers: boolean, since = 0) => {
+          const handed = this.#handed(
+            id,
+            chat,
+            answers && call.tasks ? { persona, call, since } : null,
+          );
           if (mods === undefined) return handed;
           return {
             ...handed,
@@ -1015,15 +1060,17 @@ export class ChatRunner {
 
   /**
    * The chat's chain limit, reply mode, display, permission level or whether a group's answer waits
-   * while the viewer types, as a `settings` event. A level reaches her tasks there at their next
-   * question, and her next turn's texts.
+   * while the viewer types, as a `settings` event. A level reaches her tasks there at once, what
+   * one waits to be allowed included, and her next turn's texts.
    */
   async changeSettings(
     id: string,
     change: Exclude<ChatUpdateRequest, { readonly title: string }>,
   ): Promise<void> {
     await this.#append(id, this.#chat(id), [{ type: "settings", ...change }]);
-    if ("permissions" in change) this.#levels.set(id, change.permissions);
+    if (!("permissions" in change)) return;
+    this.#levels.set(id, change.permissions);
+    this.#tasks?.permissionsChanged(id);
   }
 
   /**
@@ -1311,14 +1358,20 @@ export class ChatRunner {
   }
 
   /**
-   * Stores the viewer's `message` and starts the answer to it and to the lines the chat owes: the
-   * director's decisions and the turns they choose. Its stream starts with the message. In a group
-   * that waits while the viewer types, the answer waits for them to be quiet, and a line stored
-   * meanwhile joins it as the line it answers; that line's stream is the answer's, from its start.
+   * Stores the viewer's `message`, said at `since`, and starts the answer to it and to the lines the
+   * chat owes: the director's decisions and the turns they choose. Its stream starts with the
+   * message. In a group that waits while the viewer types, the answer waits for them to be quiet,
+   * and a line stored meanwhile joins it as the line it answers; that line's stream is the
+   * answer's, from its start.
    */
-  async #answerLine(id: string, chat: Chat, message: MessageDraft): Promise<LiveTurn> {
+  async #answerLine(
+    id: string,
+    chat: Chat,
+    message: MessageDraft,
+    since: number,
+  ): Promise<LiveTurn> {
     const stored = await this.#append(id, chat, [message]);
-    const after = (stored[0] as ChatEvent).seq;
+    const { seq: after } = stored[0] as ChatEvent;
     const held = chat.reply;
     if (held?.hold) {
       held.lines = [...held.lines.slice(0, -1), { line: after }];
@@ -1348,7 +1401,8 @@ export class ChatRunner {
       const { participants } = summarize(log.header, log.events);
       reply.single = participants.length === 1;
       const [only] = participants;
-      const answering = reply.single && only !== undefined ? { persona: only, call: null } : null;
+      const answering =
+        reply.single && only !== undefined ? { persona: only, call: null, since } : null;
       const request: ChatRequest = {
         chat: log,
         read: () => this.store.read(id),
@@ -1551,83 +1605,113 @@ export class ChatRunner {
   /**
    * What a turn of hers in chat `id` is handed: the status block's provider, which lists the tasks
    * of the persona the turn runs as; and for `answering`, while Assistant Mode is ready, start_task
-   * and its hint, and her task tools while a task of hers there is live. A turn of hers no line
-   * asked for gets no tool: a report quoting a page must not act on the computer. Nothing without
-   * Assistant Mode's tasks.
+   * and its hint, message_task once she has a task there, stop_task and check_task while one is
+   * live, and answer_task while one waits on a question asked before the line she answers. A turn
+   * of hers no line asked for gets no tool: a report quoting a page must not act on the computer.
+   * Nothing without Assistant Mode's tasks.
    */
   #handed(id: string, chat: Chat, answering: Answering | null): TurnExtras {
     const tasks = this.#tasks;
     if (tasks === undefined) return {};
     if (answering === null || !tasks.ready()) {
-      return { providers: [tasksStatusProvider(tasks, id, { tools: false })] };
+      return { providers: [tasksStatusProvider(tasks, id)] };
     }
-    const { persona, call } = answering;
-    const start =
-      call === null
-        ? this.#textStart(id, chat, persona, tasks)
-        : this.#callStart(id, chat, call, tasks);
-    // Read as the turn starts, whose tools stay as offered: the Floor asks without waiting.
-    const live = herTasks(tasks.snapshotsOf(id), id, persona).some(({ snapshot }) =>
-      isLive(snapshot.status),
-    );
+    const { persona, since } = answering;
+    const { start, message } = this.#taskCalls(id, chat, answering, tasks);
     const abilities = {
       commands: tasks.offersCommands(),
       skills: tasks.skillNames(),
       permissions: this.#levelOf(id),
     };
+    // Read as the turn starts, whose tools stay as offered: the Floor asks without waiting.
+    const hers = herTasks(tasks.snapshotsOf(id), id, persona);
+    const asked = askedBefore(hers, since);
+    const mine = tasksIn(tasks, id, persona);
+    const background = [
+      startTaskTool(start, abilities),
+      ...(hers.length > 0 ? [messageTaskTool(mine, message)] : []),
+    ];
+    const tools = [
+      ...(hers.some(({ snapshot }) => isLive(snapshot.status))
+        ? [stopTaskTool(mine, tasks), checkTaskTool(mine)]
+        : []),
+      ...(asked.length > 0 ? [answerTaskTool(asked, tasks)] : []),
+    ];
+    const offered = new Set([...background, ...tools].map((tool) => tool.schema.name));
     return {
-      background: {
-        tools: [startTaskTool(start, abilities)],
-        hint: assistantPromptHint(abilities),
-      },
-      ...(live ? { tools: herTaskTools({ chat: id, persona, tasks }) } : {}),
-      providers: [tasksStatusProvider(tasks, id, { tools: live })],
+      background: { tools: background, hint: assistantPromptHint(abilities) },
+      ...(tools.length > 0 ? { tools } : {}),
+      providers: [tasksStatusProvider(tasks, id, offered)],
     };
   }
 
-  /** start_task in a text turn, which stores her call and its result itself. */
-  #textStart(id: string, chat: Chat, persona: ParticipantId, tasks: Tasks): StartTask {
-    return (input, call) => {
-      const starting = tasks.start(input, { id, persona, call });
-      track(chat.starts, starting);
-      return starting;
-    };
+  /** What `of` takes of chat `id`'s log, once every line given it so far is stored. */
+  async #said(
+    id: string,
+    chat: Chat,
+    of: (events: readonly ChatEvent[]) => string | undefined,
+  ): Promise<string | undefined> {
+    await chat.appends;
+    return of((await this.store.read(id)).events);
   }
 
   /**
-   * start_task on `call`, whose log the chat never takes: once the manager answers, her call and
-   * its started result are stored in the chat, under the call's id as the turn, even after a
-   * barge-in or the call's end. A refusal stores nothing: her line on the call tells it.
+   * Her calls to tasks, each with what was said in the chat before it. A text turn stores its calls
+   * and their results itself. The chat never takes the log of one on a call: once the manager
+   * answers, one that started a task, or took one up again, is stored in the chat with its started
+   * result, under the call's id as the turn, even after a barge-in or the call's end. Any other
+   * stores nothing: her line on the call tells it.
    */
-  #callStart(id: string, chat: Chat, call: ActiveCall, tasks: Tasks): StartTask {
-    const { persona } = call;
-    return (input, callId, args) => {
-      const starting = tasks.start(input, { id, persona, call: callId });
-      const stored = starting.then(
+  #taskCalls(id: string, chat: Chat, { persona, call }: Answering, tasks: Tasks): TaskCalls {
+    const store = (
+      name: string,
+      callId: string,
+      args: Readonly<Record<string, unknown>>,
+      started: Promise<Pick<TaskSnapshot, "id"> | null>,
+    ): void => {
+      if (call === null) {
+        track(chat.starts, started);
+        return;
+      }
+      const stored = started.then(
         async (task) => {
-          const turn = call.id;
+          if (task === null) return;
+          const from = { persona, turn: call.id, callId };
           try {
             await this.#append(id, chat, [
-              { type: "tool-call", persona, turn, callId, name: START_TASK, arguments: args },
-              {
-                type: "tool-result",
-                persona,
-                turn,
-                callId,
-                result: startedOf(task),
-                stage: "started",
-              },
+              { type: "tool-call", ...from, name, arguments: args },
+              { type: "tool-result", ...from, result: startedOf(task), stage: "started" },
             ]);
             call.known.add(callId);
           } catch (error) {
-            logger.exception(`Chat ${id}: her start_task call ${callId} wasn't stored`, error);
+            logger.exception(`Chat ${id}: her ${name} call ${callId} wasn't stored`, error);
           }
         },
         () => {},
       );
       track(chat.starts, stored);
       track(call.starts, stored);
-      return starting;
+    };
+    return {
+      start: (input, callId, args) => {
+        const starting = this.#said(id, chat, saidBeforeStart).then((asked) =>
+          tasks.start(input, { id, persona, call: callId }, asked),
+        );
+        store(START_TASK, callId, args, starting);
+        return starting;
+      },
+      message: (task, text, callId, args) => {
+        const sending = this.#said(id, chat, saidBeforeMessage).then((asked) =>
+          tasks.message(task, { text, call: callId, asked }),
+        );
+        store(
+          MESSAGE_TASK,
+          callId,
+          args,
+          sending.then(({ snapshot, continued }) => (continued ? snapshot : null)),
+        );
+        return sending;
+      },
     };
   }
 
@@ -1746,7 +1830,7 @@ export class ChatRunner {
       }
     }
     if (turn === null) {
-      logger.warning(`Chat ${id} holds no start_task call ${call}; the task's end isn't stored`);
+      logger.warning(`Chat ${id} holds no call ${call} of hers; the task's end isn't stored`);
       return null;
     }
     if (settled) return null;

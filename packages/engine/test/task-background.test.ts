@@ -1,11 +1,10 @@
 // runTask around its tools' background work: a run that would end waits while the work runs, and
-// goes on with each end as a notice; steering, follow-ups, a cancel and a reader leaving all end
-// the wait. Then the context's side: a notice is a user line, and a tool may say what masks it.
-import { setTimeout as delay } from "node:timers/promises";
+// goes on with each end as a notice; a line, a cancel and a leave all end the wait. Then the
+// context's side: a notice is a user line, and a tool may say what masks it.
 import { abortableSleep } from "@eidolon/config";
 import { describe, expect, test } from "vitest";
 import { contextMessages, taskContext } from "../src/task/context.ts";
-import { runTask, type TaskBackground, type TaskEntry } from "../src/task.ts";
+import type { TaskBackground, TaskEntry } from "../src/task.ts";
 import {
   BRIEF,
   call,
@@ -65,22 +64,24 @@ describe("a run with background work", () => {
         background.ended.push(ENDED);
       }),
     });
-    const { events, outcome } = await drain(request);
+    const { outcome } = await drain(request);
     expect(outcome).toEqual({ status: "succeeded", report: "It built." });
     expect(request.store.types()).toEqual(["brief", "assistant", "notice", "assistant", "end"]);
     expect(request.store.of("notice")).toMatchObject([{ text: ENDED }]);
     expect(userLines(mind.requests[1]).at(-1)).toBe(ENDED);
-    expect(events.filter((event) => event.type === "wait")).toHaveLength(2);
   });
 
   test("ends at once when nothing runs and no end waits", async () => {
     const mind = new ScriptedMind([says("Done.")]);
-    const { events, outcome } = await drain(
-      taskRequest(mind, { background: new FakeBackground(false) }),
+    const slept: number[] = [];
+    const { outcome } = await drain(
+      taskRequest(mind, {
+        background: new FakeBackground(false),
+        sleep: async (ms) => void slept.push(ms),
+      }),
     );
     expect(outcome).toEqual({ status: "succeeded", report: "Done." });
-    expect(events.some((event) => event.type === "wait")).toBe(false);
-    expect(mind.requests).toHaveLength(1);
+    expect([mind.requests.length, slept]).toEqual([1, []]);
   });
 
   test("a notice that comes during a sequential batch skips none of its calls", async () => {
@@ -138,20 +139,6 @@ describe("a run with background work", () => {
     expect(userLines(mind.requests[1]).at(-1)).toBe("Don't wait for it");
   });
 
-  test("a follow-up ends the wait", async () => {
-    const background = new FakeBackground(true);
-    const mind = new ScriptedMind([says("Waiting."), says("Added the README too.")]);
-    const request = taskRequest(mind, {
-      background,
-      sleep: sleeps(() => {
-        request.inbox.followUps.push("Add a README");
-        background.live = false;
-      }),
-    });
-    await drain(request);
-    expect(request.store.types()).toEqual(["brief", "assistant", "follow-up", "assistant", "end"]);
-  });
-
   test("a cancel during the wait ends the task cancelled, with nothing after its end", async () => {
     const controller = new AbortController();
     const background = new FakeBackground(true);
@@ -168,28 +155,18 @@ describe("a run with background work", () => {
     expect(request.store.list.at(-1)).toMatchObject({ outcome: { status: "cancelled" } });
   });
 
-  test("a reader that leaves during the wait stops the run at its next wait, storing nothing", async () => {
+  test("a leave during the wait stops the run at once, storing nothing", async () => {
+    const leave = new AbortController();
     const background = new FakeBackground(true);
     const request = taskRequest(new ScriptedMind([says("Waiting.")]), {
       background,
-      sleep: (_ms, signal) => abortableSleep(20, signal),
+      leave: leave.signal,
+      sleep: (_ms, signal) => {
+        leave.abort();
+        return abortableSleep(60_000, signal);
+      },
     });
-    const run = runTask(request);
-    for (;;) {
-      const next = await run.next();
-      if (next.done) throw new Error("The run ended before it waited");
-      if (next.value.type === "wait") break;
-    }
-    // The manager's read is pending when it leaves, so return() waits behind it.
-    const pending = run.next();
-    const left = Date.now();
-    const returned = await run.return({ status: "cancelled" });
-    expect(Date.now() - left).toBeLessThan(1000);
-    expect(returned.done).toBe(true);
-    await pending;
-    const takes = background.takes;
-    await delay(60);
-    expect(background.takes).toBe(takes);
+    expect((await drain(request)).outcome).toBeNull();
     expect(request.store.types()).toEqual(["brief", "assistant"]);
   });
 

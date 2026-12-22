@@ -48,6 +48,7 @@ import { localError, localJson, readJson } from "../responses.ts";
 import { reinstallSettings, restartTracker } from "../restart.ts";
 import type { LocalApp, LocalRouteSpec } from "../router.ts";
 import { foldersProblem } from "../status.ts";
+import type { TaskManager } from "../tasks/manager.ts";
 
 /** Rows only a public deployment reads, which the local app hides. */
 const PRODUCTION_ONLY = /^(?:access\.|mcp\.|network\.|audio\.opus|providers\.openrouter\.app)/;
@@ -317,12 +318,13 @@ export function switchRefusal(app: LocalApp): Response | null {
 }
 
 /**
- * `onAssistantMode` hears each change of Assistant Mode a write makes to the settings the server
- * runs with, before the write's answer: off stops every live task.
+ * `tasks` hear each change of Assistant Mode, or of the permission level chats start with, that a
+ * write makes to the settings the server runs with, before the write's answer: off stops every
+ * live task, and a level decides anew what one waits to be allowed.
  */
 export function settingsRoutes(
   app: LocalApp,
-  onAssistantMode: (enabled: boolean) => Promise<void>,
+  tasks: Pick<TaskManager, "modeChanged" | "permissionsChanged">,
 ): LocalRouteSpec[] {
   return [
     {
@@ -405,7 +407,7 @@ export function settingsRoutes(
           }
         };
         // ASSISTANT_ENABLED in the environment outlasts the file: only what takes effect is news.
-        const wasEnabled = assistantSettings().enabled;
+        const was = assistantSettings();
         try {
           if (scope === "app") editSettingsYaml(edit);
           else editPersonaYaml(persona, edit);
@@ -413,8 +415,9 @@ export function settingsRoutes(
           return writeFailure(error);
         }
         reinstallSettings(app);
-        const enabled = assistantSettings().enabled;
-        if (enabled !== wasEnabled) await onAssistantMode(enabled);
+        const { enabled, permissions } = assistantSettings();
+        if (enabled !== was.enabled) await tasks.modeChanged(enabled);
+        if (permissions !== was.permissions) tasks.permissionsChanged();
         return localJson(200, settingsOf(app, scope === "app" ? activePersona().id : persona));
       },
     },

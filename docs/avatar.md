@@ -976,8 +976,8 @@ therefore refused at import, as `invalid-model` with that reason, and a refresh 
   save together, refuses a PNG and a cut-off rig, and makes the model active, then stops using it.
   Its video call makes the rig her active model again and calls her: her stage ready, her mouth
   moving on the smoke's tone, the caption and her mood, Shrink and Expand on one canvas, the call
-  bar on another page, and a second call's stage; its task call answers a task's question on the
-  screen.
+  bar on another page, and a second call's stage; its task call shows a task's question on the
+  screen, which a spoken yes answers.
 - **The npm package:** `ci-install-check.ts` imports the test rig into the packed server on Linux
   and Windows CI, which proves the upload check finds its runtime under `EIDOLON_APP_ROOT`, and the
   package's and the desktop stage's tests hold `data/psd2live/` in place.

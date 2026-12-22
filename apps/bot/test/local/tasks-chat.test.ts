@@ -1,9 +1,9 @@
-// Her side of Assistant Mode in the local app's chats: start_task and its hint, and her task tools
-// while a task of hers is live there, in her answers to a chat of one's lines while the manager is
-// ready, never in a group or a listed origin's request; the 后台的活 block in every turn of hers; a
-// task's end stored as her call's final and told in a turn of hers, or on her call; what a call in
-// the chat takes of her tasks, in a verbose chat their plans' progress too; a deleted chat's tasks
-// stopped. A fake manager and a scripted mind: nothing reaches a network.
+// Her side of Assistant Mode in the local app's chats: start_task and its hint, and her tools for the
+// tasks she has there, in her answers to a chat of one's lines while the manager is ready, never in a
+// group or a listed origin's request; the 后台的活 block in every turn of hers; a task's end stored
+// as her call's final and told in a turn of hers, or on her call; what a call in the chat takes of
+// her tasks, in a verbose chat their plans' progress too; a deleted chat's tasks stopped. A fake
+// manager and a scripted mind: nothing reaches a network.
 import "../../../../packages/config/test/isolated-guard.ts";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,8 +36,9 @@ import type { RouteServer } from "../../src/app.ts";
 import {
   STEER_PREFIX,
   type StartTaskFinal,
-  type StartTaskStarted,
+  type TaskApproveRequest,
   type TaskChat,
+  type TaskPending,
   type TaskSnapshot,
   type TasksQuery,
   type TaskTodoItem,
@@ -53,16 +54,16 @@ import {
   type TurnFiles,
 } from "../../src/local/chats/runner.ts";
 import { allowedHosts, guardRequest, parseListedOrigins } from "../../src/local/guard.ts";
-import { type TaskBriefInput, TaskRefused } from "../../src/local/tasks/manager.ts";
+import { type TaskInput, type TaskMessage, TaskRefused } from "../../src/local/tasks/manager.ts";
 import { MILESTONE_GAP_MS } from "../../src/local/tasks/milestones.ts";
 import { TASKS_BLOCK_PREFIX } from "../../src/local/tasks/status.ts";
 import {
+  ANSWER_TASK,
   assistantPromptHint,
   CHECK_TASK,
+  MESSAGE_TASK,
   START_TASK,
-  STEER_TASK,
   STOP_TASK,
-  startTaskTool,
   TASK_NUDGE_LEAD,
   taskEndedNudge,
   taskFinal,
@@ -76,31 +77,52 @@ const TASK = "0190f5c8-0000-7000-8000-00000000a001";
 const DONE: MindChunk = { type: "done", finishReason: "stop" };
 const ASK = "帮我写个网页";
 const BRIEF = { goal: "写一个待办网页", folder: "~/site", profile: "coding" } as const;
-const HER_TOOLS = [STEER_TASK, STOP_TASK, CHECK_TASK];
 const STATUS = "TasksStatus";
-const TOOLS_TAIL =
-  "对方问进度就照这里说，要具体的计划、文件或刚才那一步就调用 check_task 看；" +
-  "对方要改要求就用 steer_task 转告，明确说不要了才用 stop_task。允许和继续只能对方在任务卡片上点，你替不了。";
-const PLAIN_TAIL = "对方问进度就照这里说。允许、继续和停止都只能对方在任务卡片上点，你替不了。";
+const PLAIN_TAIL = "对方问进度就照这里说。";
+/** What she has of her tasks in a turn that may use none, may start one, has a live one, or an ended one. */
+const HANDS = {
+  none: { background: null, tools: null, providers: [STATUS] },
+  start: { background: [START_TASK], tools: null, providers: [STATUS] },
+  live: {
+    background: [START_TASK, MESSAGE_TASK],
+    tools: [STOP_TASK, CHECK_TASK],
+    providers: [STATUS],
+  },
+  asking: {
+    background: [START_TASK, MESSAGE_TASK],
+    tools: [STOP_TASK, CHECK_TASK, ANSWER_TASK],
+    providers: [STATUS],
+  },
+  ended: { background: [START_TASK, MESSAGE_TASK], tools: null, providers: [STATUS] },
+};
+const HINT = assistantPromptHint({ commands: true, permissions: "auto" });
+/** A question a task asked long before any line of these tests. */
+const QUESTION: TaskPending = {
+  kind: "approval",
+  id: "ask-1",
+  at: 1,
+  call: "b1",
+  action: { kind: "command", command: "npm publish" },
+};
 const CLIP = { bytes: new Uint8Array(8), mime: "audio/webm" };
 const TOOL_CONTEXT = { getMessages: () => [], setMessages: () => {}, setHiddenTools: () => {} };
 const EFFECTS = { switchVoice: async () => {}, sendServerMessage: async () => {} };
 
 const chatsRoot = () => join(dataHome(), "chats");
 
-/** The task manager as the runner sees it: what it started, steered and stopped, and when. */
+/** The task manager as the runner sees it: what it started, was told and stopped, and when. */
 class FakeTasks {
   isReady = true;
   /** Whether her tasks may run commands, which her texts say. */
   commands = true;
-  readonly started: { input: TaskBriefInput; origin: TaskChat }[] = [];
+  readonly started: { input: TaskInput; origin: TaskChat; asked: string | undefined }[] = [];
   readonly order: string[] = [];
   /** The manager's tasks, oldest first, as list() and snapshotsOf() read them: none until put. */
   snapshots: TaskSnapshot[] = [];
-  readonly steered: [string, string][] = [];
-  /** How the next start answers; by default a task waiting for the owner's OK. */
-  answer: () => Promise<TaskSnapshot> = async () =>
-    snapshot({ status: "awaiting-approval", pending: { kind: "start" } });
+  readonly sent: [string, TaskMessage][] = [];
+  readonly answered: [string, TaskApproveRequest][] = [];
+  /** How the next start answers. */
+  answer: () => Promise<TaskSnapshot> = async () => snapshot();
   /** What a stop waits for before it ends the task. */
   stopping: Promise<void> = Promise.resolve();
   /** The manager's report hook, told of each task a stop ends. */
@@ -121,8 +143,8 @@ class FakeTasks {
     return this.skills;
   }
 
-  async start(input: TaskBriefInput, origin: TaskChat): Promise<TaskSnapshot> {
-    this.started.push({ input, origin });
+  async start(input: TaskInput, origin: TaskChat, asked?: string): Promise<TaskSnapshot> {
+    this.started.push({ input, origin, asked });
     const task = await this.answer();
     this.order.push(`started ${task.id}`);
     return task;
@@ -142,11 +164,29 @@ class FakeTasks {
     return this.snapshots.filter((each) => each.chat?.id === chatId);
   }
 
-  async steer(id: string, text: string): Promise<TaskSnapshot> {
-    this.steered.push([id, text]);
-    return this.#change(id, (task) => ({
-      inbox: { steer: [...(task.inbox?.steer ?? []), `${STEER_PREFIX}${text}`], followUp: [] },
-    }));
+  async message(id: string, message: TaskMessage) {
+    this.sent.push([id, message]);
+    const continued = this.snapshots.find((each) => each.id === id)?.outcome !== undefined;
+    const changed = this.#change(id, (task) =>
+      continued
+        ? {
+            status: "running",
+            outcome: undefined,
+            endedAt: undefined,
+            chat: { ...(task.chat as TaskChat), call: message.call },
+          }
+        : { inbox: [...(task.inbox ?? []), `${STEER_PREFIX}${message.text}`] },
+    );
+    return { snapshot: changed, continued };
+  }
+
+  async approve(id: string, body: TaskApproveRequest): Promise<TaskSnapshot> {
+    this.answered.push([id, body]);
+    return this.#change(id, () => ({ status: "running", pending: undefined }));
+  }
+
+  permissionsChanged(chatId?: string): void {
+    this.order.push(`level of ${chatId}`);
   }
 
   async cancel(id: string): Promise<TaskSnapshot> {
@@ -178,7 +218,7 @@ function snapshot(overrides: Partial<TaskSnapshot> = {}): TaskSnapshot {
     id: TASK,
     createdAt: 1000,
     status: "running",
-    brief: { goal: BRIEF.goal, deliverable: BRIEF.goal, folder: "/site", check: "Check it" },
+    brief: { goal: BRIEF.goal, folder: "/site" },
     model: { account: "openrouter", model: "test/model" },
     grants: [],
     spendPauseUsd: 1,
@@ -463,60 +503,6 @@ const blocksIn = (request: MindRequest | undefined): string[] =>
 const toolNames = (request: MindRequest | undefined) =>
   (request?.tools ?? []).map((tool) => tool.name).filter((name) => !FOLLOW_UPS.has(name));
 
-describe("start_task", () => {
-  test("takes her brief, starts the task with her call as its origin, and answers at once", async () => {
-    const asked: [TaskBriefInput, string][] = [];
-    const tool = startTaskTool(
-      async (input, callId) => {
-        asked.push([input, callId]);
-        return { id: TASK, status: "awaiting-approval" };
-      },
-      { commands: true },
-    );
-    const signal = new AbortController().signal;
-    const run = (args: Record<string, unknown>) =>
-      tool.run({ arguments: args, context: TOOL_CONTEXT, signal, callId: "c1" }, EFFECTS);
-
-    const started: StartTaskStarted = { task: TASK, status: "awaiting-approval" };
-    expect(await run({ ...BRIEF, deliverable: "index.html", check: null })).toEqual(started);
-    expect(asked).toEqual([[{ ...BRIEF, deliverable: "index.html" }, "c1"]]);
-    expect(await run({ folder: "~/site" })).toEqual({
-      error: "start_task needs a goal and a folder, as text",
-    });
-    expect(await run({ ...BRIEF, check: 3 })).toEqual({ error: "start_task's check is text" });
-    expect(asked).toHaveLength(1);
-    expect([tool.cancelOnInterruption, tool.schema.name, tool.schema.required]).toEqual([
-      false,
-      "start_task",
-      ["goal", "folder", "profile"],
-    ]);
-  });
-
-  test("turns the manager's refusal into an error she can tell, and lets anything else fail", async () => {
-    const busy = new TaskRefused(409, "conflict", "A task is already working in /site: 写个网页.");
-    const refusing = startTaskTool(
-      async () => {
-        throw busy;
-      },
-      { commands: true },
-    );
-    const broken = startTaskTool(
-      async () => {
-        throw new Error("disk full");
-      },
-      { commands: true },
-    );
-    const call = {
-      arguments: BRIEF,
-      context: TOOL_CONTEXT,
-      signal: new AbortController().signal,
-      callId: "c1",
-    };
-    expect(await refusing.run(call, EFFECTS)).toEqual({ error: busy.message });
-    await expect(broken.run(call, EFFECTS)).rejects.toThrow("disk full");
-  });
-});
-
 describe("taskFinal", () => {
   test("is the runtime's outcome, the report or why it failed, the files written and the spend", () => {
     const written = { read: ["/site/a.md"], written: ["/site/index.html"] };
@@ -539,10 +525,13 @@ describe("taskFinal", () => {
     expect(
       taskFinal(snapshot({ status: "failed", outcome: { status: "failed", error: "401" } })),
     ).toEqual({ status: "failed", report: "401", files: [], spentUsd: 0 });
-    expect(
-      taskFinal(snapshot({ status: "cancelled", outcome: { status: "cancelled" }, denied: true })),
-    ).toEqual({ status: "cancelled", report: "", files: [], spentUsd: 0 });
-    for (const status of ["running", "paused", "awaiting-approval", "interrupted"] as const) {
+    expect(taskFinal(snapshot({ status: "cancelled", outcome: { status: "cancelled" } }))).toEqual({
+      status: "cancelled",
+      report: "",
+      files: [],
+      spentUsd: 0,
+    });
+    for (const status of ["running", "waiting", "interrupted"] as const) {
       expect(taskFinal(snapshot({ status }))).toBeNull();
     }
   });
@@ -601,7 +590,7 @@ describe("what her turns are offered", () => {
     const id = await greeted();
     await send(id, "你好");
     await (await runner.sendVoice(id, CLIP)).ended;
-    const expected = [[START_TASK], assistantPromptHint({ commands: true })];
+    const expected = [[START_TASK], HINT];
     expect(answers.map(offered)).toEqual([expected, expected]);
   });
 
@@ -614,11 +603,11 @@ describe("what her turns are offered", () => {
     await send(id, "在吗");
     const described = answers.map((request) => request?.background?.tools[0]?.schema.description);
     expect(answers.map((request) => request?.background?.hint)).toEqual([
-      assistantPromptHint({ commands: true }),
-      assistantPromptHint({ commands: false }),
+      HINT,
+      assistantPromptHint({ commands: false, permissions: "auto" }),
     ]);
-    expect(described[0]).toContain("还能运行命令和程序");
-    expect(described[1]).not.toContain("还能运行命令和程序");
+    expect(described[0]).toContain("运行命令和程序");
+    expect(described[1]).not.toContain("运行命令和程序");
   });
 
   test("her texts follow the chat's permission level, else the app's, from her next turn and on a call", async () => {
@@ -630,17 +619,19 @@ describe("what her turns are offered", () => {
     await send(id, "你好");
     const saved = process.env.ASSISTANT_PERMISSIONS;
     try {
-      process.env.ASSISTANT_PERMISSIONS = "auto";
+      process.env.ASSISTANT_PERMISSIONS = "ask";
       await send(id, "在吗");
     } finally {
       if (saved === undefined) delete process.env.ASSISTANT_PERMISSIONS;
       else process.env.ASSISTANT_PERMISSIONS = saved;
     }
     await runner.changeSettings(id, { permissions: "full" });
+    // Her tasks there hear of it at once: one may be waiting to be allowed.
+    expect(tasks.order).toEqual([`level of ${id}`]);
     await send(id, "帮我弄一下");
     expect(answers.map((request) => request?.background?.hint)).toEqual([
-      hint("ask"),
       hint("auto"),
+      hint("ask"),
       hint("full"),
     ]);
     expect(answers[2]?.background?.tools[0]?.schema.description).toContain("完全权限");
@@ -652,32 +643,93 @@ describe("what her turns are offered", () => {
     expect(call.extras?.(true)?.background?.hint).toBe(hint("ask"));
   });
 
-  test("her task tools besides, while a task of hers in the chat is live, typed or spoken", async () => {
+  test("message_task once she has a task in the chat, and stop_task and check_task while one is live", async () => {
     const tasks = new FakeTasks();
     serve({ turn: fakeTurn, answer: fakeAnswer, hear: voiceLine, tasks });
     const id = await greeted();
     await send(id, "你好");
-    for (const status of ["running", "awaiting-approval", "paused", "interrupted"] as const) {
+    for (const status of ["running", "interrupted"] as const) {
       tasks.snapshots = [hers(id, { status })];
       await send(id, "弄好了吗");
     }
     await (await runner.sendVoice(id, CLIP)).ended;
-    tasks.snapshots = [ended(id, SUCCESS)];
+    tasks.snapshots = [ended(id, { ...SUCCESS, reported: true })];
     await send(id, "谢谢");
-    const without = { background: [START_TASK], tools: null, providers: [STATUS] };
-    const beside = { background: [START_TASK], tools: HER_TOOLS, providers: [STATUS] };
     expect(answers.map(handedOf)).toEqual([
-      without,
-      beside,
-      beside,
-      beside,
-      beside,
-      beside,
-      without,
+      HANDS.start,
+      HANDS.live,
+      HANDS.live,
+      HANDS.live,
+      HANDS.ended,
     ]);
-    // The block's last line names them only beside them.
-    expect(await blockFrom(answers[1]?.providers)).toEndWith(TOOLS_TAIL);
-    expect(await blockFrom(answers[6]?.providers)).toEndWith(PLAIN_TAIL);
+    // The block's last line names each of them only beside it.
+    const tails = await Promise.all(
+      answers
+        .slice(1)
+        .map(async (request) => (await blockFrom(request.providers))?.split("\n").at(-1)),
+    );
+    expect(tails[0]).toContain(CHECK_TASK);
+    expect(tails[0]).toContain(MESSAGE_TASK);
+    expect(tails[0]).not.toContain(ANSWER_TASK);
+    expect(tails.at(-1)).toContain(MESSAGE_TASK);
+    expect(tails.at(-1)).not.toContain(CHECK_TASK);
+  });
+
+  test("answer_task only for a question a task asked before the line she answers", async () => {
+    const tasks = new FakeTasks();
+    serve({ turn: fakeTurn, answer: fakeAnswer, tasks });
+    const id = await greeted();
+    tasks.snapshots = [hers(id, { status: "waiting", pending: QUESTION })];
+    await send(id, "可以");
+    tasks.snapshots = [
+      hers(id, { status: "waiting", pending: { ...QUESTION, at: Date.now() + 60_000 } }),
+    ];
+    await send(id, "好");
+    expect(answers.map(handedOf)).toEqual([HANDS.asking, HANDS.live]);
+    expect(await blockFrom(answers[0]?.providers)).toContain(`就直接用 ${ANSWER_TASK} 转达`);
+  });
+
+  test("nor for one asked while the line waited on the reply it stops, or on being heard", async () => {
+    const tasks = new FakeTasks();
+    let id = "";
+    const asks = (at: number) => {
+      tasks.snapshots = [hers(id, { status: "waiting", pending: { ...QUESTION, at } })];
+    };
+    const asksMeanwhile = async () => {
+      await delay(5);
+      asks(Date.now());
+    };
+    serve({
+      turn: fakeTurn,
+      answer: (request) => {
+        answers.push(request);
+        const stopped = answers.length === 1;
+        return (async function* () {
+          if (!stopped) return;
+          await until(() => request.signal.aborted);
+          await asksMeanwhile();
+        })();
+      },
+      hear: async (request, files) => {
+        if (request.clip === CLIP) await asksMeanwhile();
+        return voiceLine(request, files);
+      },
+      tasks,
+    });
+    id = await greeted();
+    await runner.send(id, "你好");
+    await send(id, "可以");
+    await (await runner.sendVoice(id, CLIP)).ended;
+    // Asked a second ago: before the owner began to record the one, and while they recorded the other.
+    asks(Date.now() - 1000);
+    await (await runner.sendVoice(id, { ...CLIP, durationMs: 100 })).ended;
+    await (await runner.sendVoice(id, { ...CLIP, durationMs: 60_000 })).ended;
+    expect(answers.slice(1).map(handedOf)).toEqual([
+      HANDS.live,
+      HANDS.live,
+      HANDS.asking,
+      HANDS.live,
+    ]);
   });
 
   test("no task tools while the manager isn't ready, nor for another persona's task or another chat's", async () => {
@@ -695,10 +747,7 @@ describe("what her turns are offered", () => {
       }),
     ];
     await send(id, "弄好了吗");
-    expect(answers.map(handedOf)).toEqual([
-      { background: null, tools: null, providers: [STATUS] },
-      { background: [START_TASK], tools: null, providers: [STATUS] },
-    ]);
+    expect(answers.map(handedOf)).toEqual([HANDS.none, HANDS.start]);
   });
 
   test("neither in her greeting, which answers no line of the viewer's: the block alone", async () => {
@@ -708,7 +757,7 @@ describe("what her turns are offered", () => {
     tasks.list = async (query = {}) => [hers(query.chat ?? "")];
     serve({ turn: fakeTurn, answer: fakeAnswer, tasks });
     await greeted();
-    expect(turns.map(handedOf)).toEqual([{ background: null, tools: null, providers: [STATUS] }]);
+    expect(turns.map(handedOf)).toEqual([HANDS.none]);
     expect(await blockFrom(turns[0]?.providers)).toEndWith(PLAIN_TAIL);
   });
 
@@ -736,7 +785,7 @@ describe("what her turns are offered", () => {
     tasks.snapshots = [hers(id)];
     await send(id, "你好");
     expect(answers.map(offered)).toEqual([null]);
-    expect(answers.map(handedOf)).toEqual([{ background: null, tools: null, providers: [STATUS] }]);
+    expect(answers.map(handedOf)).toEqual([HANDS.none]);
     expect(await blockFrom(answers[0]?.providers)).toEndWith(PLAIN_TAIL);
     expect(turns).toEqual([]);
   });
@@ -762,36 +811,40 @@ describe("what her turns are offered", () => {
 describe("a task she starts in a chat", () => {
   test("is stored as her call's started result, which her next round and her view read", async () => {
     const tasks = new FakeTasks();
-    const mind = new ScriptedMind(says("你好呀"), callsStart(), says("好，等你点允许"));
+    const mind = new ScriptedMind(says("你好呀"), callsStart(), says("好，交给我"));
     serve({ ...engine(mind), tasks });
     const id = await greeted();
     await send(id, ASK);
     const log = await events(id);
-    expect(tasks.started).toEqual([{ input: BRIEF, origin: { id, persona: PERSONA, call: "c1" } }]);
+    expect(tasks.started).toEqual([
+      {
+        input: BRIEF,
+        origin: { id, persona: PERSONA, call: "c1" },
+        // What Approve for Me goes by: the owner's own words.
+        asked: `Assistant: 你好呀\nOwner: ${ASK}`,
+      },
+    ]);
     const result = log.find((event) => event.type === "tool-result");
     expect(result).toMatchObject({
       persona: PERSONA,
       callId: "c1",
       stage: "started",
-      result: { task: TASK, status: "awaiting-approval" },
+      result: { task: TASK, status: "running" },
     });
-    expect(lines(log)).toEqual(["her: 你好呀", `viewer: ${ASK}`, "her: 好，等你点允许"]);
+    expect(lines(log)).toEqual(["her: 你好呀", `viewer: ${ASK}`, "her: 好，交给我"]);
     const started = {
       role: "tool" as const,
       tool_call_id: "c1",
-      content: `{"task": "${TASK}", "status": "awaiting-approval"}`,
+      content: `{"task": "${TASK}", "status": "running"}`,
     };
     // Her line after the call reads the task's status, and so does every later view.
     expect((mind.requests[2] as MindRequest).messages.at(-1)).toEqual(started);
     expect((await herView(id)).slice(-2)).toEqual([
       started,
-      { role: "assistant", content: "好，等你点允许" },
+      { role: "assistant", content: "好，交给我" },
     ]);
     // Her answer had her hint for its instruction, and the tool after hers; her greeting neither.
-    expect(asked.map((options) => options.assistantHint)).toEqual([
-      undefined,
-      assistantPromptHint({ commands: true }),
-    ]);
+    expect(asked.map((options) => options.assistantHint)).toEqual([undefined, HINT]);
     expect(mind.requests.map(toolNames)).toEqual([[], [START_TASK], [START_TASK]]);
   });
 
@@ -809,7 +862,7 @@ describe("a task she starts in a chat", () => {
       const tasks = new FakeTasks();
       tasks.skills = skillNames(await scanSkills({ dataHome: dataHome() }));
       expect(tasks.skills).toEqual([NAME]);
-      const mind = new ScriptedMind(says("你好呀"), callsStart(), says("好，等你点允许"));
+      const mind = new ScriptedMind(says("你好呀"), callsStart(), says("好，交给我"));
       serve({ ...engine(mind), tasks });
       const id = await greeted();
       await send(id, ASK);
@@ -829,26 +882,35 @@ describe("a task she starts in a chat", () => {
 });
 
 describe("her task tools", () => {
-  test("steer_task passes her text to her live task, and her next round reads when it reads it", async () => {
+  test("message_task passes her text to her live task, and her next round reads when it reads it", async () => {
     const tasks = new FakeTasks();
     const mind = new ScriptedMind(
       says("你好呀"),
-      calls(STEER_TASK, { text: "页面标题写成『今天的事』" }, "s1"),
+      calls(MESSAGE_TASK, { text: "页面标题写成『今天的事』" }, "s1"),
       says("好，我转告它了"),
     );
     serve({ ...engine(mind), tasks });
     const id = await greeted();
     tasks.snapshots = [hers(id)];
     await send(id, "标题改成今天的事");
-    expect(tasks.steered).toEqual([[TASK, "页面标题写成『今天的事』"]]);
-    expect(toolNames(mind.requests[1])).toEqual([START_TASK, ...HER_TOOLS]);
+    expect(tasks.sent).toEqual([
+      [
+        TASK,
+        {
+          text: "页面标题写成『今天的事』",
+          call: "s1",
+          asked: "Assistant: 你好呀\nOwner: 标题改成今天的事",
+        },
+      ],
+    ]);
+    expect(toolNames(mind.requests[1])).toEqual([START_TASK, MESSAGE_TASK, STOP_TASK, CHECK_TASK]);
     const note = "Passed on: it reads this before its next step.";
     expect(mind.requests[2]?.messages.at(-1)).toEqual({
       role: "tool",
       tool_call_id: "s1",
       content: `{"task": 1, "status": "running", "note": "${note}"}`,
     });
-    // Settled in her turn, as her own tools are.
+    // Settled in her turn, as her own tools are: no final is to come.
     const [result] = toolDrafts(await events(id)).filter((each) => each.type === "tool-result");
     expect(result).toEqual({
       type: "tool-result",
@@ -856,6 +918,67 @@ describe("her task tools", () => {
       turn: expect.any(String),
       callId: "s1",
       result: { task: 1, status: "running", note },
+    });
+  });
+
+  test("message_task takes an ended task up again: a start of her call's, whose end she tells as any other", async () => {
+    const tasks = new FakeTasks();
+    const mind = new ScriptedMind(
+      says("你好呀"),
+      callsStart(),
+      says("好，我去弄啦"),
+      says("弄好啦"),
+      calls(MESSAGE_TASK, { text: "把按钮改成蓝色" }, "m1"),
+      says("好，这就改"),
+      says("改好啦"),
+    );
+    const id = await startedIn(mind, tasks);
+    tasks.snapshots = [ended(id, SUCCESS)];
+    await runner.report(ended(id, SUCCESS));
+    await until(() => mind.requests.length === 4);
+    await idle(id);
+    await send(id, "按钮改成蓝色");
+    expect(tasks.sent.map(([task, { text, call }]) => [task, text, call])).toEqual([
+      [TASK, "把按钮改成蓝色", "m1"],
+    ]);
+    expect(mind.requests[5]?.messages.at(-1)).toEqual({
+      role: "tool",
+      tool_call_id: "m1",
+      content: `{"task": "${TASK}", "status": "running"}`,
+    });
+    // It ends again, as the call that took it up again.
+    await runner.report(snapshot({ ...SUCCESS, endedAt: 9000, chat: tasks.snapshots[0]?.chat }));
+    await until(() => mind.requests.length === 7);
+    await idle(id);
+    expect(mind.requests[6]?.messages.at(-1)).toEqual({
+      role: "developer",
+      content: taskEndedNudge("m1"),
+    });
+    const log = await events(id);
+    expect(finals(log).map((event) => event.callId)).toEqual(["c1", "m1"]);
+    expect(lines(log).slice(-3)).toEqual([
+      "viewer: 按钮改成蓝色",
+      "her: 好，这就改",
+      "her: 改好啦",
+    ]);
+  });
+
+  test("answer_task gives the owner's typed yes to the question the task asked", async () => {
+    const tasks = new FakeTasks();
+    const mind = new ScriptedMind(
+      says("你好呀"),
+      calls(ANSWER_TASK, { allow: true }, "a1"),
+      says("好，它接着做了"),
+    );
+    serve({ ...engine(mind), tasks });
+    const id = await greeted();
+    tasks.snapshots = [hers(id, { status: "waiting", pending: QUESTION })];
+    await send(id, "可以，发布吧");
+    expect(tasks.answered).toEqual([[TASK, { answer: "allow", pending: "ask-1" }]]);
+    expect(mind.requests[2]?.messages.at(-1)).toEqual({
+      role: "tool",
+      tool_call_id: "a1",
+      content: '{"task": 1, "status": "running", "note": "Allowed: it goes on."}',
     });
   });
 
@@ -929,22 +1052,16 @@ describe("her task tools", () => {
     const mind = new ScriptedMind(
       says("你好呀"),
       calls(CHECK_TASK, {}, "k1"),
-      says("它在问能不能读一个文件"),
+      says("它想改一个别处的文件"),
     );
     serve({ ...engine(mind), tasks });
     const id = await greeted();
     tasks.snapshots = [
       hers(id, {
-        status: "paused",
-        pending: {
-          kind: "path",
-          path: outside,
-          access: "read",
-          folder: "/Users/someone/elsewhere",
-        },
-        pause: { reason: "approval", detail: `read access to ${outside}` },
+        status: "waiting",
+        pending: { ...QUESTION, action: { kind: "write", path: outside } },
         todo: [{ text: plan, status: "in_progress" }],
-        step: { tool: "read", head: outside },
+        step: { tool: "write", head: outside },
         files: { read: [], written: ["/site/index.html"] },
       }),
     ];
@@ -961,12 +1078,12 @@ describe("her task tools", () => {
 });
 
 describe("the 后台的活 block", () => {
-  test("stands before the owner's line in her answers, and leaves her view once nothing is listed", async () => {
+  test("stands before the owner's line in her answers, each taking the last one's place", async () => {
     const tasks = new FakeTasks();
-    const mind = new ScriptedMind(says("你好呀"), says("还在等你点允许呢"), says("不客气"));
+    const mind = new ScriptedMind(says("你好呀"), says("它想运行一条命令"), says("不客气"));
     serve({ ...engine(mind), tasks });
     const id = await greeted();
-    tasks.snapshots = [hers(id, { status: "awaiting-approval", pending: { kind: "start" } })];
+    tasks.snapshots = [hers(id, { status: "waiting", pending: QUESTION })];
     await send(id, "弄好了吗");
     const [block] = blocksIn(mind.requests[1]);
     expect(mind.requests[1]?.messages.slice(-2)).toEqual([
@@ -974,12 +1091,14 @@ describe("the 后台的活 block", () => {
       { role: "user", content: "弄好了吗" },
     ]);
     expect(block).toContain(
-      "任务1「写一个待办网页」（start_task 调用 c1，在 /site）：还没开始，聊天里的任务卡片在等对方点允许，点了才开始。",
+      "任务1「写一个待办网页」（调用 c1，在 /site）：停着，在等对方答应它运行一条命令。",
     );
-    expect(block).toEndWith(TOOLS_TAIL);
+    expect(block).toContain(ANSWER_TASK);
     tasks.snapshots = [ended(id, { ...SUCCESS, reported: true })];
     await send(id, "谢谢");
-    expect(blocksIn(mind.requests[2])).toEqual([]);
+    expect(blocksIn(mind.requests[2])).toEqual([
+      expect.stringContaining("任务1「写一个待办网页」（调用 c1，在 /site）：做完了。"),
+    ]);
     const log = await events(id);
     const stored = log.find(
       (event) => event.type === "context" && event.content.startsWith(TASKS_BLOCK_PREFIX),
@@ -1006,7 +1125,7 @@ describe("the 后台的活 block", () => {
     const told = mind.requests[3];
     expect(toolNames(told)).toEqual([]);
     const [block] = blocksIn(told);
-    expect(block).toContain("任务1「写一个待办网页」（start_task 调用 c1，在 /site）：刚做完");
+    expect(block).toContain("任务1「写一个待办网页」（调用 c1，在 /site）：刚做完");
     expect(block).toContain("任务2");
     expect(block).toEndWith(PLAIN_TAIL);
     expect(told?.messages.at(-1)).toEqual({ role: "developer", content: taskEndedNudge("c1") });
@@ -1194,12 +1313,7 @@ describe("a task's end", () => {
       says("挺好的，出太阳了"),
     );
     const id = await startedIn(mind);
-    const denied = ended(id, {
-      status: "cancelled",
-      outcome: { status: "cancelled" },
-      denied: true,
-    });
-    await runner.report(denied);
+    await runner.report(ended(id, { status: "cancelled", outcome: { status: "cancelled" } }));
     await send(id, "今天天气怎么样");
     expect(mind.requests).toHaveLength(4);
     const messages = (mind.requests[3] as MindRequest).messages;
@@ -1346,24 +1460,25 @@ const ofCall = (log: readonly ChatEvent[], callId: string): ChatEventDraft[] =>
   );
 
 describe("a call in a chat of hers alone", () => {
-  test("hands each reply the block, and her answer to the owner's line start_task and, while a task is live, her task tools", async () => {
+  test("hands each reply the block, and her answer to the owner's line what a typed one has", async () => {
     const tasks = new FakeTasks();
     serve({ turn: fakeTurn, answer: fakeAnswer, tasks });
     const id = await greeted();
     const { call } = await onCall(id);
-    const plain = { background: null, tools: null, providers: [STATUS] };
-    expect(handedOf(call.extras?.(false))).toEqual(plain);
-    expect(handedOf(call.extras?.(true))).toEqual({ ...plain, background: [START_TASK] });
-    expect(call.extras?.(true)?.background?.hint).toBe(assistantPromptHint({ commands: true }));
+    expect(handedOf(call.extras?.(false))).toEqual(HANDS.none);
+    expect(handedOf(call.extras?.(true))).toEqual(HANDS.start);
+    expect(call.extras?.(true)?.background?.hint).toBe(HINT);
     tasks.snapshots = [hers(id)];
-    const answer = call.extras?.(true);
-    expect(handedOf(answer)).toEqual({ ...plain, background: [START_TASK], tools: HER_TOOLS });
-    expect(await blockFrom(answer?.providers)).toEndWith(TOOLS_TAIL);
+    expect(handedOf(call.extras?.(true))).toEqual(HANDS.live);
     const greeting = call.extras?.(false);
-    expect(handedOf(greeting)).toEqual(plain);
+    expect(handedOf(greeting)).toEqual(HANDS.none);
     expect(await blockFrom(greeting?.providers)).toEndWith(PLAIN_TAIL);
+    // A question: answer_task for a line the owner began since it came.
+    tasks.snapshots = [hers(id, { status: "waiting", pending: { ...QUESTION, at: 1000 } })];
+    expect(handedOf(call.extras?.(true, 999))).toEqual(HANDS.live);
+    expect(handedOf(call.extras?.(true, 1001))).toEqual(HANDS.asking);
     tasks.isReady = false;
-    expect(handedOf(call.extras?.(true))).toEqual(plain);
+    expect(handedOf(call.extras?.(true, 1001))).toEqual(HANDS.none);
   });
 
   test("opens on a seed without the block or her task nudges the chat stored", async () => {
@@ -1376,7 +1491,7 @@ describe("a call in a chat of hers alone", () => {
     );
     serve({ ...engine(mind), tasks });
     const id = await greeted();
-    tasks.snapshots = [hers(id, { status: "awaiting-approval", pending: { kind: "start" } })];
+    tasks.snapshots = [hers(id, { status: "waiting", pending: QUESTION })];
     await send(id, ASK);
     tasks.snapshots = [ended(id, SUCCESS)];
     await runner.report(ended(id, SUCCESS));
@@ -1405,13 +1520,15 @@ describe("a call in a chat of hers alone", () => {
     serve({ turn: fakeTurn, answer: fakeAnswer, tasks });
     const id = await greeted();
     const { call } = await onCall(id);
-    const args = { ...BRIEF, check: null };
-    expect(await startsOnCall(call, "call-a", args)).toEqual({
-      task: TASK,
-      status: "awaiting-approval",
-    });
+    const args = { ...BRIEF, skills: null };
+    call.onTranscript({ role: "user", text: ASK, interrupted: false });
+    expect(await startsOnCall(call, "call-a", args)).toEqual({ task: TASK, status: "running" });
     expect(tasks.started).toEqual([
-      { input: BRIEF, origin: { id, persona: PERSONA, call: "call-a" } },
+      {
+        input: BRIEF,
+        origin: { id, persona: PERSONA, call: "call-a" },
+        asked: `Owner: ${ASK}`,
+      },
     ]);
     await until(async () => ofCall(await events(id), "call-a").length === 2);
     expect(ofCall(await events(id), "call-a")).toEqual([
@@ -1428,16 +1545,16 @@ describe("a call in a chat of hers alone", () => {
         persona: PERSONA,
         turn: call.id,
         callId: "call-a",
-        result: { task: TASK, status: "awaiting-approval" },
+        result: { task: TASK, status: "running" },
         stage: "started",
       },
     ]);
     // One the manager refuses stores nothing: her line on the call tells it.
     tasks.answer = async () => {
-      throw new TaskRefused(409, "conflict", "A task is already working in /site.");
+      throw new TaskRefused(400, "invalid-path", "No task may work in /site.");
     };
     expect(await startsOnCall(call, "call-b")).toEqual({
-      error: "A task is already working in /site.",
+      error: "No task may work in /site.",
     });
     await delay(30);
     expect(ofCall(await events(id), "call-b")).toEqual([]);
@@ -1632,61 +1749,117 @@ describe("a call in a chat of hers alone", () => {
     });
   });
 
-  test("points her to the card at each pause, her start first when the call lacks it; with no call, nothing", async () => {
+  test("stores a message_task made on it only when it takes an ended task up again", async () => {
     const mind = new ScriptedMind(says("你好呀"), callsStart(), says("好，我去弄啦"));
     const tasks = new FakeTasks();
     const id = await startedIn(mind, tasks);
-    const paused = hers(id, {
-      status: "paused",
-      pending: { kind: "path", path: "/etc/hosts", access: "read", folder: "/etc" },
-    });
-    tasks.snapshots = [paused];
+    tasks.snapshots = [hers(id)];
+    const { call } = await onCall(id);
+    const tells = (callId: string, text: string) => {
+      const tool = call.extras?.(true)?.background?.tools[1];
+      if (tool === undefined) throw new Error("her answer on the call has no message_task");
+      return tool.run(
+        {
+          arguments: { text },
+          context: TOOL_CONTEXT,
+          signal: new AbortController().signal,
+          callId,
+        },
+        EFFECTS,
+      );
+    };
+    expect(await tells("m1", "用蓝色")).toMatchObject({ task: 1, note: expect.any(String) });
+    tasks.snapshots = [ended(id, { ...SUCCESS, reported: true })];
+    expect(await tells("m2", "再加个搜索框")).toEqual({ task: TASK, status: "running" });
+    await until(async () => ofCall(await events(id), "m2").length === 2);
+    const log = await events(id);
+    expect(ofCall(log, "m1")).toEqual([]);
+    expect(ofCall(log, "m2")).toMatchObject([
+      { type: "tool-call", name: MESSAGE_TASK, arguments: { text: "再加个搜索框" } },
+      { type: "tool-result", result: { task: TASK, status: "running" }, stage: "started" },
+    ]);
+    await call.onEnded("hangup");
+  });
+
+  /** What asks her to put `task`'s question to the owner: a check_task of the runtime's, and why. */
+  const askedOn = (
+    call: ChatCall,
+    card: Record<string, unknown>,
+    before: ChatEventDraft[] = [],
+  ) => {
+    const from = { persona: PERSONA, turn: call.id, callId: expect.any(String) };
+    return {
+      drafts: [
+        ...before,
+        { type: "tool-call", ...from, name: CHECK_TASK, arguments: { task: 1 } },
+        {
+          type: "tool-result",
+          ...from,
+          result: expect.objectContaining({ task: 1, status: "waiting", card }),
+        },
+      ],
+      nudge: taskWaitingNudge("c1"),
+      due: expect.any(Function),
+    };
+  };
+
+  test("asks her to put each question to the owner, her start first when the call lacks it; with no call, nothing", async () => {
+    const mind = new ScriptedMind(says("你好呀"), callsStart(), says("好，我去弄啦"));
+    const tasks = new FakeTasks();
+    const id = await startedIn(mind, tasks);
+    const waiting = hers(id, { status: "waiting", pending: QUESTION });
+    tasks.snapshots = [waiting];
     const before = await events(id);
-    runner.taskWaiting(paused);
+    runner.taskWaiting(waiting);
     await delay(30);
     expect(await events(id)).toEqual(before);
     expect(mind.requests).toHaveLength(3);
     const { call, handed } = await onCall(id);
-    runner.taskWaiting(paused);
+    runner.taskWaiting(waiting);
     await until(() => handed.length === 1);
-    const due = expect.any(Function);
     expect(handed).toEqual([
-      { drafts: ofCall(await events(id), "c1"), nudge: taskWaitingNudge("c1"), due },
+      askedOn(
+        call,
+        { asks: "run a command", command: "npm publish" },
+        ofCall(await events(id), "c1"),
+      ),
     ]);
-    runner.taskWaiting(paused);
+    const spend = hers(id, {
+      status: "waiting",
+      pending: { kind: "spend", id: "ask-2", at: 2, spentUsd: 10 },
+    });
+    tasks.snapshots = [spend];
+    runner.taskWaiting(spend);
     await until(() => handed.length === 2);
-    expect(handed[1]).toEqual({ drafts: [], nudge: taskWaitingNudge("c1"), due });
+    expect(handed[1]).toEqual(askedOn(call, { asks: "go on spending", spentUsd: 10 }));
     await call.onEnded("hangup");
-    runner.taskWaiting(paused);
+    runner.taskWaiting(spend);
     await delay(30);
     expect(handed).toHaveLength(2);
     expect(mind.requests).toHaveLength(3);
   });
 
-  test("lets a pointer to the card lapse once the owner has answered it or the task has ended", async () => {
+  test("lets a question lapse once it is answered, another took its place, or the task ended", async () => {
     const mind = new ScriptedMind(says("你好呀"), callsStart(), says("好，我去弄啦"));
     const tasks = new FakeTasks();
     const id = await startedIn(mind, tasks);
-    const paused = hers(id, {
-      status: "paused",
-      pending: { kind: "path", path: "/etc/hosts", access: "read", folder: "/etc" },
-    });
-    tasks.snapshots = [paused];
+    const waiting = hers(id, { status: "waiting", pending: QUESTION });
+    tasks.snapshots = [waiting];
     const { handed } = await onCall(id);
-    runner.taskWaiting(paused);
+    runner.taskWaiting(waiting);
     await until(() => handed.length === 1);
     const due = handed[0]?.due ?? (() => null);
     expect(due()).toBe(true);
-    // Allowed on its card: it runs again.
     tasks.snapshots = [hers(id)];
     expect(due()).toBe(false);
-    // Paused again, on another question, which its own pointer names.
-    tasks.snapshots = [
-      hers(id, { status: "paused", pending: { kind: "fetch", host: "x.example" } }),
-    ];
+    tasks.snapshots = [hers(id, { status: "waiting", pending: { ...QUESTION, id: "ask-2" } })];
     expect(due()).toBe(false);
     tasks.snapshots = [ended(id, SUCCESS)];
     expect(due()).toBe(false);
+    // One settled before the chat's queue got to it is never handed.
+    runner.taskWaiting(waiting);
+    await delay(30);
+    expect(handed).toHaveLength(1);
   });
 
   test("takes start_task away once a persona joins, and an end then is told neither on it nor after it", async () => {
@@ -1695,11 +1868,7 @@ describe("a call in a chat of hers alone", () => {
     const { call, handed } = await onCall(id);
     expect(handedOf(call.extras?.(true)).background).toEqual([START_TASK]);
     expect(await runner.changeParticipants(id, ["beta"], [])).toBe(true);
-    expect(handedOf(call.extras?.(true))).toEqual({
-      background: null,
-      tools: null,
-      providers: [STATUS],
-    });
+    expect(handedOf(call.extras?.(true))).toEqual(HANDS.none);
     await runner.report(ended(id, SUCCESS));
     expect(finals(await events(id))).toHaveLength(1);
     await call.onEnded("hangup");
@@ -1722,11 +1891,7 @@ describe("a call in a chat of hers alone", () => {
     resetSettings();
     try {
       const { call, handed } = await onCall(id);
-      expect(handedOf(call.extras?.(true))).toEqual({
-        background: null,
-        tools: null,
-        providers: [STATUS],
-      });
+      expect(handedOf(call.extras?.(true))).toEqual(HANDS.none);
       await runner.report(ended(id, SUCCESS));
       call.onTranscript({ role: "assistant", text: "我们聊点别的吧", interrupted: false });
       await delay(30);
@@ -1766,12 +1931,12 @@ describe("a call in a chat of hers alone", () => {
       says("你好呀"),
       callsStart(),
       says("好，我去弄啦"),
-      says("还在等你点允许呢"),
+      says("它想运行一条命令"),
     );
     const id = await startedIn(mind, tasks);
-    tasks.snapshots = [hers(id, { status: "awaiting-approval", pending: { kind: "start" } })];
+    tasks.snapshots = [hers(id, { status: "waiting", pending: QUESTION })];
     await send(id, "弄好了吗");
-    expect(blocksIn(mind.requests[3])[0]).toEndWith(TOOLS_TAIL);
+    expect(blocksIn(mind.requests[3])[0]).toContain(CHECK_TASK);
     expect(await runner.changeParticipants(id, ["beta"], [])).toBe(true);
     const call = await runner.startGroupCall(id, PERSONA);
     const view = viewOf(call.chat.header, call.chat.events, PERSONA, {
@@ -2166,26 +2331,17 @@ function furthered(tasks: FakeTasks, task: TaskSnapshot): void {
 }
 
 describe("the chat's display on a call", () => {
-  test("in focus, a pause still points her to the card and an end is still handed, as in normal", async () => {
+  test("in focus, a question is still put to the owner and an end still handed, as in normal", async () => {
     const mind = new ScriptedMind(says("你好呀"), callsStart(), says("好，我去弄啦"));
     const tasks = new FakeTasks();
     const id = await startedIn(mind, tasks);
     await runner.changeSettings(id, { display: "focus" });
     const { handed } = await onCall(id);
-    const paused = hers(id, {
-      status: "paused",
-      pending: { kind: "path", path: "/etc/hosts", access: "read", folder: "/etc" },
-    });
-    tasks.snapshots = [paused];
-    runner.taskWaiting(paused);
+    const waiting = hers(id, { status: "waiting", pending: QUESTION });
+    tasks.snapshots = [waiting];
+    runner.taskWaiting(waiting);
     await until(() => handed.length === 1);
-    expect(handed).toEqual([
-      {
-        drafts: ofCall(await events(id), "c1"),
-        nudge: taskWaitingNudge("c1"),
-        due: expect.any(Function),
-      },
-    ]);
+    expect(handed[0]?.nudge).toBe(taskWaitingNudge("c1"));
     expect(handed[0]?.due?.()).toBe(true);
     tasks.snapshots = [ended(id, SUCCESS)];
     await runner.report(ended(id, SUCCESS));
@@ -2353,7 +2509,11 @@ describe("her task's plan on a call", () => {
     const latest = handed[1]?.due ?? (() => null);
     expect(latest()).toBe(true);
     tasks.snapshots = [
-      { ...planned(id, 2), status: "paused", pause: { reason: "spend", detail: "Spent $1." } },
+      {
+        ...planned(id, 2),
+        status: "waiting",
+        pending: { kind: "spend", id: "ask-1", at: 1, spentUsd: 1 },
+      },
     ];
     expect(latest()).toBe(false);
     tasks.snapshots = [ended(id, SUCCESS)];

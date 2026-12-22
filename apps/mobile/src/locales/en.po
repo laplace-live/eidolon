@@ -32,14 +32,6 @@ msgstr "A provider failed. Try again."
 msgid "A provider key is missing. Add it in Settings on your computer."
 msgstr "A provider key is missing. Add it in Settings on your computer."
 
-#: ../web/src/features/chats/labels.ts
-msgid "A review on the task's model lets routine actions through and asks you about the rest. Each review bills the task."
-msgstr "A review on the task's model lets routine actions through and asks you about the rest. Each review bills the task."
-
-#: src/components/chat/TaskCard.tsx
-msgid "A skill is instructions a task follows: trust a folder only if you trust its files."
-msgstr "A skill is instructions a task follows: trust a folder only if you trust its files."
-
 #: src/app/(tabs)/settings/index.tsx
 msgid "About"
 msgstr "About"
@@ -53,8 +45,20 @@ msgid "Add Photos"
 msgstr "Add Photos"
 
 #: src/components/chat/TaskCard.tsx
-msgid "Allow Any Site"
-msgstr "Allow Any Site"
+msgid "Allow"
+msgstr "Allow"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Allow All"
+msgstr "Allow All"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Allow All lets it do this and whatever it would ask about later in this task."
+msgstr "Allow All lets it do this and whatever it would ask about later in this task."
+
+#: src/components/chat/TaskCard.tsx
+msgid "Allow also lets it write anything else in {folder} for the rest of this task."
+msgstr "Allow also lets it write anything else in {folder} for the rest of this task."
 
 #: src/app/scan.tsx
 msgid "Allow Camera"
@@ -68,26 +72,6 @@ msgstr "Allow microphone access for this page in your browser's site settings, t
 msgid "Allow notifications for LAPLACE Eidolon in Settings."
 msgstr "Allow notifications for LAPLACE Eidolon in Settings."
 
-#: src/components/chat/TaskCard.tsx
-msgid "Allow Once"
-msgstr "Allow Once"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Allow Once lets this task read {path} alone until it ends; Deny tells it it can't."
-msgstr "Allow Once lets this task read {path} alone until it ends; Deny tells it it can't."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Allow Once lets this task read and write {path} alone until it ends; Deny tells it it can't."
-msgstr "Allow Once lets this task read and write {path} alone until it ends; Deny tells it it can't."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Allow Once lets this task read and write everything in {folder} until it ends; Deny tells it it can't."
-msgstr "Allow Once lets this task read and write everything in {folder} until it ends; Deny tells it it can't."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Allow Once lets this task read everything in {folder} until it ends; Deny tells it it can't."
-msgstr "Allow Once lets this task read everything in {folder} until it ends; Deny tells it it can't."
-
 #: src/app/call.tsx
 msgid "Allow the microphone in Settings to call her."
 msgstr "Allow the microphone in Settings to call her."
@@ -100,29 +84,13 @@ msgstr "Allow the microphone in Settings to send voice messages."
 msgid "Also show a running task's steps"
 msgstr "Also show a running task's steps"
 
-#: src/components/chat/TaskCard.tsx
-msgid "Always Allow This Folder"
-msgstr "Always Allow This Folder"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Always Allow This Folder adds {folder} to Assistant Mode's folders: from then on every task may read and write in it, and tasks start there without asking."
-msgstr "Always Allow This Folder adds {folder} to Assistant Mode's folders: from then on every task may read and write in it, and tasks start there without asking."
-
-#: src/components/chat/TaskCard.tsx
-msgid "Always Allow This Tool"
-msgstr "Always Allow This Tool"
-
-#: src/components/chat/TaskCard.tsx
-msgid "Always in This Folder"
-msgstr "Always in This Folder"
-
 #: ../web/src/features/chats/labels.ts
 msgid "Another app is using your microphone. Close it, then try again."
 msgstr "Another app is using your microphone. Close it, then try again."
 
-#: ../web/src/features/tasks/labels.ts
-msgid "Any Site"
-msgstr "Any Site"
+#: ../web/src/features/chats/labels.ts
+msgid "Answering the task…"
+msgstr "Answering the task…"
 
 #: src/app/(tabs)/settings/index.tsx
 msgid "App Lock"
@@ -136,53 +104,9 @@ msgstr "Appearance"
 msgid "Approve for Me"
 msgstr "Approve for Me"
 
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: its review couldn't tell what this does."
-msgstr "Approve for Me asks you: its review couldn't tell what this does."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: its review didn't answer, so it lets nothing through."
-msgstr "Approve for Me asks you: its review didn't answer, so it lets nothing through."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this changes files outside the task's folder."
-msgstr "Approve for Me asks you: this changes files outside the task's folder."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this changes system settings or other programs."
-msgstr "Approve for Me asks you: this changes system settings or other programs."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could delete or overwrite files outside the task's folder."
-msgstr "Approve for Me asks you: this could delete or overwrite files outside the task's folder."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could read keys, passwords or other private files."
-msgstr "Approve for Me asks you: this could read keys, passwords or other private files."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could send data off this computer."
-msgstr "Approve for Me asks you: this could send data off this computer."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could spend money."
-msgstr "Approve for Me asks you: this could spend money."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this reaches beyond this computer, such as a push or a deploy."
-msgstr "Approve for Me asks you: this reaches beyond this computer, such as a push or a deploy."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this runs code from the internet."
-msgstr "Approve for Me asks you: this runs code from the internet."
-
 #: ../web/src/features/chats/labels.ts
 msgid "Ask for Approval"
 msgstr "Ask for Approval"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Ask for Each Site"
-msgstr "Ask for Each Site"
 
 #: src/app/(tabs)/tasks/index.tsx
 msgid "Ask her in a chat to do something on your computer, and it shows here."
@@ -208,10 +132,6 @@ msgstr "Assistant Mode isn't set up yet on your computer."
 msgctxt "reply mode"
 msgid "Auto"
 msgstr "Auto"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Awaiting Approval"
-msgstr "Awaiting Approval"
 
 #: src/components/ui/Header.android.tsx
 msgid "Back"
@@ -300,10 +220,6 @@ msgctxt "task kind"
 msgid "Coding"
 msgstr "Coding"
 
-#: src/components/chat/TaskCard.tsx
-msgid "Commands run as you on your computer, with no sandbox."
-msgstr "Commands run as you on your computer, with no sandbox."
-
 #: src/app/(tabs)/settings/index.tsx
 msgid "Computers"
 msgstr "Computers"
@@ -369,8 +285,8 @@ msgid "Direct Address"
 msgstr "Direct Address"
 
 #: src/components/chat/TaskCard.tsx
-msgid "Don't Trust"
-msgstr "Don't Trust"
+msgid "Don't Ask Again"
+msgstr "Don't Ask Again"
 
 #: ../web/src/features/tasks/labels.ts
 msgid "Done"
@@ -389,10 +305,6 @@ msgstr "Done"
 #: ../web/src/features/chats/labels.ts
 msgid "Each task shows as one card that updates as it works. On a call, she tells you when a task starts, waits for you and ends."
 msgstr "Each task shows as one card that updates as it works. On a call, she tells you when a task starts, waits for you and ends."
-
-#: src/components/chat/TaskCard.tsx
-msgid "Eidolon stopped while this task ran."
-msgstr "Eidolon stopped while this task ran."
 
 #: src/app/(tabs)/settings/host/[id].tsx
 msgid "Eidolon Version"
@@ -432,6 +344,10 @@ msgstr "Forget This Computer"
 msgid "Full Access"
 msgstr "Full Access"
 
+#: src/components/chat/TaskCard.tsx
+msgid "Go On"
+msgstr "Go On"
+
 #: src/app/welcome.tsx
 msgid "Go to Settings, then Subspace"
 msgstr "Go to Settings, then Subspace"
@@ -461,16 +377,20 @@ msgid "Her reply was cut off at its length limit."
 msgstr "Her reply was cut off at its length limit."
 
 #: ../web/src/features/chats/labels.ts
-msgid "Her tasks ask you before working outside your folders, visiting a site, running a command or using a tool."
-msgstr "Her tasks ask you before working outside your folders, visiting a site, running a command or using a tool."
+msgid "Her tasks ask you before each command that does more than look, each script, each file they write outside your folders, each MCP call and each web address they made up."
+msgstr "Her tasks ask you before each command that does more than look, each script, each file they write outside your folders, each MCP call and each web address they made up."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Her tasks do anything on this computer as you, without asking. The spend pause still holds."
+msgstr "Her tasks do anything on this computer as you, without asking. The spend pause still holds."
+
+#: ../web/src/features/chats/labels.ts
+msgid "Her tasks get on with it, and ask you only about real risks, such as deleting your files, sending something or spending money. The task's model reviews what they do, billed to the task."
+msgstr "Her tasks get on with it, and ask you only about real risks, such as deleting your files, sending something or spending money. The task's model reviews what they do, billed to the task."
 
 #: src/app/chat/settings.tsx
 msgid "Her Tasks in This Chat"
 msgstr "Her Tasks in This Chat"
-
-#: ../web/src/features/chats/labels.ts
-msgid "Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold."
-msgstr "Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold."
 
 #: src/components/chat/ChatLog.tsx
 msgid "Her voice couldn't be made, so this stayed text."
@@ -493,66 +413,65 @@ msgstr "In Progress"
 msgid "Interrupted"
 msgstr "Interrupted"
 
-#: ../web/src/features/tasks/labels.ts
-msgid "It asks you before it fetches from a site for the first time."
-msgstr "It asks you before it fetches from a site for the first time."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "It can't fetch anything from the web, and each call to an MCP server asks you first."
-msgstr "It can't fetch anything from the web, and each call to an MCP server asks you first."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "It can't search or fetch from the web, and each call to an MCP server asks you first."
-msgstr "It can't search or fetch from the web, and each call to an MCP server asks you first."
-
-#. placeholder {0}: waiting.spentUsd.toFixed(2)
 #: src/components/chat/TaskCard.tsx
-msgid "It has spent ${0} and paused."
-msgstr "It has spent ${0} and paused."
+msgid "It asks each time it spends another {step}. Settings on your computer has the amount."
+msgstr "It asks each time it spends another {step}. Settings on your computer has the amount."
 
 #: ../web/src/features/tasks/labels.ts
-msgid "It may fetch from any public site without asking."
-msgstr "It may fetch from any public site without asking."
+msgid "It could change system or account settings, or act as the administrator."
+msgstr "It could change system or account settings, or act as the administrator."
 
 #: ../web/src/features/tasks/labels.ts
-msgid "It may search the web and fetch from any public site without asking."
-msgstr "It may search the web and fetch from any public site without asking."
+msgid "It could change what other people see or use, such as a push, a deploy or a post."
+msgstr "It could change what other people see or use, such as a push, a deploy or a post."
 
 #: ../web/src/features/tasks/labels.ts
-msgid "It may search the web without asking, and asks you before it fetches from a site for the first time."
-msgstr "It may search the web without asking, and asks you before it fetches from a site for the first time."
+msgid "It could delete or overwrite something of yours for good."
+msgstr "It could delete or overwrite something of yours for good."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It could read keys, passwords or private files it has no need for."
+msgstr "It could read keys, passwords or private files it has no need for."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It could run code from a source you haven't named."
+msgstr "It could run code from a source you haven't named."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It could send a message, or your files, to someone else."
+msgstr "It could send a message, or your files, to someone else."
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It could spend money, or sign you up for something."
+msgstr "It could spend money, or sign you up for something."
 
 #: src/components/chat/TaskCard.tsx
-msgid "It paused, and waits for you to let it go on."
-msgstr "It paused, and waits for you to let it go on."
+msgid "It has spent {spent}. Let it go on?"
+msgstr "It has spent {spent}. Let it go on?"
 
 #: ../web/src/features/tasks/labels.ts
-msgid "It reached its spend pause."
-msgstr "It reached its spend pause."
+msgid "It isn't clear what this really does."
+msgstr "It isn't clear what this really does."
 
-#: ../web/src/features/tasks/labels.ts
-msgid "It repeated the same steps three turns running."
-msgstr "It repeated the same steps three turns running."
+#: src/components/chat/TaskCard.tsx
+msgid "It put this address together itself, so the address could carry your data away. Allow also lets it open anything else on {site} for the rest of this task."
+msgstr "It put this address together itself, so the address could carry your data away. Allow also lets it open anything else on {site} for the rest of this task."
 
-#: ../web/src/features/tasks/labels.ts
-msgid "It waited for your answer."
-msgstr "It waited for your answer."
+#: src/components/chat/TaskCard.tsx
+msgid "It runs as you in {folder}, with {shell} and no sandbox."
+msgstr "It runs as you in {folder}, with {shell} and no sandbox."
+
+#: src/components/chat/TaskCard.tsx
+msgid "It runs as you in {folder}, with Node and no sandbox."
+msgstr "It runs as you in {folder}, with Node and no sandbox."
+
+#: src/components/chat/TaskCard.tsx
+msgid "It sends no arguments."
+msgstr "It sends no arguments."
 
 #: src/app/chat/[id].tsx
 msgid "It was deleted on another device."
 msgstr "It was deleted on another device."
-
-#: src/components/chat/TaskCard.tsx
-msgid "It works in this folder on its own once you allow it."
-msgstr "It works in this folder on its own once you allow it."
-
-#: src/components/chat/TaskCard.tsx
-msgid "Its spend can't be priced, so its spend pause can't work."
-msgstr "Its spend can't be priced, so its spend pause can't work."
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Its spend couldn't be counted."
-msgstr "Its spend couldn't be counted."
 
 #: src/app/(tabs)/settings/index.tsx
 msgid "Language"
@@ -566,20 +485,13 @@ msgstr "LAPLACE Eidolon Is Locked"
 msgid "Latency"
 msgstr "Latency"
 
-#. placeholder {0}: waiting.host
 #: src/components/chat/TaskCard.tsx
-msgid "Let it fetch from {0}?"
-msgstr "Let it fetch from {0}?"
+msgid "Let it open this page?"
+msgstr "Let it open this page?"
 
 #: src/components/chat/TaskCard.tsx
-msgid "Let it read outside its folders?"
-msgstr "Let it read outside its folders?"
-
-#. placeholder {0}: waiting.tool
-#. placeholder {1}: waiting.server
-#: src/components/chat/TaskCard.tsx
-msgid "Let it run {0} on {1}?"
-msgstr "Let it run {0} on {1}?"
+msgid "Let it run {tool} on {server}?"
+msgstr "Let it run {tool} on {server}?"
 
 #: src/components/chat/TaskCard.tsx
 msgid "Let it run this command?"
@@ -655,10 +567,6 @@ msgstr "No Results"
 #: src/app/(tabs)/tasks/index.tsx
 msgid "No Tasks Yet"
 msgstr "No Tasks Yet"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "No Web"
-msgstr "No Web"
 
 #: ../web/src/features/chats/labels.ts
 msgctxt "chat display"
@@ -747,10 +655,6 @@ msgstr "Paste the pairing link from Settings, then Subspace on your computer. It
 msgid "Pause"
 msgstr "Pause"
 
-#: ../web/src/features/tasks/labels.ts
-msgid "Paused"
-msgstr "Paused"
-
 #: src/app/chat/new.tsx
 msgid "Pick more than one for a group chat, where they answer you and each other."
 msgstr "Pick more than one for a group chat, where they answer you and each other."
@@ -818,10 +722,6 @@ msgstr "Return to Call"
 msgid "Ringing…"
 msgstr "Ringing…"
 
-#: src/components/chat/TaskCard.tsx
-msgid "Run Once"
-msgstr "Run Once"
-
 #: ../web/src/features/tasks/labels.ts
 msgid "Running"
 msgstr "Running"
@@ -838,10 +738,6 @@ msgstr "Scan QR Code"
 #: src/app/welcome.tsx
 msgid "Scan the pairing code it shows"
 msgstr "Scan the pairing code it shows"
-
-#: src/components/chat/TaskCard.tsx
-msgid "Scripts run as you on your computer, with no sandbox."
-msgstr "Scripts run as you on your computer, with no sandbox."
 
 #: src/app/(tabs)/chats/index.tsx
 #: src/components/ui/Header.android.tsx
@@ -913,10 +809,6 @@ msgstr "Start Chat"
 msgid "Start one, and she'll say hello."
 msgstr "Start one, and she'll say hello."
 
-#: src/components/chat/TaskCard.tsx
-msgid "Start this task?"
-msgstr "Start this task?"
-
 #: ../web/src/features/chats/labels.ts
 msgid "Starting a task…"
 msgstr "Starting a task…"
@@ -933,6 +825,10 @@ msgstr "Stop"
 #: ../web/src/features/chats/labels.ts
 msgid "Stop a task in this chat"
 msgstr "Stop a task in this chat"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Stop Task"
+msgstr "Stop Task"
 
 #: src/components/chat/TaskCard.tsx
 msgid "Stop this task?"
@@ -991,6 +887,10 @@ msgid "That kind of file can't be sent."
 msgstr "That kind of file can't be sent."
 
 #: src/lib/errors.ts
+msgid "That task isn't waiting to be continued."
+msgstr "That task isn't waiting to be continued."
+
+#: src/lib/errors.ts
 msgid "That was already answered."
 msgstr "That was already answered."
 
@@ -1026,9 +926,9 @@ msgstr "The line @-mentioned someone, and whoever a line mentions answers first.
 msgid "The microphone isn't available here"
 msgstr "The microphone isn't available here"
 
-#: src/components/chat/TaskCard.tsx
-msgid "The same steps came three turns running, so it paused."
-msgstr "The same steps came three turns running, so it paused."
+#: ../web/src/features/tasks/labels.ts
+msgid "The review didn't answer, so this one is yours to decide."
+msgstr "The review didn't answer, so this one is yours to decide."
 
 #: ../web/src/features/tasks/labels.ts
 msgid "The server says this tool can change or delete things."
@@ -1058,10 +958,6 @@ msgstr "This chat is in a call."
 msgid "This chat no longer exists."
 msgstr "This chat no longer exists."
 
-#: src/components/chat/TaskCard.tsx
-msgid "This folder has skills of its own. Trust them?"
-msgstr "This folder has skills of its own. Trust them?"
-
 #: src/lib/errors.ts
 msgid "This pairing code has expired. Show a new one on your computer."
 msgstr "This pairing code has expired. Show a new one on your computer."
@@ -1082,6 +978,10 @@ msgstr "This phone will stop reaching it. To take this phone's access away, also
 msgid "This task no longer exists."
 msgstr "This task no longer exists."
 
+#: src/components/chat/TaskCard.tsx
+msgid "This task stopped partway. Continue picks it up where it left off."
+msgstr "This task stopped partway. Continue picks it up where it left off."
+
 #: ../web/src/features/tasks/labels.ts
 msgid "To Do"
 msgstr "To Do"
@@ -1089,10 +989,6 @@ msgstr "To Do"
 #: ../web/src/features/chats/labels.ts
 msgid "Too short to send"
 msgstr "Too short to send"
-
-#: src/components/chat/TaskCard.tsx
-msgid "Trust"
-msgstr "Trust"
 
 #: src/app/call.tsx
 msgid "Type"
@@ -1161,20 +1057,8 @@ msgid "Waiting"
 msgstr "Waiting"
 
 #: ../web/src/features/tasks/labels.ts
-msgid "Waiting for your OK to read {path}"
-msgstr "Waiting for your OK to read {path}"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Waiting for your OK to read and write {path}"
-msgstr "Waiting for your OK to read and write {path}"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Waiting for your OK to read and write everything in {folder}"
-msgstr "Waiting for your OK to read and write everything in {folder}"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Waiting for your OK to read everything in {folder}"
-msgstr "Waiting for your OK to read everything in {folder}"
+msgid "Waiting for You"
+msgstr "Waiting for You"
 
 #: src/app/(tabs)/settings/index.tsx
 msgid "Wallpaper Colors"
@@ -1188,6 +1072,10 @@ msgstr "Who's in It"
 #: src/app/(tabs)/chats/index.tsx
 msgid "Writing…"
 msgstr "Writing…"
+
+#: src/components/chat/TaskCard.tsx
+msgid "You let this task do anything without asking."
+msgstr "You let this task do anything without asking."
 
 #: src/lib/errors.ts
 msgid "Your computer can't be reached. Check that Eidolon is running there."

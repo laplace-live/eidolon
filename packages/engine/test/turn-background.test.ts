@@ -224,7 +224,7 @@ describe("a text turn's background tools", () => {
     const runs: unknown[] = [];
     const tool = startTask(async ({ arguments: args, callId }) => {
       runs.push([callId, args]);
-      return { task: "t1", status: "awaiting-approval" };
+      return { task: "t1", status: "running" };
     });
     const log = chat(user("帮我写个网页"));
     const outputs = await collect(
@@ -255,7 +255,7 @@ describe("a text turn's background tools", () => {
         persona: PERSONA,
         turn: "id-1",
         callId: "c1",
-        result: { task: "t1", status: "awaiting-approval" },
+        result: { task: "t1", status: "running" },
         stage: "started",
       },
       {
@@ -275,7 +275,7 @@ describe("a text turn's background tools", () => {
     expect(requests[1]?.messages.at(-1)).toEqual({
       role: "tool",
       tool_call_id: "c1",
-      content: '{"task": "t1", "status": "awaiting-approval"}',
+      content: '{"task": "t1", "status": "running"}',
     });
     expect<unknown[]>(viewAfter(log.events, events)).toEqual([
       ...(requests[1]?.messages ?? []),
@@ -389,7 +389,7 @@ describe("her answer round", () => {
     const runs: unknown[] = [];
     const tool = startTask(async ({ callId }) => {
       runs.push(callId);
-      return { task: "t1", status: "awaiting-approval" };
+      return { task: "t1", status: "running" };
     });
     const outputs = await collect(
       runTurn(
@@ -412,7 +412,7 @@ describe("her answer round", () => {
     expect(requests[2]?.messages.at(-1)).toEqual({
       role: "tool",
       tool_call_id: "c1",
-      content: '{"task": "t1", "status": "awaiting-approval"}',
+      content: '{"task": "t1", "status": "running"}',
     });
     const events = eventsOf(outputs);
     expect(events.map((event) => event.type)).toEqual([
@@ -493,7 +493,7 @@ describe("her answer round", () => {
     const runs: unknown[] = [];
     const tool = startTask(async ({ callId }) => {
       runs.push(callId);
-      return { task: "t1", status: "awaiting-approval" };
+      return { task: "t1", status: "running" };
     });
     const outputs = await collect(
       runTurn(
@@ -513,6 +513,36 @@ describe("her answer round", () => {
       [["take_selfie", "start_task"], "none"],
     ]);
     expect(eventsOf(outputs).at(-1)).toMatchObject({ type: "message", text: "点一下允许就开始" });
+  });
+
+  test("after one that settled or was refused in her tool rounds, the answer round still offers them", async () => {
+    process.env.CHAT_MAX_ROUNDS = "1";
+    for (const [result, settled] of [
+      [{ task: 1, note: "Passed on." }, () => true],
+      [{ error: "There is no folder /site." }, undefined],
+    ] as const) {
+      const { mind, requests } = fakeMind(
+        [callStart, DONE],
+        [{ type: "text", text: "说过啦" }, DONE],
+      );
+      const tool = startTask(async () => result);
+      await collect(
+        runTurn(
+          {
+            chat: chat(user("跟它说一声")),
+            persona: PERSONA,
+            viewer: VIEWER,
+            signal: new AbortController().signal,
+            background: { tools: [{ ...tool, ...(settled ? { settled } : {}) }], hint: HINT },
+          },
+          deps(mind).engine,
+        ),
+      );
+      expect(requests.map((asked) => [toolNames(asked), asked.toolChoice])).toEqual([
+        [["take_selfie", "start_task"], undefined],
+        [["start_task"], undefined],
+      ]);
+    }
   });
 
   test("with no background tools, the answer round offers hers with tool_choice none and ends the turn", async () => {
@@ -578,7 +608,7 @@ describe("a call's background tools", () => {
     const runs: unknown[] = [];
     const tool = startTask(async ({ arguments: args, callId }) => {
       runs.push([callId, args]);
-      return { task: "t1", status: "awaiting-approval" };
+      return { task: "t1", status: "running" };
     });
     const { hooks, results } = callHooks("交给我吧");
     const log = chat(user("帮我写个网页"));
@@ -611,7 +641,7 @@ describe("a call's background tools", () => {
         persona: PERSONA,
         turn: "id-1",
         callId: "c1",
-        result: { task: "t1", status: "awaiting-approval" },
+        result: { task: "t1", status: "running" },
         stage: "started",
       },
       {
@@ -629,7 +659,7 @@ describe("a call's background tools", () => {
     expect(requests[1]?.messages.at(-1)).toEqual({
       role: "tool",
       tool_call_id: "c1",
-      content: '{"task": "t1", "status": "awaiting-approval"}',
+      content: '{"task": "t1", "status": "running"}',
     });
     expect<unknown[]>(viewAfter(log.events, events)).toEqual([
       ...(requests[1]?.messages ?? []),

@@ -229,13 +229,14 @@ test("marks its toggles pressed or not: Captions on by default, Type a Message a
   expect(pressed("Transcript")).toBe("false");
 });
 
-test("holds a chat's waiting bar opaque, and the one part that scrolls", () => {
+test("holds a chat's waiting bar opaque, and the one part that shrinks", () => {
   const markup = render({
     props: { waiting: createElement("section", { "data-waiting": "t1" }, "Waiting for You") },
   });
   const wrapper = markup.match(/<div class="([^"]*)"><section data-waiting="t1"/)?.[1]?.split(" ");
-  expect(wrapper).toEqual(expect.arrayContaining(["bg-background", "overflow-y-auto", "min-h-0"]));
-  // It scrolls only within a bound: the foot holding it keeps to 70% of the stage, from its bottom.
+  // A column, so the bar in it shrinks too, and scrolls what it asks about over its answers.
+  expect(wrapper).toEqual(expect.arrayContaining(["bg-background", "flex", "flex-col", "min-h-0"]));
+  // It shrinks only within a bound: the foot holding it keeps to 70% of the stage, from its bottom.
   const foot = openAt(markup, markup.indexOf("<section data-waiting")).at(-2) ?? "";
   expect(classesOf(foot)).toEqual(expect.arrayContaining(["absolute", "bottom-0", "max-h-[70%]"]));
 });

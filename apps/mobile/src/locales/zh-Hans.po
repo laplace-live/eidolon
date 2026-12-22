@@ -32,14 +32,6 @@ msgstr "服务商出错了，请再试一次。"
 msgid "A provider key is missing. Add it in Settings on your computer."
 msgstr "缺少服务商密钥。请在电脑上的设置里添加。"
 
-#: ../web/src/features/chats/labels.ts
-msgid "A review on the task's model lets routine actions through and asks you about the rest. Each review bills the task."
-msgstr "用任务自己的模型先审一遍：常规操作直接放行，其余的都会问你。每次审核都算在任务的花费里。"
-
-#: src/components/chat/TaskCard.tsx
-msgid "A skill is instructions a task follows: trust a folder only if you trust its files."
-msgstr "技能是任务会照着做的指令：只有信任文件夹里的文件时，才信任这个文件夹。"
-
 #: src/app/(tabs)/settings/index.tsx
 msgid "About"
 msgstr "关于"
@@ -53,8 +45,20 @@ msgid "Add Photos"
 msgstr "添加照片"
 
 #: src/components/chat/TaskCard.tsx
-msgid "Allow Any Site"
-msgstr "允许任何网站"
+msgid "Allow"
+msgstr "允许"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Allow All"
+msgstr "全部允许"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Allow All lets it do this and whatever it would ask about later in this task."
+msgstr "「全部允许」会放行这一项，之后在这个任务里它要问的也都直接放行。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Allow also lets it write anything else in {folder} for the rest of this task."
+msgstr "「允许」也会让它在这个任务剩下的时间里写入 {folder} 里的其他内容。"
 
 #: src/app/scan.tsx
 msgid "Allow Camera"
@@ -68,26 +72,6 @@ msgstr "请在浏览器的网站设置中允许此页面使用麦克风，然后
 msgid "Allow notifications for LAPLACE Eidolon in Settings."
 msgstr "请在系统设置中允许 LAPLACE Eidolon 发送通知。"
 
-#: src/components/chat/TaskCard.tsx
-msgid "Allow Once"
-msgstr "允许一次"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Allow Once lets this task read {path} alone until it ends; Deny tells it it can't."
-msgstr "「允许一次」让这个任务在结束前可以读取 {path}，仅限它本身；「拒绝」会告诉它不能使用。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Allow Once lets this task read and write {path} alone until it ends; Deny tells it it can't."
-msgstr "「允许一次」让这个任务在结束前可以读写 {path}，仅限它本身；「拒绝」会告诉它不能使用。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Allow Once lets this task read and write everything in {folder} until it ends; Deny tells it it can't."
-msgstr "「允许一次」让这个任务在结束前可以读写 {folder} 里的所有内容；「拒绝」会告诉它不能使用。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Allow Once lets this task read everything in {folder} until it ends; Deny tells it it can't."
-msgstr "「允许一次」让这个任务在结束前可以读取 {folder} 里的所有内容；「拒绝」会告诉它不能使用。"
-
 #: src/app/call.tsx
 msgid "Allow the microphone in Settings to call her."
 msgstr "请在系统设置中允许使用麦克风，才能和她通话。"
@@ -100,29 +84,13 @@ msgstr "请在系统设置中允许使用麦克风，才能发送语音消息。
 msgid "Also show a running task's steps"
 msgstr "还会实时显示在做的任务的每一步"
 
-#: src/components/chat/TaskCard.tsx
-msgid "Always Allow This Folder"
-msgstr "始终允许这个文件夹"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Always Allow This Folder adds {folder} to Assistant Mode's folders: from then on every task may read and write in it, and tasks start there without asking."
-msgstr "选择「始终允许这个文件夹」会把 {folder} 加入助手模式的文件夹：之后每个任务都能在里面读写，在这里的任务也无需询问即可开始。"
-
-#: src/components/chat/TaskCard.tsx
-msgid "Always Allow This Tool"
-msgstr "始终允许这个工具"
-
-#: src/components/chat/TaskCard.tsx
-msgid "Always in This Folder"
-msgstr "在这个文件夹里始终允许"
-
 #: ../web/src/features/chats/labels.ts
 msgid "Another app is using your microphone. Close it, then try again."
 msgstr "另一个应用正在使用麦克风。关闭它后再试一次。"
 
-#: ../web/src/features/tasks/labels.ts
-msgid "Any Site"
-msgstr "任何网站"
+#: ../web/src/features/chats/labels.ts
+msgid "Answering the task…"
+msgstr "正在答复任务…"
 
 #: src/app/(tabs)/settings/index.tsx
 msgid "App Lock"
@@ -136,53 +104,9 @@ msgstr "外观"
 msgid "Approve for Me"
 msgstr "自动审批"
 
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: its review couldn't tell what this does."
-msgstr "自动审批要你来定：审核看不出这会做什么。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: its review didn't answer, so it lets nothing through."
-msgstr "自动审批要你来定：审核没有给出结果，所以不会自动放行。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this changes files outside the task's folder."
-msgstr "自动审批要你来定：这会改动任务文件夹以外的文件。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this changes system settings or other programs."
-msgstr "自动审批要你来定：这会改动系统设置或其他程序。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could delete or overwrite files outside the task's folder."
-msgstr "自动审批要你来定：这可能会删除或覆盖任务文件夹以外的文件。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could read keys, passwords or other private files."
-msgstr "自动审批要你来定：这可能会读取密钥、密码或其他私密文件。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could send data off this computer."
-msgstr "自动审批要你来定：这可能会把数据发到这台电脑以外。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this could spend money."
-msgstr "自动审批要你来定：这可能会花钱。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this reaches beyond this computer, such as a push or a deploy."
-msgstr "自动审批要你来定：这会影响这台电脑以外的东西，比如推送或部署。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Approve for Me asks you: this runs code from the internet."
-msgstr "自动审批要你来定：这会运行从网上下载的代码。"
-
 #: ../web/src/features/chats/labels.ts
 msgid "Ask for Approval"
 msgstr "需要批准"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Ask for Each Site"
-msgstr "每个网站都询问"
 
 #: src/app/(tabs)/tasks/index.tsx
 msgid "Ask her in a chat to do something on your computer, and it shows here."
@@ -208,10 +132,6 @@ msgstr "你的电脑上还没有设置好助手模式。"
 msgctxt "reply mode"
 msgid "Auto"
 msgstr "自动"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Awaiting Approval"
-msgstr "等待批准"
 
 #: src/components/ui/Header.android.tsx
 msgid "Back"
@@ -300,10 +220,6 @@ msgctxt "task kind"
 msgid "Coding"
 msgstr "编程"
 
-#: src/components/chat/TaskCard.tsx
-msgid "Commands run as you on your computer, with no sandbox."
-msgstr "命令在你的电脑上以你的身份运行，没有沙盒。"
-
 #: src/app/(tabs)/settings/index.tsx
 msgid "Computers"
 msgstr "电脑"
@@ -369,8 +285,8 @@ msgid "Direct Address"
 msgstr "直连地址"
 
 #: src/components/chat/TaskCard.tsx
-msgid "Don't Trust"
-msgstr "不信任"
+msgid "Don't Ask Again"
+msgstr "不再询问"
 
 #: ../web/src/features/tasks/labels.ts
 msgid "Done"
@@ -379,7 +295,7 @@ msgstr "完成"
 #: ../web/src/features/tasks/labels.ts
 msgctxt "task status"
 msgid "Done"
-msgstr "完成"
+msgstr "已完成"
 
 #: ../web/src/features/tasks/labels.ts
 msgctxt "tool call"
@@ -389,10 +305,6 @@ msgstr "完成"
 #: ../web/src/features/chats/labels.ts
 msgid "Each task shows as one card that updates as it works. On a call, she tells you when a task starts, waits for you and ends."
 msgstr "每个任务显示为一张卡片，随着进展更新。通话中，任务开始、等你处理和结束时她会告诉你。"
-
-#: src/components/chat/TaskCard.tsx
-msgid "Eidolon stopped while this task ran."
-msgstr "任务运行时 Eidolon 停止了。"
 
 #: src/app/(tabs)/settings/host/[id].tsx
 msgid "Eidolon Version"
@@ -432,6 +344,10 @@ msgstr "忘记这台电脑"
 msgid "Full Access"
 msgstr "完全权限"
 
+#: src/components/chat/TaskCard.tsx
+msgid "Go On"
+msgstr "继续"
+
 #: src/app/welcome.tsx
 msgid "Go to Settings, then Subspace"
 msgstr "进入「设置 → 亚空间」"
@@ -461,16 +377,20 @@ msgid "Her reply was cut off at its length limit."
 msgstr "她的回复达到长度上限，被截断了。"
 
 #: ../web/src/features/chats/labels.ts
-msgid "Her tasks ask you before working outside your folders, visiting a site, running a command or using a tool."
-msgstr "她的任务在你的文件夹以外干活、访问网站、运行命令或使用工具之前，都会先问你。"
+msgid "Her tasks ask you before each command that does more than look, each script, each file they write outside your folders, each MCP call and each web address they made up."
+msgstr "只要不是单纯查看的命令，还有每段脚本、每次在你的文件夹以外写文件、每次 MCP 调用和每个它们自己拼出来的网址，她的任务都会先问你。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Her tasks do anything on this computer as you, without asking. The spend pause still holds."
+msgstr "她的任务能以你的身份在这台电脑上做任何事，都不会问你。花费暂停照样有效。"
+
+#: ../web/src/features/chats/labels.ts
+msgid "Her tasks get on with it, and ask you only about real risks, such as deleting your files, sending something or spending money. The task's model reviews what they do, billed to the task."
+msgstr "她的任务会直接动手，只有真正有风险时才问你，比如删除你的文件、对外发送内容或花钱。任务自己的模型会审核它们要做的事，费用算在任务里。"
 
 #: src/app/chat/settings.tsx
 msgid "Her Tasks in This Chat"
 msgstr "她在这个聊天里的任务"
-
-#: ../web/src/features/chats/labels.ts
-msgid "Her tasks work outside your folders, visit any site and run any command as you, without asking. Your Denies, spend pauses and No Web still hold."
-msgstr "她的任务能在你的文件夹以外干活、访问任何网站，并以你的身份运行任何命令，都不会问你。你的拒绝、花费暂停和不联网照样有效。"
 
 #: src/components/chat/ChatLog.tsx
 msgid "Her voice couldn't be made, so this stayed text."
@@ -493,66 +413,65 @@ msgstr "进行中"
 msgid "Interrupted"
 msgstr "已中断"
 
-#: ../web/src/features/tasks/labels.ts
-msgid "It asks you before it fetches from a site for the first time."
-msgstr "第一次从某个网站获取内容前，它会先问你。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "It can't fetch anything from the web, and each call to an MCP server asks you first."
-msgstr "它不能从网上获取任何内容，每次调用 MCP 服务器也都会先问你。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "It can't search or fetch from the web, and each call to an MCP server asks you first."
-msgstr "它不能搜索网页，也不能从网上获取内容，每次调用 MCP 服务器也都会先问你。"
-
-#. placeholder {0}: waiting.spentUsd.toFixed(2)
 #: src/components/chat/TaskCard.tsx
-msgid "It has spent ${0} and paused."
-msgstr "它已花费 ${0}，暂停了。"
+msgid "It asks each time it spends another {step}. Settings on your computer has the amount."
+msgstr "花费每增加 {step}，它就会问你一次。这个金额在电脑上的设置里。"
 
 #: ../web/src/features/tasks/labels.ts
-msgid "It may fetch from any public site without asking."
-msgstr "它可以不经询问从任何公开网站获取内容。"
+msgid "It could change system or account settings, or act as the administrator."
+msgstr "它可能会改动系统或账号设置，或以管理员身份操作。"
 
 #: ../web/src/features/tasks/labels.ts
-msgid "It may search the web and fetch from any public site without asking."
-msgstr "它可以不经询问搜索网页，并从任何公开网站获取内容。"
+msgid "It could change what other people see or use, such as a push, a deploy or a post."
+msgstr "它可能会改动别人看到或使用的东西，比如推送、部署或发帖。"
 
 #: ../web/src/features/tasks/labels.ts
-msgid "It may search the web without asking, and asks you before it fetches from a site for the first time."
-msgstr "它可以不经询问搜索网页；第一次从某个网站获取内容前，它会先问你。"
+msgid "It could delete or overwrite something of yours for good."
+msgstr "它可能会永久删除或覆盖你的东西。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It could read keys, passwords or private files it has no need for."
+msgstr "它可能会读取它用不着的密钥、密码或私密文件。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It could run code from a source you haven't named."
+msgstr "它可能会运行来自你没提过的来源的代码。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It could send a message, or your files, to someone else."
+msgstr "它可能会给别人发消息，或把你的文件发出去。"
+
+#: ../web/src/features/tasks/labels.ts
+msgid "It could spend money, or sign you up for something."
+msgstr "它可能会花钱，或替你注册、订阅什么。"
 
 #: src/components/chat/TaskCard.tsx
-msgid "It paused, and waits for you to let it go on."
-msgstr "它暂停了，等你让它继续。"
+msgid "It has spent {spent}. Let it go on?"
+msgstr "它已花费 {spent}，让它继续吗？"
 
 #: ../web/src/features/tasks/labels.ts
-msgid "It reached its spend pause."
-msgstr "达到了花费暂停金额。"
+msgid "It isn't clear what this really does."
+msgstr "看不出这实际上会做什么。"
 
-#: ../web/src/features/tasks/labels.ts
-msgid "It repeated the same steps three turns running."
-msgstr "它连续三轮重复了相同的步骤。"
+#: src/components/chat/TaskCard.tsx
+msgid "It put this address together itself, so the address could carry your data away. Allow also lets it open anything else on {site} for the rest of this task."
+msgstr "这个网址是它自己拼出来的，所以可能会把你的数据带出去。「允许」也会让它在这个任务剩下的时间里打开 {site} 上的其他内容。"
 
-#: ../web/src/features/tasks/labels.ts
-msgid "It waited for your answer."
-msgstr "它在等你答复。"
+#: src/components/chat/TaskCard.tsx
+msgid "It runs as you in {folder}, with {shell} and no sandbox."
+msgstr "它以你的身份在 {folder} 里用 {shell} 运行，没有沙盒。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "It runs as you in {folder}, with Node and no sandbox."
+msgstr "它以你的身份在 {folder} 里用 Node 运行，没有沙盒。"
+
+#: src/components/chat/TaskCard.tsx
+msgid "It sends no arguments."
+msgstr "它不发送任何参数。"
 
 #: src/app/chat/[id].tsx
 msgid "It was deleted on another device."
 msgstr "它已在另一台设备上被删除。"
-
-#: src/components/chat/TaskCard.tsx
-msgid "It works in this folder on its own once you allow it."
-msgstr "你允许后，它会自行在这个文件夹里工作。"
-
-#: src/components/chat/TaskCard.tsx
-msgid "Its spend can't be priced, so its spend pause can't work."
-msgstr "它的花费无法计价，所以花费暂停不起作用。"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Its spend couldn't be counted."
-msgstr "它的花费无法计算。"
 
 #: src/app/(tabs)/settings/index.tsx
 msgid "Language"
@@ -566,20 +485,13 @@ msgstr "LAPLACE Eidolon 已锁定"
 msgid "Latency"
 msgstr "延迟"
 
-#. placeholder {0}: waiting.host
 #: src/components/chat/TaskCard.tsx
-msgid "Let it fetch from {0}?"
-msgstr "允许它从 {0} 获取内容吗？"
+msgid "Let it open this page?"
+msgstr "让它打开这个网页？"
 
 #: src/components/chat/TaskCard.tsx
-msgid "Let it read outside its folders?"
-msgstr "让它读取文件夹以外的内容？"
-
-#. placeholder {0}: waiting.tool
-#. placeholder {1}: waiting.server
-#: src/components/chat/TaskCard.tsx
-msgid "Let it run {0} on {1}?"
-msgstr "允许它在 {1} 上运行 {0} 吗？"
+msgid "Let it run {tool} on {server}?"
+msgstr "让它运行 {server} 的 {tool}？"
 
 #: src/components/chat/TaskCard.tsx
 msgid "Let it run this command?"
@@ -655,10 +567,6 @@ msgstr "无结果"
 #: src/app/(tabs)/tasks/index.tsx
 msgid "No Tasks Yet"
 msgstr "还没有任务"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "No Web"
-msgstr "不联网"
 
 #: ../web/src/features/chats/labels.ts
 msgctxt "chat display"
@@ -747,10 +655,6 @@ msgstr "粘贴电脑上「设置 → 亚空间」里的配对链接，它以 eid
 msgid "Pause"
 msgstr "暂停"
 
-#: ../web/src/features/tasks/labels.ts
-msgid "Paused"
-msgstr "已暂停"
-
 #: src/app/chat/new.tsx
 msgid "Pick more than one for a group chat, where they answer you and each other."
 msgstr "选择多位就是群聊，她们会回应你，也会互相接话。"
@@ -818,10 +722,6 @@ msgstr "回到通话"
 msgid "Ringing…"
 msgstr "正在响铃…"
 
-#: src/components/chat/TaskCard.tsx
-msgid "Run Once"
-msgstr "运行一次"
-
 #: ../web/src/features/tasks/labels.ts
 msgid "Running"
 msgstr "运行中"
@@ -838,10 +738,6 @@ msgstr "扫描二维码"
 #: src/app/welcome.tsx
 msgid "Scan the pairing code it shows"
 msgstr "扫描它显示的配对码"
-
-#: src/components/chat/TaskCard.tsx
-msgid "Scripts run as you on your computer, with no sandbox."
-msgstr "脚本在你的电脑上以你的身份运行，没有沙盒。"
 
 #: src/app/(tabs)/chats/index.tsx
 #: src/components/ui/Header.android.tsx
@@ -913,10 +809,6 @@ msgstr "开始聊天"
 msgid "Start one, and she'll say hello."
 msgstr "开始一个聊天，她会先打招呼。"
 
-#: src/components/chat/TaskCard.tsx
-msgid "Start this task?"
-msgstr "开始这个任务？"
-
 #: ../web/src/features/chats/labels.ts
 msgid "Starting a task…"
 msgstr "正在开始任务…"
@@ -933,6 +825,10 @@ msgstr "停止"
 #: ../web/src/features/chats/labels.ts
 msgid "Stop a task in this chat"
 msgstr "停止这个聊天里的任务"
+
+#: src/components/chat/TaskCard.tsx
+msgid "Stop Task"
+msgstr "停止任务"
 
 #: src/components/chat/TaskCard.tsx
 msgid "Stop this task?"
@@ -991,6 +887,10 @@ msgid "That kind of file can't be sent."
 msgstr "这种文件不能发送。"
 
 #: src/lib/errors.ts
+msgid "That task isn't waiting to be continued."
+msgstr "该任务没有在等你让它继续。"
+
+#: src/lib/errors.ts
 msgid "That was already answered."
 msgstr "这个已经回答过了。"
 
@@ -1026,9 +926,9 @@ msgstr "这句话 @ 了某位人设，被 @ 的人设会先回答。"
 msgid "The microphone isn't available here"
 msgstr "此处无法使用麦克风"
 
-#: src/components/chat/TaskCard.tsx
-msgid "The same steps came three turns running, so it paused."
-msgstr "它连续三轮重复了相同的步骤，所以暂停了。"
+#: ../web/src/features/tasks/labels.ts
+msgid "The review didn't answer, so this one is yours to decide."
+msgstr "审核没有给出结果，所以这一项由你来定。"
 
 #: ../web/src/features/tasks/labels.ts
 msgid "The server says this tool can change or delete things."
@@ -1058,10 +958,6 @@ msgstr "这个聊天正在通话中。"
 msgid "This chat no longer exists."
 msgstr "这个聊天已不存在。"
 
-#: src/components/chat/TaskCard.tsx
-msgid "This folder has skills of its own. Trust them?"
-msgstr "这个文件夹自带技能，要信任吗？"
-
 #: src/lib/errors.ts
 msgid "This pairing code has expired. Show a new one on your computer."
 msgstr "这个配对码已过期。请在电脑上显示新的配对码。"
@@ -1082,6 +978,10 @@ msgstr "这部手机将不再连接它。要收回这部手机的访问权限，
 msgid "This task no longer exists."
 msgstr "这个任务已不存在。"
 
+#: src/components/chat/TaskCard.tsx
+msgid "This task stopped partway. Continue picks it up where it left off."
+msgstr "这个任务中途停下了。「继续」会让它从停下的地方接着做。"
+
 #: ../web/src/features/tasks/labels.ts
 msgid "To Do"
 msgstr "待办"
@@ -1089,10 +989,6 @@ msgstr "待办"
 #: ../web/src/features/chats/labels.ts
 msgid "Too short to send"
 msgstr "太短了，没有发送"
-
-#: src/components/chat/TaskCard.tsx
-msgid "Trust"
-msgstr "信任"
 
 #: src/app/call.tsx
 msgid "Type"
@@ -1161,20 +1057,8 @@ msgid "Waiting"
 msgstr "等待中"
 
 #: ../web/src/features/tasks/labels.ts
-msgid "Waiting for your OK to read {path}"
-msgstr "等你同意它读取 {path}"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Waiting for your OK to read and write {path}"
-msgstr "等你同意它读写 {path}"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Waiting for your OK to read and write everything in {folder}"
-msgstr "等你同意它读写 {folder} 里的所有内容"
-
-#: ../web/src/features/tasks/labels.ts
-msgid "Waiting for your OK to read everything in {folder}"
-msgstr "等你同意它读取 {folder} 里的所有内容"
+msgid "Waiting for You"
+msgstr "等你处理"
 
 #: src/app/(tabs)/settings/index.tsx
 msgid "Wallpaper Colors"
@@ -1188,6 +1072,10 @@ msgstr "参与者"
 #: src/app/(tabs)/chats/index.tsx
 msgid "Writing…"
 msgstr "正在输入…"
+
+#: src/components/chat/TaskCard.tsx
+msgid "You let this task do anything without asking."
+msgstr "你让这个任务做任何事都不用问你。"
 
 #: src/lib/errors.ts
 msgid "Your computer can't be reached. Check that Eidolon is running there."

@@ -5,8 +5,7 @@
 //
 // The size limit of the text a model reads from an MCP result. Longer text keeps its start and end
 // with the middle cut out, like Codex does, since JSON results end with their pagination cursors.
-// pi saves the whole text where its model can read it; a task's read can't reach such a file, so
-// the worker asks again for less.
+// pi also saves the whole text in a file its model can read; here the worker asks again for less.
 
 /** Model-facing text of an MCP result beyond this is cut in the middle. */
 export const MCP_OUTPUT_MAX_BYTES = 20 * 1024;

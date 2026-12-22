@@ -306,7 +306,7 @@ function FolderPathsControl({
             if (next !== null) onDraft(next);
             else {
               toast.error(t`This folder can't be added.`, {
-                description: t`Its path has a comma, a line break or a space at an end. Rename the folder, or use Allow Once when a task asks for it.`,
+                description: t`Its path has a comma, a line break or a space at an end, which this list can't hold. Rename the folder first.`,
               });
             }
           }, toastError)

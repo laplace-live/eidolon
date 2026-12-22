@@ -11,7 +11,7 @@ export const DEFAULT_ASSISTANT_CONTEXT_TOKENS = 0;
 /** @eidolon/chat's PERMISSION_LEVELS, which a chat's own level overrides. */
 const PERMISSION_LEVELS = ["ask", "auto", "full"] as const;
 export type AssistantPermissions = (typeof PERMISSION_LEVELS)[number];
-export const DEFAULT_ASSISTANT_PERMISSIONS: AssistantPermissions = "ask";
+export const DEFAULT_ASSISTANT_PERMISSIONS: AssistantPermissions = "auto";
 
 /**
  * What she says a task is when she starts it. Each kind but `other` may have an account and model
@@ -23,11 +23,11 @@ export type TaskKind = (typeof TASK_KINDS)[number];
 export interface AssistantSettings {
   /** Assistant Mode: whether she offers tasks at all. */
   readonly enabled: boolean;
-  /** Absolute folders every task may read and write besides its own. */
+  /** Absolute folders every task may write besides its own. */
   readonly folders: readonly string[];
-  /** Tasks may ask to run commands, each waiting for the owner's OK, on macOS and Linux. */
+  /** Tasks may run commands, on macOS and Linux, and on Windows with a shell for them. */
   readonly bash: boolean;
-  /** A task pauses each time its spend crosses a multiple of this; 0 never. */
+  /** A task asks to go on each time its spend crosses a multiple of this; 0 never. */
   readonly spendPauseUsd: number;
   /** The context window a task's requests are kept within, in tokens; 0 leaves it to the model's. */
   readonly contextTokens: number;
@@ -52,10 +52,11 @@ export function assistantSettings(): AssistantSettings {
         ? spendPauseUsd
         : DEFAULT_ASSISTANT_SPEND_PAUSE_USD,
     contextTokens: contextTokens >= 0 ? contextTokens : DEFAULT_ASSISTANT_CONTEXT_TOKENS,
+    // A misspelled level may have been meant as ask, so it asks.
     permissions: envChoice(
       "ASSISTANT_PERMISSIONS",
       PERMISSION_LEVELS,
-      DEFAULT_ASSISTANT_PERMISSIONS,
+      envOptional("ASSISTANT_PERMISSIONS") === undefined ? DEFAULT_ASSISTANT_PERMISSIONS : "ask",
     ),
   };
 }

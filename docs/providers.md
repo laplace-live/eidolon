@@ -83,7 +83,7 @@ The task kinds follow the assistant as memory follows the mind (`follows: "assis
 with nothing set runs on the assistant's account and model, a model alone on the assistant's
 account, another account of the assistant's provider its model too, and an account of another
 provider takes its own model or, unset, that provider's default model. `selectTask(kind)`
-(`resolve.ts`) picks a task's at its start, and when a kind's own can't run (a modelless
+(`resolve.ts`) picks a task's model at each run, and when a kind's own can't run (a modelless
 provider's account without a model, an account with no key, one Eidolon doesn't know), it returns
 the assistant's with the reason as `fallback`; `other`, and no kind, are the assistant's own. It
 throws as `select` does when the assistant can't run either. Each kind's usage is recorded as role
@@ -358,10 +358,10 @@ A record's cost is, in order: what the provider's response says it billed (OpenR
 promotions included, else the caller's own estimate, else none, and it is kept as `unpriced` with
 its usage. A record names the provider whose API the request reached, so a role's own base at
 another provider's API (`RERANK_BASE_URL` at Cohere's) is that provider's spend, priced from its
-models. A task's mind also hands each of its records, cost and all, to the task's own meter
-(`createMind`'s `tap`), whose spend pauses read it. The offline chain's own reports,
-`laplace-transcribe`'s, `laplace-refine`'s and the pipeline's plan, price from the catalog the same
-way ([typescript.md](typescript.md#refine)).
+models. A task's requests, searches and reviews also hand each of their records, cost and all, to
+the task's own meter (`tap`), which its card and its spend question go by. The offline chain's own
+reports, `laplace-transcribe`'s, `laplace-refine`'s and the pipeline's plan, price from the catalog
+the same way ([typescript.md](typescript.md#refine)).
 
 `@eidolon/usage` keeps the records in SQLite, at `EIDOLON_USAGE_DB` or `<data home>/usage.db`, in
 WAL mode with a busy timeout, because the bot, the local app and every job's CLI write to one file.

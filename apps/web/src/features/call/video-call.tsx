@@ -282,7 +282,7 @@ export function VideoCall({
           {waiting !== undefined && (
             // Opaque, so its question reads clearly over her, and the one item that shrinks: a tall
             // one scrolls while the controls stay in view. Gone while it renders nothing.
-            <div className="min-h-0 w-full max-w-3xl overflow-y-auto rounded-lg bg-background shadow-lg empty:hidden">
+            <div className="flex min-h-0 w-full max-w-3xl flex-col rounded-xl bg-background shadow-lg empty:hidden">
               {waiting}
             </div>
           )}

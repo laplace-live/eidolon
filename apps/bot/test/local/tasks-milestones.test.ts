@@ -51,8 +51,8 @@ describe("a milestone", () => {
     expect(milestoneOf(task([]), 0)).toBeNull();
   });
 
-  test("is none once the task isn't running: a pause or an end is told instead", () => {
-    for (const status of ["paused", "awaiting-approval", "interrupted", "succeeded"] as const) {
+  test("is none once the task isn't running: a question or an end is told instead", () => {
+    for (const status of ["waiting", "interrupted", "succeeded"] as const) {
       expect([status, milestoneOf(task(["done", "pending"], status), 0)]).toEqual([status, null]);
     }
   });

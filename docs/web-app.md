@@ -254,8 +254,9 @@ server log's line that holds what went wrong, and the app shows it beside the de
 | Memories | `GET`, `DELETE memories?persona=` | One persona's memories of you |
 | Usage | `GET usage?from=&to=&persona=` | The usage ledger's spend summed by day, persona, provider, task and model, every persona and provider it knows, and whether it records at all ([providers.md](providers.md#usage-and-cost)) |
 | Chats | `GET`, `POST chats`, `GET`, `PATCH`, `DELETE chats/:id`, `POST chats/:id/messages`, `GET chats/:id/live`, `POST chats/:id/stop`, `PUT`, `DELETE chats/:id/call/screen`, `POST chats/:id/typing`, `POST chats/:id/read`, `POST chats/:id/participants`, `GET chats/:id/files/:name` | [Chats](#chats) |
-| Tasks | `GET tasks?chat=`, `GET tasks/:id`, `GET tasks/:id/events?after=`, `POST tasks/:id/approve`, `POST tasks/:id/continue`, `DELETE tasks/:id` | The app's tasks, which she starts in a chat with `start_task`, and the answers and Stop of each one's card; no route starts, steers or deletes a task ([assistant.md](assistant.md#the-routes)) |
-| Commands, trust and MCP | `GET assistant/commands`, `DELETE assistant/commands/:id`, `GET assistant/trusted-folders`, `DELETE assistant/trusted-folders/:id`, `GET mcp`, `PUT mcp/servers/:name` | The commands tasks run without asking, and taking one back; the owner's answers on whether tasks load a folder's own skills, and forgetting one; the MCP servers `mcp.json` gives tasks, never an `env` value or a secret, and turning one on or off or taking back a tool's Always, which only a card adds ([assistant.md](assistant.md#the-routes)) |
+| Tasks | `GET tasks?chat=`, `GET tasks/:id`, `GET tasks/:id/events?after=`, `POST tasks/:id/approve`, `POST tasks/:id/continue`, `DELETE tasks/:id` | The app's tasks, which she starts in a chat with `start_task`: the list, one of them, its steps, the owner's answer to its question, Continue and Stop. No route starts a task or writes to one ([assistant.md](assistant.md#the-routes)) |
+| MCP servers | `GET mcp`, `PUT mcp/servers/:name` | The MCP servers `mcp.json` gives tasks, never an `env` value or a secret; turning one on or off, or taking a tool out of its `alwaysAllow` ([assistant.md](assistant.md#mcp-servers)) |
+| Skills | `GET`, `POST skills`, `PUT skills/:name` | The owner's, the shared and the built-in skills, with what is wrong with any; writing a new one into the data home; switching one on or off ([assistant.md](assistant.md#skills)) |
 | Look | `GET ui`, `GET ui/live`, `GET ui/mods/:name/main.js`, `PUT ui/mods/:name`, `PUT ui/mods/:name/error` | `{theme, themeProblem, layout, layoutProblem, mods, modsProblem}`: `ui/theme.json` and `ui/layout.json` as each last checked out, every mod with how this computer runs its server.js, and why a file doesn't check out now; `live` streams it as NDJSON at once and at each change; a mod's main.js, turning one on or off, and what a page found wrong with one ([The look](#the-look), [Mods](#mods)) |
 | Mods | `GET mods/live`, `GET`, `PUT mods/:name/store`, `POST mods/:name/actions/:action` | Each mod's store, a line each and then each change; reading and setting one (`{value}`, at most 1 MiB of JSON); running an action its server.js registered (`{input}` → `{value}`). Outside `ui`, so under Subspace these are the active server's ([Her side: server.js](#her-side-serverjs)) |
 
@@ -273,7 +274,7 @@ whether or not she is the active persona ([chat.md](chat.md#calls)).
 | Code | Status | When |
 | --- | --- | --- |
 | `bad-json` | 400 | The body isn't JSON |
-| `bad-request` | 400 | A body, query or path segment of the wrong shape: for a task, an id that isn't a lowercase UUID, an `after` that isn't a byte offset, a model `createMind` refuses, or an Always on a folder `assistant.folders` can't hold |
+| `bad-request` | 400 | A body, query or path segment of the wrong shape: for a task, an id that isn't a lowercase UUID, an `after` that isn't a byte offset, or an answer other than `allow`, `allow-all` and `deny` |
 | `unauthorized` | 401 | No session and no Bearer token, or a link code that isn't this Eidolon's |
 | `link-expired` | 401 | A link code over 10 minutes old |
 | `proof-missing` | 401 | The session cookie without its `X-Eidolon-Proof`, or with a wrong one |
@@ -281,7 +282,7 @@ whether or not she is the active persona ([chat.md](chat.md#calls)).
 | `misdirected` | 421 | A `Host` other than a loopback name with the bound port |
 | `not-found` | 404 | No such route, file or picture |
 | `method-not-allowed` | 405 | Another method, any `OPTIONS`, HEAD on a GET route; `Allow` names the right one |
-| `conflict` | 409 | A file that doesn't read as it should (`credentials.json`, a `persona.yaml`, a hand-made URL list, a `settings.yaml` an Always answer would write), a persona `EIDOLON_PERSONA` pins, a job an earlier server started |
+| `conflict` | 409 | A file that doesn't read as it should (`credentials.json`, `settings.yaml`, a `persona.yaml`, a hand-made URL list), a persona `EIDOLON_PERSONA` pins, a job an earlier server started |
 | `payload-too-large` | 413 | A body or upload over its cap |
 | `unsupported-media-type` | 415 | An upload that isn't one of the image, audio or text types its route takes, or a model that doesn't start as a `.p2lrt` or `.vrm` (GLB 2.0) does, by its bytes |
 | `unavailable` | 503 | Memory is off or lacks its keys; Fish Audio doesn't answer a voice search |
@@ -296,13 +297,13 @@ whether or not she is the active persona ([chat.md](chat.md#calls)).
 | `read-only-setting` | 400 | `sources.ytDlp` |
 | `invalid-path` | 400, 409 | A persona path that is absolute or leaves her folder; 409 when her saved `prompt` setting does |
 | `unknown-credential` | 400 | A name `credentials.json` doesn't take |
-| `unknown-account` | 404, 400 | No provider account has that id; 400 for a provider the catalog doesn't have, or an account a task's approval picks that Eidolon doesn't know |
+| `unknown-account` | 404, 400 | No provider account has that id; 400 for a provider the catalog doesn't have |
 | `account-in-use` | 409 | Removing an account a persona's or the install's settings name |
 | `invalid-file-name` | 400 | A fact or picture name that isn't one plain segment with an allowed extension |
 | `template-file` | 409 | Deleting a picture or a calling sound the template ships |
 | `invalid-toml` | 400 | A glossary that doesn't parse |
 | `invalid-url` | 400 | A link that isn't http(s), holds whitespace or a control character, or is over 2048 characters |
-| `unknown-command` | 400, 404 | A job command outside `JOB_COMMANDS`; 404 for taking back a command no longer allowed for good |
+| `unknown-command` | 400 | A job command outside `JOB_COMMANDS` |
 | `invalid-option` | 400 | A job option the command doesn't take, of the wrong type, starting with `-`, or naming an unknown batch or video |
 | `unknown-job` | 404 | No job has that id |
 | `job-not-running` | 409 | Cancelling a job that ended |
@@ -310,18 +311,18 @@ whether or not she is the active persona ([chat.md](chat.md#calls)).
 | `unknown-chat` | 404 | No chat has that id |
 | `missing-key` | 409 | Starting a chat, or sending in one, while her mind's provider takes a key and has none |
 | `chat-in-call` | 409 | Sending a message or a voice message, deleting the chat, or calling into it while it is in a call |
-| `assistant-off` | 409 | Answering a task's card while Assistant Mode is off; Stop and a Deny at its start still work |
-| `assistant-not-ready` | 409 | Allowing a start, answering a path, a site, a command, a script, an MCP call or a trust question, or Continue while the assistant role lacks an account, a model or a key, or an assistant folder is or holds the home folder; the message is status' `assistant.problem` |
+| `assistant-off` | 409 | Continuing a task while Assistant Mode is off; Stop still works |
+| `assistant-not-ready` | 409 | Continuing a task while the assistant role lacks an account, a model or a key, or an assistant folder is or holds the home folder; the message is status' `assistant.problem` |
 | `unknown-task` | 404 | No app task has that id, a `laplace-task` task's included |
 | `task-locked` | 409 | Another process, such as `laplace-task`, holds the task |
-| `nothing-pending` | 409 | Approving a task that waits for no answer, runs, or asks something other than the question the answer names |
-| `not-paused` | 409 | Continuing a task that isn't paused or interrupted |
-| `pending` | 409 | Continuing a task that waits for an answer |
-| `unknown-trusted-folder` | 404 | Forgetting a folder's answer that is no longer saved |
+| `nothing-pending` | 409 | Answering a task that asks nothing, or that asks something other than the question the answer names |
+| `not-interrupted` | 409 | Continuing a task that isn't interrupted |
 | `range-not-satisfiable` | 416 | A task's events asked for from past the transcript's end |
 | `unknown-mcp-server` | 404 | Changing a server `mcp.json` doesn't hold; the message never names what was sent |
-| `invalid-mcp-config` | 409 | Changing `mcp.json` from Settings, or answering Always on an MCP call's card, while it doesn't parse |
+| `invalid-mcp-config` | 409 | Changing a server from Settings while `mcp.json` doesn't parse |
 | `linked-mcp-config` | 409 | The same, while `mcp.json` is a symbolic or hard link to another file, which a write would replace with a copy |
+| `unknown-skill` | 404 | Switching a skill of a name no skill has |
+| `skill-exists` | 409 | Adding a skill of a name the data home's skills folder has |
 | `invalid-model` | 400 | A `.p2lrt` or `.vrm` the upload check refuses — a cut-off file, a failed chunk CRC, missing VRM humanoid bones, unembedded or unsupported textures, or an inventory passing 1 MiB; the message says why, without control characters, at most 200 characters |
 | `unknown-model` | 404 | No character model of hers has that id |
 | `invalid-motion` | 400 | A `.vrma` the upload check refuses — not a VRM Animation, or one whose animation moves no humanoid bone; the message says why |
@@ -464,7 +465,7 @@ for the light theme, the dark one or both:
 
 - **Who writes it:** the owner, any agent they point at the folder, or her, in a task, through the
   built-in `customize-ui` skill ([assistant.md](assistant.md#the-built-in-skills)), which runs
-  `eidolon theme` behind the task's card. `pnpm laplace-theme` (`eidolon theme`) prints every token
+  `eidolon theme`. `pnpm laplace-theme` (`eidolon theme`) prints every token
   with what it colors, its defaults and what the file sets; `set` checks each
   `light.<token>=<color>`, `dark.<token>=<color>` or `radius=<length>` before it writes any, `unset`
   puts values back to their defaults, and `reset` removes the file. At each start the server writes
@@ -524,8 +525,8 @@ the folder's `AGENTS.md` says how mods work; `@eidolon/config/ui-mods`
   which it may lack, removing what it lacks, or a shared mod's folder, which holds them in
   `mods/`: `mods/<name>/`, or its only mod, which a name taken here adds under another;
   `show <name> --server` prints a server.js; `on`, `off` (`--all` whatever `mods.json` holds) and
-  `remove`. A task's command that could change a mod asks the owner at every permission level,
-  unreviewed, and never for good ([assistant.md](assistant.md#approvals)).
+  `remove`. A task's command that changes a mod is one like any other, which the chat's permission
+  level decides ([assistant.md](assistant.md#what-asks-the-owner)).
 - **Shared mods** live on GitHub: a folder holding `mods/<name>/main.js` (and `server.js`), a `RECIPE.md` (the
   brief to build it from scratch) and a `preview.png`, in a repository with the topic
   `eidolon-mod`, which lists them. `eidolon mod show <name>` prints a mod to share. Adding one is
@@ -553,14 +554,13 @@ the folder's `AGENTS.md` says how mods work; `@eidolon/config/ui-mods`
   has **Reload without Mods**, and the desktop app has it in the View menu on macOS and the tray's
   menu on Windows, which work while a mod has the page frozen.
 - **Trusted, not sandboxed:** a mod runs on the app's origin with all of its power, so it can do
-  anything the owner can in the app, answering a task's card included. `connect-src 'self'` keeps
-  its `fetch` and sockets to the app's own server, but an image or media from any https address
-  still loads, and its address can carry data out. The routes are this computer's under Subspace
-  and refuse a remote peer, as the look's are.
+  anything the owner can in the app, answering a task's question included. `connect-src 'self'`
+  keeps its `fetch` and sockets to the app's own server, but an image or media from any https
+  address still loads, and its address can carry data out. The routes are this computer's under
+  Subspace and refuse a remote peer, as the look's are.
 - **Not covered:** a mod that hangs the page's thread freezes that window until it is reloaded
-  without mods; a task under Full Access writing a mod by a way the gate doesn't recognize, which
-  a command run as the owner can; Tailwind classes the app's own pages don't use, which a mod
-  styles with `app.style()`.
+  without mods; Tailwind classes the app's own pages don't use, which a mod styles with
+  `app.style()`.
 
 ### Her side: server.js
 
@@ -588,7 +588,7 @@ open or none, so a simulation goes on, and she gets its text and tools wherever 
   it; it talks over Node's IPC channel and exits as the channel closes. Measured on Node 24.22 and
   Electron 45.5's Node: home reads and spawns are refused, the folder is read, the network stays
   open (Node 24 has no network flag), and Node's docs call the model a seat belt for trusted
-  code: the owner's approval of every mod change is still the gate.
+  code, so only mods the owner trusts should be on.
 - **Its life:** saved again, it stops and starts anew; turned off or the app stopping, it stops
   (SIGTERM, then SIGKILL after 2 s). A throw as it sets up, or 10 s without finishing, leaves it
   failed until it is saved again or turned off and on; a crash after that starts it again, after
@@ -1023,13 +1023,13 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
     or waits to, until the call ends. Play still plays one.
   - **Another tab** that learns of the call from `ChatContents.call`, as a refused send rereads it,
     follows it too, and gets its composer back when the call ends.
-  - **Her tasks on a call,** in a chat of hers alone: she starts, checks, steers and stops them by
-    voice ([assistant.md](assistant.md#calls)). The card of a task she starts on the call is stored
-    at its place in the log, which while the tab holds the call is under the call's separator,
-    above its transcript, and among the call's lines once its end is stored. The waiting bar, with
-    the card's buttons, sits above the dock, or in the video screen, where **Show Task**, or a link
-    to one of the chat's tasks, docks the call first. A group call, a realtime one and `/call` have
-    no tasks.
+  - **Her tasks on a call,** in a chat of hers alone: she starts them, says how they go, passes on
+    what the owner wants and stops them, all by voice ([assistant.md](assistant.md#calls)). The card
+    of a task she sets going on the call is stored at its place in the log, which while the tab
+    holds the call is under the call's separator, above its transcript, and among the call's lines
+    once its end is stored. The waiting bar sits above the dock, or in the video screen, where
+    **Show Task**, or a link to one of the chat's tasks, docks the call first. A group call, a
+    realtime one and `/call` have no tasks.
   - **The call belongs to the app, not the page** (`features/call/call-provider.tsx`): opening
     another chat or page keeps it, and the call bar brings it back. Hang Up, the call ending, a
     reload, opening setup, or losing the session (the sign-in screen) end it. The server hears a
@@ -1050,209 +1050,119 @@ turn, the director, voice messages, calls and the API are in [chat.md](chat.md).
 
 ## Tasks
 
-Assistant Mode's tasks ([assistant.md](assistant.md)) start only in a chat, or on a call in one:
-the owner asks her, and she calls `start_task`. Everything a task asks of the owner is answered in
-that chat. She answers how it is going herself, and checks, steers and stops it with her task
-tools.
+The owner asks her for work on this computer, in a chat or on a call there, and she starts a task
+for it. [assistant.md](assistant.md) says how a task runs, what it asks and how it is answered. This
+section says what the pages show (`features/tasks/`).
 
-- **The task card** (`features/tasks/task-card.tsx`) sits in the chat's log at her `start_task`
-  call, found by the call's `started` result:
-  - the goal, a status badge, the folder, its kind (**Kind**: Quick, Coding or Research, absent
-    for any other), the model and its account, and the spend against the next pause;
-  - while it waits on the owner, its question, **Start this task?**, whether it may read or write
-    outside its folders, or whether it may fetch from a site, with **Deny**, **Always Allow This
-    Folder** (**Allow Any Site** for a site) and **Allow Once**. A path's question shows the path
-    it asked for and what an Allow grants: "Allow Once lets this task read everything in
-    <folder> until it ends" ("read and write" for a write), or "<path> alone" when the question
-    names no folder. A request to read outside its folders, or to write a path granted alone,
-    offers only **Deny** and **Allow Once**: every task may read and write in a folder Always
-    Allow adds, and tasks start there without asking, which the card's write question says,
-    naming that folder. Each answer names the question it answers. At a start the account and model (the role's
-    picker, with a live listing) and the web access (**Ask for Each Site**, **Any Site**, **No
-    Web**) can be changed first;
-  - for a command, **Let it run this command?**: the command whole, in one bounded box that
-    scrolls rather than cuts, its hidden and control characters spelled out (`\u{202E}`,
-    `visibleCommand`, `labels.ts`), its size above it ("312 characters · 15 lines") and, while
-    more of it is below what the box shows, a fade and a line saying so, since an overlay scrollbar
-    shows only once the box is scrolled (`CommandText`, `parts.tsx`, as on the bar and in
-    Allowed Commands); the shell and the folder it runs in ("It runs in PowerShell in this
-    folder:", `bash` when the question names no shell); that a command runs as the owner with
-    no sandbox; **Stops at** the time its timeout would stop it, counted from now; and what each
-    answer grants. **Deny**, **Always in This Folder** and **Run Once**. When the owner allowed it
-    for good but the task has read outside content (`granted`), the card says why it asks again;
-  - for a script, **Let it run this script?**: the start of its code in the same box, its hidden
-    characters spelled out, with the whole code's size above it ("85 characters · 2 lines") and,
-    when that start is cut, "…" and **Show All**, which reads the whole code from the task's
-    transcript (**Show Less** puts the start back); "It runs with Node in this folder:" and the
-    folder; that scripts run as the owner with no sandbox; **Stops at**; under `mods`, that it
-    could change the app's mods, so it asks whatever the chat's level; and that its calls to the
-    task's own tools get the same checks as its other calls, any that would ask the owner failing
-    inside the script. **Deny** and **Run Once** alone: a script is a one-off, so nothing allows
-    one for good;
-  - for an MCP call, **Let it run <tool> on <server>?**: the server's hint, as the server's own
-    claim; every argument, shortest first, with its size ("3,000 characters · 40 lines") and its
-    head in a box, a cut head marked "…", and **Show All**, which reads the call from the task's
-    transcript and shows each argument whole, escaped all the same; what each answer does, and,
-    under No Web or once the task has read outside content, that tools always allowed ask again.
-    **Deny**, **Always Allow This Tool** and **Run Once**. A read of a server's resources asks the
-    same, as **Let it run read_mcp_resource on <server>?**, with no hint and its `server` and `uri`
-    as the arguments ([assistant.md](assistant.md#mcp-servers)). Show All, a script's too, closes
-    for each new question and reads the transcript anew (`questionKey`, `cards.tsx`): some providers
-    reuse call ids, and a card can go from one question to the next without unmounting;
-  - for its folder's own skills, as a run starts, **This folder has 2 skills of its own. Trust
-    them?** ("…1 skill… Trust it?" for one): the folder as it lies on disk; a warning line that its
-    `.agents/skills` holds them and that a skill can have a task run commands or send data off this
-    computer; and what each answer does. **Don't Trust** and **Trust** alone: the route's `once`,
-    this task alone, is the API's ([assistant.md](assistant.md#trusted-folders));
-  - when Approve for Me's review sent the question to the owner (`review`), a line naming why,
-    such as "Approve for Me asks you: this could send data off this computer." (`REVIEW_TEXT`,
-    `features/tasks/labels.ts`), above the question's details;
-  - for a spend, stall or unpriced pause, or an interrupted task, **Continue**, with the spend
-    pause's amount at a spend pause;
-  - while it waits on the owner (awaiting approval, paused or interrupted), the lines she passed
-    on with `steer_task` that it hasn't read, under "She passed these on, and it reads them first
-    when it goes on:", each quoted as plain text, never Markdown or HTML, without her `The
-    assistant updates the brief: ` prefix (`QueuedLines`, `parts.tsx`, over `queuedLines`,
-    `state.ts`). They sit between the card's details and its question, so an Allow or a Continue
-    covers them, and the waiting bar lists them too. The manager's own answer lines aren't listed,
-    and a running task, which reads hers before its next request, lists none;
-  - the plan, the latest step (the tool and the head of its argument) on the card of the chat's
-    newest running task, and the files it wrote;
-  - **In the Background**, while the task is live: each command running in the background on one
-    line, how long it has run, and when its timeout stops it;
-  - notes on MCP servers the task works without, and why, and on tools the limits left out;
-  - **Show Steps**, the transcript, followed live while it runs and read once otherwise: the
-    worker's words in Markdown-light, a row per tool call whose result folds out, errors marked,
-    the lines it was told (hers with their prefix) and the runtime's notices (a command's end, with
-    a terminal icon), pauses, compaction as a divider, and its end. A `bash` or `powershell`
-    row's head starts with the command's `#id`, as `bash_output` and `bash_kill` name it; an MCP
-    row reads `server · tool`, and a `read_mcp_resource` row's head is `server · uri`. A
-    `codemode` row's head is the start of its code, and it opens
-    before its result is in too: **Show Code**, closed at first, holds the whole code, its hidden
-    characters spelled out; once the result is stored, "It called these tools:" lists the
-    script's calls in the order made (`transcript.ts` reads them from the result's `details`), each
-    with its label, ✓ or ✗ and its time in the reader's language's units (`Intl`), the first 50
-    and then "and N more"; then the output. A script's calls show only once its result is stored,
-    with nothing live while it runs.
-    Only the newest running task's card, and a card whose steps are open, follows
-    `GET tasks/:id/events`: a follow holds one of the browser's six connections to the app while
-    its task runs;
-  - **Stop**, after a confirmation in the page, while it is live.
-  - While Assistant Mode is off or not ready, Continue and every answer but a Deny at the start are
-    disabled, as the server would refuse them, and a note says why, with a link to Settings; Stop
-    still works.
-- **The chat's display** ([assistant.md](assistant.md#display)) changes only what the page draws
-  from the same events, and is set by the composer's commands or Chat Settings
-  ([Chats](#chats)):
-  - **Focus** leaves the cards out of the log (`displayedItems`, `features/chats/items.ts`), but
-    for one Show Task or the Tasks list's `?task=` brings into view, which stays until the display
-    changes. Her words before her calls and the waiting bar stay, and Retry still reads every item.
-  - **Normal** is the card as above.
-  - **Verbose** opens the steps of the newest running task's card by itself, on the follow it
-    holds anyway. They stay shown through its pauses and its end while the page watched them, but
-    close while it runs behind a newer running task, so the page follows one running task at most.
-    A card read afresh keeps Show Steps, so a page never reads every ended task's transcript at
-    once.
+- **The task card** (`task-card.tsx`) sits in the chat's log at her latest call that set the task
+  going: the `start_task` that started it, or the `message_task` that took it up again. It has no
+  question on it. It shows:
+  - the goal, the status, the folder, the kind of work, the model with its account, and what the
+    task has spent, with the spend it asks at next;
+  - **Latest Step**, while it is the chat's newest running task or its steps are open;
+  - **In the Background:** each command that runs there, for how long, and when its timeout stops
+    it;
+  - the MCP servers it works without and why, and how many of their tools were left out;
+  - why it failed, when it did;
+  - after an Allow All, that the owner let it do anything without asking, its spending aside;
+  - its plan, and the files it wrote;
+  - **Stop**, while it is live, which asks first, in the page.
+- **Show Steps**, at the card's foot, opens the task's transcript (`transcript.ts`,
+  `transcript-view.tsx`):
+  - It has the worker's words, a row for each tool call that folds out its result, the lines she
+    passed on, each background command's end, and how the task ended.
+  - A command's row gives its number, `#3`, which `bash_output` names it by. An MCP tool's reads
+    `server · tool`. A script's holds its code (**Show Code**) and, once it is done, the calls it
+    made and how long each took, 50 at most.
+  - It follows `GET tasks/:id/events` while the task runs. A follow holds one of the six connections
+    a browser keeps to a server, so only cards with open steps follow, and the newest running task's
+    card for its latest step.
+- **The waiting bar** (`waiting-bar.tsx`, `question.tsx`) stands above the message box, in every
+  display, while a task of the open chat waits for the owner or is interrupted. During a call it
+  sits above the dock, or in the video screen. It is the one place on the page where a task's
+  question shows and is answered:
+
+  | It asks | It shows |
+  | --- | --- |
+  | Let it run this command? | The command, its size, the folder and the shell |
+  | Let it run this script? | The code's size and its start, and the folder |
+  | Let it write outside its folders? | The path, and the folder that Allow opens |
+  | Let it run `<tool>` on `<server>`? | What the server says of the tool, and each argument with its size and its start |
+  | Let it open this page? | The address, that it could carry the owner's data away, and the site that Allow opens |
+  | It has spent $10. Let it go on? | How often it asks |
+  | This task stopped partway | **Continue** alone |
+
+  - It asks about the oldest of the chat's waiting tasks and says how many more wait. **Show Task**
+    scrolls to that task's card.
+  - The buttons are **Deny**, **Allow All** and **Allow**, or **Stop Task**, **Don't Ask Again** and
+    **Go On** for the spend ([assistant.md](assistant.md#answering)).
+  - The bar takes half the window's height at most. What a taller question is about scrolls inside
+    it, and the question's title and buttons stay in view.
+  - When Approve for Me's review sent the question, a line says what it found (`REVIEW_TEXT`,
+    `labels.ts`).
+  - Nothing is cut without saying so. A long text scrolls in its box, with a line that says there is
+    more below. **Show All** reads a long script's code, or a call's arguments, whole from the
+    transcript.
+  - Characters that don't show, or that change the order text reads in, are spelled out, such as
+    `\u{202E}` (`visibleCommand`). So the owner reads what will run.
+  - While Assistant Mode is off or not ready, Continue is disabled and a note links to Settings.
+- **The chat's display** ([assistant.md](assistant.md#display)) changes what the page draws, and
+  nothing else:
+  - **Focus** leaves the cards out of the log. Show Task, or a link from the Tasks page, brings one
+    back until the display changes.
+  - **Normal** is as above.
+  - **Verbose** opens the steps of the newest running task's card by itself, one card at a time, and
+    leaves them open through its questions and its end. The card of a task that ended before the
+    page opened keeps them closed, so a page doesn't read every old transcript at once.
   - The owner's own Show Steps or Hide Steps holds until the display changes.
-- **The chat's permission level** ([assistant.md](assistant.md#permission-levels)) is the picker
-  in the composer, under the text, in a chat of hers alone while Assistant Mode is on
-  (`features/chats/permissions-picker.tsx`): the level's icon and name, Full Access in the warning
-  color, opening a menu of **Ask for Approval**, **Approve for Me** and **Full Access**, each with
-  what it lets her tasks do, and, while the chat has none of its own, that it follows Settings.
-  Chat Settings carries the same as **Task Permissions**, and Settings → Assistant Mode the app's.
-  A pick is a `PATCH chats/:id` with `{ permissions }`; it stays usable during a call, when the
-  composer takes nothing.
-- **`/stop`** reads the chat's tasks afresh and opens a dialog of the live ones, newest first:
-  **Stop this task?**, or **Stop which task?** with several, each row with its goal, its status
-  and the card's **Stop**, and **Cancel**. A Stop closes it; with no live task, a toast says so
-  (`features/tasks/stop-picker.tsx`).
-- **The waiting bar** sits above the composer, in every display, while a task of the open chat
-  waits on the owner: awaiting approval, paused or interrupted. It says what the oldest one waits
-  for ("Waiting for your OK to work in ~/Git/x"; for a path, what an Allow grants: "Waiting for
-  your OK to read everything in ~/Documents", "read and write" for a write, or the path alone;
-  "Waiting for your OK to run a bash command in ~/Git/x", PowerShell for a PowerShell one, with
-  the command in the card's box, shorter; "Waiting for your OK to run a script in ~/Git/x", with
-  the code's size and its start in that box;
-  "Waiting for your OK to run <tool> on <server>", with each argument's name and size; "Waiting
-  for you to trust or refuse the skills in ~/Git/x", the folder as it lies on disk) and how
-  many more wait, with the card's buttons, which share the card's model, web access and
-  spend-pause field, and **Show Task**, which scrolls to the card. Above its buttons it lists her
-  queued lines as the card does, since its Allow or Continue lets the task read them too. During a
-  call it sits above the dock, or in the video screen. The Tasks list's waiting row says the same
-  line.
-- **Her task tools** show in the page's log only as `start_task`'s card. While one runs, her
-  reply's quiet line reads **Starting a task…**, **Passing it on to the task…**, **Stopping the
-  task…** or **Checking on the task…**, each with its icon (`TOOL_STATES`,
-  `features/chats/labels.ts`).
-- **Refresh:** once her log holds a `start_task` call, the chat page reads `GET tasks?chat=`, and
-  polls it while a task is live, every 2 s while one runs and 5 s while one waits, so a line she
-  passes on to a waiting task, and her stop, show at the next poll. When it sees a task end, it
-  asks `GET live` every 2 s, reading the log again each time, until her report is in the log
-  (`reportStored`, [assistant.md](assistant.md#calls)), or 60 s pass with no reply on the page; a
-  cancelled `final` counts as her report, since it gets no turn, and so does a call's end that
-  names it as told. Her report turn starts only once no reply runs in the chat, so the page
-  doesn't ask while it carries a reply, and the 60 s count from the end of the last reply it
-  carried. Her report turn streams in like any reply.
-- **The Tasks list** (`/tasks`) is read-only: what she is working on and has done. A **Tasks** nav
-  entry before Jobs, shown while Assistant Mode is on, counts the tasks waiting on the owner.
-  - Live tasks come first, then ended ones, each newest first. A row has the goal, the status, her
-    name and the chat's title (an untitled chat's day), the folder, its kind and the model, the
-    spend and the age, and a waiting row says what it waits for.
-  - A row opens `/chats/<id>?task=<task>`, which scrolls the card into view and rings it. A
-    deleted chat's row reads **Chat deleted** and opens nothing.
-  - There is no New Task, no button and no steps. While the mode is on but not ready, the problem
-    shows above the rows, with **Open Settings**; while it is off, `/tasks` leads home.
-  - The nav polls the list, every 2 s while a task runs, 5 s while one waits and 30 s otherwise.
-- **Settings → Assistant Mode** holds the switch, the account and model (the role's picker,
-  default OpenRouter), **Web Search Provider** and **Web Search Engine** (default OpenRouter `exa`,
-  with "Web search is off: …" while the account can't search),
-  the folders (full paths, never `/` or `~`; PUT settings also refuses, 400 `invalid-setting` with
-  `GrantRefused`'s reason, any folder that is or holds home on disk, such as `/Users/<you>`,
-  `/Users`, `~/.` or `~/..`; in the desktop app **Choose Folder** adds one from its folder dialog,
-  [above](#in-the-desktop-app)), **Assistant Commands** (`assistant.bash`), the spend pause, the
-  context and **Task Display**, the display each chat shows until it picks its own, says she starts
-  tasks when asked in a chat, shows the problem while the mode isn't ready, and links to the Tasks
-  list while it is on. Saving the switch off asks first while any task hasn't ended, counted from a
-  fresh `GET tasks` ("2 tasks are running or waiting for you. Turning Assistant Mode off stops
-  them."), and asks anyway when the list can't be read. Web Access's help on a start's card says a
-  task may search without asking while search is on, and No Web's that each MCP call asks. Three
-  cards follow it, whose buttons act at once:
-  - **Models by Kind**: an account and model for quick, coding and research tasks, each
-    "Same as Assistant Tasks (…)" until set, and for a kind that falls back, why
-    (`features/settings/assistant.tsx`);
-  - **Allowed Commands**: each command allowed for good, escaped in its box with its size, with its
-    shell beside its folder (`bash · /Users/<you>/Git/x`, an entry from before PowerShell reading
-    as bash; each in an element of its own, which the smoke matches whole) and **Remove**
-    (`commands-card.tsx`); the help says each runs only in its folder and its shell, and what sets
-    the grants aside: a page fetched, a web search or an MCP call, never what a command downloads;
-  - **MCP Servers**: "Only Add Programs You Trust", which says too that every task reads a
-    server's tool descriptions and that, unlike a web page, they don't make a grant ask again;
-    each server with its description and command line as `mcp.json` writes it, an **Enabled**
-    switch, its **Always Allowed** tools as chips whose × takes one back ("Stop Always Allowing
-    <tool>"), a read's Always as `read_mcp_resource`, each `${NAME}` it needs that isn't set, and
-    its problem; a switch or a chip is refused while `mcp.json` doesn't parse or is a link; a file
-    that doesn't parse says no server starts until it is fixed; with none, where
-    `mcp.json` goes and an example with `npx` and `docker run -i --rm --init` (`mcp-card.tsx`).
-    The list is read again on focus, since the file is edited by hand.
-- **Settings → Skills** (`skills-card.tsx`) lists the owner's skills from the data home's folder
-  and the shared one, and the built-in ones ([assistant.md](assistant.md#skills)), searched by
-  name, description or folder and filtered by source or by those switched off. A row has the name,
-  its source as a badge (**Eidolon**, **Shared** or **Built In**), **Only When Named** for one that
-  opts out of model use, its
-  folder, the start of its description and its switch, and below, where a link leads, the skill of
-  the same name that hides it (which has no switch), the catalog or her 150 names leaving it out,
-  and its problems; the card warns once tasks' catalog is full, lists the `SKILL.md` files left
-  out and why, and shows both folders in its footer. **Refresh** reads the folders again, as a
-  focused tab does, and **Add Skill** writes a new one into the data home's folder from its name,
-  description and instructions, checked as the server checks them (`new-skill-dialog.tsx`). A
-  switch's or a new skill's answer replaces the list only after any read still under way is
-  cancelled, so an older read can't put the old switches back. Its description says a task finds
-  its own folder's `.agents/skills` once the owner trusts that folder on its card.
-  - **Folder Trust**, below it (`trusted-folders-card.tsx`), lists the answers to tasks' trust
-    questions, newest first ([assistant.md](assistant.md#trusted-folders)): each folder as it lay
-    on disk, **Trusted** or **Not Trusted**, and **Forget**, after which the next task there
-    follows the closest answer saved above it, or asks when there's none. It is read again on
-    focus, since a card in another tab saves one.
+- **The permission picker** (`features/chats/permissions-picker.tsx`) is under the text in the
+  message box, in a chat of hers alone while Assistant Mode is on. Its menu has **Ask for
+  Approval**, **Approve for Me** and **Full Access**, each with what it asks about
+  ([assistant.md](assistant.md#permission-levels)), and says when the chat follows Settings. Chat
+  Settings has the same choice as **Task Permissions**. A pick is a `PATCH chats/:id` with
+  `{ permissions }`, and works during a call too.
+- **`/stop`** opens a dialog with the chat's live tasks, newest first, each with **Stop**
+  (`stop-picker.tsx`). With no live task, a toast says so.
+- **Her task tools** show in the log only as the card. While one runs, her reply's quiet line says
+  so: **Starting a task…**, **Passing it on to the task…**, **Answering the task…**, **Stopping the
+  task…** or **Checking on the task…** (`TOOL_STATES`, `features/chats/labels.ts`).
+- **Refresh:** once her log has a call that set a task going, the page reads `GET tasks?chat=` every
+  2 s while one runs and every 5 s while one waits (`use-chat-tasks.ts`). When it sees a task end,
+  it asks `GET chats/:id/live` every 2 s until her report is in the log (`reportStored`,
+  `calls.ts`), or until 60 s pass with no reply on the page.
+- **The Tasks page** (`/tasks`, `list.tsx`) lists what she works on and has done. It is read-only.
+  Live tasks come first, then the ended ones, each newest first.
+  - A row has the goal, the status, her name and the chat's, the folder, the kind, the model, the
+    spend and the age. A waiting one says what it waits for.
+  - A row opens `/chats/<id>?task=<task>`, which scrolls to the card and rings it. The row of a
+    deleted chat says **Chat deleted** and opens nothing.
+  - While tasks can't start, the page says why, with **Open Settings**. While Assistant Mode is off,
+    `/tasks` leads home.
+  - The sidebar's **Tasks**, there while Assistant Mode is on, counts the tasks that wait for the
+    owner. It reads the list every 2 s while a task runs, every 5 s while one waits and every 30 s
+    otherwise.
+- **Settings → Assistant Mode** has three cards (`features/settings/assistant.tsx`, `mcp-card.tsx`):
+  - **Assistant Mode** holds the settings of [assistant.md](assistant.md#assistant-mode), with Task
+    Permissions and Task Display, and says why tasks can't start or can't search. It takes folders
+    as full paths, or from `~/`, and refuses the home folder and any folder that holds it, as
+    `PUT settings` does (400 `invalid-setting`). In the desktop app **Choose Folder** adds one from
+    its folder dialog ([below](#in-the-desktop-app)). Turning the mode off asks first while any task
+    is live, and says how many it stops.
+  - **Models by Kind** has an account and model for quick, coding and research tasks. It says why,
+    when a kind's own can't run and its tasks use Assistant Mode's.
+  - **MCP Servers** lists `mcp.json`'s servers ([assistant.md](assistant.md#mcp-servers)): each
+    one's command line, its switch, its **Always Allowed** tools, whose × takes one back, the
+    secrets it lacks and its problem. With none, it has an example to copy. The owner edits the file
+    by hand, so the card reads it again whenever the window gets the focus.
+- **Settings → Skills** (`skills-card.tsx`) lists the owner's, the shared and the built-in skills
+  ([assistant.md](assistant.md#skills)), with a search and a filter.
+  - A row has the name, where the skill is from, **Only When Named** for one that only its name
+    brings in, its folder, its description and its switch. Below, it says what keeps tasks from it:
+    a skill of the same name that comes first, a full list, or a problem in its `SKILL.md`.
+  - The card lists the `SKILL.md` files it couldn't load, and why.
+  - **Refresh** reads the folders again, as a window that gets the focus does. **Add Skill** writes
+    a new one into the data home from its name, description and instructions
+    (`new-skill-dialog.tsx`).
 - **Spend:** a task's requests are recorded with `source: "task"` and the task's id.
 
 ## Jobs
@@ -1377,16 +1287,15 @@ that every Chinese one has the English one's placeholders and tags.
 In Chinese a task is 任务, a job is 作业, and Assistant Mode is 助手模式. A task's statuses come
 from `STATUS_LABELS` in `features/tasks/labels.ts`, and its plan's **Plan** carries the context
 `task plan`, apart from the jobs' Plan command. A task's kind is 类型 (**Kind**, its labels with the
-context `task kind`), **Run Once** 运行一次, **Always in This Folder** 在这个文件夹里始终允许,
-**Always Allow This Tool** 始终允许这个工具, **In the Background** 后台运行中, and "Stops at
-{time}" reads "{time} 自动停止". A script is 脚本 (一段脚本 on the bar, 这段脚本 on the card), and
-its steps' **Show Code** is 显示代码 and **Hide Code** 隐藏代码. A trust question's **Trust** is 信任
-and **Don't Trust** 不信任; Settings' **Folder Trust** is 文件夹信任, its badges **Trusted** 已信任
-and **Not Trusted** 不信任, and its **Forget** the memory panel's 忘记. A command's shell keeps its
-own name in every language, `bash` or `PowerShell` (`shellName`, `features/tasks/labels.ts`),
-placed into the card's, the bar's and Allowed Commands' text. The task card's copy of the bot's
-`STEER_PREFIX` (`features/tasks/state.ts`) is typed by the bot's constant, so changing one fails
-typecheck until the other follows.
+context `task kind`), **In the Background** 后台运行中, and "Stops at {time}" reads "{time} 自动停止".
+A task that waits for the owner is 等你处理 (**Waiting for You**), and its question's answers are
+允许 (**Allow**), 全部允许 (**Allow All**) and 拒绝 (**Deny**), or for the spend 继续 (**Go On**), 不再询问
+(**Don't Ask Again**) and 停止任务 (**Stop Task**). The permission levels are 需要批准 (**Ask for
+Approval**), 自动审批 (**Approve for Me**) and 完全权限 (**Full Access**). A script is 脚本, and its
+**Show Code** is 显示代码 and **Hide Code** 隐藏代码. A command's shell keeps its own name in every
+language, `bash` or `PowerShell` (`shellName`, `features/tasks/labels.ts`). The page's copy of the
+bot's `STEER_PREFIX` (`features/tasks/transcript.ts`) is typed by the bot's constant, so changing
+one fails typecheck until the other follows.
 
 Her looks have words of their own, kept apart from her picture and her AI models: **Appearance** is
 形象, its card **How She Looks** 她的形象, and a model's kind **2D Model · PSD2Live** 2D 模型 ·
@@ -1495,94 +1404,71 @@ walks the app in Chrome: `EIDOLON_CHROME` if it names a browser, else Google Chr
   `start_task` once the assistant has a model: Settings → Assistant Mode set to the OpenRouter
   account at that server and a model typed into its picker, and her greeting offered neither
   `start_task` nor its hint; then
-  - a task she starts for the viewer's line, offered `start_task` and her hint but none of her
-    other task tools, and her line after it, reading the started result
-    `{"task": …, "status": "awaiting-approval"}`; the card and the waiting bar asking to start it;
-    弄好了吗 before **Allow Once** on the card, offered all four of her task tools, after a status
-    block saying it hasn't started and ending on the line that names them, and again while the
-    worker's first request waits, the block saying it runs;
-  - the worker, answered by that server turn by turn with usage blocks that carry a cost, writing
-    `index.html` in the task's temporary folder, then reading `notes.txt` in a second one outside
-    its grant, which pauses the task, the card and the waiting bar naming that second folder as
-    what Allow Once grants;
-  - at that question, 具体到哪了 after a block saying it asks to read outside its folders, and
-    `check_task`'s detail: the card's question, `index.html` written, and the `read` step with the
-    path's head, the whole path reaching her mind only in `tool` messages; then a change she passes
-    on through `steer_task`, queued in the task's inbox with her prefix and listed on the card
-    (`[data-queued] blockquote`) until **Allow Once** on the path question lets the run read it,
-    ahead of the owner's answer;
-  - the task done with its spend as reported, the page on disk and `assistant.folders` unchanged;
-    **Show Steps**' rows, her line among the lines the task was told; her call's `final` in the
-    log, then her report turn, asked by the runner's nudge and offered none of her task tools,
-    reading the worker's report only in her call's `tool` message, the page showing it, and the
-    task marked reported;
-  - a second task she starts, then stops with `stop_task` before it was allowed, after a block
-    that lists it alone, waiting to start: cancelled and not denied, its `final` after her answer
-    and no turn telling of it, the waiting bar gone, and the card showing it stopped with no Stop;
+  - at Approve for Me, the level a chat starts at, a task she starts for the viewer's line, offered
+    `start_task` and her hint but none of her other task tools: it runs at once with nothing asked,
+    and her line after the call reads `{"task": …, "status": "running"}`; 弄好了吗 while the
+    worker's first request waits, offered `message_task`, `stop_task` and `check_task` after a
+    status block saying it runs and ending on the line that names them; `check_task`'s detail once
+    the page is written; and a change she passes on through `message_task`, in the task's inbox
+    until the worker's next request, which ends on it, after `notes.txt`, a file outside the
+    task's folder that it read unasked;
+  - the task done with its spend as reported and no review asked for, the page on disk and **Show
+    Steps**' rows; her call's `final` in the log, then her report turn, asked by the runner's nudge
+    and offered none of her task tools, reading the worker's report only in her call's `tool`
+    message, the page showing it, and the task marked reported;
+  - that task taken up again by `message_task` for one item more: the same task, its worker's next
+    request holding its first report and then the line, the item added to the page, the spend
+    added up, its one card moved to the new call, and her word on the new end;
+  - a second task she stops with `stop_task` while it runs: its `final` cancelled after her answer
+    and no turn telling of it, and the card showing it stopped with no Stop;
   - the chat's display, each command storing one `settings` event and asking her mind nothing:
     `/verbose`; a third task she starts with words before her call, stored as its `said`, read on
     her call message by her next round, which ends on its result, and shown once, above its card,
-    whose steps stay closed while it waits; `/focus`, leaving no card in the log while her words,
-    the waiting bar and her status block stay; **Allow Once** on the bar, then `/verbose` again,
-    opening the steps of its card alone while it runs; `/stop`'s dialog of that one task, its
-    **Cancel** leaving it running, then its **Stop** cancelling it with no line of hers and no
-    mind request, its steps still shown; `/stop` with nothing left; `/foo` and `/stop 2` refused
-    with the draft kept; then `/focus`;
+    whose steps alone are open while it runs and as it waits to run a command; `/focus`, leaving no
+    card in the log while her words, the waiting bar and her status block, saying what it waits
+    for, stay; **Allow** on the bar; `/stop`'s dialog of that one task, its **Cancel** leaving it
+    running, then its **Stop** cancelling it with no line of hers and no mind request; `/stop` with
+    nothing left; and `/foo` and `/stop 2` refused with the draft kept;
   - the Tasks list showing the first done and the second stopped, with no button or field, the
     first's row opening the chat with the card in view, in focus its card alone, until `/normal`
     brings every card back;
-  - a call in that chat, whose greeting holds none of the status blocks the chat stored, and no task
-    tool, opening on the video screen since the walk makes the test rig her active model first; a
-    line its fake hearing hears (`say`), and her `start_task` for it, with the hint, her next round
-    reading the started result, and her call and its result stored in the chat under the call's id,
-    between the call's lines; the card, and the waiting bar inside the video screen, asking to start
-    it; **Allow Once** on the bar there, then her pointer to the card at the path question,
-    answering the waiting nudge with no task tool and a block ending on the line for no tools;
-    **Show Task** on the bar, docking the call with the card in focus and the bar above the dock;
-    **Allow Once** again, then her word on the end on the call, answering the ended nudge
-    with the worker's report only in her call's `tool` message; and after **Hang Up**, the call's
-    lines and her call's events in order, no turn telling it again, the page on disk, and the
-    Tasks list showing it done;
-  - Models by Kind's Coding Task Model set to a second model at that server; a coding task she
-    starts, her `start_task` schema requiring `profile`, whose card shows **Coding** and runs it on
-    that model; its folder holding a skill of its own, which the card asks to trust once the
-    start's **Allow Once** runs it, answered **Trust**; its worker's prompt listing that skill and
-    the owner's, written into the temporary home, each with its location, and the worker reading
-    the owner's `SKILL.md` there with `read`, though the data home is denied to any other read;
-    then commands, each appending to a file in the task's folder: the first's
-    card (the command in its box, padded with comment lines past what the box shows, with its size
-    and, on the card and the bar, the line saying more is below, gone once the card's box is
-    scrolled to its end; the folder, **Stops at**, **Deny**, **Always in This Folder** and **Run
-    Once**, the waiting bar naming bash and the folder, and her answer meanwhile after a block
-    saying it asks to run a command) answered **Run Once**; a `codemode` script, which the worker
-    was offered, listing the folder and reading what that command wrote through `tools.ls` and
-    `tools.read`: the task pausing on it with its code as the question's head and a 120 s timeout,
-    the card asking **Let it run this script?** with **Deny** and **Run Once** alone, the waiting
-    bar naming the folder, answered **Run Once**, and the worker reading back what it returned;
-    the same command asking again, answered **Deny**, which `task.json` keeps; the next answered
-    **Always in This Folder**, which `GET assistant/commands` lists with `shell: "bash"`, and run
-    again unasked; online, a fetch of example.com allowed once, after which that command asks again
-    with `granted` and the card says why; and a `sleep 20` that moves to the background, listed
-    under **In the Background** and in her block while it runs, whose end's notice wakes the
-    worker, who reads it with `bash_output`. **Show Steps** lists the read, the commands, the
-    script, whose row lists its `ls` and `read` calls under **Show Code**, and the notice; Settings'
-    **Allowed Commands** lists the one allowed for good, `bash` and its folder each in an element
-    of its own, whose **Remove** empties `allowed-commands.json`; Settings' **Skills**
-    lists the data home's and the shared skill, and switches the shared one off in `skills.json`;
-    and its **Folder Trust** lists the task's folder as **Trusted**, whose **Forget** empties
-    `trusted-folders.json`, still 0600;
-  - an `mcp.json` naming `packages/assistant/test/fixtures/mcp-server.ts`, run on the smoke's
-    Node with `echo` its one tool: a task whose worker calls it twice, its card naming the tool, the
-    server, the server's read-only hint and the argument with its size, answered **Run Once**, then
-    **Always Allow This Tool**, which `mcp.json` keeps at 0600, the server's process gone once the
-    task ends; a second task, called `other` and showing no kind, whose call runs unasked; then
-    Settings' **MCP Servers** taking the Always back;
-  - the chat's permission picker in its message box: **Approve for Me**, stored as the chat's
-    `settings` event, under which a task outside `assistant.folders` starts with no card and
-    runs the command its fake review allows, then asks about the one writing outside its folder,
-    the card saying why, answered **Deny**; **Full Access**, in the warning color, her
-    `start_task` description saying commands run unasked, under which a task starts and runs its
-    command with no review and no pause; then **Ask for Approval** again;
+  - a call in that chat, whose greeting reads a new status block in place of the one the chat
+    stored, and is offered no task tool, opening on the video screen since the walk makes the test
+    rig her active model first; a line its fake hearing hears (`say`), and her `start_task` for it,
+    which runs at once, her call and its result stored in the chat under the call's id, between the
+    call's lines; at a command its review sends to the owner, the waiting bar inside the video
+    screen and her question in words, which answers the waiting nudge with no task tool, beside a
+    `check_task` result giving the command; **Show Task** on the bar, docking the call with the card
+    in focus and the bar above the dock; the viewer's spoken yes, which `answer_task` passes on;
+    then her word on the end on the call, answering the ended nudge with the worker's report only in
+    her call's `tool` message; and after **Hang Up**, the call's lines and her call's events in
+    order, no turn telling it again, the page on disk, and the Tasks list showing it done;
+  - Models by Kind's Coding Task Model set to a second model at that server;
+  - **Ask for Approval**, picked in the message box and stored as the chat's `settings` event, for
+    a coding task, whose card shows **Coding** and which runs on that model: the owner's skill,
+    written into the temporary home, and one in the task's own folder, both in the worker's prompt
+    with their locations and read there, and `ls -a`, with nothing asked. Then, on the waiting bar,
+    a command padded with comment lines past what its box shows (the whole command with its size,
+    the folder, what **Allow All** does, and the line saying more is below, gone once the box is
+    scrolled to its end), answered **Allow**; a second, answered **Deny**, which its worker reads,
+    and reads again unasked when it tries once more; a file outside every folder a task may write,
+    whose **Allow** covers the next one there; and a `codemode` script reading what the first
+    command wrote, answered **Allow All**, after which a `sleep 20` runs unasked and moves to the
+    background, listed on the card and in her status block while it runs, its end's notice waking
+    the worker. **Show Steps** lists the script's `ls` and `read` calls and that notice;
+  - Settings' **Skills** listing the data home's and the shared skill, the shared one switched off
+    in `skills.json`;
+  - an `mcp.json` naming `packages/assistant/test/fixtures/mcp-server.ts`, run on the smoke's Node:
+    a task whose worker calls the tool in its `alwaysAllow` unasked, then one the bar asks about
+    with the server's read-only hint and the argument, answered **Allow**; then a page at an
+    address the worker put together itself, asked about since the server's answers came from
+    outside, which the viewer's no refuses through `answer_task`; the server's process gone once
+    the task ends; and Settings' **MCP Servers** taking the always-allowed tool back, with
+    `mcp.json` at 0600;
+  - **Approve for Me** again: an ordinary command run unasked, and one its fake review sends to the
+    owner, the bar saying why, which runs at once when **Full Access** is picked while it waits;
+  - **Full Access**: that command and a file outside every folder, with no review and no question,
+    then the spend question at `assistant.spendPauseUsd`, answered **Go On**;
 
 then stops the server and deletes the home. It refuses to start when either `load-env.ts` would
 apply a `.env` or use another data home, and exits 0 when every check passes, else 1, after the
@@ -1645,7 +1531,7 @@ else.
 - **A job reads `interrupted`**: the server stopped or restarted while it ran. Resume it from its
   page.
 - **A task reads `interrupted`**: the server stopped while it ran. The next start resumes it while
-  Assistant Mode is on and ready; otherwise press **Continue** on its card in the chat.
+  Assistant Mode is on and ready; otherwise press **Continue** above the chat's message box.
 - **She says she can't use the computer, or never offers a task**: Assistant Mode is off or not
   ready (Settings → Assistant Mode says why), or the chat holds more than her, or the call is a
   realtime or group call.

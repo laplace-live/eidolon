@@ -77,7 +77,7 @@ export function StopPicker({
           <AlertDialogTitle>
             {tasks.length === 1 ? t`Stop this task?` : t`Stop which task?`}
           </AlertDialogTitle>
-          <AlertDialogDescription>{t`It stops at once and can't go on afterwards. The files it already wrote stay.`}</AlertDialogDescription>
+          <AlertDialogDescription>{t`It stops at once. The files it already wrote stay, and she can take it up again if you ask her to.`}</AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="flex max-h-80 flex-col gap-2 overflow-y-auto">
           {tasks.map((task) => (

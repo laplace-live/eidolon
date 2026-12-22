@@ -155,6 +155,13 @@ A chat is read only while the owner looks at it: `useMarkRead` gets `ready` when
 and the chat is the screen in focus. A backgrounded app keeps running for a while, and a reply
 marked read there would never be pushed.
 
+A task's card (`src/components/chat/TaskCard.tsx`) shows in the chat, at her call that last set the
+task going, and on the Tasks tab: the goal, where it stands, its question with the answers, and
+Stop. In Focus a chat shows only the cards that wait on the owner. The task's state, its labels and
+its requests are the web app's modules ([web-app.md](web-app.md#tasks)), but each side words its
+questions itself, this app in the card and the web app in its waiting bar, so a new kind of question
+needs its words here too; the typecheck fails until it has them.
+
 ## Calls
 
 `src/lib/call/client.ts` is a SmallWebRTC and RTVI client over `react-native-webrtc`. Signalling

@@ -1,6 +1,6 @@
 // runTask beyond pi's loop: a transcript it resumes from, steering that skips a sequential batch,
-// spend, stall and approval pauses, a tool's nested calls, retries, and an outcome the runtime
-// decides.
+// gates and spend questions that wait inside the run, stalls, a tool's nested calls, retries, and
+// an outcome the runtime decides.
 import "../../config/test/isolated-guard.ts";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,11 +10,10 @@ import { httpError, ProviderHttpError, type UsageRecord, usageRecord } from "@ei
 import { describe, expect, test, vi } from "vitest";
 import {
   completeText,
-  NESTED_NEEDS_OWNER,
   runTask,
   type TaskEntry,
   type TaskEvent,
-  type TaskNestedResult,
+  type TaskToolResult,
 } from "../src/task.ts";
 import {
   anthropicMind,
@@ -38,7 +37,7 @@ import {
 } from "./task-fakes.ts";
 
 const INTERRUPTED =
-  "Interrupted by a restart before its result was recorded; check the files before trying again.";
+  "Interrupted before its result was recorded; check the files before trying again.";
 const SKIPPED = "Skipped to process an incoming message.";
 const REISSUE = (name: string) =>
   `Tool call "${name}" was not executed: the response hit the output token limit, so its ` +
@@ -182,9 +181,9 @@ describe("runTask", () => {
     const mind = new ScriptedMind([calls([call("c1", "read", { value: "a" })]), says("done")]);
     const request = taskRequest(mind, { tools: [recording("read", ran)] });
     const seen: boolean[] = [];
-    for await (const event of runTask(request)) {
+    await runTask(request, (event) => {
       if (event.type === "entry") seen.push(request.store.list.includes(event.entry));
-    }
+    });
     expect(seen).toEqual([true, true, true, true, true]);
   });
 
@@ -417,8 +416,17 @@ describe("runTask's outcome", () => {
       says("Wrote it in parts instead."),
     ]);
     const request = taskRequest(mind);
-    request.inbox.followUps.push("Write it in smaller parts.");
-    const { outcome } = await drain(request);
+    const { outcome } = await drain({
+      ...request,
+      mind: {
+        async *stream(asked) {
+          if (mind.requests.length === 0) {
+            request.inbox.steering.push("Write it in smaller parts.");
+          }
+          yield* mind.stream(asked);
+        },
+      },
+    });
     expect(outcome).toEqual({ status: "succeeded", report: "Wrote it in parts instead." });
   });
 });
@@ -482,330 +490,249 @@ describe("runTask's steering", () => {
     ]);
   });
 
-  test("a line steering the last turn goes ahead of a queued follow-up", async () => {
+  test("a line that came as the last reply was written is read before the run may end", async () => {
     const mind = new ScriptedMind([
       () => {
         request.inbox.steering.push("use blue");
         return says("done");
       },
       says("blue it is"),
-      says("and the follow-up"),
     ]);
     const request = taskRequest(mind);
-    request.inbox.followUps.push("then add a footer");
     const { outcome } = await drain(request);
     expect(userLines(mind.requests[1]).slice(1)).toEqual(["use blue"]);
-    expect(userLines(mind.requests[2]).slice(1)).toEqual(["use blue", "then add a footer"]);
-    expect(outcome).toEqual({ status: "succeeded", report: "and the follow-up" });
+    expect(outcome).toEqual({ status: "succeeded", report: "blue it is" });
   });
 });
 
-describe("runTask's pauses", () => {
-  test("pauses for spend at the next threshold, and a resume goes on to the one after", async () => {
+describe("runTask's spend question", () => {
+  const limits = { contextTokens: 128_000, spendPauseUsd: 1 };
+
+  test("comes before the request after each multiple, and the run waits for its answer", async () => {
     const meter = new FakeMeter();
+    const answers = [deferred(), deferred()];
+    const asked: number[] = [];
     const mind = forever("read", () => {
       meter.spent += 0.6;
-      if (mind.requests.length === 2) request.inbox.steering.push("one more thing");
     });
+    const controller = new AbortController();
     const request = taskRequest(mind, {
       meter,
+      limits,
       tools: [tool("read")],
-      limits: { contextTokens: 128_000, spendPauseUsd: 1 },
+      signal: controller.signal,
+      onSpend: (spentUsd) => {
+        asked.push(spentUsd);
+        return (answers[asked.length - 1]?.promise ?? Promise.resolve()).then(() => true);
+      },
     });
-    const first = await drain(request);
-    expect(first.outcome).toEqual({
-      status: "paused",
-      reason: "spend",
-      detail: "Spent $1.20; it pauses at every $1.00.",
-    });
+    const running = drain(request);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await delay(5);
     expect(mind.requests).toHaveLength(2);
-    expect(request.store.list.at(-1)).toMatchObject({ type: "pause", reason: "spend" });
-    expect(request.inbox.steering).toEqual(["one more thing"]);
-
-    const second = await drain(request);
-    expect(second.outcome).toMatchObject({ status: "paused", reason: "spend" });
-    expect(mind.requests).toHaveLength(4);
-    expect(meter.spent).toBeCloseTo(2.4);
-    expect(request.store.types().filter((type) => type === "resume")).toHaveLength(1);
+    // A line that comes while it waits is read by the request it was waiting to make.
+    request.inbox.steering.push("one more thing");
+    answers[0]?.resolve();
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
     expect(userLines(mind.requests[2]).at(-1)).toBe("one more thing");
+    expect(asked.map((usd) => usd.toFixed(2))).toEqual(["1.20", "2.40"]);
+    expect(mind.requests).toHaveLength(4);
+    // A cancel ends the wait.
+    controller.abort();
+    expect((await running).outcome).toEqual({ status: "cancelled" });
+    expect(mind.requests).toHaveLength(4);
   });
 
-  test("a new task pauses before its first request once what was spent before it crossed a step", async () => {
-    const mind = new ScriptedMind([says("done")]);
-    const request = taskRequest(mind, { limits: { contextTokens: 128_000, spendPauseUsd: 0.01 } });
-    request.meter.spent = 0.02;
-    expect((await drain(request)).outcome).toEqual({
-      status: "paused",
-      reason: "spend",
-      detail: "Spent $0.02; it pauses at every $0.01.",
-    });
-    expect(mind.requests).toHaveLength(0);
-
-    const under = taskRequest(new ScriptedMind([says("done")]), {
-      limits: { contextTokens: 128_000, spendPauseUsd: 0.05 },
-    });
-    under.meter.spent = 0.02;
-    expect((await drain(under)).outcome).toEqual({ status: "succeeded", report: "done" });
+  test("counts from what the owner has let it spend, a resumed run's included", async () => {
+    const asked: number[] = [];
+    const run = async (spent: number, spendOkUsd?: number) => {
+      const request = taskRequest(new ScriptedMind([says("done")]), {
+        limits: { ...limits, ...(spendOkUsd === undefined ? {} : { spendOkUsd }) },
+        onSpend: async (spentUsd) => void asked.push(spentUsd),
+      });
+      request.meter.spent = spent;
+      await drain(request);
+    };
+    await run(1.2);
+    await run(1.2, 1.2);
+    await run(2.3, 1.2);
+    expect(asked).toEqual([1.2, 2.3]);
   });
 
-  test("never pauses for spend with a step of 0", async () => {
-    const mind = new ScriptedMind([says("done")]);
-    const request = taskRequest(mind);
+  test("never comes with a step of 0", async () => {
+    const asked: number[] = [];
+    const request = taskRequest(new ScriptedMind([says("done")]), {
+      onSpend: async (spentUsd) => void asked.push(spentUsd),
+    });
     request.meter.spent = 50;
     expect((await drain(request)).outcome).toMatchObject({ status: "succeeded" });
+    expect(asked).toEqual([]);
   });
+});
 
-  test("pauses when a turn makes the calls of the two before it", async () => {
-    const ran: unknown[] = [];
+describe("runTask's stalls", () => {
+  /** A mind making the calls `same` gives for each turn, forever. */
+  const repeating = (same: (turn: number) => Parameters<typeof calls>[0]) =>
+    new ScriptedMind(Array.from({ length: 20 }, (_, turn) => calls(same(turn))));
+
+  test("the same calls three turns running get a notice, and it goes on", async () => {
     const same = (id: string, args: Record<string, unknown>) => calls([call(id, "grep", args)]);
     const mind = new ScriptedMind([
       same("c1", { value: "todo", path: "src" }),
       same("c2", { path: "src", value: "todo" }),
       same("c3", { value: "todo", path: "src" }),
-      says("never asked"),
+      says("There is no todo in src."),
     ]);
-    const grep = recording("grep", ran, {
+    const grep = tool("grep", async () => result("nothing"), {
       properties: { value: { type: "string" }, path: { type: "string" } },
     });
-    const request = taskRequest(mind, { tools: [grep] });
-    const { outcome } = await drain(request);
-    expect(outcome).toEqual({
-      status: "paused",
-      reason: "stall",
-      detail: 'The same calls 3 turns running:\ngrep {"path":"src","value":"todo"}',
-    });
-    expect(mind.requests).toHaveLength(3);
-    expect(ran).toHaveLength(3);
+    const { outcome } = await drain(taskRequest(mind, { tools: [grep] }));
+    expect(outcome).toEqual({ status: "succeeded", report: "There is no todo in src." });
+    expect(userLines(mind.requests[2])).toHaveLength(1);
+    expect(userLines(mind.requests[3]).at(-1)).toStartWith(
+      'You have made the same calls 3 turns running:\ngrep {"path":"src","value":"todo"}\n',
+    );
   });
 
-  test("a stall's detail names each call with the head of its arguments", async () => {
+  test("twelve turns running fail the task, each call named with the head of its arguments", async () => {
     const content = "<!doctype html>".padEnd(5_000, "x");
-    const write = (id: string) => calls([call(id, "write", { path: "index.html", content })]);
-    const mind = new ScriptedMind([write("c1"), write("c2"), write("c3")]);
+    const mind = repeating((turn) => [call(`c${turn}`, "write", { path: "index.html", content })]);
     const writer = tool("write", async () => result("wrote"), {
       properties: { path: { type: "string" }, content: { type: "string" } },
     });
-    const { outcome } = await drain(taskRequest(mind, { tools: [writer] }));
+    const request = taskRequest(mind, { tools: [writer] });
+    const { outcome } = await drain(request);
     const args = JSON.stringify({ content, path: "index.html" });
     expect(outcome).toEqual({
-      status: "paused",
-      reason: "stall",
-      detail: `The same calls 3 turns running:\nwrite ${args.slice(0, 200)}…`,
+      status: "failed",
+      error: `It made the same calls 12 turns running:\nwrite ${args.slice(0, 200)}…`,
     });
+    expect(mind.requests).toHaveLength(12);
+    expect(request.store.of("notice")).toHaveLength(3);
   });
 
-  test("doesn't pause for calls that differ", async () => {
-    const mind = new ScriptedMind([
-      calls([call("c1", "read", { value: "a" })]),
-      calls([call("c2", "read", { value: "a" })]),
-      calls([call("c3", "read", { value: "b" })]),
-      says("done"),
-    ]);
-    const { outcome } = await drain(taskRequest(mind, { tools: [tool("read")] }));
-    expect(outcome).toMatchObject({ status: "succeeded" });
-  });
-
-  test("doesn't pause for calls it couldn't read that said different things", async () => {
+  test("calls it couldn't read are the same only when their text is", async () => {
     const cut = (path: string) => `{"path":"${path}","content":"<!doctype html><html><body>`;
-    const bad = (path: string) => `{"path":"${path}","content":"<!doctype html>",}`;
-    const paths = ["a.html", "b.html", "c.html"];
-    const openai = (args: (path: string) => string, reason: string) =>
-      openaiMind([
-        ...paths.map((path, n) => [
-          chunk({ tool_calls: [fragment(0, `call_${n}`, "write", args(path))] }),
-          finish(reason),
-        ]),
-        [chunk({ content: "Done." }), finish("stop")],
-      ]);
-    const anthropic = anthropicMind([
-      ...paths.map((path, n) => [
-        { type: "message_start", message: { model: "claude-sonnet-4-5", usage: {} } },
-        {
-          type: "content_block_start",
-          index: 0,
-          content_block: { type: "tool_use", id: `call_${n}`, name: "write" },
-        },
-        {
-          type: "content_block_delta",
-          index: 0,
-          delta: { type: "input_json_delta", partial_json: cut(path) },
-        },
-        { type: "message_delta", delta: { stop_reason: "max_tokens" } },
-      ]),
-      [
-        { type: "content_block_delta", index: 0, delta: { text: "Done." } },
-        { type: "message_delta", delta: { stop_reason: "end_turn" } },
-      ],
+    const reply = (n: number, args: string) => [
+      chunk({ tool_calls: [fragment(0, `call_${n}`, "write", args)] }),
+      finish("length"),
+    ];
+    const done = [chunk({ content: "Done." }), finish("stop")];
+    const notices = async (paths: readonly string[]) => {
+      const { mind } = openaiMind([...paths.map((path, n) => reply(n, cut(path))), done]);
+      const request = taskRequest(mind, { tools: [tool("write")] });
+      expect((await drain(request)).outcome).toEqual({ status: "succeeded", report: "Done." });
+      return request.store.of("notice").map(({ text }) => text);
+    };
+    expect(await notices(["a.html", "b.html", "c.html"])).toEqual([]);
+    expect(await notices(["a.html", "a.html", "a.html"])).toEqual([
+      expect.stringContaining(`write ${cut("a.html")}`),
     ]);
-    const cases = [
-      [openai(cut, "length"), cut],
-      [anthropic, cut],
-      [openai(bad, "tool_calls"), bad],
-    ] as const;
-    for (const [{ mind }, args] of cases) {
-      const ran: unknown[] = [];
-      const writer = recording("write", ran, {
-        properties: { path: { type: "string" }, content: { type: "string" } },
-      });
-      const request = taskRequest(mind, { tools: [writer] });
-      const { outcome } = await drain(request);
-      expect(outcome).toEqual({ status: "succeeded", report: "Done." });
-      expect(ran).toEqual([]);
-      expect(request.store.of("assistant").map((entry) => entry.calls[0]?.unparsed)).toEqual([
-        ...paths.map(args),
-        undefined,
-      ]);
-    }
   });
+});
 
-  test("a stall of calls it couldn't read names each by the text it got", async () => {
-    const text = `{"path":"index.html","content":"<ul>${"<li>todo</li>".repeat(40)}`;
-    const { mind } = openaiMind(
-      ["call_0", "call_1", "call_2"].map((id) => [
-        chunk({ tool_calls: [fragment(0, id, "write", text)] }),
-        finish("length"),
-      ]),
-    );
-    const writer = tool("write", async () => result("wrote"), {
-      properties: { path: { type: "string" }, content: { type: "string" } },
-    });
-    const { outcome } = await drain(taskRequest(mind, { tools: [writer] }));
-    expect(outcome).toEqual({
-      status: "paused",
-      reason: "stall",
-      detail: `The same calls 3 turns running:\nwrite ${text.slice(0, 200)}…`,
-    });
-  });
-
-  test("the gate's pause holds its call, and the resume gates and runs it", async () => {
+describe("runTask's gate", () => {
+  test("holds its call while the owner decides, and the run with it", async () => {
     const ran: unknown[] = [];
-    const asked: string[] = [];
+    const answer = deferred();
     const mind = new ScriptedMind([
       calls([call("c1", "write", { value: "~/notes.md" })]),
       says("Wrote it."),
     ]);
-    let allowed = false;
     const request = taskRequest(mind, {
       tools: [recording("write", ran)],
-      gate: async (gated) => {
-        asked.push(gated.id);
-        return allowed ? null : { pause: "write ~/notes.md, outside the folder" };
+      gate: async () => {
+        await answer.promise;
+        return null;
       },
     });
-    const first = await drain(request);
-    expect(first.outcome).toEqual({
-      status: "paused",
-      reason: "approval",
-      detail: "write ~/notes.md, outside the folder",
-    });
+    const running = drain(request);
+    await vi.waitFor(() => expect(request.store.types()).toEqual(["brief", "assistant"]));
+    await delay(5);
     expect(ran).toEqual([]);
-    expect(request.store.types()).toEqual(["brief", "assistant", "pause"]);
-
-    allowed = true;
-    const second = await drain(request);
-    expect(second.outcome).toEqual({ status: "succeeded", report: "Wrote it." });
-    expect(asked).toEqual(["c1", "c1"]);
+    answer.resolve();
+    expect((await running).outcome).toEqual({ status: "succeeded", report: "Wrote it." });
     expect(ran).toEqual(["~/notes.md"]);
-    expect(request.store.types().slice(3)).toEqual([
-      "resume",
-      "tool-start",
-      "tool-result",
-      "assistant",
-      "end",
-    ]);
   });
 
-  test("a refused path pauses the task, with pauseOnRefused", async () => {
-    const refusing = tool("write", async () =>
-      result("/etc/hosts is outside the folders this task may write", {
-        isError: true,
-        refused: { path: "/etc/hosts", access: "write" },
-      }),
-    );
-    const script = () =>
-      new ScriptedMind([calls([call("c1", "write", { value: "/etc/hosts" })]), says("done")]);
-    const asked = taskRequest(script(), { tools: [refusing], pauseOnRefused: async () => true });
-    expect((await drain(asked)).outcome).toEqual({
-      status: "paused",
-      reason: "approval",
-      detail: "write access to /etc/hosts",
-    });
-    expect(asked.store.of("tool-result")).toMatchObject([
-      { refused: { path: "/etc/hosts", access: "write" }, isError: true },
-    ]);
-
-    const told = taskRequest(script(), { tools: [refusing] });
-    expect((await drain(told)).outcome).toEqual({ status: "succeeded", report: "done" });
-  });
-
-  test("a pauseOnRefused that answers false goes on, with the line it queued read next", async () => {
-    let granted = false;
-    const writing = tool("write", async () =>
-      granted
-        ? result("Wrote /srv/notes.md")
-        : result("/srv/notes.md is outside the folders this task may write", {
-            isError: true,
-            refused: { path: "/srv/notes.md", access: "write" },
-          }),
-    );
+  test("a parallel call let through runs while a later one's gate still waits", async () => {
+    const ran: unknown[] = [];
+    const answer = deferred();
     const mind = new ScriptedMind([
-      calls([call("c1", "write", { value: "/srv/notes.md" })]),
-      calls([call("c2", "write", { value: "/srv/notes.md" })]),
+      calls([call("c1", "read", { value: "a" }), call("c2", "read", { value: "b" })]),
+      says("Read them."),
+    ]);
+    const request = taskRequest(mind, {
+      tools: [recording("read", ran)],
+      gate: async (made) => {
+        if (made.id === "c2") await answer.promise;
+        return null;
+      },
+    });
+    const running = drain(request);
+    await vi.waitFor(() => expect(storedResults(request.store)).toEqual([["c1", "read ran a"]]));
+    answer.resolve();
+    expect((await running).outcome).toEqual({ status: "succeeded", report: "Read them." });
+    expect(toolMessages(mind.requests[1])).toEqual([
+      ["c1", "read ran a"],
+      ["c2", "read ran b"],
+    ]);
+  });
+
+  test("a run left while it waits stores nothing, and the next one gates the call again", async () => {
+    const ran: unknown[] = [];
+    const gated: string[] = [];
+    const leave = new AbortController();
+    const mind = new ScriptedMind([
+      calls([call("c1", "write", { value: "a" })]),
       says("Wrote it."),
     ]);
-    const asked: unknown[] = [];
-    const request = taskRequest(mind, { tools: [writing] });
-    const going = {
-      ...request,
-      pauseOnRefused: async (refused: readonly unknown[]) => {
-        asked.push(...refused);
-        granted = true;
-        request.inbox.steering.push("Write access to /srv was allowed. Try again.");
-        return false;
+    const request = taskRequest(mind, {
+      tools: [recording("write", ran)],
+      leave: leave.signal,
+      gate: (made) => {
+        gated.push(made.id);
+        leave.abort();
+        return new Promise(() => {});
       },
-    };
-    expect((await drain(going)).outcome).toEqual({ status: "succeeded", report: "Wrote it." });
-    expect(asked).toEqual([{ path: "/srv/notes.md", access: "write" }]);
-    expect(userLines(mind.requests[1]).at(-1)).toBe("Write access to /srv was allowed. Try again.");
-    expect(request.store.types()).not.toContain("pause");
-
-    const paused = taskRequest(
-      new ScriptedMind([calls([call("c1", "write", { value: "/etc/hosts" })])]),
-      {
-        tools: [
-          tool("write", async () =>
-            result("refused", { isError: true, refused: { path: "/etc/hosts", access: "write" } }),
-          ),
-        ],
-        pauseOnRefused: async () => true,
-      },
-    );
-    expect((await drain(paused)).outcome).toEqual({
-      status: "paused",
-      reason: "approval",
-      detail: "write access to /etc/hosts",
     });
+    expect((await drain(request)).outcome).toBeNull();
+    expect(request.store.types()).toEqual(["brief", "assistant"]);
+
+    const { leave: _, ...resumed } = request;
+    const { outcome } = await drain({
+      ...resumed,
+      gate: async (made) => {
+        gated.push(made.id);
+        return null;
+      },
+    });
+    expect(outcome).toEqual({ status: "succeeded", report: "Wrote it." });
+    expect([gated, ran]).toEqual([["c1", "c1"], ["a"]]);
   });
 
-  test("a pauseOnRefused still deciding when the task is cancelled ends it cancelled", async () => {
-    const controller = new AbortController();
-    const request = taskRequest(
-      new ScriptedMind([calls([call("c1", "write", { value: "/etc/hosts" })])]),
-      {
-        tools: [
-          tool("write", async () =>
-            result("refused", { isError: true, refused: { path: "/etc/hosts", access: "write" } }),
-          ),
-        ],
-        pauseOnRefused: async () => {
-          controller.abort();
-          return false;
-        },
-        signal: controller.signal,
+  test("a call it blocks for a waiting line has the rest of its sequential batch skipped", async () => {
+    const ran: unknown[] = [];
+    const mind = new ScriptedMind([
+      calls([call("c1", "write", { value: "a" }), call("c2", "write", { value: "b" })]),
+      says("Left them."),
+    ]);
+    const request = taskRequest(mind, {
+      tools: [recording("write", ran, { executionMode: "sequential" })],
+    });
+    await drain({
+      ...request,
+      gate: async () => {
+        request.inbox.steering.push("Leave those files");
+        return { block: "Read the owner's message first." };
       },
-    );
-    expect((await drain(request)).outcome).toEqual({ status: "cancelled" });
-    expect(request.store.types().at(-1)).toBe("end");
+    });
+    expect(ran).toEqual([]);
+    expect(storedResults(request.store)).toEqual([
+      ["c1", "Read the owner's message first."],
+      ["c2", SKIPPED],
+    ]);
+    expect(userLines(mind.requests[1]).at(-1)).toBe("Leave those files");
   });
 });
 
@@ -813,7 +740,7 @@ describe("runTask's nested calls", () => {
   /** A tool making `made`'s calls through its context one by one, keeping what each came to. */
   function scripting(
     made: readonly (readonly [string, Record<string, unknown>])[],
-    got: TaskNestedResult[],
+    got: TaskToolResult[],
   ) {
     return tool("script", async (_args, context) => {
       for (const [name, args] of made) got.push(await context.call!(name, args));
@@ -831,7 +758,7 @@ describe("runTask's nested calls", () => {
       },
       { properties: { n: { type: "number" } }, required: ["n"] },
     );
-    const got: TaskNestedResult[] = [];
+    const got: TaskToolResult[] = [];
     const gated: [string, boolean][] = [];
     const heard: string[] = [];
     const mind = new ScriptedMind([calls([call("c1", "script")]), says("done")]);
@@ -847,7 +774,7 @@ describe("runTask's nested calls", () => {
           got,
         ),
       ],
-      gate: async (made, nested) => {
+      gate: async (made, { nested }) => {
         gated.push([made.id, nested]);
         return null;
       },
@@ -865,15 +792,12 @@ describe("runTask's nested calls", () => {
     ]);
     expect(heard).toEqual(["c1:1", "c1"]);
     expect(got).toEqual([
-      { ran: true, result: { content: "counted 42, heard", files: { read: ["/tmp/todo/n.txt"] } } },
+      { content: "counted 42, heard", files: { read: ["/tmp/todo/n.txt"] } },
       {
-        ran: false,
-        result: {
-          content: 'Validation failed for tool "count":\n  - n: missing\n\nReceived arguments:\n{}',
-          isError: true,
-        },
+        content: 'Validation failed for tool "count":\n  - n: missing\n\nReceived arguments:\n{}',
+        isError: true,
       },
-      { ran: false, result: { content: "Tool nope not found", isError: true } },
+      { content: "Tool nope not found", isError: true },
     ]);
     expect(storedResults(request.store)).toEqual([["c1", "script ran, heard"]]);
     expect(request.store.of("tool-start").map((entry) => entry.callId)).toEqual(["c1"]);
@@ -881,53 +805,36 @@ describe("runTask's nested calls", () => {
     expect(new Set(shown)).toEqual(new Set(["c1"]));
   });
 
-  test("a nested call the gate would pause, or refused a path, fails with NESTED_NEEDS_OWNER, and the run goes on unpaused", async () => {
-    const refusing = tool("write", async () =>
-      result("/etc/hosts is outside the folders this task may write", {
-        isError: true,
-        refused: { path: "/etc/hosts", access: "write" },
-      }),
-    );
-    const got: TaskNestedResult[] = [];
-    const asked: unknown[] = [];
+  test("a nested call the gate blocks fails with its reason", async () => {
+    const got: TaskToolResult[] = [];
     const mind = new ScriptedMind([calls([call("c1", "script")]), says("done")]);
     const request = taskRequest(mind, {
-      tools: [
-        tool("fetch"),
-        refusing,
-        scripting(
-          [
-            ["fetch", { value: "https://example.com" }],
-            ["write", { value: "/etc/hosts" }],
-          ],
-          got,
-        ),
-      ],
-      gate: async (made) => (made.name === "fetch" ? { pause: "fetch from example.com" } : null),
-      pauseOnRefused: async (refused) => {
-        asked.push(...refused);
-        return true;
-      },
+      tools: [tool("fetch"), scripting([["fetch", { value: "https://example.com" }]], got)],
+      gate: async (_made, { nested }) => (nested ? { block: "Make it directly." } : null),
     });
     expect((await drain(request)).outcome).toEqual({ status: "succeeded", report: "done" });
-    expect(got).toEqual([
-      { ran: false, result: { content: NESTED_NEEDS_OWNER, isError: true } },
-      { ran: true, result: { content: NESTED_NEEDS_OWNER, isError: true } },
-    ]);
-    expect(asked).toEqual([]);
-    expect(request.store.types()).not.toContain("pause");
+    expect(got).toEqual([{ content: "Make it directly.", isError: true }]);
   });
 
-  test("a nested call fails once the spend pause is due, and the run pauses before its next request", async () => {
+  test("a nested call fails once the spend question is due, and never again when the answer is not to ask", async () => {
     const meter = new FakeMeter();
     const search = tool("search", async () => {
       meter.spent += 0.6;
       return result("results");
     });
-    const got: TaskNestedResult[] = [];
-    const mind = new ScriptedMind([calls([call("c1", "script")]), says("never asked")]);
+    const got: TaskToolResult[] = [];
+    const asked: number[] = [];
+    const mind = new ScriptedMind([
+      calls([call("c1", "script")]),
+      calls([call("c2", "script")]),
+      says("done"),
+    ]);
     const request = taskRequest(mind, {
       meter,
+      onSpend: async () => {
+        asked.push(got.length);
+        return false;
+      },
       tools: [
         search,
         scripting(
@@ -941,48 +848,17 @@ describe("runTask's nested calls", () => {
       ],
       limits: { contextTokens: 128_000, spendPauseUsd: 1 },
     });
-    expect((await drain(request)).outcome).toMatchObject({ status: "paused", reason: "spend" });
-    expect(got.map(({ ran, result }) => [ran, result.content])).toEqual([
-      [true, "results"],
-      [true, "results"],
-      [
-        false,
-        "The task reached its spend pause: the owner has to continue it before this call can run.",
-      ],
+    expect((await drain(request)).outcome).toEqual({ status: "succeeded", report: "done" });
+    expect(got.map(({ content }) => content)).toEqual([
+      "results",
+      "results",
+      "The task reached its spend limit: the owner has to let it go on before this call can run.",
+      // Past $2 and $3.
+      "results",
+      "results",
+      "results",
     ]);
-    expect(mind.requests).toHaveLength(1);
-  });
-
-  test("a nested call fails once a request couldn't be counted, as a review that reported no usage", async () => {
-    const meter = new FakeMeter();
-    const reviewed = tool("fetch", async () => {
-      meter.uncounted = "No usage was reported for test/model at openrouter";
-      return result("page");
-    });
-    const got: TaskNestedResult[] = [];
-    const mind = new ScriptedMind([calls([call("c1", "script")]), says("never asked")]);
-    const request = taskRequest(mind, {
-      meter,
-      tools: [
-        reviewed,
-        scripting(
-          [
-            ["fetch", {}],
-            ["fetch", {}],
-          ],
-          got,
-        ),
-      ],
-      limits: { contextTokens: 128_000, spendPauseUsd: 1 },
-    });
-    expect((await drain(request)).outcome).toMatchObject({ status: "paused", reason: "unpriced" });
-    expect(got.map(({ ran, result }) => [ran, result.content])).toEqual([
-      [true, "page"],
-      [
-        false,
-        "The task reached its spend pause: the owner has to continue it before this call can run.",
-      ],
-    ]);
+    expect(asked).toEqual([3]);
   });
 });
 
@@ -1193,10 +1069,10 @@ describe("runTask's cancel", () => {
     ]);
     const request = taskRequest(mind, { signal: controller.signal });
     const events: TaskEvent[] = [];
-    for await (const event of runTask(request)) {
+    await runTask(request, (event) => {
       events.push(event);
-      if (event.type === "delta") controller.abort();
-    }
+      if (event.type === "delta") setImmediate(() => controller.abort());
+    });
     expect(request.store.types()).toEqual(["brief", "end"]);
     expect(request.store.list.at(-1)).toMatchObject({ outcome: { status: "cancelled" } });
     expect(events.filter((event) => event.type === "request").at(-1)).toEqual({
@@ -1244,20 +1120,18 @@ describe("runTask's cancel", () => {
     expect(store.types()).toEqual(["brief", "assistant", "tool-start", "end"]);
   });
 
-  test("a reader that stops reading stops the run, storing nothing more", async () => {
+  test("a leave stops the run mid-tool, storing nothing more", async () => {
+    const leave = new AbortController();
     const aborted = deferred();
     const hanging = tool("hang", async (_args, context) => {
-      if (!context.signal.aborted) {
-        await new Promise((resolve) => context.signal.addEventListener("abort", resolve));
-      }
+      setImmediate(() => leave.abort());
+      await new Promise((resolve) => context.signal.addEventListener("abort", resolve));
       aborted.resolve();
       return result("late");
     });
     const mind = new ScriptedMind([calls([call("c1", "hang")])]);
-    const request = taskRequest(mind, { tools: [hanging] });
-    for await (const event of runTask(request)) {
-      if (event.type === "entry" && event.entry.type === "tool-start") break;
-    }
+    const request = taskRequest(mind, { tools: [hanging], leave: leave.signal });
+    expect(await runTask(request)).toBeNull();
     await aborted.promise;
     await delay(1);
     expect(request.store.types()).toEqual(["brief", "assistant", "tool-start"]);
@@ -1309,6 +1183,30 @@ describe("runTask's resume", () => {
     ]);
     const turns = events.flatMap((e) => (e.type === "turn" ? [`${e.state} ${e.turn}`] : []));
     expect(turns).toEqual(["start 1", "end 1", "start 2", "end 2"]);
+  });
+
+  test("a line it goes on for is read before the calls a stop left undone, which never run", async () => {
+    const ran: unknown[] = [];
+    const store = new MemoryStore(
+      { type: "brief", brief: BRIEF },
+      {
+        type: "assistant",
+        text: "",
+        calls: [call("c1", "write", { value: "a" }), call("c2", "write", { value: "b" })],
+      },
+      { type: "tool-start", callId: "c1", name: "write" },
+      { type: "end", outcome: { status: "cancelled" } },
+    );
+    const mind = new ScriptedMind([says("Left them.")]);
+    const request = taskRequest(mind, { store, tools: [recording("write", ran)] });
+    request.inbox.steering.push("Don't write those");
+    expect((await drain(request)).outcome).toEqual({ status: "succeeded", report: "Left them." });
+    expect(ran).toEqual([]);
+    expect(toolMessages(mind.requests[0])).toEqual([
+      ["c1", INTERRUPTED],
+      ["c2", SKIPPED],
+    ]);
+    expect(userLines(mind.requests[0]).at(-1)).toBe("Don't write those");
   });
 
   test("a request a crash cut short is made again", async () => {
@@ -1388,8 +1286,9 @@ describe("runTask's resume", () => {
     const mind = new ScriptedMind([says("done")]);
     const request = taskRequest(mind);
     const entries: TaskEntry[] = [];
-    for await (const event of runTask(request))
+    await runTask(request, (event) => {
       if (event.type === "entry") entries.push(event.entry);
+    });
     expect(entries.map((entry) => entry.seq)).toEqual([2, 3]);
   });
 });

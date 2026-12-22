@@ -4,7 +4,7 @@ import type { ChatEvent } from "@eidolon/chat";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TaskSnapshot, TaskStatus } from "@/lib/api";
-import { reportStored, taskCalls } from "./calls";
+import { latestCall, reportStored, taskCalls } from "./calls";
 import { chatTasksQuery, tasksQuery } from "./queries";
 import { barChoice, ended, endedSince, tasksPoll } from "./state";
 
@@ -18,26 +18,33 @@ export interface ChatTasks {
 export function useChatTasks(chatId: string, events: readonly ChatEvent[]): ChatTasks {
   const queryClient = useQueryClient();
   const calls = useMemo(() => taskCalls(events), [events]);
-  const ids = useMemo(
-    () => calls.flatMap((call) => (call.task === null ? [] : [call.task])),
-    [calls],
-  );
   const query = useQuery({
     ...chatTasksQuery(chatId),
-    enabled: ids.length > 0,
+    enabled: calls.some((call) => call.task !== null),
     refetchInterval: (read) => tasksPoll(read.state.data?.tasks, false),
   });
   const tasks = query.data?.tasks;
 
-  // A task her turn just started is listed from the next read, once.
-  const unlisted =
-    tasks === undefined ? "" : ids.filter((id) => !tasks.some((task) => task.id === id)).join();
+  // A call of hers that set a task going shows it live from the next read, once: a new task isn't
+  // listed yet, and one she took up again is listed as it ended, which no poll looks at.
+  const behind =
+    tasks === undefined
+      ? ""
+      : calls
+          .filter(
+            ({ task, final }) =>
+              task !== null &&
+              final === null &&
+              !tasks.some((each) => each.id === task && !ended(each.status)),
+          )
+          .map((call) => call.callId)
+          .join();
   const { refetch } = query;
   useEffect(() => {
-    if (unlisted === "") return;
+    if (behind === "") return;
     void refetch();
     void queryClient.invalidateQueries({ queryKey: tasksQuery.queryKey, exact: true });
-  }, [unlisted, refetch, queryClient]);
+  }, [behind, refetch, queryClient]);
 
   const seen = useRef<ReadonlyMap<string, TaskStatus> | null>(null);
   // Tasks whose report the page waits for, each with when it saw the end.
@@ -50,11 +57,7 @@ export function useChatTasks(chatId: string, events: readonly ChatEvent[]): Chat
       before === null
         ? // Ended while no page watched, with no final stored for her yet.
           tasks
-            .filter(
-              (task) =>
-                ended(task.status) &&
-                !calls.some((call) => call.task === task.id && call.final !== null),
-            )
+            .filter((task) => ended(task.status) && latestCall(calls, task.id)?.final === null)
             .map((task) => task.id)
         : endedSince(before, tasks);
     if (started.length === 0) return;
@@ -65,11 +68,13 @@ export function useChatTasks(chatId: string, events: readonly ChatEvent[]): Chat
   const awaitingReport = useMemo(() => {
     let latest: number | null = null;
     for (const [id, at] of watch) {
-      const call = calls.find((entry) => entry.task === id);
+      // One she took up again has no report to come before it ends again.
+      if (tasks?.some((task) => task.id === id && !ended(task.status))) continue;
+      const call = latestCall(calls, id);
       if (call === undefined || !reportStored(events, call)) latest = Math.max(latest ?? at, at);
     }
     return latest;
-  }, [watch, calls, events]);
+  }, [watch, tasks, calls, events]);
 
   const bar = useMemo(() => (tasks === undefined ? null : barChoice(tasks)), [tasks]);
   return { bar, awaitingReport };

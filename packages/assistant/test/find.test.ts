@@ -348,7 +348,6 @@ describe("issue #12066 find path globs do not match above the search path", () =
       grants: [],
       home,
       dataHome: join(home, ".laplace", "eidolon"),
-      appRoot: join(home, "Git", "laplace-eidolon"),
     });
     for (const pattern of [`${named}/lib/*.ts`, `${named}/**/b.ts`, `${project}/lib/*.ts`]) {
       expect([pattern, (await find(policy, { pattern })).content]).toEqual([pattern, "lib/b.ts"]);
@@ -442,11 +441,16 @@ describe("find's walk", () => {
     expect(await findIn(folder, "*.ts", "repo/src")).toEqual(["app.ts"]);
   });
 
-  it("reads no .gitignore above the folders the task may read", async () => {
+  it("applies a .gitignore above the task's folder only inside a repository", async () => {
     write(".gitignore", "*.ts\n");
     write("inner/app.ts");
+    write("inner/src/index.ts");
 
-    expect(await findIn(join(folder, "inner"), "*.ts")).toEqual(["app.ts"]);
+    expect(await findIn(join(folder, "inner"), "*.ts")).toEqual(["app.ts", "src/index.ts"]);
+    expect(await findIn(join(folder, "inner"), "*.ts", "src")).toEqual(["index.ts"]);
+
+    write(".git/HEAD");
+    expect(await findIn(join(folder, "inner"), "*.ts")).toEqual([]);
   });
 
   it("drops the rules above a repository nested in the folder", async () => {
@@ -483,23 +487,13 @@ describe("find's walk", () => {
     expect((await find(guard, { pattern: "**" })).content).toBe("notes.txt\nsecret/");
   });
 
-  it("refuses a folder outside the task's, naming it for an approval", async () => {
-    const outside = await tempFolder();
-
-    const result = await find(folderGuard(folder), { pattern: "*", path: outside });
-
-    expect(result.isError).toBe(true);
-    expect(result.refused).toEqual({ path: outside, access: "read" });
-  });
-
-  it("refuses a denied folder with nothing to ask for", async () => {
+  it("refuses a folder the guard denies", async () => {
     const secret = join(folder, "secret");
     write("secret/key.txt");
 
     const result = await find(folderGuard(folder, [secret]), { pattern: "*", path: "secret" });
 
     expect(result.isError).toBe(true);
-    expect(result.refused).toBeUndefined();
     expect(result.content).toContain(secret);
   });
 

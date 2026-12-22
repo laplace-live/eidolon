@@ -60,7 +60,7 @@ function snapshot(id: string): TaskSnapshot {
     status: "running",
     brief,
     model: { account: "openrouter", model: "z-ai/glm-5" },
-    grants: [{ path: "/Users/me/Git", access: "read" }],
+    grants: ["/Users/me/Git"],
     spendPauseUsd: 1,
     spentUsd: 0.25,
     files: { read: [], written: ["/Users/me/todo/index.html"] },
@@ -187,197 +187,109 @@ describe("task.json", () => {
     expect(readdirSync(dir)).toEqual(["task.json"]);
   });
 
-  test("what it waits on, its pause, plan, latest step, inbox and web access read back", async () => {
+  test("what it waits on, each kind of action, reads back", async () => {
     const dir = taskDir();
-    const unpriced =
-      "No price is known for qwen3 at openai-compatible, so its spend can't count toward the pause at every $1.00.";
+    const approval = { kind: "approval", id: "q1", at: 1_000, call: "call_9" } as const;
     const snapshots: TaskSnapshot[] = [
       {
-        ...snapshot("t1"),
-        status: "awaiting-approval",
-        pending: { kind: "start" },
-        web: { mode: "ask", hosts: [], denied: [] },
+        ...approval,
+        action: { kind: "command", command: "git push" },
+        review: "publish",
       },
       {
-        ...snapshot("t1"),
-        status: "paused",
-        pending: {
-          kind: "path",
-          path: "/Users/me/Documents/a.txt",
-          access: "read",
-          folder: "/Users/me/Documents",
+        ...approval,
+        action: { kind: "command", command: "Get-Item x", shell: "powershell" },
+        review: "failed",
+      },
+      {
+        ...approval,
+        action: {
+          kind: "script",
+          head: 'console.log(await tools.read({ path: "a.md" }));',
+          chars: 48,
+          lines: 1,
         },
-        todo: [
-          { text: "Read the notes", status: "in_progress" },
-          { text: "Write index.html", status: "pending" },
-        ],
-        step: { tool: "read", head: "/Users/me/Documents/a.txt" },
-        inbox: { steer: ["use Vue instead"], followUp: [] },
       },
       {
-        ...snapshot("t1"),
-        status: "paused",
-        pending: { kind: "fetch", host: "react.dev" },
-        web: { mode: "ask", hosts: ["developer.mozilla.org"], denied: ["example.com"] },
+        ...approval,
+        action: { kind: "write", path: "/Users/me/notes/a.md", folder: "/Users/me/notes" },
       },
+      { ...approval, action: { kind: "write", path: "/Users/me/a.md" } },
       {
-        ...snapshot("t1"),
-        status: "paused",
-        pause: { reason: "unpriced", detail: unpriced },
-        outcome: { status: "paused", reason: "unpriced", detail: unpriced },
-        web: { mode: "off", hosts: [], denied: [] },
+        ...approval,
+        action: {
+          kind: "mcp",
+          server: "fs",
+          tool: "write_file",
+          args: [{ name: "path", head: "~/.zshrc", chars: 8, lines: 1 }],
+          hint: "destructive",
+        },
       },
-      {
-        ...snapshot("t1"),
-        status: "cancelled",
-        denied: true,
-        endedAt: 1_763_251_260_000,
-        outcome: { status: "cancelled" },
-      },
-    ];
+      { ...approval, action: { kind: "fetch", url: "https://example.com/?q=1" } },
+      { kind: "spend", id: "q2", at: 1_000, spentUsd: 10.02 } as const,
+    ].map((pending) => ({ ...snapshot("t1"), status: "waiting", pending }) as TaskSnapshot);
     for (const value of snapshots) {
       await writeSnapshot(dir, value);
       expect(await readSnapshot(dir)).toEqual(value);
     }
   });
 
-  test("its kind, the skills she named, its command question, the commands it was refused or runs in the background, and its outside reading read back", async () => {
+  test("everything else it may hold reads back", async () => {
     const dir = taskDir();
-    const background = [{ id: 2, command: "npm run dev", startedAt: 1_000, endsAt: 121_000 }];
-    const snapshots: TaskSnapshot[] = [
-      {
-        ...snapshot("t1"),
-        status: "paused",
-        profile: "coding",
-        skills: ["house-style", "deploy"],
-        pending: { kind: "command", call: "call_9", command: "npm test", timeout: 120 },
-        bash: { denied: ["rm -rf build"] },
-        paths: { denied: ["/x/notes"] },
-        background,
-      },
-      {
-        ...snapshot("t1"),
-        status: "paused",
-        profile: "research",
-        pending: {
-          kind: "command",
-          call: "call_9",
-          command: "npm test",
-          timeout: 1800,
-          granted: true,
-          mods: true,
-          review: "send",
-        },
-        external: true,
-      },
-      {
-        ...snapshot("t1"),
-        status: "awaiting-approval",
-        pending: { kind: "start", review: "failed" },
-      },
-      {
-        ...snapshot("t1"),
-        status: "paused",
-        pending: {
-          kind: "command",
-          call: "call_9",
-          command: "npm test",
-          shell: "powershell",
-          timeout: 120,
-        },
-        bash: { denied: ["rm -rf build"] },
-        powershell: { denied: ["Remove-Item -Recurse build"] },
-      },
-    ];
-    for (const value of snapshots) {
-      await writeSnapshot(dir, value);
-      expect(await readSnapshot(dir)).toEqual(value);
-    }
-  });
-
-  test("its MCP question, the calls it was refused, and the servers and tools it works without read back", async () => {
-    const dir = taskDir();
-    const asked = {
-      kind: "mcp",
-      server: "fs",
-      tool: "write_file",
-      call: "call_3",
-      key: "0123456789abcdef0123456789abcdef",
-      args: [
-        { name: "path", head: "~/.zshrc", chars: 8, lines: 1 },
-        { name: "content", head: "x".repeat(300), chars: 3000, lines: 40 },
+    const value: TaskSnapshot = {
+      ...snapshot("t1"),
+      todo: [
+        { text: "Read the notes", status: "in_progress" },
+        { text: "Write index.html", status: "pending" },
       ],
-    } as const;
-    const snapshots: TaskSnapshot[] = [
-      {
-        ...snapshot("t1"),
-        status: "paused",
-        pending: { ...asked, hint: "destructive" },
-        mcp: { denied: ["fedcba9876543210fedcba9876543210"] },
+      step: { tool: "read", head: "/Users/me/Documents/a.txt" },
+      inbox: ["use Vue instead"],
+      profile: "coding",
+      skills: ["house-style", "deploy"],
+      asked: ["Owner: 做个待办页面", "Assistant: 用什么写？\nOwner: 用 Vue"],
+      full: true,
+      refused: [{ key: "0123456789abcdef0123456789abcdef", line: "the command git push" }],
+      sites: ["example.com"],
+      spendOkUsd: 10.02,
+      unpriced: "No price is known for qwen3 at openai-compatible.",
+      background: [{ id: 2, command: "npm run dev", startedAt: 1_000, endsAt: 121_000 }],
+      external: true,
+      mcp: {
+        failed: [{ server: "github", error: "github needs GITHUB_TOKEN" }, { error: "bad file" }],
+        left: [{ server: "big", count: 12 }],
       },
-      {
-        ...snapshot("t1"),
-        status: "paused",
-        pending: { ...asked, args: [] },
-        mcp: {
-          denied: [],
-          failed: [{ server: "github", error: "github needs GITHUB_TOKEN" }, { error: "bad file" }],
-          left: [{ server: "big", count: 12 }],
-        },
-      },
-    ];
-    for (const value of snapshots) {
-      await writeSnapshot(dir, value);
-      expect(await readSnapshot(dir)).toEqual(value);
-    }
+    };
+    await writeSnapshot(dir, value);
+    expect(await readSnapshot(dir)).toEqual(value);
   });
 
-  test("its script question, and the scripts it was refused, read back", async () => {
+  test("a task an earlier version left at a question is held, with its folders and lines kept", async () => {
     const dir = taskDir();
-    const asked = {
-      kind: "script",
-      call: "call_4",
-      key: "0123456789abcdef0123456789abcdef",
-      head: 'for (const path of ["a.md", "b.md"]) console.log(await tools.read({ path }));',
-      chars: 77,
-      lines: 1,
-      timeout: 120,
-    } as const;
-    const snapshots: TaskSnapshot[] = [
-      {
-        ...snapshot("t1"),
-        status: "paused",
-        pending: asked,
-        scripts: { denied: ["fedcba9876543210fedcba9876543210"] },
-      },
-      {
-        ...snapshot("t1"),
-        status: "paused",
-        pending: { ...asked, timeout: 600, mods: true, review: "unclear" },
-      },
+    const path = join(dir, "task.json");
+    const base = { ...snapshot("t1"), chat };
+    await writeSnapshot(dir, base);
+    const grants = [
+      { path: "/Users/me/Documents", access: "read" },
+      { path: "/Users/me/Git", access: "read-write" },
     ];
-    for (const value of snapshots) {
-      await writeSnapshot(dir, value);
-      expect(await readSnapshot(dir)).toEqual(value);
-    }
-  });
-
-  test("its trust question, as a paused task's task.json holds it at boot, and its folder trusted for it, read back", async () => {
-    const dir = taskDir();
-    const detail = "trust its folder's own skills";
-    const snapshots: TaskSnapshot[] = [
+    for (const old of [
       {
-        ...snapshot("t1"),
         status: "paused",
-        pending: { kind: "trust", folder: "/Users/me/todo", skills: 2 },
-        pause: { reason: "approval", detail },
-        outcome: { status: "paused", reason: "approval", detail },
+        pending: { kind: "command", call: "call_9", command: "npm test", timeout: 120 },
+        pause: { reason: "approval", detail: "run a command" },
+        outcome: { status: "paused", reason: "approval", detail: "run a command" },
+        inbox: { steer: ["use Vue instead", "and a dark theme"], followUp: [] },
+        web: { mode: "ask", hosts: ["react.dev"], denied: [] },
+        bash: { denied: ["rm -rf build"] },
+        mcp: { denied: ["fedcba9876543210fedcba9876543210"], left: [{ server: "big", count: 12 }] },
       },
-      { ...snapshot("t1"), trusted: true },
-    ];
-    for (const value of snapshots) {
-      await writeSnapshot(dir, value);
-      expect(await readSnapshot(dir)).toEqual(value);
+      { status: "awaiting-approval", pending: { kind: "start" }, denied: true, trusted: true },
+    ]) {
+      writeFileSync(path, JSON.stringify({ ...base, ...old, grants }));
+      const { mcp, inbox, ...read } = (await readSnapshot(dir)) as TaskSnapshot;
+      expect(read).toEqual({ ...base, status: "interrupted", held: true });
+      expect(inbox).toEqual(old.inbox && ["use Vue instead", "and a dark theme"]);
+      expect(mcp?.left).toEqual(old.mcp?.left);
     }
   });
 
@@ -400,108 +312,46 @@ describe("task.json", () => {
     }
   });
 
+  test("a field that isn't one, or that this version doesn't know, is left out as the file is read", async () => {
+    const dir = taskDir();
+    const path = join(dir, "task.json");
+    const base = snapshot("t1");
+    await writeSnapshot(dir, base);
+    const approval = { kind: "approval", id: "q1", at: 1_000, call: "c" };
+    for (const wrong of [
+      { pending: { kind: "folder" } },
+      { pending: { ...approval, id: undefined, action: { kind: "write", path: "/x" } } },
+      { pending: { ...approval, action: { kind: "command" } } },
+      { pending: { ...approval, action: { kind: "write", path: "/x" }, review: "risky" } },
+      { pending: { kind: "spend", id: "q2", at: 1_000 } },
+      { pending: { kind: "spend", id: "q2", spentUsd: 10.02 } },
+      { todo: [{ text: "x", status: "doing" }] },
+      { step: { tool: 7, head: "index.html" } },
+      { inbox: [1] },
+      { chat: { ...chat, persona: 7 } },
+      { profile: "other" },
+      { full: false, held: "yes", external: 1 },
+      { background: [{ id: 1, command: "ls", startedAt: 1 }] },
+      { later: "a field a newer version adds" },
+    ]) {
+      writeFileSync(path, JSON.stringify({ ...base, ...wrong }));
+      expect(await readSnapshot(dir)).toEqual(base);
+    }
+  });
+
   test("a file that isn't a version 1 snapshot is an error", async () => {
     const dir = taskDir();
     const path = join(dir, "task.json");
     await writeSnapshot(dir, snapshot("t1"));
-    const wrong: unknown[] = [
-      { ...snapshot("t1"), v: 2 },
-      { ...snapshot("t1"), status: "done" },
-      { ...snapshot("t1"), grants: [{ path: "/x", access: "write" }] },
-      { ...snapshot("t1"), files: { read: [] } },
-      { ...snapshot("t1"), brief: { goal: "x" } },
-      { ...snapshot("t1"), pending: { kind: "folder" } },
-      { ...snapshot("t1"), pending: { kind: "path", path: "/x", access: "read-write" } },
-      { ...snapshot("t1"), pending: { kind: "path", path: "/x/y", access: "read", folder: 7 } },
-      { ...snapshot("t1"), pending: { kind: "fetch" } },
-      { ...snapshot("t1"), pending: { kind: "fetch", host: "a.b", review: "risky" } },
-      { ...snapshot("t1"), pending: { kind: "start", review: null } },
-      { ...snapshot("t1"), pause: { reason: "bored", detail: "" } },
-      { ...snapshot("t1"), pause: { reason: "spend" } },
-      { ...snapshot("t1"), todo: [{ text: "x", status: "doing" }] },
-      { ...snapshot("t1"), todo: { items: [] } },
-      { ...snapshot("t1"), step: "write" },
-      { ...snapshot("t1"), step: { tool: "write" } },
-      { ...snapshot("t1"), step: { tool: 7, head: "index.html" } },
-      { ...snapshot("t1"), inbox: { steer: ["x"] } },
-      { ...snapshot("t1"), inbox: { steer: [1], followUp: [] } },
-      { ...snapshot("t1"), web: { mode: "some", hosts: [], denied: [] } },
-      { ...snapshot("t1"), web: { mode: "ask", hosts: "react.dev", denied: [] } },
-      { ...snapshot("t1"), denied: false },
-      { ...snapshot("t1"), chat: chat.id },
-      { ...snapshot("t1"), chat: { id: chat.id, persona: chat.persona } },
-      { ...snapshot("t1"), chat: { ...chat, persona: 7 } },
-      { ...snapshot("t1"), reported: false },
-      { ...snapshot("t1"), profile: "other" },
-      { ...snapshot("t1"), profile: "Coding" },
-      { ...snapshot("t1"), skills: "house-style" },
-      { ...snapshot("t1"), skills: [7] },
-      { ...snapshot("t1"), pending: { kind: "command", call: "c", command: "ls" } },
-      { ...snapshot("t1"), pending: { kind: "command", command: "ls", timeout: 120 } },
-      {
-        ...snapshot("t1"),
-        pending: { kind: "command", call: "c", command: "ls", timeout: 120, granted: false },
-      },
-      {
-        ...snapshot("t1"),
-        pending: { kind: "command", call: "c", command: "ls", timeout: 120, mods: false },
-      },
-      {
-        ...snapshot("t1"),
-        pending: { kind: "command", call: "c", command: "ls", shell: "bash", timeout: 120 },
-      },
-      { ...snapshot("t1"), bash: { denied: "ls" } },
-      { ...snapshot("t1"), bash: {} },
-      { ...snapshot("t1"), powershell: { denied: "ls" } },
-      { ...snapshot("t1"), paths: { denied: "/x" } },
-      { ...snapshot("t1"), paths: {} },
-      { ...snapshot("t1"), background: [{ id: 1, command: "ls", startedAt: 1 }] },
-      { ...snapshot("t1"), background: [{ id: "1", command: "ls", startedAt: 1, endsAt: 2 }] },
-      { ...snapshot("t1"), external: false },
-      {
-        ...snapshot("t1"),
-        pending: { kind: "mcp", server: "fs", tool: "read", call: "c", args: [] },
-      },
-      {
-        ...snapshot("t1"),
-        pending: { kind: "mcp", server: "fs", tool: "read", call: "c", key: "k", args: "path" },
-      },
-      {
-        ...snapshot("t1"),
-        pending: {
-          kind: "mcp",
-          server: "fs",
-          tool: "read",
-          call: "c",
-          key: "k",
-          args: [{ name: "path", head: "a", chars: "1", lines: 1 }],
-        },
-      },
-      {
-        ...snapshot("t1"),
-        pending: {
-          kind: "mcp",
-          server: "fs",
-          tool: "read",
-          call: "c",
-          key: "k",
-          args: [],
-          hint: "safe",
-        },
-      },
-      { ...snapshot("t1"), mcp: {} },
-      { ...snapshot("t1"), mcp: { denied: [], failed: [{ server: "fs" }] } },
-      { ...snapshot("t1"), mcp: { denied: [], left: [{ server: "fs", count: 1.5 }] } },
-      { ...snapshot("t1"), pending: { kind: "trust", folder: "/Users/me/todo" } },
-      { ...snapshot("t1"), trusted: false },
-      {
-        ...snapshot("t1"),
-        pending: { kind: "script", call: "c", head: "ls", chars: 2, lines: 1, timeout: 120 },
-      },
-      { ...snapshot("t1"), scripts: { denied: "k" } },
-    ];
-    for (const value of wrong) {
-      writeFileSync(path, JSON.stringify(value));
+    for (const wrong of [
+      { v: 2 },
+      { status: "done" },
+      { grants: "/x" },
+      { files: { read: [] } },
+      { brief: { goal: "x" } },
+      { model: undefined },
+    ]) {
+      writeFileSync(path, JSON.stringify({ ...snapshot("t1"), ...wrong }));
       await expect(readSnapshot(dir)).rejects.toThrow(`${path} is not a version 1 task snapshot`);
     }
     writeFileSync(path, "{");

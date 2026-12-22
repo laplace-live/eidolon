@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { activePersona, withPersona } from "@eidolon/config";
 import { describe, expect, test } from "vitest";
 import { TurnConversation } from "../../../../packages/engine/src/context.ts";
-import { STEER_PREFIX, type TaskSnapshot } from "../../src/local/api.ts";
+import { STEER_PREFIX, type TaskAction, type TaskSnapshot } from "../../src/local/api.ts";
 import {
   herTasks,
   TASKS_BLOCK_PREFIX,
@@ -17,17 +17,9 @@ const CHAT = "chat-1";
 const PERSONA = "milky-green";
 const HEADER =
   "后台的活：\n你在这个聊天里用 start_task 在电脑上做的事，现在是这样（以这里为准，比前面聊天记录里的新）：";
-const TOOLS_TAIL =
-  "对方问进度就照这里说，要具体的计划、文件或刚才那一步就调用 check_task 看；" +
-  "对方要改要求就用 steer_task 转告，明确说不要了才用 stop_task。允许和继续只能对方在任务卡片上点，你替不了。";
-const PLAIN_TAIL = "对方问进度就照这里说。允许、继续和停止都只能对方在任务卡片上点，你替不了。";
+const TAIL = "对方问进度就照这里说。";
 
-const BRIEF = {
-  goal: "写一个待办网页",
-  deliverable: "index.html",
-  folder: `${HOME}/site`,
-  check: "能添加和删除",
-};
+const BRIEF = { goal: "写一个待办网页", folder: `${HOME}/site` };
 
 let made = 0;
 
@@ -50,115 +42,51 @@ function task(overrides: Partial<TaskSnapshot> = {}): TaskSnapshot {
   };
 }
 
-function block(snapshots: readonly TaskSnapshot[], tools = false): string {
-  return tasksBlock(herTasks(snapshots, CHAT, PERSONA), { tools, home: HOME });
+function block(snapshots: readonly TaskSnapshot[], tools: readonly string[] = []): string {
+  return tasksBlock(herTasks(snapshots, CHAT, PERSONA), { tools: new Set(tools), home: HOME });
 }
 
 /** The block of a task alone, which is task 1, started by call `call_1`. */
-function only(overrides: Partial<TaskSnapshot>, tools = false): string {
+function only(overrides: Partial<TaskSnapshot>, tools: readonly string[] = []): string {
   made = 0;
   return block([task(overrides)], tools);
 }
 
-const line = (phrase: string) =>
-  `任务1「写一个待办网页」（start_task 调用 call_1，在 ~/site）：${phrase}。`;
+const line = (phrase: string) => `任务1「写一个待办网页」（调用 call_1，在 ~/site）：${phrase}。`;
+
+/** A task waiting for the owner to allow `action`. */
+const waits = (action: TaskAction): Partial<TaskSnapshot> => ({
+  status: "waiting",
+  pending: { kind: "approval", id: "ask-1", at: 1, call: "b1", action },
+});
 
 describe("the block", () => {
   test("names each status in words of ours", () => {
     const cases: [Partial<TaskSnapshot>, string][] = [
-      [
-        { status: "awaiting-approval", pending: { kind: "start" } },
-        "还没开始，聊天里的任务卡片在等对方点允许，点了才开始",
-      ],
       [{ status: "running" }, "正在做"],
+      [waits({ kind: "command", command: "npm test" }), "停着，在等对方答应它运行一条命令"],
       [
-        {
-          status: "paused",
-          pending: { kind: "path", path: "/etc/hosts", access: "read", folder: "/etc" },
-          pause: { reason: "approval", detail: "read access to /etc/hosts" },
-        },
-        "停着，任务卡片在问对方能不能读任务文件夹外面的一个地方，对方答了才接着做",
+        waits({ kind: "script", head: "return 1;", chars: 9, lines: 1 }),
+        "停着，在等对方答应它运行一段脚本",
       ],
       [
-        {
-          status: "paused",
-          pending: { kind: "path", path: "/tmp/x/a.txt", access: "write" },
-          pause: { reason: "approval", detail: "write access to /tmp/x/a.txt" },
-        },
-        "停着，任务卡片在问对方能不能写任务文件夹外面的一个地方，对方答了才接着做",
+        waits({ kind: "write", path: "/x/a.txt" }),
+        "停着，在等对方答应它改任务文件夹外面的一个文件",
       ],
       [
-        {
-          status: "paused",
-          pending: { kind: "fetch", host: "react.dev" },
-          pause: { reason: "approval", detail: "fetch from react.dev" },
-        },
-        "停着，任务卡片在问对方能不能上一个网站看看，对方答了才接着做",
+        waits({ kind: "mcp", server: "github", tool: "create_issue", args: [] }),
+        "停着，在等对方答应它用一个外接的工具",
       ],
+      [waits({ kind: "fetch", url: "https://react.dev/?q=1" }), "停着，在等对方答应它打开一个网页"],
       [
         {
-          status: "paused",
-          pending: { kind: "command", call: "b1", command: "npm test", timeout: 120 },
-          pause: { reason: "approval", detail: "run a command" },
-        },
-        "停着，任务卡片在问对方能不能运行一条命令，对方答了才接着做",
-      ],
-      [
-        {
-          status: "paused",
-          pending: {
-            kind: "mcp",
-            server: "github",
-            tool: "create_issue",
-            call: "m1",
-            key: "0123456789abcdef0123456789abcdef",
-            args: [{ name: "title", head: "Bug", chars: 3, lines: 1 }],
-          },
-          pause: { reason: "approval", detail: "run create_issue on the MCP server github" },
-        },
-        "停着，任务卡片在问对方能不能用一个外接的工具，对方答了才接着做",
-      ],
-      [
-        {
-          status: "paused",
-          pending: {
-            kind: "script",
-            call: "s1",
-            key: "0123456789abcdef0123456789abcdef",
-            head: "return 1;",
-            chars: 9,
-            lines: 1,
-            timeout: 120,
-          },
-          pause: { reason: "approval", detail: "run a script" },
-        },
-        "停着，任务卡片在问对方能不能运行一段脚本，对方答了才接着做",
-      ],
-      [
-        {
-          status: "paused",
-          pending: { kind: "trust", folder: "/Users/me/site", skills: 2 },
-          pause: { reason: "approval", detail: "trust its folder's own skills" },
-        },
-        "停着，任务卡片在问对方要不要信任任务文件夹自带的技能，对方答了才接着做",
-      ],
-      [
-        {
-          status: "paused",
+          status: "waiting",
           spentUsd: 1.2,
-          pause: { reason: "spend", detail: "Spent $1.20; it pauses at every $1.00." },
+          pending: { kind: "spend", id: "ask-1", at: 1, spentUsd: 1.2 },
         },
-        "停着，已经花了 $1.20，任务卡片在问对方要不要接着做",
+        "停着，已经花了 $1.20，在等对方说要不要接着做",
       ],
-      [
-        { status: "paused", pause: { reason: "stall", detail: "The same calls 3 turns running" } },
-        "停着，连着几轮都在做一样的事，像是卡住了，任务卡片在问对方要不要接着做",
-      ],
-      [
-        { status: "paused", pause: { reason: "unpriced", detail: "No price is known" } },
-        "停着，这个模型的花费算不出来，任务卡片在问对方要不要不管花费接着做",
-      ],
-      [{ status: "interrupted" }, "中断了，程序重启时停在半路，对方在任务卡片上点继续就接着做"],
+      [{ status: "interrupted" }, "中断了，程序重启时停在半路，对方点一下继续就接着做"],
       [
         { status: "succeeded", outcome: { status: "succeeded", report: "Done." } },
         "刚做完，结果会出现在那次调用的返回里",
@@ -168,9 +96,12 @@ describe("the block", () => {
         "刚失败了，原因会出现在那次调用的返回里",
       ],
       [{ status: "cancelled", outcome: { status: "cancelled" } }, "被停掉了"],
+      [{ status: "succeeded", reported: true }, "做完了"],
+      [{ status: "failed", reported: true }, "没做成"],
+      [{ status: "cancelled", reported: true }, "被停掉了"],
     ];
     for (const [overrides, phrase] of cases) {
-      expect(only(overrides)).toBe(`${HEADER}\n${line(phrase)}\n${PLAIN_TAIL}`);
+      expect(only(overrides)).toBe(`${HEADER}\n${line(phrase)}\n${TAIL}`);
     }
   });
 
@@ -184,7 +115,7 @@ describe("the block", () => {
     ] as const;
     const files = { read: [], written: ["/Users/me/site/a", "/Users/me/site/b", "/x/c"] };
     expect(only({ todo, files, step: { tool: "write", head: "a" }, spentUsd: 0.123 })).toBe(
-      `${HEADER}\n${line("正在做，计划 5 步做完 2 步，写了 3 个文件，刚才在写文件，花了 $0.12")}\n${PLAIN_TAIL}`,
+      `${HEADER}\n${line("正在做，计划 5 步做完 2 步，写了 3 个文件，刚才在写文件，花了 $0.12")}\n${TAIL}`,
     );
     expect(only({ files, spentUsd: 0.5 })).toContain("：正在做，写了 3 个文件，花了 $0.50。");
     expect(only({ todo })).toContain("：正在做，计划 5 步做完 2 步。");
@@ -222,71 +153,76 @@ describe("the block", () => {
       { id: 3, command: "npm test -- --watch", startedAt: 1, endsAt: 2 },
     ];
     expect(only({ background, step: { tool: "bash", head: "npm test" }, spentUsd: 0.2 })).toBe(
-      `${HEADER}\n${line("正在做，刚才在运行命令，后台有 2 条命令在跑，花了 $0.20")}\n${PLAIN_TAIL}`,
+      `${HEADER}\n${line("正在做，刚才在运行命令，后台有 2 条命令在跑，花了 $0.20")}\n${TAIL}`,
     );
     expect(only({ background: [] })).toContain("：正在做。");
   });
 
-  test("how many of her lines a live task hasn't read yet, the owner's answers not counted", () => {
-    const inbox = {
-      steer: [
-        `${STEER_PREFIX}标题写成今天的事`,
-        "The owner allowed read access to /Users/me/notes. Try again.",
-        `${STEER_PREFIX}用蓝色`,
-      ],
-      followUp: [],
-    };
+  test("how many of her lines a live task hasn't read yet", () => {
+    const inbox = [`${STEER_PREFIX}标题写成今天的事`, `${STEER_PREFIX}用蓝色`];
     expect(only({ inbox })).toContain("：正在做；你转告的话还有 2 句没送到。");
     expect(
       only({
-        status: "paused",
-        pending: { kind: "fetch", host: "react.dev" },
-        inbox: { steer: [`${STEER_PREFIX}x`], followUp: [] },
+        ...waits({ kind: "command", command: "npm test" }),
+        inbox: inbox.slice(1),
       }),
-    ).toContain("对方答了才接着做；你转告的话还有 1 句没送到。");
-    expect(only({ inbox: { steer: ["The owner refused access to /x."], followUp: [] } })).toContain(
-      "：正在做。",
+    ).toContain("运行一条命令；你转告的话还有 1 句没送到。");
+    expect(only({ inbox: [] })).toContain("：正在做。");
+  });
+
+  test("its last line names each of her task tools only when the turn has it", () => {
+    const tail = (...tools: string[]) => only({}, tools).split("\n").at(-1);
+    expect(tail()).toBe("对方问进度就照这里说。");
+    expect(tail("start_task", "message_task")).toBe(
+      "对方问进度就照这里说。" +
+        "对方要改要求、加要求、要它接着做，或者要在做完的上面接着改，就用 message_task 带话，别重开。",
+    );
+    expect(tail("start_task", "message_task", "stop_task", "check_task", "answer_task")).toBe(
+      "对方问进度就照这里说，要具体的计划、文件或刚才那一步就调用 check_task 看。" +
+        "对方要改要求、加要求、要它接着做，或者要在做完的上面接着改，就用 message_task 带话，别重开。" +
+        "明确说不要了才用 stop_task。" +
+        "在等对方答应的，它要做什么就显示在对方眼前：对方说可以或者不行，就直接用 answer_task 转达，别再问一遍；你不能替对方答应。",
     );
   });
 
-  test("its tail names her task tools only when the turn has them", () => {
-    expect(only({}, true)).toBe(`${HEADER}\n${line("正在做")}\n${TOOLS_TAIL}`);
-    expect(only({}, false)).toBe(`${HEADER}\n${line("正在做")}\n${PLAIN_TAIL}`);
-  });
-
-  test("is empty once nothing of hers is live or unreported", () => {
-    made = 0;
-    const reported = task({
-      status: "succeeded",
-      outcome: { status: "succeeded", report: "Done." },
-      reported: true,
-    });
-    expect(block([reported])).toBe("");
+  test("is empty with no task of hers", () => {
     expect(block([])).toBe("");
+    made = 0;
+    expect(block([task({ chat: { id: CHAT, persona: "someone-else", call: "c" } })])).toBe("");
   });
 
-  test("at most five lines, the live first, then a line for the rest", () => {
+  const numbered = (tasks: readonly TaskSnapshot[]) =>
+    block(tasks)
+      .split("\n")
+      .slice(2, -1)
+      .map((each) => /^任务(\d+)/.exec(each)?.[1] ?? each);
+
+  test("at most five lines: the live first, then the ended she hasn't told of", () => {
     made = 0;
-    const ended = { outcome: { status: "succeeded", report: "Done." } } as const;
     const tasks = [
-      task({ status: "succeeded", ...ended }),
+      task({ status: "succeeded", endedAt: 10 }),
       task({ status: "running" }),
-      task({ status: "succeeded", ...ended, reported: true }),
-      task({ status: "paused", pause: { reason: "stall", detail: "x" } }),
-      task({ status: "failed", outcome: { status: "failed", error: "x" } }),
-      task({ status: "awaiting-approval", pending: { kind: "start" } }),
+      task({ status: "succeeded", endedAt: 40, reported: true }),
+      task(waits({ kind: "command", command: "npm test" })),
+      task({ status: "failed", endedAt: 20 }),
+      task({ status: "interrupted" }),
       task({ status: "running" }),
-      task({ status: "cancelled", outcome: { status: "cancelled" } }),
+      task({ status: "cancelled", endedAt: 30 }),
     ];
-    const lines = block(tasks).split("\n");
-    expect(lines.slice(2, -1).map((each) => /^任务(\d+)/.exec(each)?.[1] ?? each)).toEqual([
-      "2",
-      "4",
-      "6",
-      "7",
-      "8",
-      "还有 2 个更早的没列出来。",
-    ]);
+    expect(numbered(tasks)).toEqual(["2", "4", "6", "7", "8", "还有 3 个更早的没列出来。"]);
+  });
+
+  test("the last three to end stay listed once told of, for her to take up again", () => {
+    made = 0;
+    const told = { status: "succeeded", reported: true } as const;
+    const tasks = [
+      // Taken up again since, so it ended last.
+      task({ ...told, endedAt: 90 }),
+      task({ ...told, endedAt: 20 }),
+      task({ ...told, endedAt: 30 }),
+      task({ ...told, endedAt: 40 }),
+    ];
+    expect(numbered(tasks)).toEqual(["1", "3", "4", "还有 1 个更早的没列出来。"]);
   });
 
   test("her goal cut at 30 characters on one line, her folder under home as ~, cut at 60", () => {
@@ -347,76 +283,40 @@ describe("the block", () => {
       ],
       step: { tool: "write", head: `${S}.html` },
       files: { read: [`/Users/me/site/${S}.md`], written: [`/Users/me/site/${S}.html`] },
-      brief: { ...BRIEF, deliverable: `${S} page`, check: `${S} check` },
-      inbox: { steer: [`${STEER_PREFIX}${S}`, `The owner allowed ${S}`], followUp: [`${S}`] },
+      inbox: [`${STEER_PREFIX}${S}`],
+      asked: [`Owner: ${S}`],
+      refused: [{ key: S, line: S }],
+      sites: [`${S}.example.com`],
       background: [{ id: 1, command: `${S} --watch`, startedAt: 1, endsAt: 2 }],
-      bash: { denied: [`rm ${S}`] },
+      mcp: { failed: [{ server: `${S}-down`, error: `${S} failed` }] },
     };
     const snapshots: Partial<TaskSnapshot>[] = [
       { status: "running", spentUsd: 0.3 },
-      { status: "awaiting-approval", pending: { kind: "start" } },
-      {
-        status: "paused",
-        pending: { kind: "path", path: `/x/${S}`, access: "write", folder: `/x/${S}-dir` },
-        pause: { reason: "approval", detail: `write access to /x/${S}` },
-      },
-      {
-        status: "paused",
-        pending: { kind: "fetch", host: `${S}.example.com` },
-        pause: { reason: "approval", detail: `fetch from ${S}.example.com` },
-      },
-      {
-        status: "paused",
-        pending: { kind: "command", call: "b1", command: `curl ${S}`, timeout: 60, granted: true },
-        pause: { reason: "approval", detail: "run a command" },
-      },
-      {
-        status: "paused",
-        pending: {
-          kind: "mcp",
-          server: `${S}-server`,
-          tool: `${S}_tool`,
-          call: "m1",
-          key: "0123456789abcdef0123456789abcdef",
-          args: [{ name: `${S}_arg`, head: `${S} value`, chars: 14, lines: 1 }],
-          hint: "read-only",
-        },
-        pause: { reason: "approval", detail: `run ${S}_tool on the MCP server ${S}-server` },
-        mcp: { denied: [], failed: [{ server: `${S}-down`, error: `${S} failed` }] },
-      },
-      {
-        status: "paused",
-        pending: {
-          kind: "script",
-          call: "s1",
-          key: "0123456789abcdef0123456789abcdef",
-          head: `console.log("${S}");`,
-          chars: 24,
-          lines: 1,
-          timeout: 120,
-          mods: true,
-        },
-        pause: { reason: "approval", detail: "run a script" },
-      },
-      {
-        status: "paused",
-        pending: { kind: "trust", folder: `/x/${S}`, skills: 1 },
-        pause: { reason: "approval", detail: "trust its folder's own skills" },
-      },
-      { status: "paused", pause: { reason: "stall", detail: `The same calls: read ${S}` } },
-      { status: "paused", pause: { reason: "spend", detail: `Spent ${S}` } },
-      { status: "paused", pause: { reason: "unpriced", detail: `${S} has no price` } },
+      waits({ kind: "command", command: `curl ${S}` }),
+      waits({ kind: "script", head: `console.log("${S}");`, chars: 24, lines: 1 }),
+      waits({ kind: "write", path: `/x/${S}`, folder: `/x/${S}-dir` }),
+      waits({
+        kind: "mcp",
+        server: `${S}-server`,
+        tool: `${S}_tool`,
+        args: [{ name: `${S}_arg`, head: `${S} value`, chars: 14, lines: 1 }],
+      }),
+      waits({ kind: "fetch", url: `https://${S}.example.com/` }),
+      { status: "waiting", pending: { kind: "spend", id: "ask-1", at: 1, spentUsd: 2 } },
       { status: "interrupted" },
       { status: "succeeded", outcome: { status: "succeeded", report: `${S} done` } },
       { status: "failed", outcome: { status: "failed", error: `${S} failed` } },
+      {
+        status: "failed",
+        outcome: { status: "failed", error: `${S} failed` },
+        reported: true,
+      },
       { status: "cancelled", outcome: { status: "cancelled" } },
     ];
     for (const status of snapshots) {
-      for (const tools of [true, false]) {
-        const text = only({ ...worker, ...status }, tools);
-        expect(text).not.toBe("");
-        expect(text).not.toContain(S);
-      }
+      const text = only({ ...worker, ...status }, ["check_task", "message_task"]);
+      expect(text).not.toBe("");
+      expect(text).not.toContain(S);
     }
   });
 });
@@ -434,14 +334,13 @@ async function provide(
   snapshots: readonly TaskSnapshot[],
   messages: readonly unknown[],
   blocks: ReadonlyMap<unknown, number> = new Map(),
-  tools = true,
 ): Promise<TurnConversation> {
   const conversation = new TurnConversation(messages, {
     persona: activePersona().id,
     turn: "turn-1",
     blocks,
   });
-  const { provider } = tasksStatusProvider(lister(snapshots), CHAT, { tools });
+  const { provider } = tasksStatusProvider(lister(snapshots), CHAT);
   await provider.onContext({
     context: conversation,
     metadata: {},
@@ -520,7 +419,10 @@ describe("its provider", () => {
     made = 0;
     const persona = activePersona().id;
     const running = [task({ chat: { id: CHAT, persona, call: "call_1" } })];
-    const text = tasksBlock(herTasks(running, CHAT, persona), { tools: false, home: homedir() });
+    const text = tasksBlock(herTasks(running, CHAT, persona), {
+      tools: new Set(),
+      home: homedir(),
+    });
     // Her report turn on the line her last answer's block sits before.
     const placed = { role: "developer", content: text };
     const messages = [
@@ -531,30 +433,25 @@ describe("its provider", () => {
       toolCalls,
       toolResult,
     ];
-    const conversation = await provide(running, messages, new Map([[placed, 9]]), false);
+    const conversation = await provide(running, messages, new Map([[placed, 9]]));
     expect(conversation.takeRecorded()).toEqual([]);
     expect(conversation.getMessages()).toEqual(messages);
     // The same text before a newer line moves, so it is recorded again.
     const later = [...messages, user("还要多久")];
-    const moved = await provide(running, later, new Map([[placed, 9]]), false);
+    const moved = await provide(running, later, new Map([[placed, 9]]));
     expect(moved.takeRecorded().map((each) => each.type)).toEqual(["context-removed", "context"]);
   });
 
-  test("takes its block out once nothing of hers is listed, and records nothing if there was none", async () => {
+  test("takes its block out once she has no task there, and records nothing if there was none", async () => {
     made = 0;
     const persona = activePersona().id;
     const old = { role: "developer", content: `${TASKS_BLOCK_PREFIX}\n任务1……正在做` };
-    const reported = task({
-      chat: { id: CHAT, persona, call: "call_1" },
-      status: "succeeded",
-      reported: true,
-    });
-    const conversation = await provide([reported], [old, user("好了吗")], new Map([[old, 3]]));
+    const conversation = await provide([], [old, user("好了吗")], new Map([[old, 3]]));
     expect(conversation.getMessages()).toEqual([user("好了吗")]);
     expect(conversation.takeRecorded()).toEqual([
       { type: "context-removed", persona, turn: "turn-1", seqs: [3] },
     ]);
-    const bare = await provide([reported], [user("好了吗")]);
+    const bare = await provide([], [user("好了吗")]);
     expect(bare.takeRecorded()).toEqual([]);
   });
 
@@ -566,12 +463,12 @@ describe("its provider", () => {
       provide([mine, theirs], [user("好了吗")]),
     );
     const [shown] = asOther.getMessages() as { content: string }[];
-    expect(shown?.content).toContain("任务1「写一个待办网页」（start_task 调用 call_theirs");
+    expect(shown?.content).toContain("任务1「写一个待办网页」（调用 call_theirs");
     expect(shown?.content).not.toContain("call_mine");
   });
 
   test("a failure is the provider's, in its own words", () => {
-    const { label, provider } = tasksStatusProvider(lister([]), CHAT, { tools: false });
+    const { label, provider } = tasksStatusProvider(lister([]), CHAT);
     expect(label).toBe("TasksStatus");
     expect(provider.errorMessage(new Error("no tasks"))).toBe("Tasks status: no tasks");
   });

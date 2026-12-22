@@ -56,8 +56,8 @@ server at a time ([desktop.md](desktop.md#attaching-to-a-server-already-on-the-d
   chats/<id>/           the local web app's text chats, 0700: chat.jsonl, meta.json, files/;
                         chats/read.json, each chat's read watermark; chats/follow-ups.json,
                         the follow-ups the personas planned there (chat.md)
-  tasks/<id>/           assistant tasks' records; tasks/allowed-commands.json, the commands
-                        allowed for good from their cards (assistant.md)
+  tasks/<id>/           an assistant task: transcript.jsonl, task.json, and bash/, what its
+                        commands printed (assistant.md)
   skills/<name>/        the owner's Agent Skills, each a SKILL.md, which tasks may load, besides
                         those in the folder their agents share: EIDOLON_SHARED_SKILLS, else
                         ~/.agents/skills (assistant.md)
@@ -314,9 +314,9 @@ value reads as `auto`, with a warning.
 reply may call her tools, in a chat or on a call, in the local app and in production. Each round
 bills a request to her mind, or more where a malformed reply is asked for again
 ([chat.md](chat.md#a-turn-runturn)). If the last of them still calls one, a final round asks her
-to answer: it offers only `start_task`, when Assistant Mode gives her it on that reply, and
-otherwise lets her call nothing. A task she starts there is followed by one more round, so she
-still says her line. A realtime call's model runs its own loop instead. The template's
+to answer. It lets her call nothing, or only `start_task` and `message_task` when Assistant Mode
+gives her them on that reply and she has called neither. A call there is followed by one more round,
+so she still says her line. A realtime call's model runs its own loop instead. The template's
 `persona.yaml` sets none, so a server's `CHAT_MAX_ROUNDS` decides there; 3 holds a reply to 4
 requests.
 
@@ -420,48 +420,46 @@ installed persona alone. Each viewer line costs one turn of a quota counted over
 `access.chatAnonQuota` (default 20) per client IP for anonymous viewers, and `access.chatUserQuota`
 (default 200) per mid for logged-in ones. Both quotas are read once, on the first chat turn.
 
-`assistant.*` is Assistant Mode: tasks a persona runs on this computer, which she starts when asked
-in one of the local app's chats, or `laplace-task` runs; production never has them.
-`assistant.enabled` (default on) turns them off in the local app, and stops the live ones;
-`laplace-task`, a command run on purpose, ignores it. `assistant.provider` defaults to
-`openrouter` and `assistant.model` to the chosen provider's default model
-(`~google/gemini-flash-latest` on OpenRouter; providers without a default model still require a
-model named), and her chat model is never the fallback. `assistant.folders` lists folders every
-task may read and write besides its own, where a task she starts runs without asking first
-([assistant.md](assistant.md)). `assistant.bash` (default on) lets a task ask to run commands, in
-bash on macOS and Linux, and on Windows in PowerShell, and in Git Bash too where it is installed,
-or Cygwin's or MSYS2's bash on PATH, each waiting for your OK on its card unless you allowed that
-exact command in its folder and shell for good, and scripts (codemode) on the app's own Node,
-which nothing allows for good; off, no task starts either, and one already running goes on to its
-end or its timeout. `assistant.permissions` is
-how much a task asks you, in a chat that picks no level of its own in its message box
-([assistant.md](assistant.md#permission-levels)): `ask`, the default, asks about every folder
-outside yours, site, command and MCP call you haven't allowed; `auto` has
-the task's own model review each of those first, billed to the task, and asks only about the ones
-it finds risky; `full` asks about none, so its commands run as you unasked. Any other value reads
-as `ask`, with a warning. At every level a task's file tools stay out of the data home, your keys
-and `.git` folders; your Denies, spend pauses and No Web still hold.
-A task pauses to ask before going on each time its spend crosses a multiple of
-`assistant.spendPauseUsd` (default 10, in US dollars; 0 never pauses), or after its first request
-on a model with no known price, whose spend can't be counted, and keeps its requests within
-`assistant.contextTokens` tokens (default 0: 0 uses the model's full window, compacting when it
-fills).
+`assistant.*` is Assistant Mode: tasks a persona runs on this computer
+([assistant.md](assistant.md)). She starts one when asked in a chat of the local app, and
+`laplace-task` runs one from a terminal. Production has none.
 
-`assistant.quick`, `assistant.coding` and `assistant.research` name the account and model for the
-tasks she marks quick, coding or research. Unset, they follow `assistant.provider` and
-`assistant.model`; a model alone runs on the assistant's account, and another provider's account
-uses its own model or, unset, that provider's default model. A kind whose own can't run (a
-modelless provider with no model, no key) runs on the assistant's, and so does a task she marks as
-anything else. `assistant.search.provider` (default `openrouter`) names the OpenRouter account
-tasks search the web with, at about $0.007 a search, and `assistant.search.model` its engine,
-`exa`, the one offered.
+- **`assistant.enabled`** (on by default). Off, she starts no task, and the live ones are stopped.
+  `laplace-task`, a command run on purpose, ignores it.
+- **`assistant.provider`** (`openrouter` by default) **and `assistant.model`** (by default the
+  provider's own default, `~google/gemini-flash-latest` on OpenRouter). A provider without a default
+  model needs one named. Her chat model is never used in its place.
+- **`assistant.quick`, `assistant.coding` and `assistant.research`** name the account and model for
+  the tasks she calls quick, coding or research ([assistant.md](assistant.md#kinds)). Unset, they
+  follow the two above. A model alone runs on the assistant's account. An account of another
+  provider with no model named uses that provider's default. A kind whose own can't run, for want
+  of a model or a key, runs on the assistant's, and so does any other task.
+- **`assistant.folders`** are folders every task may write besides its own. Tasks read anywhere but
+  your keys.
+- **`assistant.bash`** (on by default) lets tasks run commands and scripts. Commands run in bash. On
+  Windows they run in PowerShell, and in Git Bash too where it is installed, or Cygwin's or MSYS2's
+  bash on PATH. Scripts run on the app's own Node. Off, a task's next command is refused, and one
+  already running goes on to its end or its timeout.
+- **`assistant.permissions`** is how much a task asks you, in a chat that picks no level of its own
+  beside its message box ([assistant.md](assistant.md#what-asks-the-owner)). It decides about a
+  command that does more than look, a script, a write outside the task's folders, an MCP call and a
+  web address the task made up. `auto`, the default, has the task's own model review each, billed to
+  the task, and asks only about real risks. `ask` asks about each. `full` asks about none, so its
+  commands run as you unasked. Any other value reads as `ask`, with a warning.
+- **`assistant.spendPauseUsd`** (10 by default, in US dollars): a task asks before going on each
+  time its spend crosses a multiple of it. 0 never asks.
+- **`assistant.contextTokens`** (0 by default) is the most tokens a request of a task holds. Older
+  turns are summarized when it fills. 0 uses the model's full window.
+- **`assistant.search.provider`** (`openrouter` by default) names the OpenRouter account tasks
+  search the web with, at about $0.007 a search. **`assistant.search.model`** is its engine, `exa`,
+  the one offered.
 
 `chats.display` is how much of her tasks a chat in the local app shows, until the chat picks its
 own with `/focus`, `/normal` or `/verbose` ([assistant.md](assistant.md#display)). `normal`, the
 default, shows each task as a card; `focus` hides the cards; `verbose` opens the steps of her
 newest running task, and on a call has her say how far a task's plan has got, a billed reply each
-time. Any other value reads as `normal`, with a warning. No mode hides a task that waits on you.
-Production's chat endpoint, which runs no tasks, never reads it.
+time. Any other value reads as `normal`, with a warning. What a task asks you shows above the
+message box in all three. Production's chat endpoint, which runs no tasks, never reads it.
 
 `chats.followUps` (default on) lets the personas in the local app's text chats plan to come back to
 something you mention ahead of time, an exam tomorrow or a trip next week, and message you first

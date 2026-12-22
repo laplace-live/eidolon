@@ -1,6 +1,6 @@
 // laplace-task: one assistant task in the foreground. A worker on the assistant role's model works
 // in a folder with the task's tools until it can report; every step is kept in the task's
-// transcript in the data home, which --resume goes on from.
+// transcript in the data home, which --resume goes on from, with a line of the owner's or without.
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,11 +11,8 @@ import {
   COMPACTION_SYSTEM,
   catalogOf,
   createTaskTools,
-  type FolderGrant,
   FolderPolicy,
-  type FolderPolicyOptions,
-  GrantRefused,
-  isEnded,
+  grantRefusal,
   isTaskId,
   loadContextFiles,
   loadSkills,
@@ -23,18 +20,13 @@ import {
   openTaskStore,
   PathRefused,
   readSnapshot,
-  readTrustedFolders,
   scanSkills,
-  skillGrants,
   skillNames,
   type TaskSnapshot,
-  type TaskStatus,
   taskDate,
   taskLockKey,
   taskSkills,
   tasksDir,
-  trustOf,
-  type WebAccess,
   writeSnapshot,
 } from "@eidolon/assistant";
 import {
@@ -49,7 +41,6 @@ import {
   pyRepr,
   pyStrip,
   sharedSkillsDir,
-  shippedPath,
 } from "@eidolon/config";
 import { acquireLock, LockedError } from "@eidolon/config/lock";
 import {
@@ -71,31 +62,33 @@ import { type CliIo, type CommandDeps, reportExit, resolveIo } from "./io.ts";
 
 const PROG = "laplace-task";
 
-const USAGE = `usage: laplace-task [-h] [--folder FOLDER] [--allow PATH] [--web {any,off}]
-                    [--model ACCOUNT/MODEL] [--skill NAME] [--trust]
+const USAGE = `usage: laplace-task [-h] [--folder FOLDER] [--allow PATH] [--web]
+                    [--model ACCOUNT/MODEL] [--skill NAME]
                     [--deliverable TEXT] [--check TEXT] [--resume ID] [--json]
                     [goal]
 `;
 
 const HELP = `${USAGE}
 Run an assistant task in the foreground: a worker on the assistant's model
-reads, writes and edits files in the task's folder until the goal is met, then
-reports. Every step is kept in tasks/<id>/ in the data home, and --resume goes
-on from there. Assistant Mode (assistant.enabled) governs the local app and
-her abilities, not this command, which runs a task whenever it is asked to.
+reads files, and writes and edits them in the task's folder, until the goal is
+met, then reports. Every step is kept in tasks/<id>/ in the data home, and
+--resume goes on from there. Assistant Mode (assistant.enabled) governs the
+local app and her abilities, not this command, which runs a task whenever it
+is asked to.
 
 positional arguments:
-  goal                  What the task should achieve
+  goal                  What the task should achieve; with --resume, what to
+                        tell it before it goes on, such as an answer to what
+                        its report asked
 
 options:
   -h, --help            show this help message and exit
-  --folder FOLDER       The task's folder, which it may read and write; made
-                        if missing
-  --allow PATH          Another folder the task may read and write; repeat
-                        for more. assistant.folders are allowed too
-  --web {any,off}       Whether the task may fetch web pages, from any site,
-                        and search the web with assistant.search.provider
-                        (default: off; with --resume, the task's own)
+  --folder FOLDER       The task's folder, which it may write in; made if
+                        missing
+  --allow PATH          Another folder the task may write in; repeat for
+                        more. It may write in assistant.folders too
+  --web                 Let the task fetch web pages, from any site, and
+                        search the web with assistant.search.provider
   --model ACCOUNT/MODEL
                         The account and model to run on, as in
                         openrouter/anthropic/claude-sonnet-5.5 (default:
@@ -104,22 +97,16 @@ options:
                         agents share, or one built into Eidolon, that the task
                         follows from its start, as if she had named it; repeat
                         for more
-  --trust               Load the skills in the task folder's .agents/skills
-                        for this run, as if you trusted the folder in the app;
-                        without it, only a folder you trusted there gets them
-  --deliverable TEXT    What the task should leave in the folder (default:
-                        whatever the goal asks for)
-  --check TEXT          How the task should check its work (default: that
-                        the result does what the goal asks)
-  --resume ID           Go on with task ID from where it stopped; with
-                        --model, on another model
+  --deliverable TEXT    What the task should leave in the folder
+  --check TEXT          How the task should check its work
+  --resume ID           Go on with task ID from where it stopped or ended;
+                        with --model, on another model
   --json                Write the task's events to stdout as JSON lines
 
-It exits 0 when the task succeeded, 1 when it failed, 3 when it paused, and
-130 when Ctrl-C cancelled it; each but the first prints the command that
-resumes it. A task pauses each time its spend crosses a multiple of
-assistant.spendPauseUsd, or after its first request on a model with no known
-price, and in a terminal asks whether to go on.
+It exits 0 when the task succeeded, 1 when it failed, 3 when it stopped at its
+spend limit, and 130 when Ctrl-C cancelled it. Each time its spend reaches
+another multiple of assistant.spendPauseUsd, it asks in a terminal whether to
+go on, and stops without one; --resume goes on.
 `;
 
 const PARSER: ParserSpec = {
@@ -130,10 +117,9 @@ const PARSER: ParserSpec = {
     { dest: "goal", flags: [], kind: "store", nargs: "?" },
     { dest: "folder", flags: ["--folder"], kind: "store" },
     { dest: "allow", flags: ["--allow"], kind: "append" },
-    { dest: "web", flags: ["--web"], kind: "store", choices: ["any", "off"] },
+    { dest: "web", flags: ["--web"], kind: "store_true" },
     { dest: "model", flags: ["--model"], kind: "store" },
     { dest: "skill", flags: ["--skill"], kind: "append" },
-    { dest: "trust", flags: ["--trust"], kind: "store_true" },
     { dest: "deliverable", flags: ["--deliverable"], kind: "store" },
     { dest: "check", flags: ["--check"], kind: "store" },
     { dest: "resume", flags: ["--resume"], kind: "store" },
@@ -141,13 +127,13 @@ const PARSER: ParserSpec = {
   ],
 };
 
-const DEFAULT_DELIVERABLE = "Whatever the goal asks for";
-const DEFAULT_CHECK = "The result does what the goal asks";
+/** How a run ended, or, with no one to let it spend more, why it stopped where it stands. */
+type Ending = TaskOutcome | { readonly status: "interrupted"; readonly detail: string };
 
-const EXIT_CODES: Readonly<Record<TaskOutcome["status"], number>> = {
+const EXIT_CODES: Readonly<Record<Ending["status"], number>> = {
   succeeded: 0,
   failed: 1,
-  paused: 3,
+  interrupted: 3,
   cancelled: 130,
 };
 
@@ -155,9 +141,6 @@ export interface ModelChoice {
   readonly account: string;
   readonly model: string;
 }
-
-/** `--web`: `any` offers web_fetch for every site, `off` leaves it out. */
-export type WebChoice = "any" | "off";
 
 export type TaskArgs =
   | {
@@ -167,23 +150,21 @@ export type TaskArgs =
       readonly folder: string;
       /** Absolute. */
       readonly allow: readonly string[];
-      readonly deliverable: string;
-      readonly check: string;
+      readonly deliverable: string | null;
+      readonly check: string | null;
       readonly model: ModelChoice | null;
-      readonly web: WebChoice;
+      readonly web: boolean;
       /** The skills of the owner's it follows from its start, as if she had named them. */
       readonly skills: readonly string[];
-      /** This run loads the folder's own skills, even where the owner chose not to trust it. */
-      readonly trust: boolean;
       readonly json: boolean;
     }
   | {
       readonly kind: "resume";
       readonly id: string;
+      /** What the owner tells the task before it goes on. */
+      readonly message: string | null;
       readonly model: ModelChoice | null;
-      /** Null: `any` if the task had it, else `off`. */
-      readonly web: WebChoice | null;
-      readonly trust: boolean;
+      readonly web: boolean;
       readonly json: boolean;
     };
 
@@ -205,14 +186,16 @@ function modelChoice(text: string): ModelChoice {
 export function parseTaskArgs(argv: readonly string[]): TaskArgs {
   const ns = parseArgs(PARSER, argv);
   const model = ns.model === null ? null : modelChoice(ns.model as string);
-  const web = ns.web as WebChoice | null;
-  const trust = ns.trust as boolean;
+  const web = ns.web as boolean;
   const json = ns.json as boolean;
+  const goal = ns.goal as string | null;
+  if (goal !== null && pyStrip(goal) === "") {
+    throw parserError(PARSER, "argument goal: must not be empty");
+  }
   const resume = ns.resume as string | null;
   if (resume !== null) {
     const given = (
       [
-        ["goal", ns.goal],
         ["--folder", ns.folder],
         ["--allow", ns.allow],
         ["--deliverable", ns.deliverable],
@@ -226,9 +209,9 @@ export function parseTaskArgs(argv: readonly string[]): TaskArgs {
     if (!isTaskId(resume.toLowerCase())) {
       throw parserError(PARSER, `argument --resume: no task ${pyRepr(resume)}`);
     }
-    return { kind: "resume", id: resume.toLowerCase(), model, web, trust, json };
+    const message = goal === null ? null : pyStrip(goal);
+    return { kind: "resume", id: resume.toLowerCase(), message, model, web, json };
   }
-  const goal = ns.goal as string | null;
   const folder = ns.folder as string | null;
   if (goal === null || folder === null) {
     const missing = [folder === null ? "--folder" : null, goal === null ? "goal" : null];
@@ -237,7 +220,6 @@ export function parseTaskArgs(argv: readonly string[]): TaskArgs {
       `the following arguments are required: ${missing.filter((name) => name !== null).join(", ")}`,
     );
   }
-  if (pyStrip(goal) === "") throw parserError(PARSER, "argument goal: must not be empty");
   const text = (value: unknown): string | null =>
     typeof value === "string" && pyStrip(value) !== "" ? pyStrip(value) : null;
   return {
@@ -245,12 +227,11 @@ export function parseTaskArgs(argv: readonly string[]): TaskArgs {
     goal: pyStrip(goal),
     folder: resolve(expandUser(folder)),
     allow: ((ns.allow as string[] | null) ?? []).map((path) => resolve(expandUser(path))),
-    deliverable: text(ns.deliverable) ?? DEFAULT_DELIVERABLE,
-    check: text(ns.check) ?? DEFAULT_CHECK,
+    deliverable: text(ns.deliverable),
+    check: text(ns.check),
     model,
-    web: web ?? "off",
+    web,
     skills: [...new Set(((ns.skill as string[] | null) ?? []).map((name) => pyStrip(name)))],
-    trust,
     json,
   };
 }
@@ -293,22 +274,19 @@ function settingsModel(): ModelChoice {
   return { account: account.id, model };
 }
 
-/** `--web any`. web_fetch still refuses this computer and its network. */
-const ANY_SITE: WebAccess = { allows: () => true };
-
-/** The command line steers nothing: a task runs on its brief alone. */
-const NO_LINES: TaskInbox = {
-  hasSteering: () => false,
-  takeSteering: () => [],
-  takeFollowUps: () => [],
-};
+/** The owner's one line to a resumed task, which its next step takes; none for a new one. */
+function inboxOf(message: string | null): TaskInbox {
+  const lines = message === null ? [] : [message];
+  return { hasSteering: () => lines.length > 0, takeSteering: () => lines.splice(0) };
+}
 
 /** task.json, kept current: written again whenever what it says changes. */
 class Snapshots {
   readonly #dir: string;
   readonly #meter: TaskMeter;
   #snapshot: TaskSnapshot;
-  #text: string;
+  #text = "";
+  #writes: Promise<void> = Promise.resolve();
   readonly #read: Set<string>;
   readonly #written: Set<string>;
 
@@ -316,7 +294,6 @@ class Snapshots {
     this.#dir = dir;
     this.#meter = meter;
     this.#snapshot = snapshot;
-    this.#text = "";
     this.#read = new Set(snapshot.files.read);
     this.#written = new Set(snapshot.files.written);
   }
@@ -332,32 +309,26 @@ class Snapshots {
     for (const path of entry.files?.written ?? []) this.#written.add(path);
   }
 
-  /** Writes the snapshot as the task stands, `outcome` its latest. */
-  async save(status: TaskStatus, outcome?: TaskOutcome): Promise<void> {
-    const { endedAt: _, outcome: __, ...base } = this.#snapshot;
+  /** Queues the snapshot as the task now stands, with `changes`, unless it says nothing new. */
+  save(changes: Partial<TaskSnapshot> = {}): void {
     const next: TaskSnapshot = {
-      ...base,
-      status,
+      ...this.#snapshot,
+      ...changes,
       spentUsd: this.#meter.spentUsd(),
       files: { read: [...this.#read], written: [...this.#written] },
-      ...(isEnded(status) ? { endedAt: Date.now() } : {}),
-      ...(outcome === undefined ? {} : { outcome }),
     };
     const text = JSON.stringify(next);
     if (text === this.#text) return;
-    await writeSnapshot(this.#dir, next);
     this.#snapshot = next;
     this.#text = text;
+    this.#writes = this.#writes.then(() => writeSnapshot(this.#dir, next));
+    // saved() says so.
+    this.#writes.catch(() => {});
   }
 
-  /** Writes the snapshot again if the run changed what it says. */
-  async update(): Promise<void> {
-    await this.save(this.#snapshot.status, this.#snapshot.outcome);
-  }
-
-  /** From the next save on, the task has no spend pauses, so a --resume asks nothing. */
-  withoutSpendPauses(): void {
-    this.#snapshot = { ...this.#snapshot, spendPauseUsd: 0 };
+  /** Once every snapshot queued is written; throws if one wasn't. */
+  saved(): Promise<void> {
+    return this.#writes;
   }
 }
 
@@ -366,6 +337,7 @@ interface Prepared {
   readonly dir: string;
   readonly brief: TaskBrief;
   readonly model: ModelChoice;
+  readonly web: boolean;
   readonly resumed: boolean;
   readonly request: TaskRequest;
   readonly snapshots: Snapshots;
@@ -374,38 +346,32 @@ interface Prepared {
 
 /**
  * The task's request on `brief`. A folder no task may write, or a mind it can't have, is refused
- * before the folder is made. The folder's own skills load with `trust`, else only once the owner
- * trusted it, or a folder above it, in the app.
+ * before the folder is made.
  */
 async function equip(
   id: string,
   brief: TaskBrief,
-  grants: readonly FolderGrant[],
+  grants: readonly string[],
   choice: ModelChoice,
   meter: UsageMeter,
-  web: WebChoice,
+  web: boolean,
   named: readonly string[],
-  trust: boolean,
   deps: TaskDeps,
-): Promise<Omit<TaskRequest, "store" | "limits" | "signal">> {
+): Promise<Omit<TaskRequest, "store" | "inbox" | "limits" | "signal">> {
   const home = homedir();
-  const options: FolderPolicyOptions = {
+  const policy = new FolderPolicy({
     folder: brief.folder,
-    grants,
+    grants: [...assistantSettings().folders, ...grants],
     home,
     dataHome: dataHome(),
-    // EIDOLON_APP_ROOT's package, or this checkout.
-    appRoot: shippedPath(".", "."),
     // The one load-env.ts reads: from a worktree, its main checkout's.
     dotenv: findDotenv(import.meta.dirname),
-  };
+  });
   let folder: string;
   try {
-    folder = await new FolderPolicy(options).resolve(brief.folder, "write");
+    folder = await policy.resolve(brief.folder, "write");
   } catch (error) {
-    if (error instanceof GrantRefused || error instanceof PathRefused) {
-      throw parserError(PARSER, error.message);
-    }
+    if (error instanceof PathRefused) throw parserError(PARSER, error.message);
     // A link in it that leads nowhere on disk, say.
     throw parserError(PARSER, `${brief.folder} can't be the task's folder: ${errorText(error)}`);
   }
@@ -419,31 +385,12 @@ async function equip(
   } catch (error) {
     throw parserError(PARSER, `${brief.folder} can't be the task's folder: ${errorText(error)}`);
   }
-  const search = web === "any" ? roleSearcher(meter.charge) : undefined;
-  // --trust wins over a saved Don't Trust, as pi's --approve does.
-  const saved = trust ? null : await readTrustedFolders(options.dataHome);
-  if (saved !== null && saved.problem !== null) {
-    logger.warning(visible(`trusted-folders.json ${saved.problem}, so no folder is trusted`));
-  }
-  const answer = saved === null ? null : trustOf(saved.folders, folder);
-  const trusted = trust || answer?.trusted === true;
+  const search = web ? roleSearcher(meter.charge) : undefined;
   const skills = await loadSkills({
     ...skillFolders(deps),
     folder: brief.folder,
     requested: named,
-    trusted,
   });
-  if (!trusted && skills.folderSkills > 0) {
-    const why = answer === null ? "it isn't trusted" : `you chose not to trust ${answer.folder}`;
-    logger.warning(
-      visible(
-        `Leaving out the task folder's own skills (${skills.folderSkills}): ${why}. ` +
-          "--trust loads them for this run",
-      ),
-    );
-  }
-  // Only now are the run's skills known, whose folders read may reach.
-  const policy = new FolderPolicy({ ...options, skills: skillGrants(skills) });
   const { requested, unreadable } = await taskSkills(
     skills,
     policy,
@@ -461,10 +408,7 @@ async function equip(
   if (skills.missing.length > 0) {
     logger.warning(`No longer has the skills it was given: ${skills.missing.join(", ")}`);
   }
-  const tools = createTaskTools(policy, {
-    ...(web === "any" ? { web: ANY_SITE } : {}),
-    ...(search === undefined ? {} : { search }),
-  });
+  const tools = createTaskTools(policy, { web, ...(search === undefined ? {} : { search }) });
   const system = buildTaskPrompt({
     brief,
     tools,
@@ -478,7 +422,6 @@ async function equip(
     mind,
     system,
     tools,
-    inbox: NO_LINES,
     meter,
     compaction: { system: COMPACTION_SYSTEM, instructions: COMPACTION_INSTRUCTIONS },
   };
@@ -490,20 +433,20 @@ async function newTask(
   signal: AbortSignal,
 ): Promise<Prepared> {
   const model = args.model ?? settingsModel();
-  const settings = assistantSettings();
-  const grants = [...new Set([...args.allow, ...settings.folders])].map(
-    (path): FolderGrant => ({ path, access: "read-write" }),
-  );
+  const { contextTokens, spendPauseUsd } = assistantSettings();
+  const { goal, folder, deliverable, check, allow, web } = args;
+  const refused = allow.map((path) => grantRefusal(path, homedir())).find((why) => why !== null);
+  if (refused !== undefined) throw parserError(PARSER, refused);
   const brief: TaskBrief = {
-    goal: args.goal,
-    deliverable: args.deliverable,
-    folder: args.folder,
-    check: args.check,
+    goal,
+    folder,
+    ...(deliverable === null ? {} : { deliverable }),
+    ...(check === null ? {} : { check }),
   };
   const skills = await namedSkills(args.skills, deps);
   const id = newTaskId();
   const meter = new UsageMeter(model);
-  const equipped = await equip(id, brief, grants, model, meter, args.web, skills, args.trust, deps);
+  const equipped = await equip(id, brief, allow, model, meter, web, skills, deps);
   const dir = join(tasksDir(), id);
   const release = acquireLock(taskLockKey(id), PROG);
   try {
@@ -516,18 +459,16 @@ async function newTask(
       status: "running",
       brief,
       model,
-      grants,
-      spendPauseUsd: settings.spendPauseUsd,
+      grants: allow,
+      spendPauseUsd,
       spentUsd: 0,
       files: { read: [], written: [] },
-      web: { mode: args.web, hosts: [], denied: [] },
       ...(skills.length === 0 ? {} : { skills }),
     };
     const snapshots = new Snapshots(dir, snapshot, meter);
-    await snapshots.save("running");
-    const limits = { contextTokens: settings.contextTokens, spendPauseUsd: settings.spendPauseUsd };
-    const request: TaskRequest = { ...equipped, store, limits, signal };
-    return { id, dir, brief, model, resumed: false, request, snapshots, release };
+    const limits = { contextTokens, spendPauseUsd };
+    const request: TaskRequest = { ...equipped, store, inbox: inboxOf(null), limits, signal };
+    return { id, dir, brief, model, web, resumed: false, request, snapshots, release };
   } catch (error) {
     release();
     throw error;
@@ -539,15 +480,15 @@ async function resumedTask(
   deps: TaskDeps,
   signal: AbortSignal,
 ): Promise<Prepared> {
-  const { id } = args;
+  const { id, web } = args;
   const dir = join(tasksDir(), id);
   const found = await readSnapshot(dir);
   if (found === null) throw parserError(PARSER, `argument --resume: no task ${pyRepr(id)}`);
-  // The app's manager runs it, answers its card, and reports its end to the chat.
+  // The app's manager runs it, asks its owner there, and reports its end to the chat.
   if (found.chat !== undefined) {
     throw parserError(
       PARSER,
-      `argument --resume: task ${id} belongs to a chat in the local app, and goes on from its card there`,
+      `argument --resume: task ${id} belongs to a chat in the local app, and goes on there`,
     );
   }
   const release = acquireLock(taskLockKey(id), PROG);
@@ -562,54 +503,21 @@ async function resumedTask(
     }
     const model = args.model ?? found.model;
     const meter = new UsageMeter({ ...model, spentUsd: found.spentUsd });
-    const web = args.web ?? (found.web?.mode === "any" ? "any" : "off");
-    const equipped = await equip(
-      id,
-      found.brief,
-      found.grants,
-      model,
-      meter,
-      web,
-      found.skills ?? [],
-      args.trust,
-      deps,
-    );
-    const chosen = args.web && { web: { mode: args.web, hosts: [], denied: [] } };
-    const snapshots = new Snapshots(dir, { ...found, model, ...chosen }, meter);
+    const { brief, grants, skills = [], spendPauseUsd, spentUsd } = found;
+    const equipped = await equip(id, brief, grants, model, meter, web, skills, deps);
+    const { endedAt: _, outcome: __, held: ___, ...kept } = found;
+    const snapshots = new Snapshots(dir, { ...kept, status: "running", model }, meter);
     // A crash can come between a result's entry and task.json: the transcript has its files.
     for (const entry of entries) snapshots.note(entry);
-    await snapshots.save("running");
-    const limits = {
-      contextTokens: assistantSettings().contextTokens,
-      spendPauseUsd: found.spendPauseUsd,
-    };
-    const request: TaskRequest = { ...equipped, store, limits, signal };
-    return { id, dir, brief: found.brief, model, resumed: true, request, snapshots, release };
+    // Resuming a task that stopped at its spend limit lets it spend past it.
+    const { contextTokens } = assistantSettings();
+    const limits = { contextTokens, spendPauseUsd, spendOkUsd: spentUsd };
+    const inbox = inboxOf(args.message);
+    const request: TaskRequest = { ...equipped, store, inbox, limits, signal };
+    return { id, dir, brief, model, web, resumed: true, request, snapshots, release };
   } catch (error) {
     release();
     throw error;
-  }
-}
-
-/** Runs the task once, handing `onEvent` each event before taking the next. */
-async function follow(
-  request: TaskRequest,
-  onEvent: (event: TaskEvent) => Promise<void>,
-): Promise<TaskOutcome> {
-  const run = runTask(request);
-  let finished = false;
-  try {
-    for (;;) {
-      const next = await run.next();
-      if (next.done) {
-        finished = true;
-        return next.value;
-      }
-      await onEvent(next.value);
-    }
-  } finally {
-    // Or the run would go on, and bill, behind a command that has given up on it.
-    if (!finished) await run.return({ status: "cancelled" });
   }
 }
 
@@ -617,13 +525,16 @@ async function follow(
 interface Report {
   start(): void;
   event(event: TaskEvent): void;
-  end(outcome: TaskOutcome): void;
+  end(ending: Ending): void;
 }
 
-/** The command that resumes task `id`, as this install runs it. */
-function resumeCommand(id: string): string {
-  return `${envOptional("EIDOLON_APP_ROOT") ? "eidolon task" : "pnpm laplace-task"} --resume ${id}`;
+/** The command that resumes a task, as this install runs it. */
+function resumeCommand({ id, web }: Prepared): string {
+  const command = envOptional("EIDOLON_APP_ROOT") ? "eidolon task" : "pnpm laplace-task";
+  return `${command} --resume ${id}${web ? " --web" : ""}`;
 }
+
+const usd = (amount: number): string => `$${amount.toFixed(2)}`;
 
 function firstLine(text: string): string {
   const line = text.trimStart().split("\n", 1)[0] ?? "";
@@ -703,24 +614,25 @@ class HumanReport implements Report {
     }
   }
 
-  end(outcome: TaskOutcome): void {
+  end(ending: Ending): void {
     const { id, snapshots } = this.#task;
     // A resumed task whose last reply was already its report ends without a request.
-    if (outcome.status === "succeeded" && !this.#spoke && outcome.report !== "") {
-      this.#write(outcome.report);
-      this.#midLine = !outcome.report.endsWith("\n");
+    if (ending.status === "succeeded" && !this.#spoke && ending.report !== "") {
+      this.#write(ending.report);
+      this.#midLine = !ending.report.endsWith("\n");
     }
     this.#endLine();
     const lines = [""];
-    if (outcome.status === "succeeded") {
+    if (ending.status === "succeeded") {
       const written = snapshots.written;
       lines.push(`Task ${id} succeeded${written.length === 0 ? "." : ". It wrote:"}`);
       lines.push(...written.map((path) => `  ${path}`));
+      lines.push(`Tell it more with: ${resumeCommand(this.#task)} "..."`);
     } else {
-      if (outcome.status === "failed") lines.push(`Task ${id} failed: ${outcome.error}`);
-      if (outcome.status === "cancelled") lines.push(`Task ${id} was cancelled.`);
-      if (outcome.status === "paused") lines.push(`Task ${id} paused: ${outcome.detail}`);
-      lines.push(`Resume it with: ${resumeCommand(id)}`);
+      if (ending.status === "failed") lines.push(`Task ${id} failed: ${ending.error}`);
+      if (ending.status === "cancelled") lines.push(`Task ${id} was cancelled.`);
+      if (ending.status === "interrupted") lines.push(`Task ${id} stopped: ${ending.detail}`);
+      lines.push(`Resume it with: ${resumeCommand(this.#task)}`);
     }
     this.#write(`${lines.join("\n")}\n`);
   }
@@ -756,12 +668,12 @@ class JsonReport implements Report {
     this.#line(event);
   }
 
-  end(outcome: TaskOutcome): void {
+  end(ending: Ending): void {
     const { id, request, snapshots } = this.#task;
     this.#line({
       type: "outcome",
       id,
-      outcome,
+      outcome: ending,
       spentUsd: request.meter.spentUsd(),
       written: snapshots.written,
     });
@@ -798,13 +710,13 @@ export interface TaskDeps extends CommandDeps {
   /** The folder of the skills Eidolon ships (builtinSkillsDir), unless a test gives its own. */
   readonly builtinSkills?: string;
   /**
-   * Whether a task its spend paused goes on. Default: the question on the terminal, when stdin
+   * Whether a task at its spend limit goes on. Default: the question on the terminal, when stdin
    * and stderr are one; null never asks, and the command exits 3. --json never asks.
    */
   readonly confirm?: Confirm | null;
 }
 
-/** Who answers a spend pause: never under --json, else the test's, else a person at a terminal. */
+/** Who lets it spend more: no one under --json, else the test's, else a person at a terminal. */
 function confirmer(json: boolean, deps: TaskDeps): Confirm | null {
   if (json) return null;
   if (deps.confirm !== undefined) return deps.confirm;
@@ -817,10 +729,18 @@ async function runInForeground(
   json: boolean,
   confirm: Confirm | null,
 ): Promise<number> {
-  const { snapshots } = task;
-  let { request } = task;
+  const { snapshots, request } = task;
+  const { signal, limits } = request;
   const report: Report = json ? new JsonReport(io.stdout, task) : new HumanReport(io.stdout, task);
-  const onEvent = async (event: TaskEvent): Promise<void> => {
+  const leave = new AbortController();
+  let stopped = "";
+  const onSpend = async (spentUsd: number): Promise<undefined> => {
+    stopped = `Spent ${usd(spentUsd)}; it asks at every ${usd(limits.spendPauseUsd)}.`;
+    if (confirm !== null && (await confirm(`${stopped} Go on? [y/N] `, signal))) return;
+    // Ctrl-C at the question cancels the task.
+    if (!signal.aborted) leave.abort();
+  };
+  const onEvent = (event: TaskEvent): void => {
     report.event(event);
     if (event.type === "request" && event.error !== undefined) {
       const retry =
@@ -832,27 +752,22 @@ async function runInForeground(
       logger.info(`Compacted the task's context of about ${event.entry.tokensBefore} tokens`);
     }
     snapshots.note(event.entry);
-    await snapshots.update();
+    snapshots.save();
   };
+  // Before its transcript grows: --resume needs task.json.
+  snapshots.save();
+  await snapshots.saved();
   report.start();
-  let outcome = await follow(request, onEvent);
-  while (outcome.status === "paused" && confirm !== null) {
-    const uncounted = outcome.reason === "unpriced";
-    if (outcome.reason !== "spend" && !uncounted) break;
-    await snapshots.save("paused", outcome);
-    const question = `${outcome.detail} Continue${uncounted ? " without spend pauses" : ""}? [y/N] `;
-    if (!(await confirm(question, request.signal))) break;
-    // Spend the meter can't count can't pause the task, so it goes on without the pauses.
-    if (uncounted) {
-      request = { ...request, limits: { ...request.limits, spendPauseUsd: 0 } };
-      snapshots.withoutSpendPauses();
-    }
-    await snapshots.save("running");
-    outcome = await follow(request, onEvent);
-  }
-  await snapshots.save(outcome.status, outcome);
-  report.end(outcome);
-  return EXIT_CODES[outcome.status];
+  const outcome = await runTask({ ...request, onSpend, leave: leave.signal }, onEvent);
+  snapshots.save(
+    outcome === null
+      ? { status: "interrupted" }
+      : { status: outcome.status, outcome, endedAt: Date.now() },
+  );
+  await snapshots.saved();
+  const ending: Ending = outcome ?? { status: "interrupted", detail: stopped };
+  report.end(ending);
+  return EXIT_CODES[ending.status];
 }
 
 /** The `laplace-task` command; resolves to its exit code. */

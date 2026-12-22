@@ -18,12 +18,11 @@ import {
   skillSwitchesPath,
   type TaskSnapshot,
   tasksDir,
-  trustedFoldersPath,
   writeSnapshot,
 } from "@eidolon/assistant";
 import { dataHome, sharedSkillsDir } from "@eidolon/config";
 import { acquireLock, LockedError } from "@eidolon/config/lock";
-import type { createMind, MindChunk, MindRequest, MindToolCall, TaskEntry } from "@eidolon/engine";
+import type { createMind, MindChunk, MindRequest, TaskEntry } from "@eidolon/engine";
 import {
   ProviderConfigError,
   ProviderHttpError,
@@ -31,6 +30,7 @@ import {
   type UsageRecord,
 } from "@eidolon/providers";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { call, calls, says } from "../../../packages/engine/test/task-fakes.ts";
 import { ArgparseExit } from "../src/argparse.ts";
 import { parseTaskArgs, taskMain } from "../src/task.ts";
 import { blockNetwork, captureIo, captureLogs, setEnv } from "./helpers.ts";
@@ -38,24 +38,6 @@ import { blockNetwork, captureIo, captureLogs, setEnv } from "./helpers.ts";
 blockNetwork();
 
 type Turn = readonly MindChunk[] | ((request: MindRequest) => AsyncIterable<MindChunk>);
-
-const DONE: MindChunk = { type: "done", finishReason: "stop" };
-
-function says(text: string): MindChunk[] {
-  return [{ type: "text", text }, DONE];
-}
-
-function calls(made: readonly MindToolCall[], text = ""): MindChunk[] {
-  return [
-    ...(text === "" ? [] : [{ type: "text", text } as const]),
-    { type: "tool-calls", calls: made },
-    { type: "done", finishReason: "tool_calls" },
-  ];
-}
-
-function call(id: string, name: string, args: Record<string, unknown>): MindToolCall {
-  return { id, name, arguments: args };
-}
 
 /**
  * A createMind whose minds answer the task's requests from `turns`, each billing `costUsd` as the
@@ -109,6 +91,16 @@ function transcript(dir: string): TaskEntry[] {
     .map((line) => JSON.parse(line) as TaskEntry);
 }
 
+/** What stdout ends with for a task that succeeded. */
+const tellMore = (id: string, flags = "") =>
+  `Tell it more with: pnpm laplace-task --resume ${id}${flags} "..."\n`;
+
+/** A turn whose request fails for good, so the task ends failed and can be resumed. */
+// biome-ignore lint/correctness/useYield: it fails before its first chunk.
+async function* refused(): AsyncGenerator<MindChunk> {
+  throw new ProviderHttpError("OpenRouter", 400, "No such model");
+}
+
 /** A SKILL.md in `dir`/`name`; `explicit` opts it out of model use. */
 function writeSkill(dir: string, name: string, description: string, explicit = false): void {
   mkdirSync(join(dir, name), { recursive: true });
@@ -148,15 +140,22 @@ afterEach(() => {
 
 describe("laplace-task", () => {
   test("a scripted task writes its file, keeping every step in its transcript and task.json", async () => {
+    const path = () => join(tasksDir(), `${readdirSync(tasksDir())[0]}`, "task.json");
+    let atFirst = false;
     // task.json trails the run by the events the command hasn't taken yet.
     let midRun: { spentUsd: number; files: { written: string[] } } | undefined;
     const mind = scripted(
       [
-        calls([call("c1", "write", { path: "hello.txt", content: "hi\n" })], "Writing it."),
         async function* () {
-          const path = join(tasksDir(), `${readdirSync(tasksDir())[0]}`, "task.json");
+          atFirst = existsSync(path());
+          yield* calls(
+            [call("c1", "write", { path: "hello.txt", content: "hi\n" })],
+            "Writing it.",
+          );
+        },
+        async function* () {
           for (let wait = 0; wait < 400 && !midRun?.files.written.length; wait++) {
-            midRun = JSON.parse(readFileSync(path, "utf8"));
+            midRun = JSON.parse(readFileSync(path(), "utf8"));
             await delay(5);
           }
           yield* says("Wrote hello.txt.");
@@ -188,12 +187,7 @@ describe("laplace-task", () => {
       v: 1,
       id,
       status: "succeeded",
-      brief: {
-        goal: "Write hello.txt",
-        deliverable: "Whatever the goal asks for",
-        folder,
-        check: "The result does what the goal asks",
-      },
+      brief: { goal: "Write hello.txt", folder },
       model: { account: "openrouter", model: "test/model" },
       grants: [],
       spendPauseUsd: 10,
@@ -202,6 +196,8 @@ describe("laplace-task", () => {
       outcome: { status: "succeeded", report: "Wrote hello.txt." },
     });
     expect(snapshot?.endedAt).toBeNumber();
+    // On disk before the first request, so a kill at any point leaves a task --resume can find.
+    expect(atFirst).toBe(true);
     // Kept current as the task runs: while it still ran, it held the first request's spend and file.
     expect(midRun?.spentUsd).toBeGreaterThanOrEqual(0.25);
     expect(midRun).toMatchObject({ status: "running", files: { written: [realpathSync(file)] } });
@@ -233,7 +229,7 @@ describe("laplace-task", () => {
 
     expect(io.stdout()).toBe(
       `Writing it.\n· write hello.txt\nWrote hello.txt.\n\nTask ${id} succeeded. It wrote:\n` +
-        `  ${realpathSync(file)}\n`,
+        `  ${realpathSync(file)}\n${tellMore(id)}`,
     );
     expect(logs.records).toContainEqual([
       "INFO",
@@ -385,37 +381,33 @@ describe("laplace-task", () => {
     expect(entries).toEqual(transcript(dir).slice(1));
   });
 
-  test("a spend pause exits 3 with the command that resumes it, and --resume goes on", async () => {
+  test("with no one to ask, a task stops at its spend limit, exiting 3, and --resume lets it go on", async () => {
     const restore = setEnv({ ASSISTANT_SPEND_PAUSE_USD: "0.5" });
     try {
-      const first = scripted([calls([call("c1", "write", { path: "a.txt", content: "a" })])], 0.6);
-      const paused = captureIo();
+      const write = calls([call("c1", "write", { path: "a.txt", content: "a" })]);
+      const first = scripted([write], 0.6);
+      const stopped = captureIo();
       expect(
         await taskMain(["--folder", folder, "Write a.txt"], {
-          ...paused.io,
+          ...stopped.io,
           createMind: first.createMind,
           confirm: null,
         }),
       ).toBe(3);
+      expect(first.requests).toHaveLength(1);
       const { id, dir } = onlyTask();
-      expect(paused.stdout()).toEndWith(
-        `\nTask ${id} paused: Spent $0.60; it pauses at every $0.50.\n` +
+      expect(stopped.stdout()).toEndWith(
+        `\nTask ${id} stopped: Spent $0.60; it asks at every $0.50.\n` +
           `Resume it with: pnpm laplace-task --resume ${id}\n`,
       );
-      const stopped = await readSnapshot(dir);
-      expect(stopped).toMatchObject({
-        status: "paused",
-        spentUsd: 0.6,
-        spendPauseUsd: 0.5,
-        outcome: { status: "paused", reason: "spend" },
-      });
-      expect(stopped?.endedAt).toBeUndefined();
+      const left = await readSnapshot(dir);
+      expect(left).toMatchObject({ status: "interrupted", spentUsd: 0.6, spendPauseUsd: 0.5 });
+      expect(left?.outcome).toBeUndefined();
 
       const second = scripted([says("All done.")], 0.1);
-      const resumed = captureIo();
       expect(
         await taskMain(["--resume", id], {
-          ...resumed.io,
+          ...captureIo().io,
           createMind: second.createMind,
           confirm: null,
         }),
@@ -433,7 +425,6 @@ describe("laplace-task", () => {
         "assistant",
         "tool-start",
         "tool-result",
-        "pause",
         "resume",
         "assistant",
         "end",
@@ -449,208 +440,120 @@ describe("laplace-task", () => {
         "INFO",
         `Resuming task ${id} in ${folder} on openrouter/test/model; its transcript is in ${dir}`,
       ]);
-    } finally {
-      restore();
-    }
-  });
-
-  test("in a terminal, a spend pause asks to go on: yes goes on in-process, no exits 3", async () => {
-    const restore = setEnv({ ASSISTANT_SPEND_PAUSE_USD: "0.5" });
-    try {
-      const write = calls([call("c1", "write", { path: "a.txt", content: "a" })]);
-      const asked: string[] = [];
-      const yes = scripted([write, says("Done.")], 0.6);
-      expect(
-        await taskMain(["--folder", folder, "Write a.txt"], {
-          ...captureIo().io,
-          createMind: yes.createMind,
-          confirm: async (question) => {
-            asked.push(question);
-            return true;
-          },
-        }),
-      ).toBe(0);
-      expect(asked).toEqual(["Spent $0.60; it pauses at every $0.50. Continue? [y/N] "]);
-      const { dir } = onlyTask();
-      expect(transcript(dir).map((entry) => entry.type)).toEqual([
-        "brief",
-        "assistant",
-        "tool-start",
-        "tool-result",
-        "pause",
-        "resume",
-        "assistant",
-        "end",
-      ]);
-      expect(yes.made).toHaveLength(1);
-      rmSync(tasksDir(), { recursive: true, force: true });
-
-      const no = scripted([write, says("Done.")], 0.6);
-      expect(
-        await taskMain(["--folder", folder, "Write a.txt"], {
-          ...captureIo().io,
-          createMind: no.createMind,
-          confirm: async () => false,
-        }),
-      ).toBe(3);
-      expect((await readSnapshot(onlyTask().dir))?.status).toBe("paused");
       rmSync(tasksDir(), { recursive: true, force: true });
 
       // Whatever spawned a --json run reads its events, and is never asked.
       const json = scripted([write, says("Done.")], 0.6);
+      const io = captureIo();
       expect(
         await taskMain(["--json", "--folder", folder, "Write a.txt"], {
-          ...captureIo().io,
+          ...io.io,
           createMind: json.createMind,
           confirm: async () => {
             throw new Error("asked");
           },
         }),
       ).toBe(3);
+      expect(JSON.parse(io.stdout().trimEnd().split("\n").at(-1) ?? "null")).toMatchObject({
+        type: "outcome",
+        outcome: { status: "interrupted", detail: "Spent $0.60; it asks at every $0.50." },
+      });
     } finally {
       restore();
     }
   });
 
-  test("a model whose spend can't be counted pauses after its first request, unless pauses are off", async () => {
-    const restore = setEnv({ ASSISTANT_SPEND_PAUSE_USD: "0.01" });
-    // Different calls each turn, so no stall pause steps in.
-    const turns = () => [
-      ...["a", "b", "c"].map((name) =>
-        calls([call(name, "write", { path: `${name}.txt`, content: name })]),
-      ),
-      says("Done."),
-    ];
-    const detail =
-      "No price is known for test/model at openrouter, so its spend can't count toward the pause at every $0.01.";
+  test("in a terminal, a task at its spend limit asks: yes goes on, no exits 3, Ctrl-C cancels it", async () => {
+    const restore = setEnv({ ASSISTANT_SPEND_PAUSE_USD: "0.5" });
     try {
-      const paused = scripted(turns(), null);
-      const io = captureIo();
-      expect(
-        await taskMain(["--folder", folder, "Write a.txt"], {
-          ...io.io,
-          createMind: paused.createMind,
-          confirm: null,
-        }),
-      ).toBe(3);
-      // The reply's calls ran; the pause comes before the next request.
-      expect(paused.requests).toHaveLength(1);
-      expect(readFileSync(join(folder, "a.txt"), "utf8")).toBe("a");
-      const { id, dir } = onlyTask();
-      expect(io.stdout()).toEndWith(
-        `\nTask ${id} paused: ${detail}\nResume it with: pnpm laplace-task --resume ${id}\n`,
-      );
-      expect(await readSnapshot(dir)).toMatchObject({
-        status: "paused",
-        spendPauseUsd: 0.01,
-        outcome: { status: "paused", reason: "unpriced", detail },
-      });
-      rmSync(tasksDir(), { recursive: true, force: true });
-
-      // In a terminal it asks, and goes on without pauses on yes, which task.json keeps.
-      const asked: string[] = [];
-      const yes = scripted(turns(), null);
-      expect(
-        await taskMain(["--folder", folder, "Write a.txt"], {
+      const run = async (confirm: () => Promise<boolean>, signal?: AbortSignal) => {
+        rmSync(tasksDir(), { recursive: true, force: true });
+        const asked: string[] = [];
+        const mind = scripted(
+          [calls([call("c1", "write", { path: "a.txt", content: "a" })]), says("Done.")],
+          0.6,
+        );
+        const code = await taskMain(["--folder", folder, "Write a.txt"], {
           ...captureIo().io,
-          createMind: yes.createMind,
-          confirm: async (question) => {
+          createMind: mind.createMind,
+          confirm: (question) => {
             asked.push(question);
-            return true;
+            return confirm();
           },
-        }),
-      ).toBe(0);
-      expect(asked).toEqual([`${detail} Continue without spend pauses? [y/N] `]);
-      expect(yes.requests).toHaveLength(4);
-      const done = onlyTask().dir;
-      expect(transcript(done).find((entry) => entry.type === "pause")).toMatchObject({
-        reason: "unpriced",
-        detail,
+          ...(signal === undefined ? {} : { signal }),
+        });
+        return { code, asked, status: (await readSnapshot(onlyTask().dir))?.status };
+      };
+      const asked = ["Spent $0.60; it asks at every $0.50. Go on? [y/N] "];
+      expect(await run(async () => true)).toEqual({ code: 0, asked, status: "succeeded" });
+      expect(await run(async () => false)).toEqual({ code: 3, asked, status: "interrupted" });
+      const controller = new AbortController();
+      const interrupted = async () => {
+        controller.abort(new DOMException("Interrupted by SIGINT", "AbortError"));
+        return false;
+      };
+      expect(await run(interrupted, controller.signal)).toEqual({
+        code: 130,
+        asked,
+        status: "cancelled",
       });
-      expect(await readSnapshot(done)).toMatchObject({ status: "succeeded", spendPauseUsd: 0 });
-      rmSync(tasksDir(), { recursive: true, force: true });
     } finally {
       restore();
     }
-    const unpaused = setEnv({ ASSISTANT_SPEND_PAUSE_USD: "0" });
+  });
+
+  test("a model whose spend can't be counted runs on, and the log says so once", async () => {
+    const restore = setEnv({ ASSISTANT_SPEND_PAUSE_USD: "0.01" });
     try {
-      const off = scripted(turns(), null);
+      const unpriced = scripted(
+        [calls([call("a", "write", { path: "a.txt", content: "a" })]), says("Done.")],
+        null,
+      );
       expect(
         await taskMain(["--folder", folder, "Write a.txt"], {
           ...captureIo().io,
-          createMind: off.createMind,
+          createMind: unpriced.createMind,
           confirm: null,
         }),
       ).toBe(0);
-    } finally {
-      unpaused();
-    }
-  });
-
-  test("a request that ends with no usage reported pauses as an unpriced one does", async () => {
-    const restore = setEnv({ ASSISTANT_SPEND_PAUSE_USD: "0.01" });
-    try {
-      // A server that ignores stream_options.include_usage.
-      const silent = scripted(
-        [calls([call("a", "write", { path: "a.txt", content: "a" })]), says("Done.")],
-        "unreported",
-      );
-      const io = captureIo();
-      expect(
-        await taskMain(["--folder", folder, "Write a.txt"], {
-          ...io.io,
-          createMind: silent.createMind,
-          confirm: null,
-        }),
-      ).toBe(3);
-      expect(silent.requests).toHaveLength(1);
-      expect(readFileSync(join(folder, "a.txt"), "utf8")).toBe("a");
-      const why = "No usage was reported for test/model at openrouter";
-      expect(io.stdout()).toContain(
-        `paused: ${why}, so its spend can't count toward the pause at every $0.01.\n`,
-      );
-      expect(logs.records).toContainEqual([
-        "WARNING",
-        `${why}, so the task's spend pauses can't count it`,
+      expect(logs.records.filter(([level]) => level === "WARNING")).toEqual([
+        [
+          "WARNING",
+          "No price is known for test/model at openrouter, so the task's spend pauses can't count it",
+        ],
       ]);
     } finally {
       restore();
     }
   });
 
-  test("a reply whose calls all fail before running pauses too, as --json's unpriced outcome", async () => {
-    const restore = setEnv({ ASSISTANT_SPEND_PAUSE_USD: "0.01" });
-    try {
-      // A write with no content fails validation and never runs.
-      const failing = scripted(
-        [calls([call("a", "write", { path: "a.txt" })]), says("Never asked.")],
-        null,
-      );
-      const io = captureIo();
-      expect(
-        await taskMain(["--json", "--folder", folder, "Write a.txt"], {
-          ...io.io,
-          createMind: failing.createMind,
-          confirm: async () => {
-            throw new Error("asked");
-          },
-        }),
-      ).toBe(3);
-      expect(failing.requests).toHaveLength(1);
-      expect(existsSync(join(folder, "a.txt"))).toBe(false);
-      const last = JSON.parse(io.stdout().trimEnd().split("\n").at(-1) ?? "null");
-      expect(last).toMatchObject({
-        type: "outcome",
-        outcome: {
-          status: "paused",
-          reason: "unpriced",
-          detail:
-            "No price is known for test/model at openrouter, so its spend can't count toward the pause at every $0.01.",
-        },
-      });
-    } finally {
-      restore();
-    }
+  test("--resume with a line takes an ended task up again, with all it did and that line", async () => {
+    const first = scripted([
+      calls([call("c1", "write", { path: "a.txt", content: "a" })]),
+      says("Wrote a.txt. Should it have a title?"),
+    ]);
+    const run = (argv: readonly string[], mind: ReturnType<typeof scripted>) =>
+      taskMain(argv, { ...captureIo().io, createMind: mind.createMind, confirm: null });
+    expect(await run(["--folder", folder, "Write a.txt"], first)).toBe(0);
+    const { id, dir } = onlyTask();
+
+    const second = scripted([says("It has one now.")]);
+    expect(await run(["--resume", id, " Yes, add one "], second)).toBe(0);
+    expect(second.requests).toHaveLength(1);
+    const messages = second.requests[0]?.messages as { role: string; content?: string }[];
+    expect(messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "assistant",
+      "user",
+    ]);
+    expect(messages.at(-1)?.content).toBe("Yes, add one");
+    expect(await readSnapshot(dir)).toMatchObject({
+      status: "succeeded",
+      files: { written: [realpathSync(join(folder, "a.txt"))] },
+      outcome: { report: "It has one now." },
+    });
   });
 
   test("--resume takes back from the transcript the files a crash kept out of task.json", async () => {
@@ -670,54 +573,6 @@ describe("laplace-task", () => {
       const again = { ...captureIo().io, createMind: second.createMind, confirm: null };
       expect(await taskMain(["--resume", id], again)).toBe(0);
       expect((await readSnapshot(dir))?.files.written).toEqual(paused.files.written);
-    } finally {
-      restore();
-    }
-  });
-
-  test("going on without spend pauses keeps them off, so a --resume doesn't ask again", async () => {
-    const restore = setEnv({ ASSISTANT_SPEND_PAUSE_USD: "0.01" });
-    try {
-      const asked: string[] = [];
-      const first = scripted(
-        [
-          calls([call("a", "write", { path: "a.txt", content: "a" })]),
-          // biome-ignore lint/correctness/useYield: it fails before its first chunk.
-          async function* () {
-            throw new ProviderHttpError("OpenRouter", 400, "No such model");
-          },
-        ],
-        null,
-      );
-      expect(
-        await taskMain(["--folder", folder, "Write a.txt and b.txt"], {
-          ...captureIo().io,
-          createMind: first.createMind,
-          confirm: async (question) => {
-            asked.push(question);
-            return true;
-          },
-        }),
-      ).toBe(1);
-      expect(asked).toHaveLength(1);
-      const { id, dir } = onlyTask();
-      expect(await readSnapshot(dir)).toMatchObject({ status: "failed", spendPauseUsd: 0 });
-
-      const again = scripted(
-        [calls([call("b", "write", { path: "b.txt", content: "b" })]), says("Done.")],
-        null,
-      );
-      expect(
-        await taskMain(["--resume", id], {
-          ...captureIo().io,
-          createMind: again.createMind,
-          confirm: async () => {
-            throw new Error("asked");
-          },
-        }),
-      ).toBe(0);
-      expect(again.requests).toHaveLength(2);
-      expect(readFileSync(join(folder, "b.txt"), "utf8")).toBe("b");
     } finally {
       restore();
     }
@@ -751,12 +606,7 @@ describe("laplace-task", () => {
   }, 10_000);
 
   test("a request that fails for good fails the task, which exits 1 and can be resumed", async () => {
-    const mind = scripted([
-      // biome-ignore lint/correctness/useYield: it fails before its first chunk.
-      async function* () {
-        throw new ProviderHttpError("OpenRouter", 400, "No such model");
-      },
-    ]);
+    const mind = scripted([refused]);
     const io = captureIo();
     expect(
       await taskMain(["--folder", folder, "Write hello.txt"], {
@@ -777,75 +627,26 @@ describe("laplace-task", () => {
     expect(logs.records).toContainEqual(["WARNING", `The task's request failed: ${error}`]);
   });
 
-  test("--web any offers web_fetch, which --resume keeps until --web off takes it away", async () => {
-    // Each run's one request fails for good, so the task can be resumed again.
-    const failing = () =>
-      scripted([
-        // biome-ignore lint/correctness/useYield: it fails before its first chunk.
-        async function* () {
-          throw new ProviderHttpError("OpenRouter", 400, "No such model");
-        },
-      ]);
-    const run = (argv: readonly string[], mind: ReturnType<typeof scripted>) =>
-      taskMain(argv, { ...captureIo().io, createMind: mind.createMind, confirm: null });
-    const offered = (mind: ReturnType<typeof scripted>) =>
-      mind.requests[0]?.tools.map((tool) => tool.name);
+  test("--web offers web_fetch, and web_search once the search role has an account and its key", async () => {
+    const run = async (argv: readonly string[], turns: readonly Turn[] = [says("Done.")]) => {
+      const mind = scripted(turns);
+      const io = captureIo();
+      const code = await taskMain(argv, { ...io.io, createMind: mind.createMind, confirm: null });
+      const [request] = mind.requests;
+      return { code, io, system: request?.system, tools: request?.tools.map((tool) => tool.name) };
+    };
+    const files = ["read", "write", "edit", "ls", "find", "grep"];
+    const without = await run(["--folder", folder, "Look it up"]);
+    expect(without.tools).toEqual([...files, "todo"]);
+    rmSync(tasksDir(), { recursive: true, force: true });
 
-    const first = failing();
-    expect(await run(["--web", "any", "--folder", folder, "Look it up"], first)).toBe(1);
-    expect(offered(first)).toEqual([
-      "read",
-      "write",
-      "edit",
-      "ls",
-      "find",
-      "grep",
-      "web_fetch",
-      "todo",
-    ]);
-    expect(first.requests[0]?.system).toContain("\n- web_fetch: ");
-    const { id, dir } = onlyTask();
-    expect((await readSnapshot(dir))?.web).toEqual({ mode: "any", hosts: [], denied: [] });
-
-    const again = failing();
-    expect(await run(["--resume", id], again)).toBe(1);
-    expect(offered(again)).toContain("web_fetch");
-
-    const off = scripted([says("Done.")]);
-    expect(await run(["--resume", id, "--web", "off"], off)).toBe(0);
-    expect(offered(off)).not.toContain("web_fetch");
-    expect((await readSnapshot(dir))?.web).toEqual({ mode: "off", hosts: [], denied: [] });
-  });
-
-  test("without --web there is no web_fetch, nor on resuming the task", async () => {
-    const first = scripted([
-      // biome-ignore lint/correctness/useYield: it fails before its first chunk.
-      async function* () {
-        throw new ProviderHttpError("OpenRouter", 400, "No such model");
-      },
-    ]);
-    const run = (argv: readonly string[], mind: ReturnType<typeof scripted>) =>
-      taskMain(argv, { ...captureIo().io, createMind: mind.createMind, confirm: null });
-    expect(await run(["--folder", folder, "Look it up"], first)).toBe(1);
-    expect(first.requests[0]?.tools.map((tool) => tool.name)).not.toContain("web_fetch");
-    const { id, dir } = onlyTask();
-    const off = { mode: "off", hosts: [], denied: [] } as const;
-    expect((await readSnapshot(dir))?.web).toEqual(off);
-
-    const resumed = scripted([says("Done.")]);
-    expect(await run(["--resume", id], resumed)).toBe(0);
-    expect(resumed.requests[0]?.tools.map((tool) => tool.name)).not.toContain("web_fetch");
-    expect((await readSnapshot(dir))?.web).toEqual(off);
-  });
-
-  test("--web any offers web_search once the search role has an account and its key, --web off doesn't", async () => {
-    const run = (argv: readonly string[], mind: ReturnType<typeof scripted>) =>
-      taskMain(argv, { ...captureIo().io, createMind: mind.createMind, confirm: null });
-    const offered = (mind: ReturnType<typeof scripted>) =>
-      mind.requests[0]?.tools.map((tool) => tool.name) ?? [];
-    const unset = scripted([says("Done.")]);
-    expect(await run(["--web", "any", "--folder", folder, "Look it up"], unset)).toBe(0);
-    expect(offered(unset)).not.toContain("web_search");
+    const first = await run(["--web", "--folder", folder, "Look it up"], [refused]);
+    expect(first.tools).toEqual([...files, "web_fetch", "todo"]);
+    expect(first.system).toContain("\n- web_fetch: ");
+    const { id } = onlyTask();
+    expect(first.io.stdout()).toEndWith(`Resume it with: pnpm laplace-task --resume ${id} --web\n`);
+    expect((await run(["--resume", id, "--web"], [refused])).tools).toContain("web_fetch");
+    expect((await run(["--resume", id])).tools).not.toContain("web_fetch");
 
     const restore = setEnv({
       ASSISTANT_SEARCH_PROVIDER: "openrouter",
@@ -853,72 +654,31 @@ describe("laplace-task", () => {
       OPENROUTER_API_KEY: "or-test",
     });
     try {
-      const searching = scripted([says("Done.")]);
-      const second = join(work, "second");
-      expect(await run(["--web", "any", "--folder", second, "Look it up"], searching)).toBe(0);
-      expect(offered(searching).slice(-3)).toEqual(["web_fetch", "web_search", "todo"]);
-      expect(searching.requests[0]?.system).toContain("\n- web_search: ");
-
-      const off = scripted([says("Done.")]);
-      const third = join(work, "third");
-      expect(await run(["--web", "off", "--folder", third, "Look it up"], off)).toBe(0);
-      expect(offered(off)).not.toContain("web_fetch");
-      expect(offered(off)).not.toContain("web_search");
+      const searching = await run(["--web", "--folder", folder, "Look it up"]);
+      expect(searching.tools).toEqual([...files, "web_fetch", "web_search", "todo"]);
+      expect(searching.system).toContain("\n- web_search: ");
+      expect((await run(["--folder", folder, "Look it up"])).tools).toEqual([...files, "todo"]);
     } finally {
       restore();
     }
   });
 
-  test("laplace-task lists the folder's own skills only with --trust, or once the app trusts it or a folder above it", async () => {
+  test("laplace-task lists the owner's skills and the task folder's own", async () => {
     const owner = join(dataHome(), "skills");
     const own = join(folder, ".agents", "skills");
     writeSkill(owner, "owner-style", "How the owner likes pages laid out");
     writeSkill(own, "repo-build", "How this folder builds");
     const entry = (dir: string, name: string, from: string, description: string) =>
       `<skill name="${name}" from="${from}" location="${join(realpathSync(dir), name, "SKILL.md")}">${description}</skill>`;
-    const catalog = async (argv: readonly string[]) => {
-      const mind = scripted([says("Done.")]);
-      expect(
-        await taskMain(argv, { ...captureIo().io, createMind: mind.createMind, confirm: null }),
-      ).toBe(0);
-      return mind.requests[0]?.system ?? "";
-    };
-    // As the app saves an answer, Trust or Don't Trust.
-    const save = (answered: string, trusted: boolean) =>
-      writeFileSync(
-        trustedFoldersPath(dataHome()),
-        JSON.stringify({
-          v: 1,
-          folders: [
-            {
-              id: "0199e0a4-7c5e-7000-8000-000000000001",
-              folder: realpathSync(answered),
-              trusted,
-              addedAt: Date.now(),
-              task: "0199e0a4-7c5e-7000-8000-000000000000",
-            },
-          ],
-        }),
-      );
     try {
-      const undecided = await catalog(["--folder", folder, "Make a page"]);
-      expect(undecided).toContain(
+      const mind = scripted([says("Done.")]);
+      const io = { ...captureIo().io, createMind: mind.createMind, confirm: null };
+      expect(await taskMain(["--folder", folder, "Make a page"], io)).toBe(0);
+      const system = mind.requests[0]?.system ?? "";
+      expect(system).toContain(
         entry(owner, "owner-style", "owner", "How the owner likes pages laid out"),
       );
-      expect(undecided).not.toContain("repo-build");
-      const listed = entry(own, "repo-build", "folder", "How this folder builds");
-      expect(await catalog(["--trust", "--folder", folder, "Make a page"])).toContain(listed);
-      save(work, true);
-      expect(await catalog(["--folder", folder, "Make a page"])).toContain(listed);
-      save(folder, false);
-      expect(await catalog(["--folder", folder, "Make a page"])).not.toContain("repo-build");
-      expect(await catalog(["--trust", "--folder", folder, "Make a page"])).toContain(listed);
-      const leftOut = (why: string) =>
-        `Leaving out the task folder's own skills (1): ${why}. --trust loads them for this run`;
-      expect(logs.records.filter(([, text]) => text.startsWith("Leaving out"))).toEqual([
-        ["WARNING", leftOut("it isn't trusted")],
-        ["WARNING", leftOut(`you chose not to trust ${realpathSync(folder)}`)],
-      ]);
+      expect(system).toContain(entry(own, "repo-build", "folder", "How this folder builds"));
     } finally {
       rmSync(owner, { recursive: true, force: true });
     }
@@ -976,12 +736,7 @@ describe("laplace-task", () => {
           block.includes("The ship steps.")
         );
       };
-      const first = scripted([
-        // biome-ignore lint/correctness/useYield: it fails before its first chunk.
-        async function* () {
-          throw new ProviderHttpError("OpenRouter", 400, "No such model");
-        },
-      ]);
+      const first = scripted([refused]);
       expect(await run(["--folder", folder, "--skill", "ship", "Ship it"], first)).toBe(1);
       expect(carried(first)).toBe(true);
       const { id, dir } = onlyTask();
@@ -1025,13 +780,8 @@ describe("laplace-task", () => {
     expect(warnings.some((text) => text.includes("\u001b"))).toBe(false);
   });
 
-  test("a task of the local app's, one with a chat, isn't resumed: its card there goes on with it", async () => {
-    const first = scripted([
-      // biome-ignore lint/correctness/useYield: it fails before its first chunk.
-      async function* () {
-        throw new ProviderHttpError("OpenRouter", 400, "No such model");
-      },
-    ]);
+  test("a task of the local app's, one with a chat, isn't resumed: it goes on in that chat", async () => {
+    const first = scripted([refused]);
     expect(
       await taskMain(["--folder", folder, "Look it up"], {
         ...captureIo().io,
@@ -1040,13 +790,10 @@ describe("laplace-task", () => {
       }),
     ).toBe(1);
     const { id, dir } = onlyTask();
-    // As the app's manager leaves one: paused on a site it asks the owner about.
     const app: TaskSnapshot = {
       ...((await readSnapshot(dir)) as TaskSnapshot),
-      status: "paused",
+      status: "interrupted",
       chat: { id: "chat-1", persona: "milky-green", call: "call-1" },
-      web: { mode: "ask", hosts: [], denied: [] },
-      pending: { kind: "fetch", host: "example.com" },
     };
     await writeSnapshot(dir, app);
     const before = readFileSync(join(dir, "transcript.jsonl"), "utf8");
@@ -1058,7 +805,7 @@ describe("laplace-task", () => {
     ).toBe(2);
     expect(io.stderr()).toEndWith(
       `laplace-task: error: argument --resume: task ${id} belongs to a chat in the local app, ` +
-        "and goes on from its card there\n",
+        "and goes on there\n",
     );
     expect(resumed.made).toEqual([]);
     expect(await readSnapshot(dir)).toEqual(app);
@@ -1157,13 +904,10 @@ describe("laplace-task", () => {
 
   test("a folder no task may write, or a grant holding home, is refused before anything is made", async () => {
     const mind = scripted([says("Done.")]);
-    const inData = join(dataHome(), "work");
+    const inSecrets = join(dataHome(), "subspace", "work");
     for (const [argv, message] of [
-      [["--folder", inData, "x"], `No task may write ${realpathSync(dataHome())}/work`],
-      [
-        ["--folder", homedir(), "x"],
-        `No task may be granted ${homedir()}: it is or holds the home`,
-      ],
+      [["--folder", inSecrets, "x"], `No task may write ${realpathSync(dataHome())}/subspace/work`],
+      [["--folder", homedir(), "x"], `No task may write ${realpathSync(homedir())}`],
       [
         ["--folder", folder, "--allow", homedir(), "x"],
         `No task may be granted ${homedir()}: it is or holds the home`,
@@ -1175,7 +919,7 @@ describe("laplace-task", () => {
       expect(io.stderr()).toContain(`laplace-task: error: ${message}`);
     }
     expect(mind.made).toEqual([]);
-    expect(existsSync(inData)).toBe(false);
+    expect(existsSync(inSecrets)).toBe(false);
     expect(existsSync(folder)).toBe(false);
     expect(existsSync(tasksDir())).toBe(false);
   });
@@ -1201,33 +945,33 @@ describe("laplace-task", () => {
     expect(existsSync(tasksDir())).toBe(false);
   });
 
-  test("an AGENTS.md linked out of the task's folders stays out of the worker's prompt", async () => {
+  test("an AGENTS.md linked to the app's keys stays out of the worker's prompt", async () => {
     mkdirSync(folder);
-    writeFileSync(join(work, "id_rsa"), "PRIVATE-KEY-SECRET");
-    symlinkSync("../id_rsa", join(folder, "AGENTS.md"));
+    const keys = join(dataHome(), "chatgpt.json");
+    writeFileSync(keys, "PRIVATE-KEY-SECRET");
+    symlinkSync(keys, join(folder, "AGENTS.md"));
     writeFileSync(join(folder, "CLAUDE.md"), "Use two spaces.");
-    const mind = scripted([says("Done.")]);
-    expect(
-      await taskMain(["--folder", folder, "Write it"], {
-        ...captureIo().io,
-        createMind: mind.createMind,
-        confirm: null,
-      }),
-    ).toBe(0);
-    const system = mind.requests[0]?.system ?? "";
-    expect(system).toContain("Use two spaces.");
-    expect(system).not.toContain("PRIVATE-KEY-SECRET");
+    try {
+      const mind = scripted([says("Done.")]);
+      const io = { ...captureIo().io, createMind: mind.createMind, confirm: null };
+      expect(await taskMain(["--folder", folder, "Write it"], io)).toBe(0);
+      const system = mind.requests[0]?.system ?? "";
+      expect(system).toContain("Use two spaces.");
+      expect(system).not.toContain("PRIVATE-KEY-SECRET");
+    } finally {
+      rmSync(keys);
+    }
   });
 
-  test("a path outside the task's folders is an error result it goes on from; --allow and assistant.folders grant one", async () => {
+  test("a write outside the task's folders is an error result it goes on from; --allow and assistant.folders let it write there", async () => {
     const outside = join(work, "outside");
     mkdirSync(outside);
     const write = calls([call("c1", "write", { path: "../outside/note.txt", content: "x" })]);
-    const refused = scripted([write, says("I can't write there.")]);
+    const outsider = scripted([write, says("I can't write there.")]);
     expect(
       await taskMain(["--folder", folder, "Write the note"], {
         ...captureIo().io,
-        createMind: refused.createMind,
+        createMind: outsider.createMind,
         confirm: null,
       }),
     ).toBe(0);
@@ -1235,7 +979,7 @@ describe("laplace-task", () => {
     const result = transcript(onlyTask().dir).find((entry) => entry.type === "tool-result");
     expect(result).toMatchObject({
       isError: true,
-      refused: { path: join(realpathSync(outside), "note.txt"), access: "write" },
+      content: `${join(realpathSync(outside), "note.txt")} is outside the folders this task may write`,
     });
     rmSync(tasksDir(), { recursive: true, force: true });
 
@@ -1248,10 +992,7 @@ describe("laplace-task", () => {
       }),
     ).toBe(0);
     expect(readFileSync(join(outside, "note.txt"), "utf8")).toBe("x");
-    expect((await readSnapshot(onlyTask().dir))?.grants).toEqual([
-      { path: outside, access: "read-write" },
-    ]);
-    rmSync(tasksDir(), { recursive: true, force: true });
+    expect((await readSnapshot(onlyTask().dir))?.grants).toEqual([outside]);
     rmSync(join(outside, "note.txt"));
 
     const restore = setEnv({ ASSISTANT_FOLDERS: outside });
@@ -1268,9 +1009,6 @@ describe("laplace-task", () => {
       restore();
     }
     expect(readFileSync(join(outside, "note.txt"), "utf8")).toBe("x");
-    expect((await readSnapshot(onlyTask().dir))?.grants).toEqual([
-      { path: outside, access: "read-write" },
-    ]);
   });
 
   test("Ctrl-C cancels the task, which exits 130 and resumes later, on another model if asked", async () => {
@@ -1353,7 +1091,7 @@ describe("laplace-task", () => {
       expect(io.stderr()).toContain(`laplace-task: error: argument --resume: task ${id} `);
       expect(io.stderr()).toContain(why);
       expect(mind.requests).toEqual([]);
-      expect((await readSnapshot(dir))?.status).toBe("paused");
+      expect((await readSnapshot(dir))?.status).toBe("interrupted");
     }
   });
 
@@ -1410,7 +1148,7 @@ describe("laplace-task", () => {
       }),
     ).toBe(0);
     expect(unasked.requests).toEqual([]);
-    expect(again.stdout()).toBe(`Done.\n\nTask ${id} succeeded.\n`);
+    expect(again.stdout()).toBe(`Done.\n\nTask ${id} succeeded.\n${tellMore(id)}`);
     expect(transcript(dir).map((entry) => entry.type)).toEqual([
       "brief",
       "assistant",
@@ -1439,7 +1177,7 @@ describe("parseTaskArgs", () => {
     throw new Error(`${argv.join(" ")} parsed`);
   }
 
-  test("a new task needs a folder and a goal; the brief's other fields have defaults", () => {
+  test("a new task needs a folder and a goal", () => {
     expect(usageError(["x"])).toBe("the following arguments are required: --folder");
     expect(usageError(["--folder", "/tmp/x"])).toBe("the following arguments are required: goal");
     expect(usageError(["--folder", "/tmp/x", " "])).toBe("argument goal: must not be empty");
@@ -1460,11 +1198,10 @@ describe("parseTaskArgs", () => {
       folder: join(homedir(), "work"),
       allow: [join(process.cwd(), "notes")],
       deliverable: "index.html",
-      check: "The result does what the goal asks",
+      check: null,
       model: null,
-      web: "off",
+      web: false,
       skills: [],
-      trust: false,
       json: true,
     });
     const named = parseTaskArgs([
@@ -1481,7 +1218,7 @@ describe("parseTaskArgs", () => {
     expect(named.kind === "new" && named.skills).toEqual(["ship", "house-style"]);
   });
 
-  test("--model names an account, then a model; --resume takes a task's id and no brief", () => {
+  test("--model names an account, then a model; --resume takes a task's id and a line for it, but no brief", () => {
     for (const model of ["openrouter", "openrouter/", "/gpt-5"]) {
       expect(usageError(["--model", model, "--folder", "/tmp/x", "x"])).toStartWith(
         "argument --model: expected ACCOUNT/MODEL, as in openrouter/anthropic/claude-sonnet-5.5",
@@ -1491,45 +1228,20 @@ describe("parseTaskArgs", () => {
     expect(parseTaskArgs(["--resume", id, "--model", "openai/gpt-5"])).toEqual({
       kind: "resume",
       id: id.toLowerCase(),
+      message: null,
       model: { account: "openai", model: "gpt-5" },
-      web: null,
-      trust: false,
+      web: false,
       json: false,
     });
+    expect(parseTaskArgs(["--resume", id, "--web", " Add a title "])).toMatchObject({
+      message: "Add a title",
+      web: true,
+    });
+    expect(usageError(["--resume", id, " "])).toBe("argument goal: must not be empty");
     expect(usageError(["--resume", "../x"])).toBe("argument --resume: no task '../x'");
     expect(usageError(["--resume", id, "--folder", "/tmp/x"])).toBe(
       "argument --resume: not allowed with argument --folder",
     );
-    expect(usageError(["--resume", id, "goal"])).toBe(
-      "argument --resume: not allowed with argument goal",
-    );
-  });
-
-  test("--web is any or off: off for a new task unless given, a resumed task's own unless given", () => {
-    const id = "0199e0a4-7c5e-7000-8000-000000000000";
-    expect(parseTaskArgs(["--web", "any", "--folder", "/tmp/x", "x"])).toMatchObject({
-      kind: "new",
-      web: "any",
-    });
-    expect(parseTaskArgs(["--folder", "/tmp/x", "x"])).toMatchObject({ kind: "new", web: "off" });
-    expect(parseTaskArgs(["--resume", id, "--web", "off"])).toMatchObject({
-      kind: "resume",
-      web: "off",
-    });
-    expect(parseTaskArgs(["--resume", id])).toMatchObject({ kind: "resume", web: null });
-    expect(usageError(["--web", "ask", "--folder", "/tmp/x", "x"])).toBe(
-      "argument --web: invalid choice: 'ask' (choose from any, off)",
-    );
-  });
-
-  test("--trust goes with a new task or with --resume", () => {
-    expect(parseTaskArgs(["--trust", "--folder", "/tmp/x", "x"])).toMatchObject({
-      kind: "new",
-      trust: true,
-    });
-    expect(
-      parseTaskArgs(["--resume", "0199e0a4-7c5e-7000-8000-000000000000", "--trust"]),
-    ).toMatchObject({ kind: "resume", trust: true });
   });
 
   test("-h says it ignores Assistant Mode, and how it exits", () => {
@@ -1541,15 +1253,8 @@ describe("parseTaskArgs", () => {
       expect(error.code).toBe(0);
       help = error.stdout;
     }
-    expect(help).toStartWith(
-      "usage: laplace-task [-h] [--folder FOLDER] [--allow PATH] [--web {any,off}]\n",
-    );
-    expect(help).toContain(
-      "  --web {any,off}       Whether the task may fetch web pages, from any site,\n" +
-        "                        and search the web with assistant.search.provider\n" +
-        "                        (default: off; with --resume, the task's own)\n",
-    );
-    expect(help).toContain("Assistant Mode (assistant.enabled) governs the local app");
+    expect(help).toStartWith("usage: laplace-task [-h] [--folder FOLDER] [--allow PATH] [--web]\n");
+    expect(help).toContain("Assistant Mode (assistant.enabled) governs the");
     expect(help).toContain("It exits 0 when the task succeeded, 1 when it failed, 3 when it");
   });
 });

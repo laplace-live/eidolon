@@ -1,8 +1,7 @@
 // laplace-mod (`eidolon mod`): lists, makes, shows, turns on and off, and removes the local app's
 // mods, code in the data home's ui/mods folder that the app's open windows (main.js) and the local
 // server (server.js) run while ui/mods.json turns it on, and adds the ones people share on GitHub,
-// each pinned to the commit it came from. Her task's command that changes a mod always waits for
-// the owner's OK on its card.
+// each pinned to the commit it came from.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, type Stats, statSync } from "node:fs";
 import { join, resolve } from "node:path";

@@ -278,7 +278,7 @@ export function foldersProblem(folders: readonly string[]): string | null {
   const home = homedir();
   for (const folder of folders) {
     const refused = grantRefusal(folder, home);
-    if (refused !== null) return refused.message;
+    if (refused !== null) return refused;
   }
   return null;
 }

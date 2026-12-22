@@ -240,13 +240,13 @@ async function until(fn: () => boolean): Promise<void> {
 
 describe("a turn's request tools", () => {
   test("come after hers and her background tools, and settle within the turn as hers do", async () => {
-    const passed = { task: 1, status: "running", note: "Passed on." };
-    const steer = tool("steer_task", async () => passed, false);
-    const { mind, requests } = fakeMind(calls("c1", "steer_task", { text: "改标题" }), [
-      { type: "text", text: "转告它了" },
+    const passed = { task: 1, status: "cancelled", note: "Stopped." };
+    const stop = tool("stop_task", async () => passed, false);
+    const { mind, requests } = fakeMind(calls("c1", "stop_task", { task: 1 }), [
+      { type: "text", text: "停下来了" },
       DONE,
     ]);
-    const log = chat(user("标题改一下"));
+    const log = chat(user("先别弄了"));
     const outputs = await collect(
       runTurn(
         {
@@ -255,12 +255,12 @@ describe("a turn's request tools", () => {
           viewer: VIEWER,
           signal: new AbortController().signal,
           background: { tools: [startTask], hint: HINT },
-          tools: [steer],
+          tools: [stop],
         },
         deps(mind, { tools: [selfie] }),
       ),
     );
-    expect(toolNames(requests[0])).toEqual(["take_selfie", "start_task", "steer_task"]);
+    expect(toolNames(requests[0])).toEqual(["take_selfie", "start_task", "stop_task"]);
     const events = eventsOf(outputs);
     expect(events).toEqual([
       {
@@ -268,33 +268,33 @@ describe("a turn's request tools", () => {
         persona: PERSONA,
         turn: "id-1",
         callId: "c1",
-        name: "steer_task",
-        arguments: { text: "改标题" },
+        name: "stop_task",
+        arguments: { task: 1 },
       },
       { type: "tool-result", persona: PERSONA, turn: "id-1", callId: "c1", result: passed },
       {
         type: "message",
         id: "id-2",
         speaker: { kind: "persona", id: PERSONA },
-        text: "转告它了",
+        text: "停下来了",
       },
     ]);
     expect(requests[1]?.messages.at(-1)).toEqual({
       role: "tool",
       tool_call_id: "c1",
-      content: '{"task": 1, "status": "running", "note": "Passed on."}',
+      content: '{"task": 1, "status": "cancelled", "note": "Stopped."}',
     });
     expect<unknown[]>(viewAfter(log.events, events)).toEqual([
       ...(requests[1]?.messages ?? []),
-      { role: "assistant", content: "转告它了" },
+      { role: "assistant", content: "停下来了" },
     ]);
   });
 
   test("one that runs on past an interruption is stored late, with no stage", async () => {
     const controller = new AbortController();
     const passing = Promise.withResolvers<ToolResult>();
-    const steer = tool(
-      "steer_task",
+    const stop = tool(
+      "stop_task",
       () => {
         controller.abort();
         return passing.promise;
@@ -308,30 +308,30 @@ describe("a turn's request tools", () => {
         added.push({ name, events });
       },
     };
-    const { mind } = fakeMind(calls("c1", "steer_task", { text: "改标题" }));
+    const { mind } = fakeMind(calls("c1", "stop_task", { task: 1 }));
     const outputs = await collect(
       runTurn(
         {
-          chat: chat(user("标题改一下")),
+          chat: chat(user("先别弄了")),
           persona: PERSONA,
           viewer: VIEWER,
           signal: controller.signal,
           late,
-          tools: [steer],
+          tools: [stop],
         },
         deps(mind),
       ),
     );
     expect(eventsOf(outputs).map((event) => event.type)).toEqual(["tool-call"]);
-    passing.resolve({ task: 1, status: "running" });
-    expect(added.map((entry) => entry.name)).toEqual(["steer_task"]);
+    passing.resolve({ task: 1, status: "cancelled" });
+    expect(added.map((entry) => entry.name)).toEqual(["stop_task"]);
     expect(await added[0]?.events).toEqual([
       {
         type: "tool-result",
         persona: PERSONA,
         turn: "id-1",
         callId: "c1",
-        result: { task: 1, status: "running" },
+        result: { task: 1, status: "cancelled" },
       },
     ]);
   });

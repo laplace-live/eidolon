@@ -1,8 +1,13 @@
 // Notifications of her tasks while the window isn't focused: one waiting on the owner, and one that
 // ended. They carry runtime facts, her name, her goal and fixed words alone, never what a worker
-// wrote or a page it read could have, and they answer nothing: only the task's card does. A click
-// opens the task. Electron-free: index.ts shows them through native.ts.
-import type { PersonasResponse, TaskSnapshot, TaskStatus } from "../../../bot/src/local/api.ts";
+// wrote or a page it read could have, and they answer nothing: a click opens the task.
+// Electron-free: index.ts shows them through native.ts.
+import type {
+  PersonasResponse,
+  TaskAction,
+  TaskSnapshot,
+  TaskStatus,
+} from "../../../bot/src/local/api.ts";
 import { type DesktopCommand, openTaskCommand } from "../shared/bridge.ts";
 import type { NoticeHandle } from "./background.ts";
 import { type BackendState, type ReadyState, sameServer } from "./controller.ts";
@@ -10,17 +15,8 @@ import type { BackendFetch } from "./quit-check.ts";
 import type { Strings } from "./strings.ts";
 
 export type NoticeKind =
-  | "start"
-  | "read"
-  | "write"
-  | "fetch"
-  | "command"
-  | "mcp"
-  | "script"
-  | "trust"
+  | TaskAction["kind"]
   | "spend"
-  | "stall"
-  | "unpriced"
   | "interrupted"
   | "waiting"
   | "succeeded"
@@ -52,12 +48,8 @@ export interface TaskWatchOptions {
   readonly timers?: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout };
 }
 
-/** The statuses that wait on the owner, and those that never run again, as apps/web has them. */
-export const WAITING: ReadonlySet<TaskStatus> = new Set([
-  "awaiting-approval",
-  "paused",
-  "interrupted",
-]);
+/** The statuses that wait on the owner, and those of a task that ended, as apps/web has them. */
+export const WAITING: ReadonlySet<TaskStatus> = new Set(["waiting", "interrupted"]);
 export const ENDED: ReadonlySet<TaskStatus> = new Set(["succeeded", "failed", "cancelled"]);
 
 type Ended = Extract<TaskStatus, "succeeded" | "failed" | "cancelled">;
@@ -71,16 +63,16 @@ const GOAL_CHARS = 80;
 
 /** What the watch reads of a task on the wire. */
 type Watched = Pick<TaskSnapshot, "id" | "status"> &
-  Partial<Pick<TaskSnapshot, "chat" | "brief" | "pending" | "pause">>;
+  Partial<Pick<TaskSnapshot, "chat" | "brief" | "pending" | "endedAt">>;
 
-/** A task as the last answer had it: whether it had ended, and its attention key. */
+/** A task as the last answer had it: when it ended, null while it hasn't, and its attention key. */
 interface Seen {
-  readonly ended: boolean;
+  readonly ended: number | null;
   readonly key: string | null;
 }
 
 /** A task the watch hasn't seen yet counts as live, waiting on nothing. */
-const UNSEEN: Seen = { ended: false, key: null };
+const UNSEEN: Seen = { ended: null, key: null };
 
 interface Due {
   readonly task: Watched;
@@ -94,26 +86,13 @@ function isEnded(status: TaskStatus): status is Ended {
 /** What a task waits on the owner for, as one string; null while it waits on nothing. */
 function attentionKey(task: Watched): string | null {
   if (!WAITING.has(task.status)) return null;
-  return JSON.stringify([task.status, task.pending ?? null, task.pause ?? null]);
+  return `${task.status} ${task.pending?.id ?? ""}`;
 }
 
-function waitKind({ status, pending, pause }: Watched): NoticeKind {
-  if (pending !== undefined) {
-    switch (pending.kind) {
-      case "start":
-      case "fetch":
-      case "command":
-      case "mcp":
-      case "script":
-      case "trust":
-        return pending.kind;
-      case "path":
-        return pending.access === "write" ? "write" : "read";
-    }
-  }
-  const reason = pause?.reason;
-  if (reason === "spend" || reason === "stall" || reason === "unpriced") return reason;
-  return status === "interrupted" ? "interrupted" : "waiting";
+function waitKind({ status, pending }: Watched): NoticeKind {
+  if (status === "interrupted") return "interrupted";
+  if (pending?.kind === "spend") return "spend";
+  return pending?.kind === "approval" ? pending.action.kind : "waiting";
 }
 
 /**
@@ -277,11 +256,15 @@ export class TaskWatch {
     const seen = new Map<string, Seen>();
     const due: Due[] = [];
     for (const task of tasks) {
-      const now: Seen = { ended: isEnded(task.status), key: attentionKey(task) };
+      const now: Seen = {
+        ended: isEnded(task.status) ? (task.endedAt ?? 0) : null,
+        key: attentionKey(task),
+      };
       seen.set(task.id, now);
       const was = before?.get(task.id) ?? UNSEEN;
       let kind: NoticeKind | null;
-      if (isEnded(task.status) && !was.ended) kind = task.status;
+      // Taken up again, it can have ended anew since the last poll.
+      if (isEnded(task.status) && now.ended !== was.ended) kind = task.status;
       else if (now.key !== null && now.key !== was.key) kind = waitKind(task);
       else if (now.key === null && was.key !== null) kind = null;
       else continue;

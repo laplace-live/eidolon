@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { CREDENTIALS, SETTINGS } from "@eidolon/config";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { PROVIDERS } from "../../../packages/providers/src/catalog.ts";
+import { taskEndedNudge } from "../../bot/src/local/tasks/tool.ts";
 import {
   appEnv,
   DROPPED_NAMES,
@@ -30,8 +31,12 @@ import {
   SELFIE_SAID,
   startFakes,
   TASK_ACK,
+  TASK_COMMAND,
   TASK_GOAL,
   TASK_LINE,
+  TASK_MODEL,
+  TASK_REPORT,
+  TASK_TOLD,
   VOICE_TRANSCRIPT,
 } from "../scripts/smoke/fakes.ts";
 import { parseFind, parseFront, parseType, unproven } from "../scripts/smoke/focus.ts";
@@ -537,7 +542,7 @@ describe("the fakes", () => {
     ]);
     const result = (id: string) => ({
       stream: true,
-      messages: [{ role: "tool", tool_call_id: id, content: '{"status":"awaiting-approval"}' }],
+      messages: [{ role: "tool", tool_call_id: id, content: '{"status":"started"}' }],
     });
     for (const [id, answer] of [
       ["call_smoke_task", TASK_ACK],
@@ -547,6 +552,22 @@ describe("the fakes", () => {
         (await deltas(await post("/chat/completions", result(id)))).map((p) => p.text),
       ).toEqual([answer]);
     }
+  });
+
+  test("run a task as its worker, a command then its report, and tell its end as her", async () => {
+    const worker = (last: object) => ({ model: TASK_MODEL, stream: true, messages: [last] });
+    const [call, ...rest] = await deltas(
+      await post("/chat/completions", worker({ role: "user", content: TASK_GOAL })),
+    );
+    expect([call?.text, call?.args, rest]).toEqual(["call:bash", { command: TASK_COMMAND }, []]);
+    const refused = worker({ role: "tool", tool_call_id: "call_smoke_command", content: "no" });
+    expect((await deltas(await post("/chat/completions", refused))).map((p) => p.text)).toEqual([
+      TASK_REPORT,
+    ]);
+    // The backend's own nudge, so its words can't change without the fake's.
+    const nudge = { role: "user", content: taskEndedNudge("call_smoke_task") };
+    const told = await post("/chat/completions", { stream: true, messages: [nudge] });
+    expect((await deltas(told)).map((p) => p.text)).toEqual([TASK_TOLD]);
   });
 
   test("hold a reply after its first part, and record a turn stopped there", async () => {

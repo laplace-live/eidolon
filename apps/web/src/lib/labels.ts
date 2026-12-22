@@ -95,7 +95,6 @@ const ERRORS: Readonly<Record<ErrorCode | ClientErrorCode | "unknown", MessageDe
   "template-file": msg`This file ships with Eidolon and can't be changed or deleted.`,
   "invalid-toml": msg`The glossary isn't valid TOML.`,
   "invalid-url": msg`Each link must be a full http or https URL.`,
-  // A job's command, or a command allowed for good that was taken back meanwhile.
   "unknown-command": msg`That command doesn't exist.`,
   "invalid-option": msg`A job option isn't valid.`,
   "unknown-job": msg`There is no such job.`,
@@ -118,13 +117,11 @@ const ERRORS: Readonly<Record<ErrorCode | ClientErrorCode | "unknown", MessageDe
   "assistant-not-ready": msg`Assistant Mode needs a model, and a key for its account. Set them in Settings.`,
   "unknown-task": msg`There is no such task.`,
   "task-locked": msg`This task is running elsewhere, such as in a terminal. Try again once it stops.`,
-  "nothing-pending": msg`That task isn't waiting for an answer.`,
-  "not-paused": msg`That task isn't paused.`,
-  pending: msg`That task is waiting for an approval. Answer it first.`,
-  "unknown-trusted-folder": msg`That folder's answer isn't saved anymore.`,
+  "nothing-pending": msg`That task isn't waiting for this answer anymore.`,
+  "not-interrupted": msg`That task isn't waiting to be continued.`,
   "range-not-satisfiable": msg`That part of the file doesn't exist.`,
   "unknown-mcp-server": msg`mcp.json has no server by that name.`,
-  // From Settings' switches and chips, and from Always on an MCP call's card.
+  // From Settings' switches and chips.
   "invalid-mcp-config": msg`mcp.json doesn't parse, so nothing can be saved in it until it's fixed.`,
   "linked-mcp-config": msg`mcp.json links to another file, which Eidolon doesn't change. Change that file instead.`,
   // From Settings' Mods switches.

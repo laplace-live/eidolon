@@ -114,10 +114,6 @@ export const LOCAL_ROUTES = [
   "POST /api/local/tasks/:id/approve",
   "POST /api/local/tasks/:id/continue",
   "DELETE /api/local/tasks/:id",
-  "GET /api/local/assistant/commands",
-  "DELETE /api/local/assistant/commands/:id",
-  "GET /api/local/assistant/trusted-folders",
-  "DELETE /api/local/assistant/trusted-folders/:id",
   "GET /api/local/mcp",
   "PUT /api/local/mcp/servers/:name",
   "GET /api/local/skills",
@@ -209,9 +205,7 @@ export const ERROR_CODES = [
   "unknown-task",
   "task-locked",
   "nothing-pending",
-  "not-paused",
-  "pending",
-  "unknown-trusted-folder",
+  "not-interrupted",
   "range-not-satisfiable",
   "unknown-mcp-server",
   "invalid-mcp-config",
@@ -466,7 +460,7 @@ export interface AssistantStatus {
   readonly ready: boolean;
   /** Why it isn't ready, in English: no account or model chosen, or no key; null when ready. */
   readonly problem: string | null;
-  /** Tasks whose status is `running`. */
+  /** Tasks whose status is `running`: one waiting for the owner isn't. */
   readonly running: number;
   /**
    * Tasks' web_search: on once the search role's account is chosen and has its key. `problem`,
@@ -1639,46 +1633,31 @@ export interface LocalApi {
   "GET /api/local/tasks/:id": Endpoint<undefined, TaskSnapshot>;
   /**
    * Each line a TaskEntry, as transcript.jsonl holds it: the entries from `after`, then each one
-   * stored while the task runs, until it stops running. 416 range-not-satisfiable past the end.
+   * stored while the task runs or waits, until its run ends. 416 range-not-satisfiable past the end.
    */
   "GET /api/local/tasks/:id/events": Endpoint<undefined, Raw<"ndjson">, TaskEventsQuery>;
   /**
-   * 400 for a `model` createMind refuses. 409 nothing-pending, also for a `pending` the task no
-   * longer asks; task-locked while another process, such as laplace-task, runs it; assistant-off;
-   * assistant-not-ready, which Status' `assistant.problem` explains.
+   * The owner's answer to what the task waits on, which its run goes on with at once. 409
+   * nothing-pending when it waits on nothing, or on another question than the one named.
    */
   "POST /api/local/tasks/:id/approve": Endpoint<TaskApproveRequest, TaskSnapshot>;
   /**
-   * 409 not-paused; pending, when it waits on an approval instead; task-locked; assistant-off;
-   * assistant-not-ready.
+   * Runs an interrupted task again. 409 not-interrupted; task-locked while another process, such as
+   * laplace-task, runs it; assistant-off; assistant-not-ready, which Status' `assistant.problem`
+   * explains.
    */
-  "POST /api/local/tasks/:id/continue": Endpoint<TaskContinueRequest, TaskSnapshot>;
+  "POST /api/local/tasks/:id/continue": Endpoint<undefined, TaskSnapshot>;
   /**
    * The card's Stop, which works while Assistant Mode is off too: a live task comes back cancelled,
    * an ended one as it is. No route deletes a task: its record says what was done on the computer.
    */
   "DELETE /api/local/tasks/:id": Endpoint<undefined, TaskSnapshot>;
-  /** The commands Always in This Folder allowed on tasks' cards. */
-  "GET /api/local/assistant/commands": Endpoint<undefined, AllowedCommandsResponse>;
-  /**
-   * Takes one back, answering with the rest: that command asks again. 400 bad-request for a
-   * malformed id; 404 unknown-command.
-   */
-  "DELETE /api/local/assistant/commands/:id": Endpoint<undefined, AllowedCommandsResponse>;
-  /** The owner's answers to tasks' trust questions, one for each folder. */
-  "GET /api/local/assistant/trusted-folders": Endpoint<undefined, TrustedFoldersResponse>;
-  /**
-   * Forgets one, answering with the rest: the next task there follows the closest answer saved
-   * above it, or asks when there's none. 400 bad-request for a malformed id; 404
-   * unknown-trusted-folder.
-   */
-  "DELETE /api/local/assistant/trusted-folders/:id": Endpoint<undefined, TrustedFoldersResponse>;
   /** The MCP servers mcp.json gives tasks, as the file stands now. */
   "GET /api/local/mcp": Endpoint<undefined, McpServersResponse>;
   /**
-   * Turns one on or off, or takes back one tool's Always, answering as GET does. 400 bad-request
-   * for anything else; 404 unknown-mcp-server; 409 invalid-mcp-config while mcp.json doesn't
-   * parse, and linked-mcp-config while it is a link, neither ever written over.
+   * Turns one on or off, or takes a tool out of its alwaysAllow, answering as GET does. 400
+   * bad-request for anything else; 404 unknown-mcp-server; 409 invalid-mcp-config while mcp.json
+   * doesn't parse, and linked-mcp-config while it is a link, neither ever written over.
    */
   "PUT /api/local/mcp/servers/:name": Endpoint<McpServerChange, McpServersResponse>;
   /** The owner's skills and the built-in ones as their folders hold them now, each with its switch. */
@@ -1999,14 +1978,13 @@ export interface UsageQuery {
 }
 
 /**
- * `interrupted`: the server stopped while it ran; it resumes at the next start while Assistant Mode
- * is on and ready, else on Continue. A task that `succeeded`, `failed` or was `cancelled` never
- * runs again.
+ * `waiting`: for the owner's answer to its `pending`. `interrupted`: the server stopped while it
+ * ran; it resumes at the next start while Assistant Mode is on and ready, else on Continue. One that
+ * `succeeded`, `failed` or was `cancelled` runs again only when she writes to it.
  */
 export type TaskStatus =
-  | "awaiting-approval"
   | "running"
-  | "paused"
+  | "waiting"
   | "interrupted"
   | "succeeded"
   | "failed"
@@ -2014,11 +1992,11 @@ export type TaskStatus =
 
 export interface TaskBrief {
   readonly goal: string;
-  readonly deliverable: string;
-  /** Absolute. */
+  /** Absolute; the home folder when she named none. */
   readonly folder: string;
-  /** How the worker checks the deliverable before it reports. */
-  readonly check: string;
+  /** A laplace-task's, or an older task's: what it is to deliver, and how the worker checks it. */
+  readonly deliverable?: string;
+  readonly check?: string;
 }
 
 /** An account, and the model a task runs on there. */
@@ -2027,24 +2005,11 @@ export interface TaskModel {
   readonly model: string;
 }
 
-export interface TaskGrant {
-  /** Absolute, or under `~`. */
-  readonly path: string;
-  readonly access: "read" | "read-write";
-}
-
-/**
- * `spend`: it reached the next multiple of its spend pause. `stall`: the same calls three turns
- * running. `approval`: it waits on the owner. `unpriced`: a request's spend can't be counted.
- */
-export type TaskPauseReason = "spend" | "stall" | "approval" | "unpriced";
-
 /** How a run ended, from the runtime, never from the worker's words. */
 export type TaskOutcome =
   | { readonly status: "succeeded"; readonly report: string }
   | { readonly status: "failed"; readonly error: string }
-  | { readonly status: "cancelled" }
-  | { readonly status: "paused"; readonly reason: TaskPauseReason; readonly detail: string };
+  | { readonly status: "cancelled" };
 
 /**
  * The risk Approve for Me's review named for an action it asks the owner about, or `failed` when
@@ -2052,7 +2017,6 @@ export type TaskOutcome =
  */
 export type ReviewReason =
   | "delete"
-  | "outside"
   | "secrets"
   | "send"
   | "publish"
@@ -2062,27 +2026,10 @@ export type ReviewReason =
   | "unclear"
   | "failed";
 
-/**
- * What a task waits on the owner for: to start, a path outside its grants, a site, a command, a
- * call to an MCP server's tool, a script, or trust in its folder's own skills.
- */
-export type TaskPending = (
-  | { readonly kind: "start" }
-  | {
-      readonly kind: "path";
-      readonly path: string;
-      readonly access: "read" | "write";
-      /**
-       * What an Allow grants, with the access asked for (a write's is read-write): the path when it
-       * is a folder, else its parent. Absent when the path alone is granted, a file right in home.
-       */
-      readonly folder?: string;
-    }
-  | { readonly kind: "fetch"; readonly host: string }
+/** What a task wants the owner's OK for. */
+export type TaskAction =
   | {
       readonly kind: "command";
-      /** The worker's call that asks, which an answer names with the command. */
-      readonly call: string;
       /**
        * As it would run in the task's folder, whole: worker-written text, whose control and
        * invisible characters a page shows escaped.
@@ -2090,18 +2037,25 @@ export type TaskPending = (
       readonly command: string;
       /** The shell it would run in, on Windows: absent for bash. */
       readonly shell?: "powershell";
-      /** The seconds it may run once started, its time in the background included. */
-      readonly timeout: number;
+    }
+  | {
+      /** A codemode script: JavaScript run with Node in the task's folder, as the owner. */
+      readonly kind: "script";
       /**
-       * Always in This Folder allows it, but the task has read outside content (`external`), so it
-       * asks anyway.
+       * The code's start, worker-written: 4,000 characters at most. The whole code is the `code`
+       * argument of the transcript's call `call`.
        */
-      readonly granted?: true;
-      /**
-       * It could change the app's mods, code every window of the app runs: it asks at every level,
-       * unreviewed, and an Always runs it once without allowing it for good.
-       */
-      readonly mods?: true;
+      readonly head: string;
+      /** The whole code's length, in UTF-16 units as `head`'s. */
+      readonly chars: number;
+      readonly lines: number;
+    }
+  | {
+      /** A file made or changed outside the folders it may write. */
+      readonly kind: "write";
+      readonly path: string;
+      /** The folder an allow opens to the task; the path alone when absent, as right in home. */
+      readonly folder?: string;
     }
   | {
       readonly kind: "mcp";
@@ -2109,10 +2063,6 @@ export type TaskPending = (
       readonly server: string;
       /** The tool, as the server lists it. */
       readonly tool: string;
-      /** The worker's call that asks, which an answer names with `key`. */
-      readonly call: string;
-      /** A hash of the call's tool and arguments, which Run Once and Deny hold. */
-      readonly key: string;
       /**
        * Every argument the call sends, the shortest first. The whole call is the transcript's
        * `assistant` entry that holds `call`.
@@ -2121,45 +2071,30 @@ export type TaskPending = (
       /** What the server claims of the tool: shown as its claim, and never deciding anything. */
       readonly hint?: "read-only" | "destructive";
     }
-  | {
-      /** A codemode script: JavaScript run with Node in the task's folder, as the owner. */
-      readonly kind: "script";
-      /** The worker's call that asks, which an answer names with `key`. */
-      readonly call: string;
-      /** A hash of the script's code, which Run Once and Deny hold. */
-      readonly key: string;
-      /**
-       * The code's start, worker-written: 4,000 characters at most, fewer when its JSON would pass
-       * 8 KiB. The whole code is the `code` argument of the transcript's call `call`.
-       */
-      readonly head: string;
-      /** The whole code's length, in UTF-16 units as `head`'s. */
-      readonly chars: number;
-      readonly lines: number;
-      /** The seconds it may run once started, its calls to the task's tools included. */
-      readonly timeout: number;
-      /**
-       * It could change the app's mods, code every window of the app runs: it asks at every level,
-       * unreviewed.
-       */
-      readonly mods?: true;
-    }
-  | {
-      readonly kind: "trust";
-      /**
-       * The task's folder, as it lay on disk when asked: Trust and Don't Trust are saved for it,
-       * and decide for the folders inside it too.
-       */
-      readonly folder: string;
-      /** How many skills of its own, in its .agents/skills, trusting it would load. */
-      readonly skills: number;
-    }
-) & {
-  /** Approve for Me's review asked rather than let it through, and why. */
-  readonly review?: ReviewReason;
-};
+  /** A page at a URL the worker put together itself: nobody gave it, nor did a page or a search. */
+  | { readonly kind: "fetch"; readonly url: string };
 
-/** One argument of an MCP call, as its card shows it. */
+/** What a task waits on the owner for, asked at `at`, ms since the epoch: an answer names its `id`. */
+export type TaskPending =
+  | {
+      readonly kind: "approval";
+      readonly id: string;
+      readonly at: number;
+      /** The worker's call that would take the action. */
+      readonly call: string;
+      readonly action: TaskAction;
+      /** Approve for Me's review asked rather than let it through, and why. */
+      readonly review?: ReviewReason;
+    }
+  /** Whether to go on, now that it has spent this much. */
+  | {
+      readonly kind: "spend";
+      readonly id: string;
+      readonly at: number;
+      readonly spentUsd: number;
+    };
+
+/** One argument of an MCP call, as its question shows it. */
 export interface McpArgument {
   /** Worker-written, as the value is. */
   readonly name: string;
@@ -2173,10 +2108,15 @@ export interface McpArgument {
   readonly lines: number;
 }
 
-/** A task's MCP servers, as its card tells of them. */
+/** Something the owner refused a task: the same again is refused without asking. */
+export interface TaskRefusal {
+  readonly key: string;
+  /** What it was, in a line, in English. */
+  readonly line: string;
+}
+
+/** What a task's MCP servers couldn't give it. */
 export interface TaskMcp {
-  /** The calls the owner refused it, by their key: it may not make them again. */
-  readonly denied: readonly string[];
   /** The servers it works without, or mcp.json itself (no `server`), and why, in English. */
   readonly failed?: readonly { readonly server?: string; readonly error: string }[];
   /** How many of a server's tools the limits left out of it. */
@@ -2197,34 +2137,12 @@ export interface BackgroundCommand {
   readonly endsAt: number;
 }
 
-export interface TaskPause {
-  readonly reason: TaskPauseReason;
-  readonly detail: string;
-}
-
 export type TaskTodoStatus = "pending" | "in_progress" | "done";
 
 /** A step of the plan the worker keeps with its todo tool. */
 export interface TaskTodoItem {
   readonly text: string;
   readonly status: TaskTodoStatus;
-}
-
-/** Lines for the task's run, kept until the run takes them. */
-export interface TaskInboxLines {
-  readonly steer: readonly string[];
-  readonly followUp: readonly string[];
-}
-
-/** `ask`: the owner allows each site. `off`: the task gets no web_fetch. */
-export type TaskWebMode = "ask" | "any" | "off";
-
-export interface TaskWebAccess {
-  readonly mode: TaskWebMode;
-  /** Sites allowed while the mode is `ask`. */
-  readonly hosts: readonly string[];
-  /** Sites the owner refused. */
-  readonly denied: readonly string[];
 }
 
 /** The latest tool call a task's run started. */
@@ -2235,7 +2153,10 @@ export interface TaskStep {
   readonly head: string;
 }
 
-/** Where a task started: the chat, the persona in it, and her start_task call's id. */
+/**
+ * Whose task it is: the chat, the persona in it, and her call, a start_task or the message_task
+ * that took the task up again last.
+ */
 export interface TaskChat {
   readonly id: string;
   readonly persona: ParticipantId;
@@ -2255,59 +2176,54 @@ export interface TaskSnapshot {
   readonly chat?: TaskChat;
   readonly brief: TaskBrief;
   readonly model: TaskModel;
-  /** Folders besides its own. */
-  readonly grants: readonly TaskGrant[];
-  /** It pauses each time its spend crosses a multiple of this; 0 never. */
+  /** The places outside its folder it may write, absolute. */
+  readonly grants: readonly string[];
+  /** It asks each time its spend crosses a multiple of this; 0 never. */
   readonly spendPauseUsd: number;
   readonly spentUsd: number;
   /** Absolute paths. */
   readonly files: { readonly read: readonly string[]; readonly written: readonly string[] };
   readonly endedAt?: number;
   readonly outcome?: TaskOutcome;
+  /** While `waiting`. */
   readonly pending?: TaskPending;
-  /** The latest pause, while `paused`. */
-  readonly pause?: TaskPause;
   /** The latest list its todo tool wrote. */
   readonly todo?: readonly TaskTodoItem[];
   readonly step?: TaskStep;
-  readonly inbox?: TaskInboxLines;
-  /** `ask` with no sites when absent. */
-  readonly web?: TaskWebAccess;
+  /** Lines for its run, kept until the run takes them. */
+  readonly inbox?: readonly string[];
   /**
-   * The kind of task she said it is, whose account and model it started on; absent when she
-   * called it anything else, which runs on Assistant Mode's own.
+   * The kind of task she said it is, whose account and model it runs on; absent when she called it
+   * anything else, which runs on Assistant Mode's own.
    */
   readonly profile?: TaskProfile;
   /** The owner's skills she named for it, which it follows from its start; absent for none. */
   readonly skills?: readonly string[];
   /**
-   * Its folder's own skills load for the rest of the task, with no answer saved: it ran under Full
-   * Access, or its trust question was answered `once`.
+   * What was said in the chat before it started, then before each message to it; GET tasks leaves
+   * it out.
    */
-  readonly trusted?: true;
-  /** The bash commands the owner refused it on its card: it may not run them again. */
-  readonly bash?: { readonly denied: readonly string[] };
-  /** The PowerShell commands the owner refused it on its card: it may not run them again. */
-  readonly powershell?: { readonly denied: readonly string[] };
-  /** The scripts the owner refused it on its card, by their key: it may not run them again. */
-  readonly scripts?: { readonly denied: readonly string[] };
-  /**
-   * The paths the owner refused it on its card: no permission level grants a folder that holds one
-   * or lies in one without asking again.
-   */
-  readonly paths?: { readonly denied: readonly string[] };
+  readonly asked?: readonly string[];
+  /** The owner let it do anything for the rest of it. */
+  readonly full?: true;
+  readonly refused?: readonly TaskRefusal[];
+  /** Sites the owner let it put URLs together for. */
+  readonly sites?: readonly string[];
+  /** What it had spent when the owner last let it go on past a spend question. */
+  readonly spendOkUsd?: number;
+  /** Some of what it spent couldn't be counted, so `spentUsd` lacks it: why, in English. */
+  readonly unpriced?: string;
   /** Its commands running in the background, oldest first; the card's Stop ends them too. */
   readonly background?: readonly BackgroundCommand[];
   /**
-   * It has read outside content: a page web_fetch got, a web search's results, or an MCP server's
-   * answer. Commands allowed for good in its folder, and tools always allowed, ask again from then
-   * on.
+   * It may have read outside content: a page, a web search's results, an MCP server's answer, or what
+   * a command or a script printed.
    */
   readonly external?: true;
   /** Absent while it has nothing to say. */
   readonly mcp?: TaskMcp;
-  /** Cancelled by the owner's Deny at its start. */
-  readonly denied?: true;
+  /** An earlier version left it waiting on the owner: no start resumes it, only Continue. */
+  readonly held?: true;
   /** Its `final` is stored in its chat. */
   readonly reported?: true;
 }
@@ -2351,12 +2267,10 @@ export type TaskEntry = { readonly seq: number; readonly at: number } & (
       /** The tool's own, which the worker never sees, such as an edit's diff. */
       readonly details?: unknown;
       readonly files?: TaskFiles;
-      /** The path the call was refused, so the owner can be asked for it. */
-      readonly refused?: { readonly path: string; readonly access: "read" | "write" };
     }
+  /** A line to the task while it ran, or one that took it up again after it ended. */
   | { readonly type: "steer"; readonly text: string }
-  | { readonly type: "follow-up"; readonly text: string }
-  /** A runtime fact from the task's background work, such as a command ending. */
+  /** A runtime fact, such as a command in the background ending. */
   | { readonly type: "notice"; readonly text: string }
   | {
       readonly type: "compaction";
@@ -2365,31 +2279,13 @@ export type TaskEntry = { readonly seq: number; readonly at: number } & (
       readonly firstKeptSeq: number;
       readonly files: { readonly read: readonly string[]; readonly written: readonly string[] };
       readonly tokensBefore: number;
-      /** In-progress character offset and token budget when paused mid-block across summary slices. */
-      readonly slice?: {
-        readonly offset: number;
-        readonly budget: number;
-        readonly shrunk?: boolean;
-        readonly model?: string;
-      };
       /** Context ceiling learned from an overflow on `model`, so same-model resumes keep it. */
       readonly learned?: { readonly tokens: number; readonly model: string };
     }
-  | {
-      readonly type: "pause";
-      readonly reason: TaskPauseReason;
-      readonly detail: string;
-      /** Context ceiling learned before this pause, so same-model resumes keep it. */
-      readonly learned?: { readonly tokens: number; readonly model: string };
-      /** Overflowed request that paused before compacting, so same-model Continue compacts first. */
-      readonly compact?: {
-        readonly inputTokens: number;
-        readonly model: string;
-        readonly summaryBudget?: number;
-        readonly summaryOverflows?: number;
-      };
-    }
+  /** How a run that had to ask the owner once ended: none is stored now. */
+  | { readonly type: "pause"; readonly reason: string; readonly detail: string }
   | { readonly type: "resume" }
+  /** Not always the last: a line may take the task up again. */
   | { readonly type: "end"; readonly outcome: TaskOutcome }
 );
 
@@ -2411,90 +2307,17 @@ export interface TaskEventsQuery {
 /** POST tasks/:id/approve: the owner's answer to its `pending`. */
 export interface TaskApproveRequest {
   /**
-   * `once`: for this task alone, and a command or an MCP call for its call alone. `always`: a
-   * start's folder, or the `folder` a write's question names, joins `assistant.folders` (on any
-   * other path question it is `once`); a site's answer turns the task's web mode to `any`; a
-   * command runs, and is allowed in the task's folder for good (GET assistant/commands); an MCP
-   * call runs, and its tool joins its server's `alwaysAllow` in mcp.json (409 invalid-mcp-config
-   * while that file doesn't parse, linked-mcp-config while it is a link). `deny`: a start ends
-   * `cancelled` and `denied`; a path, a site, a command or an MCP call with these arguments is
-   * refused, and the run goes on. On a trust question, `always` (Trust) and `deny` (Don't Trust)
-   * save the answer for the folder it names (GET assistant/trusted-folders); `once` trusts it for
-   * this task alone, unsaved. On a script's question, `once` (Run Once) runs it this time only, and
-   * so does `always`, which its card never sends; `deny` refuses it, and the same code again in
-   * this task (`scripts.denied`), and the run goes on.
+   * `allow`: this once, and for the rest of the task, the folder a write names, or a page's site.
+   * `allow-all`: this, and whatever the task would ask about later; on a spend question, no other
+   * asks. `deny`: the call isn't made, nor the same again unless the owner writes to the task; on
+   * a spend question, the task stops.
    */
-  readonly answer: "once" | "always" | "deny";
+  readonly answer: "allow" | "allow-all" | "deny";
   /**
-   * The question answered, as the snapshot's `pending` put it: one the task no longer asks is 409
-   * nothing-pending, so a page showing an older question can't answer a newer one.
+   * The `id` of the question answered: one the task no longer asks is 409 nothing-pending, so a
+   * page showing an older question can't answer a newer one.
    */
-  readonly pending?: TaskPending;
-  /**
-   * A start's only: the model to run on instead. One createMind would refuse, an unknown account
-   * or one with no key, is a 400.
-   */
-  readonly model?: TaskModel;
-  /** A start's only. */
-  readonly web?: TaskWebMode;
-}
-
-/** POST tasks/:id/continue: for a task paused with no `pending`, or interrupted. */
-export interface TaskContinueRequest {
-  /** Replaces the task's own; continuing an `unpriced` pause sets it to 0. */
-  readonly spendPauseUsd?: number;
-}
-
-/** The shells a task's commands run in: bash, and PowerShell on Windows. */
-export type CommandShell = "bash" | "powershell";
-
-/**
- * A command the owner allowed for good from a task's card: every task in `folder` runs exactly
- * this command there in its shell without asking, until one has read outside content.
- */
-export interface AllowedCommand {
-  /** A UUIDv7. */
-  readonly id: string;
-  /** Absolute, as the folder lies on disk: no subfolder is allowed with it. */
-  readonly folder: string;
-  /** Absent on older entries, which are bash's: a grant in one shell allows nothing in another. */
-  readonly shell?: CommandShell;
-  /** Exactly as it runs: a command that differs by a character asks. */
-  readonly command: string;
-  /** ms since the epoch. */
-  readonly addedAt: number;
-  /** The task whose card allowed it. */
-  readonly task: string;
-}
-
-/** GET assistant/commands, and what a DELETE leaves. */
-export interface AllowedCommandsResponse {
-  /** Newest first. */
-  readonly commands: readonly AllowedCommand[];
-}
-
-/**
- * The owner's answer to a task's trust question: whether tasks in `folder`, and in the folders
- * inside it, load the skills in its .agents/skills. The closest saved folder at or above a task's
- * decides for it.
- */
-export interface TrustedFolder {
-  /** A UUIDv7. */
-  readonly id: string;
-  /** Absolute, as the folder lay on disk when asked. */
-  readonly folder: string;
-  /** Trust; false is Don't Trust, and tasks there leave the skills out without asking. */
-  readonly trusted: boolean;
-  /** ms since the epoch. */
-  readonly addedAt: number;
-  /** The task whose card asked. */
-  readonly task: string;
-}
-
-/** GET assistant/trusted-folders, and what a DELETE leaves. */
-export interface TrustedFoldersResponse {
-  /** Newest first. */
-  readonly folders: readonly TrustedFolder[];
+  readonly pending?: string;
 }
 
 /**
@@ -2530,10 +2353,7 @@ export interface McpServersResponse {
   readonly errors: readonly string[];
 }
 
-/**
- * PUT mcp/servers/:name: its switch, or one tool's Always taken back, or both. Always is only ever
- * added from a task's card.
- */
+/** PUT mcp/servers/:name: its switch, or a tool taken out of its `alwaysAllow`, or both. */
 export interface McpServerChange {
   /** On deletes `enabled` and `disabled`; off writes `enabled: false`. */
   readonly enabled?: boolean;
@@ -2749,22 +2569,27 @@ export interface SkillCreate {
 /** The name of her tool that starts a task, as her `tool-call` events carry it. */
 export type StartTaskToolName = "start_task";
 
-/** Her tools that pass the owner's change to a task of hers, stop one, and read one's detail. */
-export type SteerTaskToolName = "steer_task";
+/**
+ * Her tools that write to a task of hers, stop one, read one's detail, and give it the owner's
+ * answer. A line to a task that ended takes it up again, and its call then has the results a
+ * start_task call has; to one still going, a plain result.
+ */
+export type MessageTaskToolName = "message_task";
 export type StopTaskToolName = "stop_task";
 export type CheckTaskToolName = "check_task";
+export type AnswerTaskToolName = "answer_task";
 
 // Types, not interfaces: an interface can't be assigned to a record, which is what a tool returns
 // and a tool-result event holds.
 
-/** start_task's result as it returns, stored as her `tool-result` with `stage: "started"`. */
+/** What a call that set a task going returns, stored as her `tool-result` with `stage: "started"`. */
 export type StartTaskStarted = {
   /** The task's id. */
   readonly task: string;
-  readonly status: Extract<TaskStatus, "running" | "awaiting-approval">;
+  readonly status: Extract<TaskStatus, "running">;
 };
 
-/** start_task's result once the task has ended, stored with `stage: "final"`. */
+/** That call's result once the task has ended, stored with `stage: "final"`. */
 export type StartTaskFinal = {
   /** From the runtime, never from the worker's own words. */
   readonly status: Extract<TaskStatus, "succeeded" | "failed" | "cancelled">;
@@ -2780,7 +2605,7 @@ export type StartTaskFinal = {
   readonly spentUsd: number;
 };
 
-/** How each line she passes on with steer_task starts, in the task's inbox and its transcript. */
+/** How each line she writes to a task starts, in its inbox and its transcript. */
 export const STEER_PREFIX = "The assistant updates the brief: ";
 
 export interface PushRegistration {

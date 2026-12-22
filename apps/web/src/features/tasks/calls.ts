@@ -1,9 +1,11 @@
-// Her start_task calls in a chat's log. A task's card sits at her call, the call's `started` result
-// names the task, and its `final` is the outcome she reports.
+// Her calls in a chat's log that set a task going: start_task, and a message_task that took an
+// ended one up again. The call's `started` result names the task, and its `final` is the outcome
+// she reports. A task's card sits at the latest of its calls.
 import type { ChatEvent, ParticipantId } from "@eidolon/chat";
-import type { StartTaskFinal, StartTaskToolName } from "@/lib/api";
+import type { MessageTaskToolName, StartTaskFinal, StartTaskToolName } from "@/lib/api";
 
-export const START_TASK: StartTaskToolName = "start_task";
+const START_TASK: StartTaskToolName = "start_task";
+const MESSAGE_TASK: MessageTaskToolName = "message_task";
 /** How her nudges about a task start, before her call's id: the bot's TASK_NUDGE_LEAD. */
 const TASK_NUDGE_LEAD = `你用 ${START_TASK} 在电脑上做的事（调用 `;
 
@@ -12,10 +14,10 @@ export interface TaskCall {
   readonly seq: number;
   readonly callId: string;
   readonly persona: ParticipantId;
-  /** As her call put them; null where they aren't text. */
+  /** As her start_task put them; null where they aren't text. */
   readonly goal: string | null;
   readonly folder: string | null;
-  /** Null until its `started` result is stored, and for a start that was refused. */
+  /** Null until its `started` result is stored, and for a call that set nothing going. */
   readonly task: string | null;
   readonly final: { readonly seq: number; readonly result: StartTaskFinal } | null;
 }
@@ -38,13 +40,13 @@ function finalOf(result: Readonly<Record<string, unknown>>): StartTaskFinal | nu
   };
 }
 
-/** Each start_task call in the log, in its order. */
+/** Each start_task and message_task call in the log, in its order. */
 export function taskCalls(events: readonly ChatEvent[]): TaskCall[] {
   const calls: TaskCall[] = [];
   // A provider may use a call id again in a later turn: a result goes to the newest call with it.
   const latest = new Map<string, number>();
   for (const event of events) {
-    if (event.type === "tool-call" && event.name === START_TASK) {
+    if (event.type === "tool-call" && (event.name === START_TASK || event.name === MESSAGE_TASK)) {
       latest.set(`${event.persona}\n${event.callId}`, calls.length);
       calls.push({
         seq: event.seq,
@@ -60,7 +62,11 @@ export function taskCalls(events: readonly ChatEvent[]): TaskCall[] {
       const entry = at === undefined ? undefined : calls[at];
       if (at === undefined || entry === undefined) continue;
       if (event.stage === "started") {
-        calls[at] = { ...entry, task: text(event.result.task) };
+        const task = text(event.result.task);
+        // A message_task's arguments don't say what the task is: its start_task's do.
+        const before = task === null ? undefined : latestCall(calls, task);
+        const brief = before === undefined ? {} : { goal: before.goal, folder: before.folder };
+        calls[at] = { ...entry, ...brief, task };
       } else if (event.stage === "final") {
         const result = finalOf(event.result);
         if (result !== null) calls[at] = { ...entry, final: { seq: event.seq, result } };
@@ -68,6 +74,11 @@ export function taskCalls(events: readonly ChatEvent[]): TaskCall[] {
     }
   }
   return calls;
+}
+
+/** The latest of `calls` that set task `task` going. */
+export function latestCall(calls: readonly TaskCall[], task: string): TaskCall | undefined {
+  return calls.findLast((call) => call.task === task);
 }
 
 /**

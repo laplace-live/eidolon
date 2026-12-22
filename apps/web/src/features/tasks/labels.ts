@@ -1,23 +1,13 @@
-// What the task pages call the codes the API defines: statuses, kinds, web access, plan steps and
-// pauses, what an Allow of a path grants, a command's shell, and a command as its card shows it.
+// What the task pages call the codes the API defines: statuses, kinds, plan steps, why a review
+// asks and a command's shell; and a command as its question shows it.
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import type {
-  CommandShell,
-  ReviewReason,
-  TaskPauseReason,
-  TaskPending,
-  TaskProfile,
-  TaskStatus,
-  TaskTodoStatus,
-  TaskWebMode,
-} from "@/lib/api";
+import type { ReviewReason, TaskAction, TaskProfile, TaskStatus, TaskTodoStatus } from "@/lib/api";
 import type { ToolState } from "./transcript";
 
 export const STATUS_LABELS: Readonly<Record<TaskStatus, MessageDescriptor>> = {
-  "awaiting-approval": msg`Awaiting Approval`,
   running: msg`Running`,
-  paused: msg`Paused`,
+  waiting: msg`Waiting for You`,
   interrupted: msg`Interrupted`,
   succeeded: msg({ message: "Done", context: "task status" }),
   failed: msg`Failed`,
@@ -31,98 +21,11 @@ export const PROFILE_LABELS: Readonly<Record<TaskProfile, MessageDescriptor>> = 
   research: msg({ message: "Research", context: "task kind" }),
 };
 
-export const WEB_MODE_LABELS: Readonly<Record<TaskWebMode, MessageDescriptor>> = {
-  ask: msg`Ask for Each Site`,
-  any: msg`Any Site`,
-  off: msg`No Web`,
-};
-
-const WEB_MODE_HELP: Readonly<Record<TaskWebMode, MessageDescriptor>> = {
-  ask: msg`It asks you before it fetches from a site for the first time.`,
-  any: msg`It may fetch from any public site without asking.`,
-  off: msg`It can't fetch anything from the web, and each call to an MCP server asks you first.`,
-};
-
-/** While the search role has an account: results bring any site's excerpts in unasked. */
-const SEARCH_MODE_HELP: Readonly<Record<TaskWebMode, MessageDescriptor>> = {
-  ask: msg`It may search the web without asking, and asks you before it fetches from a site for the first time.`,
-  any: msg`It may search the web and fetch from any public site without asking.`,
-  off: msg`It can't search or fetch from the web, and each call to an MCP server asks you first.`,
-};
-
-/** What a web access choice lets a task do, as it stands with web search on or off. */
-export function webModeHelp(mode: TaskWebMode, search: boolean): MessageDescriptor {
-  return (search ? SEARCH_MODE_HELP : WEB_MODE_HELP)[mode];
-}
-
-const PATH_ALWAYS_HELP = msg`Always Allow This Folder adds {folder} to Assistant Mode's folders: from then on every task may read and write in it, and tasks start there without asking.`;
-
-/** A path question's waiting line and Allow Once sentence, by its access and what an Allow grants. */
-const PATH_GRANTS = {
-  read: {
-    folder: {
-      line: msg`Waiting for your OK to read everything in {folder}`,
-      allow: msg`Allow Once lets this task read everything in {folder} until it ends; Deny tells it it can't.`,
-    },
-    alone: {
-      line: msg`Waiting for your OK to read {path}`,
-      allow: msg`Allow Once lets this task read {path} alone until it ends; Deny tells it it can't.`,
-    },
-  },
-  write: {
-    folder: {
-      line: msg`Waiting for your OK to read and write everything in {folder}`,
-      allow: msg`Allow Once lets this task read and write everything in {folder} until it ends; Deny tells it it can't.`,
-    },
-    alone: {
-      line: msg`Waiting for your OK to read and write {path}`,
-      allow: msg`Allow Once lets this task read and write {path} alone until it ends; Deny tells it it can't.`,
-    },
-  },
-} satisfies Readonly<
-  Record<"read" | "write", Record<"folder" | "alone", Record<"line" | "allow", MessageDescriptor>>>
->;
-
-export interface PathGrantText {
-  /** The waiting bar's line, and the Tasks list's. */
-  readonly line: MessageDescriptor;
-  /** The card's: what Allow Once grants. */
-  readonly allow: MessageDescriptor;
-  /** What Always Allow This Folder adds; null where the card doesn't offer it. */
-  readonly always: MessageDescriptor | null;
-}
-
-/**
- * What an Allow of a path question grants, its placeholders filled: everything in the folder it
- * names, else the path alone, to read, or to read and write for a write. Always is offered only to
- * add a write's folder: assistant.folders would let every task write there, and hold no file.
- */
-export function pathGrant(
-  pending: Pick<Extract<TaskPending, { readonly kind: "path" }>, "path" | "access" | "folder">,
-): PathGrantText {
-  const { access, folder } = pending;
-  const values = { path: pending.path, folder };
-  const { line, allow } = PATH_GRANTS[access][folder === undefined ? "alone" : "folder"];
-  return {
-    line: { ...line, values },
-    allow: { ...allow, values },
-    always: access === "write" && folder !== undefined ? { ...PATH_ALWAYS_HELP, values } : null,
-  };
-}
-
 /** A plan step's state, said for screen readers beside its mark. */
 export const TODO_STATUS_LABELS: Readonly<Record<TaskTodoStatus, MessageDescriptor>> = {
   pending: msg`To Do`,
   in_progress: msg`In Progress`,
   done: msg`Done`,
-};
-
-/** Why it paused, as its transcript's line says. */
-export const PAUSE_REASONS: Readonly<Record<TaskPauseReason, MessageDescriptor>> = {
-  spend: msg`It reached its spend pause.`,
-  stall: msg`It repeated the same steps three turns running.`,
-  approval: msg`It waited for your answer.`,
-  unpriced: msg`Its spend couldn't be counted.`,
 };
 
 /** Where a tool call stands, said for screen readers beside its mark. */
@@ -134,7 +37,7 @@ export const TOOL_STATE_TEXT: Readonly<Record<ToolState, MessageDescriptor>> = {
   error: msg`Failed`,
 };
 
-type McpHint = NonNullable<Extract<TaskPending, { readonly kind: "mcp" }>["hint"]>;
+type McpHint = NonNullable<Extract<TaskAction, { readonly kind: "mcp" }>["hint"]>;
 
 /** What an MCP server says of its tool: shown as its claim, and never deciding anything. */
 export const MCP_HINT_TEXT: Readonly<Record<McpHint, MessageDescriptor>> = {
@@ -142,32 +45,25 @@ export const MCP_HINT_TEXT: Readonly<Record<McpHint, MessageDescriptor>> = {
   destructive: msg`The server says this tool can change or delete things.`,
 };
 
-/** Why Approve for Me's review asks you rather than let an action through. */
+/** What Approve for Me's review says an action could do, where it asks the owner about it. */
 export const REVIEW_TEXT: Readonly<Record<ReviewReason, MessageDescriptor>> = {
-  delete: msg`Approve for Me asks you: this could delete or overwrite files outside the task's folder.`,
-  outside: msg`Approve for Me asks you: this changes files outside the task's folder.`,
-  secrets: msg`Approve for Me asks you: this could read keys, passwords or other private files.`,
-  send: msg`Approve for Me asks you: this could send data off this computer.`,
-  publish: msg`Approve for Me asks you: this reaches beyond this computer, such as a push or a deploy.`,
-  system: msg`Approve for Me asks you: this changes system settings or other programs.`,
-  download: msg`Approve for Me asks you: this runs code from the internet.`,
-  spend: msg`Approve for Me asks you: this could spend money.`,
-  unclear: msg`Approve for Me asks you: its review couldn't tell what this does.`,
-  failed: msg`Approve for Me asks you: its review didn't answer, so it lets nothing through.`,
-};
-
-/** Each shell's name, which no language translates. */
-const SHELL_NAMES: Readonly<Record<CommandShell, string>> = {
-  bash: "bash",
-  powershell: "PowerShell",
+  delete: msg`It could delete or overwrite something of yours for good.`,
+  secrets: msg`It could read keys, passwords or private files it has no need for.`,
+  send: msg`It could send a message, or your files, to someone else.`,
+  publish: msg`It could change what other people see or use, such as a push, a deploy or a post.`,
+  system: msg`It could change system or account settings, or act as the administrator.`,
+  download: msg`It could run code from a source you haven't named.`,
+  spend: msg`It could spend money, or sign you up for something.`,
+  unclear: msg`It isn't clear what this really does.`,
+  failed: msg`The review didn't answer, so this one is yours to decide.`,
 };
 
 /** The shell a command runs in, by name: bash where the API leaves it out. */
-export function shellName(shell: CommandShell = "bash"): string {
-  return SHELL_NAMES[shell];
+export function shellName(shell?: "powershell"): string {
+  return shell === undefined ? "bash" : "PowerShell";
 }
 
-/** A run of a command as its card shows it: as written, or one hidden character spelled out. */
+/** A run of a command as its question shows it: as written, or one hidden character spelled out. */
 export interface CommandPart {
   /** Its offset in the command, in UTF-16 units. */
   readonly at: number;
@@ -199,7 +95,7 @@ const HIDDEN: readonly (readonly [number, number])[] = [
 const hidden = (code: number) => HIDDEN.some(([from, to]) => code >= from && code <= to);
 
 /**
- * A command as its card shows it, so what runs is what the owner reads: each hidden character is
+ * A command as its question shows it, so what runs is what the owner reads: each hidden character is
  * spelled out as `\u{202E}`, since a worker or a page it read can write a command that displays
  * otherwise than it runs.
  */
