@@ -301,7 +301,9 @@ class FakeExecutor implements HandsExecutor {
     this.stopped = listener;
   }
 
-  stopButton(): void {}
+  stopButton(): void {
+    this.order.push("stop button");
+  }
 
   async noteFront(): Promise<void> {
     this.order.push("note");
@@ -455,7 +457,7 @@ describe("the session", () => {
     executor.next = [{ ok: true }, { ok: false, code: "stale" }];
     const planned = batch(1, [
       { type: "computer.move", x: 10, y: 10 },
-      { type: "computer.click" },
+      { type: "computer.click", x: 700, y: 700 },
       { type: "computer.text", text: "hi" },
     ]);
     const { send, state, cut } = await hands.exchange({ received: [planned], view: VIEW });
@@ -464,7 +466,7 @@ describe("the session", () => {
       { status: "skipped", code: "stale_context" },
       { status: "skipped", code: "stale_context" },
     ]);
-    // Where the page's cursor stays, with none of the rest played.
+    // Where the page's cursor goes back to, with none of the rest played.
     expect(cut).toEqual({ x: 10, y: 10 });
     expect(state).toMatchObject({ halted: false, turn: { outcome: null } });
     // Sent before it could hear of that.
@@ -476,6 +478,7 @@ describe("the session", () => {
     now += 400;
     const again = await hear(hands, batch(3, [{ type: "computer.click" }], now - 663));
     expect(again.results).toMatchObject([{ status: "succeeded" }]);
+    expect(executor.ran.at(-1)?.action).toMatchObject({ kind: "click", at: { x: 10, y: 10 } });
     await until(() => hands.state().turn?.outcome !== null);
     expect(hands.state().turn).toMatchObject({ id: 1, actions: 2, outcome: "done" });
   });
@@ -572,6 +575,16 @@ describe("the session", () => {
     expect((move?.at ?? 0) - started).toBeGreaterThanOrEqual(55);
     expect((click?.at ?? 0) - (move?.at ?? 0)).toBeLessThan(40);
     expect((far?.at ?? 0) - (click?.at ?? 0)).toBeGreaterThanOrEqual(55);
+  });
+
+  test("a request begins with Stop where the page shows it, before anything runs", async () => {
+    const { hands, executor } = session();
+    const click = batch(1, [{ type: "computer.click" }]);
+    const stop = { x: 700, y: 60, width: 24, height: 24 };
+    await hands.exchange({ received: [click], view: VIEW, stop });
+    // The request under way has it from each poll.
+    await hands.exchange({ received: [click], view: VIEW, stop });
+    expect(executor.order).toEqual(["begin", "stop button", "click", "click"]);
   });
 
   test("a click on Stop that only the executor sees ends the request, and one after it is over ends nothing", async () => {

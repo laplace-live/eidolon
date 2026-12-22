@@ -1,7 +1,7 @@
 // What the page shows of a Skydive session and tells the server, over a connection and a server
 // the test holds: each exchange is answered when the test says so.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { HandsExchangeRequest, HandsExchangeResponse, HandsState } from "@/lib/api";
+import type { HandsExchangeRequest, HandsExchangeResponse, HandsRect, HandsState } from "@/lib/api";
 import { openSkydive, type SkydiveLink } from "./session";
 
 const OPEN: HandsState = { phase: "open", turn: null, halted: false };
@@ -17,7 +17,8 @@ let exchanges: {
   readonly body: HandsExchangeRequest;
   readonly answer: (state: HandsState, cut?: HandsExchangeResponse["cut"]) => void;
 }[];
-/** Where each poll said Stop shows. */
+/** Where the window shows Stop, and where each poll said it does. */
+let stop: HandsRect | null;
 let polled: unknown[];
 /** How often the page ended the server's session. */
 let ended: number;
@@ -58,12 +59,13 @@ const open = (signal = new AbortController().signal) =>
     onState: () => {},
     onCommands: (updates) => shown.push(...updates),
     onCut: (at) => cuts.push(at),
-    stopButton: () => STOP,
+    stopButton: () => stop,
     onLost: () => {},
   });
 
 beforeEach(async () => {
   exchanges = [];
+  stop = null;
   polled = [];
   ended = 0;
   shown = [];
@@ -209,14 +211,22 @@ test("what the owner held back is dropped from the overlay as its batch is answe
   expect(cuts).toEqual([{ x: 10, y: 20 }]);
 });
 
-test("while a request goes on, each poll says where Stop shows", async () => {
+test("the server hears where Stop shows with each exchange, as it comes up, and from each poll", async () => {
   vi.useFakeTimers();
   try {
+    // It shows as the owner begins to talk, before the page hears of any request.
+    stop = STOP;
+    link.showsStop();
+    expect(polled).toEqual([STOP]);
     send(1);
-    // The server runs its batch, and the page has yet to hear of a request.
-    await vi.advanceTimersByTimeAsync(250);
-    await vi.advanceTimersByTimeAsync(250);
-    expect(polled).toEqual([null, STOP]);
+    await vi.advanceTimersByTimeAsync(100);
+    stop = null;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(polled).toEqual([STOP, STOP, null]);
+    exchanges[0]?.answer(WORKING);
+    await vi.advanceTimersByTimeAsync(0);
+    send(2);
+    expect(exchanges.map(({ body }) => body.stop)).toEqual([STOP, undefined]);
   } finally {
     vi.useRealTimers();
   }

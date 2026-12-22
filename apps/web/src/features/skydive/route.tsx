@@ -161,8 +161,10 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
             if (!gone) overlay.cut(at);
           },
           stopButton: () => {
-            const shows = stopRef.current?.getBoundingClientRect();
-            if (shows === undefined) return null;
+            const button = stopRef.current;
+            // Its pill stays there while the composer shows instead.
+            if (button === null || button.closest("[inert]") !== null) return null;
+            const shows = button.getBoundingClientRect();
             const { x, y } = shown.display;
             return { x: x + shows.x, y: y + shows.y, width: shows.width, height: shows.height };
           },
@@ -300,10 +302,13 @@ function Skydive({ bridge }: { readonly bridge: EidolonSkydive }) {
   if (listening) mode = "listening";
   else if (live && working) mode = "working";
 
-  // The island changed under a still pointer: it takes clicks again once the pointer moves over it.
+  // The island changed under a still pointer: it takes clicks again once the pointer moves over it,
+  // and the server takes the one on Stop until then.
   useEffect(() => {
     hit(false);
-    if (mode !== "composer") setNoticeOn(false);
+    if (mode === "composer") return;
+    setNoticeOn(false);
+    linkRef.current?.showsStop();
   }, [mode, hit]);
   // Try Again takes its pill away from under the pointer, which then never leaves it: the window
   // would go on taking every click on the display.

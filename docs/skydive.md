@@ -79,7 +79,7 @@ exchange at a time (`POST /api/local/skydive/exchange`), with the frame's size f
 the display's bounds, and the server decides what each means (`apps/bot/src/local/hands/session.ts`).
 One session at a time (`SkydiveHost`): opening another ends it, and so do signing out of ChatGPT and
 Skydive's window closing, however it closes, which main tells the server. The page polls the
-session every 250 ms while a request goes on, and every 5 s between requests, so the video stops
+session every 100 ms while a request goes on, and every 5 s between requests, so the video stops
 once a session has ended without it. Losing
 the video or the connection ends the session on the server too, so a batch already sent stops
 clicking.
@@ -134,12 +134,13 @@ they reach for it:
   holds, and holds back whatever it planned on an older picture. macOS has one of each button too:
   while Skydive holds one, the owner's press of it is no event, and their letting go of it is kept
   from the apps, so what Skydive drags drops where Skydive had it. Skydive hears `skipped` with
-  `stale_context`, or `interrupted` with `user_input`, as its own app tells it, to go on from a new
-  picture; a request it leaves there ends `takeover`, not done. That it does go on is its own app's
-  word: no live session here has shown it yet.
-- **Stop** ends the request and keeps the session: the island's, whose place the page gives with
-  each poll and where the tap takes the owner's click, since the window lets it through, or Esc
-  twice. What Skydive still sends then is refused (`halted`), and the overlay shows none of it, until
+  `stale_context`, and its cursor stays where it was, or `interrupted` with `user_input`, as its own
+  app tells it, to go on from a new picture; a request it leaves there ends `takeover`, not done.
+  That it does go on is its own app's word: no live session here has shown it yet.
+- **Stop** ends the request and keeps the session: the island's, where the tap takes the owner's
+  click, since the window lets it through, or Esc twice. The page gives its place as it comes up,
+  with each poll, and with each exchange, so a spoken request has it before its first command. What
+  Skydive still sends once stopped is refused (`halted`), and the overlay shows none of it, until
   the owner asks again, typing or pressing to talk, since the mic goes off with it. The page sends
   the server Skydive's messages and what the owner asked in the order they came, so what Skydive sent
   before they asked stays refused.
@@ -181,7 +182,7 @@ have done.
 | `POST /api/local/chatgpt/sign-in/finish` | The address the browser ended on, pasted |
 | `DELETE /api/local/chatgpt/sign-in`, `DELETE /api/local/chatgpt` | Ends the sign-in under way; signs out |
 | `POST /api/local/skydive` | Opens a session for the page's offer and model |
-| `POST /api/local/skydive/exchange` | The data channel's messages, a typed request, `front`; answers what to send |
+| `POST /api/local/skydive/exchange` | The data channel's messages, a typed request, `front`, where Stop shows; answers what to send |
 | `POST /api/local/skydive/poll` | Where Stop shows; answers how the request is going |
 | `POST /api/local/skydive/stop` | Stops the request under way; the session stays |
 | `DELETE /api/local/skydive` | Stops the request and closes the session |

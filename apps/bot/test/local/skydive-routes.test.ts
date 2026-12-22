@@ -97,24 +97,26 @@ describe("the Skydive routes", () => {
     expect(made.map((session) => session.state().phase)).toEqual(["closed", "opening"]);
   });
 
-  test("a poll answers how the request goes, and says where Stop shows", async () => {
+  test("a poll answers how the request goes, and says where Stop shows, as the exchange it begins with does", async () => {
     const shown: unknown[] = [];
     const executor = () =>
       Object.assign(new DryHands(() => {}), { stopButton: (at: unknown) => shown.push(at) });
     const { host } = hostWith({ executor });
     await hit(host, OPEN, OFFER);
-    await hit(host, EXCHANGE, { received: [], instruct: "Click Save.", view: VIEW });
+    const early = { x: -704, y: 140, width: 24, height: 24 };
+    const asked = { received: [], instruct: "Click Save.", view: VIEW, stop: early };
+    await hit(host, EXCHANGE, asked);
     const stop = { x: -700, y: 140, width: 24, height: 24 };
     expect(await hit(host, POLL, { stop })).toMatchObject({
       status: 200,
       body: { halted: false, turn: { text: "Click Save.", outcome: null } },
     });
     expect((await hit(host, POLL, { stop: null })).status).toBe(200);
-    expect(shown).toEqual([stop]);
+    expect(shown).toEqual([early, stop]);
     // The page's next poll says it too, before it has heard that the request ended.
     await hit(host, STOP);
     expect((await hit(host, POLL, { stop })).status).toBe(200);
-    expect(shown).toEqual([stop]);
+    expect(shown).toEqual([early, stop]);
     await hit(host, OFF);
     expect((await hit(host, POLL, { stop: null })).body).toMatchObject({
       error: { code: "skydive-closed" },
@@ -134,6 +136,7 @@ describe("the Skydive routes", () => {
       { received: [], view: { ...VIEW, display: { x: 0, y: 0, width: 0, height: 1 } } },
       { received: [], view: VIEW, front: "steal" },
       { received: [], view: VIEW, talking: "yes" },
+      { received: [], view: VIEW, stop: { x: 0, y: 0 } },
     ]) {
       expect((await hit(host, EXCHANGE, body)).status).toBe(400);
     }

@@ -190,6 +190,7 @@ export function useOverlay(frame: () => Size, onPointer: () => void) {
         if (run.current !== mine) return;
         change({ lean: 0 });
         if (type === "click") {
+          const here = at.current;
           setTimeout(() => {
             if (run.current !== mine) return;
             const id = ++next.current;
@@ -198,6 +199,8 @@ export function useOverlay(frame: () => Size, onPointer: () => void) {
               () => setRipples((left) => left.filter((ripple) => ripple.id !== id)),
               RIPPLE_MS,
             );
+            // The cursor may be on its way to the next place by now.
+            if (at.current !== here) return;
             change({ pressed: true });
             setTimeout(() => change({ pressed: false }), PRESS_MS);
           }, CLICK_MS);

@@ -18,9 +18,10 @@ const CHANNEL = "skydive_v1";
 const GATHER_MS = 5000;
 /**
  * How often the page asks how a request is going, while the server runs a batch included, and tells
- * it where Stop shows: the owner's click on it is one the server sees.
+ * it where Stop shows, which moves with the words beside it: the owner's click on it is one the
+ * server sees.
  */
-const POLL_MS = 250;
+const POLL_MS = 100;
 /** Between requests too: a session the server ended, as signing out does, must stop the video. */
 const IDLE_POLL_MS = 5000;
 const STATS_MS = 2000;
@@ -34,6 +35,8 @@ export interface SkydiveLink {
   note(): void;
   /** The owner's mic track while they talk to Skydive; null sends silence again. */
   talk(mic: MediaStreamTrack | null): void;
+  /** The window has just shown Stop: the server hears where at once. */
+  showsStop(): void;
   /** The encoded frame's size, which Skydive's coordinates are on. */
   frame(): { readonly width: number; readonly height: number };
   /** Stops what Skydive is doing now; the session stays for the next request. */
@@ -52,7 +55,7 @@ export interface SkydiveOptions {
   readonly onCommands: (updates: readonly unknown[]) => void;
   /** What the owner did held back what was left of them: Skydive's pointer stays at `at`. */
   readonly onCut: (at: NonNullable<HandsExchangeResponse["cut"]>) => void;
-  /** Where the window shows Stop while a request goes on. */
+  /** Where the window shows Stop, null while it doesn't. */
   readonly stopButton: () => HandsRect | null;
   /** The session ended on its own: its connection or its server side went. */
   readonly onLost: () => void;
@@ -220,7 +223,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     if (closed) return;
     const before = shows;
     try {
-      const stop = working ? options.stopButton() : null;
+      const stop = options.stopButton();
       const state = await call("POST /api/local/skydive/poll", { body: { stop } });
       if (shows === before && !closed) show(state);
     } catch {
@@ -238,7 +241,14 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     // The server answers once the whole batch has run, and a spoken request is first heard of there:
     // asking meanwhile shows it, and lets it be stopped.
     askLater();
-    const body = { received: received.splice(0, count), view: view(), instruct, front, talking };
+    const body = {
+      received: received.splice(0, count),
+      view: view(),
+      instruct,
+      front,
+      talking,
+      stop: options.stopButton() ?? undefined,
+    };
     instruct = undefined;
     front = undefined;
     talking = undefined;
@@ -309,6 +319,7 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
       talking = true;
       void flush();
     },
+    showsStop: () => void ask(),
     frame: () => frame,
     async stop() {
       // Nothing runs from here until they ask again: not what Skydive sends, nor what has yet to go.

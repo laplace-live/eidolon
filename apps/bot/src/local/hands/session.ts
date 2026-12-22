@@ -87,6 +87,8 @@ export class HandsSession {
   #turns = 0;
   #cursor: Cursor | null = null;
   #view: HandsView | null = null;
+  /** Where the page showed Stop as the exchange under way came. */
+  #stopAt: HandsRect | undefined;
   /** The last request was cut short, and the owner has asked for nothing since. */
   #halted = false;
   /**
@@ -120,6 +122,7 @@ export class HandsSession {
   async exchange(input: HandsExchangeRequest): Promise<HandsExchangeResponse> {
     if (this.#phase === "closed") return { send: [], state: this.state() };
     this.#look(input.view);
+    this.#stopAt = input.stop;
     const send: string[] = [];
     const halted = this.#halted;
     let cut: HandsExchangeResponse["cut"];
@@ -307,6 +310,8 @@ export class HandsSession {
       return this.#answer(id, undefined, started);
     }
     if (ran.code === "failed" || ran.code === "interrupted") this.#tried = tried;
+    // Skipped, it never went there, as Skydive hears it.
+    if (ran.code === "stale") cursor.moveTo(from.x, from.y);
     if (ran.code in HELD_BACK) {
       logger.info(`[skydive] The owner used the mouse or keys: a ${action.kind} is ${ran.code}`);
       this.#heldBackAt = this.#now();
@@ -337,6 +342,8 @@ export class HandsSession {
     this.#turn = turn;
     // One that fails leaves its actions to fail, each saying so.
     void this.#deps.executor.begin().catch(() => {});
+    // The page's Stop Listening is this request's Stop from here on, before its first command.
+    if (this.#stopAt !== undefined) this.#deps.executor.stopButton(this.#stopAt);
     return turn;
   }
 

@@ -752,6 +752,8 @@ export interface HandsExchangeRequest {
   /** The owner's mic just came on: what Skydive sends next may be theirs to ask for again. */
   readonly talking?: boolean;
   readonly view: HandsView;
+  /** Where the page shows Stop already, for a request that begins with this. */
+  readonly stop?: HandsRect;
 }
 
 export interface HandsExchangeResponse {
@@ -767,8 +769,8 @@ export interface HandsExchangeResponse {
 
 export interface HandsPollRequest {
   /**
-   * Where the page shows Stop while a request goes on, else null: its window lets every click
-   * through then, so the server is who sees the owner's.
+   * Where the page shows Stop, null while it doesn't: its window lets every click through while a
+   * request goes on, so the server is who sees the owner's.
    */
   readonly stop: HandsRect | null;
 }

@@ -98,6 +98,7 @@ export function skydiveRoutes(host: SkydiveHost): LocalRouteSpec[] {
         const value = isPlainObject(body.value) ? body.value : {};
         const { received, instruct, front, talking } = value;
         const view = viewOf(value.view);
+        const stop = rectOf(value.stop) ?? undefined;
         if (!Array.isArray(received) || !received.every((item) => typeof item === "string")) {
           return localError(400, "bad-request", "`received` lists the data channel's messages");
         }
@@ -116,12 +117,18 @@ export function skydiveRoutes(host: SkydiveHost): LocalRouteSpec[] {
         if (talking !== undefined && typeof talking !== "boolean") {
           return localError(400, "bad-request", "`talking` is a boolean");
         }
-        return localJson(200, await session.exchange({ received, view, instruct, front, talking }));
+        if (stop === undefined && value.stop !== undefined) {
+          return localError(400, "bad-request", "`stop` is where Stop shows");
+        }
+        return localJson(
+          200,
+          await session.exchange({ received, view, instruct, front, talking, stop }),
+        );
       },
     },
     {
       route: "POST /api/local/skydive/poll",
-      // Four a second while Skydive works.
+      // Ten a second while Skydive works.
       quiet: true,
       async handler(request) {
         const session = host.current();
