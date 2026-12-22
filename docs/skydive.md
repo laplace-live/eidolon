@@ -139,11 +139,11 @@ they reach for it:
   That it does go on is its own app's word: no live session here has shown it yet.
 - **Stop** ends the request and keeps the session: the island's, where the tap takes the owner's
   click, since the window lets it through, or Esc twice. The page gives its place as it comes up,
-  with each poll, and with each exchange, so a spoken request has it before its first command. What
-  Skydive still sends once stopped is refused (`halted`), and the overlay shows none of it, until
-  the owner asks again, typing or pressing to talk, since the mic goes off with it. The page sends
-  the server Skydive's messages and what the owner asked in the order they came, so what Skydive sent
-  before they asked stays refused.
+  with each poll, and with each exchange, so a spoken request has it before its first command. Once
+  stopped, the session is `halted`: what Skydive still sends is answered `failed` with `stopped`,
+  and the overlay shows none of it, until the owner asks again, typing or pressing to talk, since
+  the mic goes off with it. The page sends the server Skydive's messages and what the owner asked in
+  the order they came, so what Skydive sent before they asked stays refused.
 - **The helper,** `apps/desktop/native/skydive-hands.m`, does all of this on one thread that owns the
   tap and posts every event, and `MacHands` (`apps/bot/src/local/hands/mac.ts`) runs it, a JSON line
   each way. Only the desktop app ships it. The tap is on from a request's start until a second after
