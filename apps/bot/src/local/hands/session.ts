@@ -166,9 +166,9 @@ export class HandsSession {
     };
   }
 
-  /** Where the page shows Stop now. */
+  /** Where the page shows Stop, which it may still say just after the request has ended. */
   stopButton(at: HandsRect): void {
-    this.#deps.executor.stopButton(at);
+    if (this.#turn?.outcome === null) this.#deps.executor.stopButton(at);
   }
 
   /**

@@ -81,6 +81,8 @@ static unsigned buttons;
 static double movedAt, actedAt;
 /// The owner acted while a request's events were going out: the rest of them don't.
 static BOOL cut;
+/// Skydive let go of something as the owner acted, and has yet to hear of it.
+static BOOL dropped;
 
 static CGPoint placed;
 static const Button *holding;
@@ -171,6 +173,7 @@ static void letGoOfButton(void) {
 }
 
 static void letGo(void) {
+  dropped = NO;
   letGoOfButton();
   while (keys.count > 0) {
     CGKeyCode code = keys.lastObject[0].unsignedShortValue;
@@ -214,7 +217,9 @@ static void giveBack(void) {
 static void ownerActed(void) {
   actedAt = epochMs();
   cut = YES;
+  BOOL drops = dropped || holding != NULL || keys.count > 0;
   letGo();
+  dropped = drops;
 }
 
 static void stop(void) {
@@ -271,6 +276,10 @@ static CGEventRef tapped(CGEventTapProxy proxy, CGEventType type, CGEventRef eve
       goHome();
       if (type == kCGEventMouseMoved) CGEventSetLocation(event, owner);
     }
+    // macOS has one of each button: with Skydive's up, theirs is up too, and their own no event.
+    for (unsigned i = 0; i < 3; i++) {
+      if (type == BUTTONS[i]->up) buttons &= ~(1u << i);
+    }
     return event;
   }
 
@@ -291,8 +300,12 @@ static CGEventRef tapped(CGEventTapProxy proxy, CGEventType type, CGEventRef eve
     stopping = NO;
     return NULL;
   }
-  if (type == LEFT.down && CGRectContainsPoint(stopButton, CGEventGetLocation(event))) {
-    stopping = YES;
+  // With one of each button, their press of the one Skydive holds is no event, and their letting go
+  // of it would drop what Skydive drags where their arrow stood.
+  BOOL dropping = holding != NULL && type == holding->up;
+  if ((type == LEFT.down || dropping) &&
+      CGRectContainsPoint(stopButton, CGEventGetLocation(event))) {
+    stopping = type == LEFT.down;
     stop();
     return NULL;
   }
@@ -312,9 +325,6 @@ static CGEventRef tapped(CGEventTapProxy proxy, CGEventType type, CGEventRef eve
     if (type == BUTTONS[i]->down) buttons |= 1u << i;
     if (type == BUTTONS[i]->up) buttons &= ~(1u << i);
   }
-  // macOS has one of each button: their press of the one Skydive holds is no event, and their letting
-  // go of it would drop what Skydive drags where their arrow stood.
-  BOOL dropping = holding != NULL && type == holding->up;
   if (move && buttons == 0 && holding == NULL) movedAt = epochMs();
   else ownerActed();
   return dropping ? NULL : event;
@@ -390,7 +400,8 @@ static BOOL mayAct(double seen, BOOL presses) {
 static NSDictionary *act(NSString *op, NSDictionary *m) {
   // With no tap the owner's own input would go unseen.
   if (!tapping()) return @{@"error" : @"macOS doesn't let it watch the owner's mouse and keys"};
-  if (!mayAct([m[@"seen"] doubleValue], [@[ @"click", @"down" ] containsObject:op])) {
+  // The rest of a drag they ended would go on as moves, however new its picture.
+  if (dropped || !mayAct([m[@"seen"] doubleValue], [@[ @"click", @"down" ] containsObject:op])) {
     letGo();
     return @{@"code" : @"stale"};
   }
@@ -398,7 +409,9 @@ static NSDictionary *act(NSString *op, NSDictionary *m) {
   if ([op isEqual:@"type"]) type(m[@"text"]);
   else if ([op isEqual:@"press"]) press(m[@"keys"]);
   else point(op, m);
-  return cut ? @{@"code" : @"interrupted"} : @{};
+  if (!cut) return @{};
+  dropped = NO;
+  return @{@"code" : @"interrupted"};
 }
 
 static void begin(void) {

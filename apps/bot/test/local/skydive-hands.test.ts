@@ -208,6 +208,39 @@ describe.skipIf(process.platform !== "darwin")("the Mac helper", () => {
     expect(await hands.run(move, VIEW, fresh())).toEqual(DONE);
   });
 
+  test("a click of theirs just as Skydive clicks holds it off only until it has seen the screen since, though their letting go is no event", async () => {
+    const { hands, owner, look } = await desk();
+    await owner("down", { after: 1 });
+    expect(await hands.run(click, VIEW, fresh())).toEqual(INTERRUPTED);
+    await owner("up");
+    expect((await look()).got).toEqual([
+      "skydive move 640,400",
+      "owner down 100,100",
+      "skydive down 640,400",
+      "skydive up 640,400",
+    ]);
+    expect(await hands.run(click, VIEW, fresh())).toEqual(DONE);
+  });
+
+  test("what they made it let go of between two of its steps, the next one says", async () => {
+    const { hands, owner } = await desk();
+    for (const held of [drag, hold("shift")]) {
+      await hands.run(held, VIEW, fresh());
+      await owner("key", { code: 124 });
+      await owner("key", { code: 124 });
+      expect(await hands.run(move, VIEW, fresh())).toEqual(STALE);
+      expect(hands.held).toEqual([]);
+      expect(await hands.run(move, VIEW, fresh())).toEqual(DONE);
+    }
+    // One cut short said so itself, and what Skydive let go of since is nothing to say.
+    await owner("move", { dx: 1, after: 1 });
+    expect(await hands.run(click, VIEW, fresh())).toEqual(INTERRUPTED);
+    expect(await hands.run(drag, VIEW, fresh())).toEqual(DONE);
+    await owner("key", { code: 124 });
+    expect(await hands.run({ kind: "release" }, VIEW, fresh())).toEqual(DONE);
+    expect(await hands.run(click, VIEW, fresh())).toEqual(DONE);
+  });
+
   test("their clicks on Stop reach no app and stop Skydive, as Esc twice does", async () => {
     const { hands, owner, look, stops } = await desk();
     hands.stopButton({ x: 90, y: 90, width: 24, height: 24 });
@@ -233,6 +266,17 @@ describe.skipIf(process.platform !== "darwin")("the Mac helper", () => {
     expect(stops()).toBe(2);
     await owner("key", { code: 53 });
     expect(stops()).toBe(3);
+  });
+
+  test("their click on Stop stops Skydive while it drags, though only their letting go is an event", async () => {
+    const { hands, owner, look, stops } = await desk();
+    hands.stopButton({ x: 90, y: 90, width: 24, height: 24 });
+    await hands.run(drag, VIEW, fresh());
+    await look();
+    await owner("down");
+    await owner("up");
+    expect(await look()).toMatchObject({ pointer: [100, 100], got: ["skydive up 640,400"] });
+    expect(stops()).toBe(1);
   });
 
   test("another program's events, fingers resting on the trackpad and ⌃⌥Space hold nothing off", async () => {

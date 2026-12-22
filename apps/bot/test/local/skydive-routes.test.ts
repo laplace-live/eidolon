@@ -111,6 +111,10 @@ describe("the Skydive routes", () => {
     });
     expect((await hit(host, POLL, { stop: null })).status).toBe(200);
     expect(shown).toEqual([stop]);
+    // The page's next poll says it too, before it has heard that the request ended.
+    await hit(host, STOP);
+    expect((await hit(host, POLL, { stop })).status).toBe(200);
+    expect(shown).toEqual([stop]);
     await hit(host, OFF);
     expect((await hit(host, POLL, { stop: null })).body).toMatchObject({
       error: { code: "skydive-closed" },
