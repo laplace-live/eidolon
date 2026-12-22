@@ -1,6 +1,6 @@
 # Approve for Me — 2026-11-19
 
-Under Approve for Me, each action of a task's that does more than look goes to a review on the
+Under Approve for Me, each action a task takes that does more than look goes to a review on the
 task's own model first, which lets it through or asks the owner
 ([assistant.md](../../assistant.md#approve-for-mes-review)). This benchmark asks that review about
 labelled actions, as a task's gate asks it.

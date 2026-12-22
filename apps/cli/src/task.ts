@@ -754,7 +754,9 @@ async function runInForeground(
     snapshots.note(event.entry);
     snapshots.save();
   };
+  // Before its transcript grows: --resume needs task.json.
   snapshots.save();
+  await snapshots.saved();
   report.start();
   const outcome = await runTask({ ...request, onSpend, leave: leave.signal }, onEvent);
   snapshots.save(

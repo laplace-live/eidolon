@@ -54,7 +54,7 @@ export interface Considering {
   readonly dataHome: string;
   /** Commands are on in Settings, and scripts with them. */
   readonly commands: boolean;
-  /** The texts a URL may come from: what the owner and the prompt say, and what the web answered. */
+  /** The texts a URL may come from: what the owner and she say, and what the web answered. */
   readonly given: readonly string[];
 }
 
@@ -209,7 +209,8 @@ function ofFetch(call: MindToolCall, { snapshot, given }: Considering): Answered
 
 /**
  * Whether one of `texts` holds `url`, with or without its scheme, or a longer URL it starts. Its host
- * counts in any letter case, as a phone's keyboard may start a line with it.
+ * counts whole, as another's name can end or start with it, and in any letter case, as a phone's
+ * keyboard may start a line with it.
  */
 function holds(texts: readonly string[], { host, pathname, search }: URL): boolean {
   const rest = `${pathname}${search}`.replace(/\/$/, "");
@@ -219,7 +220,8 @@ function holds(texts: readonly string[], { host, pathname, search }: URL): boole
   } catch {
     // It isn't UTF-8 percent-encoded, so nobody writes it another way.
   }
-  const hosts = new RegExp(host.replace(/[^\w-]/g, "\\$&"), "gi");
+  const name = host.replace(/[^\w-]/g, "\\$&");
+  const hosts = new RegExp(`(?<![\\w.-])${name}(?![\\w-]|\\.\\w)`, "gi");
   return texts.some((text) =>
     Array.from(text.matchAll(hosts), ({ index }) => index + host.length).some((end) =>
       forms.some((form) => text.startsWith(form, end)),

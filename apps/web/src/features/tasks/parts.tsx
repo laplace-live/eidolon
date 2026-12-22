@@ -76,7 +76,7 @@ export function ModelText({
   );
 }
 
-/** What it spent, and the spend it asks at next, or that some of it couldn't be counted. */
+/** What it spent, the spend it asks at next, and whether some of it couldn't be counted. */
 export function SpendText({
   task,
 }: {
@@ -86,17 +86,17 @@ export function SpendText({
   const lang = useLang();
   const { spentUsd, spendPauseUsd, unpriced } = task;
   const next = nextPauseAt(spentUsd, spendPauseUsd);
-  const note =
-    unpriced !== undefined
-      ? t`some of it has no known price`
-      : next !== null && t`asks at ${ph({ amount: formatSpend(next, lang) })}`;
+  const notes = [
+    next !== null && t`asks at ${ph({ amount: formatSpend(next, lang) })}`,
+    unpriced !== undefined && t`some of it has no known price`,
+  ].filter(Boolean);
   return (
     <span className="tabular-nums">
       {formatSpend(spentUsd, lang)}
-      {note && (
+      {notes.length > 0 && (
         <span className="text-muted-foreground" title={unpriced}>
           {" · "}
-          {note}
+          {notes.join(" · ")}
         </span>
       )}
     </span>

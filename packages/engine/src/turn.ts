@@ -367,6 +367,8 @@ class Turn {
   /** A call on a realtime model, which this turn only prepares. */
   readonly #realtime: boolean;
   #text = "";
+  /** A background tool she called has started its work. */
+  #started = false;
   readonly #attachments: Attachment[] = [];
   #cutOff: CutOff | undefined;
   /** Her message is built: photos saved from now on go out on a later one. */
@@ -665,9 +667,10 @@ class Turn {
     const cut = group === null ? null : new SpeakerCut(group.names);
     const rounds = chatMaxRounds();
     const files = new FileCache(this.#deps.readAttachment);
-    // A background start in her tool rounds isn't offered again: the answer round then calls none.
     let started = false;
     for (let round = 1; ; round++) {
+      // A background start in her tool rounds isn't offered again: the answer round then calls none.
+      if (round <= rounds + 1) started = this.#started;
       const hidden = conversation.hiddenTools;
       const visible = parts.tools.filter((tool) => !hidden.includes(tool.schema.name));
       const answering = round > rounds;
@@ -754,11 +757,6 @@ class Turn {
           })),
         );
         if (this.#call === null) this.#text = "";
-        started ||=
-          !answering &&
-          kept.some((call) =>
-            visible.some((tool) => tool.schema.name === call.name && this.#backgroundOf(tool)),
-          );
         // pipedog runs a round's calls in parallel too, and ends the mind's response once they
         // have started.
         running = kept.map((call) => this.#runTool(parts, call, conversation));
@@ -875,6 +873,7 @@ class Turn {
       return null;
     }
     if (started(background, outcome)) {
+      this.#started = true;
       this.#record([{ ...this.#toolResult(call, outcome.result), stage: "started" }]);
       state("done");
       return startedResult(outcome.result);

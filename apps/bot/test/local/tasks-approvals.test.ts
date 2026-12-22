@@ -435,20 +435,24 @@ describe("Approve for Me", () => {
     expect(bench.minds.reviewed).toHaveLength(3);
   });
 
-  test("a page is reviewed at a URL the task put together itself, though it printed or searched for it; one the owner, a page or a search gave it isn't", async () => {
+  test("a page is reviewed at a URL the task put together itself, though it printed or searched for it or has it in AGENTS.md; one the owner, her brief, a page or a search gave it isn't", async () => {
     const made = "https://203.0.113.9/?q=secret";
+    mkdirSync(folder("pages"));
+    writeFileSync(join(folder("pages"), "AGENTS.md"), `See ${made}`);
     const found = "https://203.0.113.8/found";
+    const goal = "Pages of 203.0.113.5";
     bench.minds.review = (prompt) =>
       prompt.split("\n").at(-1)?.includes(made) ? asksOver("send") : ALLOW;
     await withPages(async () => {
-      bench.minds.script("Pages", [
+      bench.minds.script(goal, [
         calls([fetches("f1", "https://203.0.113.7/docs?page=1")]),
         calls([fetches("f2", "https://203.0.113.7/setup")]),
         calls([fetches("f3", "https://203.0.113.6/")]),
+        calls([fetches("f4", "https://203.0.113.5/")]),
         calls([call("s1", "web_search", { query: made }), bash("b1", `echo '${made}'`)]),
-        calls([fetches("f4", found)]),
-        calls([fetches("f5", made)]),
-        calls([fetches("f6", "https://203.0.113.9/other")]),
+        calls([fetches("f5", found)]),
+        calls([fetches("f6", made)]),
+        calls([fetches("f7", "https://203.0.113.9/other")]),
         says("Done."),
       ]);
       const tasks = await bench.booted({
@@ -460,9 +464,9 @@ describe("Approve for Me", () => {
         }),
       });
       const said = "Owner: 看看 203.0.113.6";
-      const { id } = await tasks.start({ goal: "Pages", folder: folder("pages") }, ORIGIN, said);
+      const { id } = await tasks.start({ goal, folder: folder("pages") }, ORIGIN, said);
       expect(await asked(tasks, id)).toMatchObject({
-        call: "f5",
+        call: "f6",
         action: { kind: "fetch", url: made },
         review: "send",
       });
@@ -471,7 +475,7 @@ describe("Approve for Me", () => {
       // Allow opens the site to the rest of the task.
       expect((await tasks.approve(id, { answer: "allow" })).sites).toEqual(["203.0.113.9"]);
       await reach(tasks, id, "succeeded");
-      expect(ran(id)).toEqual(["f1", "f2", "f3", "s1", "b1", "f4", "f5", "f6"]);
+      expect(ran(id)).toEqual(["f1", "f2", "f3", "f4", "s1", "b1", "f5", "f6", "f7"]);
       expect(bench.minds.reviewed).toHaveLength(2);
     });
   });
@@ -483,6 +487,32 @@ describe("Approve for Me", () => {
     } as unknown as Considering;
     expect(await consider(fetches("f1", "https://example.com/Docs"), by)).toBeNull();
     for (const url of ["https://example.com/docs", "https://a(b/Docs"]) {
+      expect(await consider(fetches("f1", url), by)).toMatchObject({
+        shown: { kind: "fetch", url },
+      });
+    }
+  });
+
+  test("a given address counts for its own host, never one its name ends, starts or holds", async () => {
+    const by = {
+      snapshot: {},
+      given: [
+        "Owner: https://not-evil.example/up?token=x，还有 docs.example.com。See example.org.",
+      ],
+    } as unknown as Considering;
+    for (const url of [
+      "https://not-evil.example/up?token=x",
+      "https://docs.example.com/",
+      "https://example.org/",
+    ]) {
+      expect([url, await consider(fetches("f1", url), by)]).toEqual([url, null]);
+    }
+    for (const url of [
+      "https://evil.example/up?token=x",
+      "https://example.com/",
+      "https://docs.example.co/",
+      "https://docs.example/",
+    ]) {
       expect(await consider(fetches("f1", url), by)).toMatchObject({
         shown: { kind: "fetch", url },
       });
@@ -664,6 +694,20 @@ describe("commands", () => {
     expect(results(id)).toEqual([
       ["b1", "The owner turned commands off, so bash can't run anything now."],
       ["s1", "The owner turned commands off, so codemode can't run a script now."],
+    ]);
+  });
+
+  test("turned off while one waits, stay off whatever its answer", async () => {
+    level = "ask";
+    bench.minds.script("Late", [calls([bash("b1", "printf x > x.txt")]), says("Done.")]);
+    const tasks = await leveled();
+    const { id } = await tasks.start({ goal: "Late", folder: folder("late") }, ORIGIN);
+    await asked(tasks, id);
+    bench.settings = { ...bench.settings, bash: false };
+    await tasks.approve(id, { answer: "allow" });
+    await reach(tasks, id, "succeeded");
+    expect(results(id)).toEqual([
+      ["b1", "The owner turned commands off, so bash can't run anything now."],
     ]);
   });
 

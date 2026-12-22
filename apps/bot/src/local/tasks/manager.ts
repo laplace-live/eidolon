@@ -283,7 +283,10 @@ interface Run extends Equipped {
   readonly leave: AbortController;
   settled: Promise<void>;
   asking: Asking | null;
-  /** The texts a URL may come from: the worker's prompt, its lines, and what the web answered. */
+  /**
+   * The texts a URL may come from: her brief and lines, and what the web answered. Never a file's,
+   * AGENTS.md in the prompt included: the worker could have written the URL there itself.
+   */
   readonly given: string[];
   /** The calls of the latest reply: stored before the run, or made in it. */
   calls: readonly MindToolCall[];
@@ -621,7 +624,7 @@ export class TaskManager {
 
   /**
    * The task's transcript.jsonl from byte `after`, whole lines only, then each line stored while it
-   * runs; the stream ends once its run does.
+   * runs; the stream ends once its run does, or waits for the owner.
    */
   async events(id: string, after: number): Promise<ReadableStream<Uint8Array>> {
     await this.#load();
@@ -1226,7 +1229,6 @@ export class TaskManager {
       requested: named.requested,
       date: taskDate(new Date(this.#now())),
     });
-    run.given.push(system);
     return {
       id,
       mind: run.mind,
@@ -1265,6 +1267,7 @@ export class TaskManager {
     let external = task.snapshot.external === true;
     for (const entry of entries) {
       if (entry.type === "assistant") run.calls = entry.calls;
+      if (entry.type === "brief") run.given.push(...Object.values(entry.brief));
       if (entry.type === "steer") run.given.push(entry.text);
       if (entry.type !== "tool-result") continue;
       external ||= readsOutside(entry.name, entry.isError, entry.details);
@@ -1332,18 +1335,23 @@ export class TaskManager {
     nested: boolean,
     signal: AbortSignal,
   ): Promise<TaskGateDecision> {
-    const found = await consider(call, {
-      snapshot: task.snapshot,
-      policy,
-      mcp: task.mcp,
-      dataHome: this.#dataHome,
-      commands: this.#settings().bash,
-      given: [...run.given, ...(task.snapshot.asked ?? [])],
-    });
+    const weigh = () =>
+      consider(call, {
+        snapshot: task.snapshot,
+        policy,
+        mcp: task.mcp,
+        dataHome: this.#dataHome,
+        commands: this.#settings().bash,
+        given: [...run.given, ...(task.snapshot.asked ?? [])],
+      });
+    const found = await weigh();
     if (found === null || "block" in found) return found;
     if (found.known !== true) {
       const block = await this.#decide(task, run, policy, call, found, nested, signal);
       if (block !== null) return { block };
+      // Commands, or its MCP server, may have been turned off while it waited.
+      const now = await weigh();
+      if (now !== null && "block" in now) return now;
     }
     // Before it runs, so no stop can leave what it reads unmarked.
     if (found.outside && task.snapshot.external !== true) {
@@ -1450,6 +1458,7 @@ export class TaskManager {
     // What a review of it cost isn't in the snapshot yet.
     const spentUsd = run.meter.spentUsd();
     await this.#change(task, { status: "waiting", pending, spentUsd }, true);
+    for (const wake of task.readers) wake();
     // Unless it was answered, or the run stopped, before task.json was written.
     if (task.snapshot.pending === pending) this.#tell(task, this.#waiting, "question");
     return promise;
@@ -1622,7 +1631,10 @@ export class TaskManager {
   }
 
   #stream(task: Task, after: number): ReadableStream<Uint8Array> {
-    const follow = followLines(transcriptPath(task.dir), after, () => task.run !== null, {
+    // A browser keeps six connections to the server: streams open for as long as the owner takes to
+    // answer would leave none to answer with.
+    const running = () => task.run !== null && task.snapshot.status !== "waiting";
+    const follow = followLines(transcriptPath(task.dir), after, running, {
       onClose: () => {
         task.readers.delete(follow.wake);
         this.#streams.delete(follow.close);

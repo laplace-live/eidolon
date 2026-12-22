@@ -229,7 +229,7 @@ export function TaskCard({
         )}
         {task?.mcp !== undefined && <McpNotes mcp={task.mcp} />}
         {failure !== null && <p className="break-words text-destructive text-xs">{failure}</p>}
-        {live && task.full === true && (
+        {task?.full === true && (
           <p className="text-muted-foreground text-xs" data-full>
             {t`You let this task do anything without asking.`}
           </p>

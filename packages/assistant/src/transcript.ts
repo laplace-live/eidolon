@@ -335,7 +335,7 @@ const NEEDED = [
 /**
  * `value`, a task.json, with what earlier versions wrote put as this one does: a task stopped at a
  * question was `paused`, or `awaiting-approval` before it began; a grant said its access, as reads
- * needed one too; and the inbox had two lists.
+ * needed one too; and the inbox had two lists, one never used.
  */
 function modern(value: Record<string, unknown>): Record<string, unknown> {
   const { status, grants, inbox } = value;
@@ -350,9 +350,7 @@ function modern(value: Record<string, unknown>): Record<string, unknown> {
           ),
         }
       : {}),
-    ...(isPlainObject(inbox)
-      ? { inbox: [inbox.steer, inbox.followUp].filter(Array.isArray).flat() }
-      : {}),
+    ...(isPlainObject(inbox) ? { inbox: inbox.steer } : {}),
   };
 }
 

@@ -164,7 +164,7 @@ function Note({ children }: { readonly children: string }) {
 function useWholeCall(task: TaskSnapshot, callId: string, action: string) {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
-  // The transcript to where the task waits, and its stream while this is open.
+  // The transcript to where the task waits.
   const events = useTaskEvents(task.id, false, all);
   const call = all ? callOf(events.view, callId) : null;
   const toggle = (

@@ -277,8 +277,8 @@ through it: they can do what the owner can, so the level decides about them whol
   reads is one too. So is a process's environment on Linux, `/proc/<pid>/environ`.
 - **Outside the places it may write,** a task reads nothing that goes by a key's name either
   (`KEY_NAMES`): a `.env`, a `credentials.json` or a `secrets` folder, a `.pem` or an `id_rsa`, the
-  sign-in files of other tools and agents, and a browser's cookies and logins. In its own project
-  such a file is the project's, and it reads it.
+  sign-in files of other tools and agents, and a browser's cookies and logins. A link's own name
+  counts, whatever it leads to. In its own project such a file is the project's, and it reads it.
 - **They write** in the task's folder, in `assistant.folders`, in the temporary folders
   (`tempFolders()`), and in what was opened for this task.
 - **A write anywhere else** is the level's to decide. An Allow opens the folder the file goes in, or
@@ -291,7 +291,8 @@ through it: they can do what the owner can, so the level decides about them whol
   directory. git runs the config and hooks it finds there, and shows no change to them. A folder
   counts as a git directory by what it holds, whatever its name.
 - **On Windows they open no network path,** such as `\\host\share`, unless the task may write there.
-  Opening one signs in to that host as the owner.
+  Opening one signs in to that host as the owner. A link on this computer that leads to one is
+  followed, as any program would.
 - **No setting or answer opens the home folder whole.** Settings refuses an `assistant.folders`
   entry that is home or holds it. One that comes from the environment keeps tasks from starting.
 - **Every decision is about where a path really leads on disk,** so `..` and links can't get around
@@ -345,7 +346,8 @@ a command runs at every level, with no question and no review.
   then runs, and a repository from the web may have come with such a config.
 - It must name no place that the file tools may not read, and search no folder that holds one. A
   folder of more than 5,000 entries that the task may not write is too much to look through, and so
-  is a search that follows links.
+  is a search that follows links. A command that only lists names, such as `find`, may list those of
+  keys.
 - On Windows it must name no path from Git Bash's own root, such as `/etc` or `/proc`. Windows finds
   something else there, so the app can't tell what the command would read.
 - A pattern such as `*.txt` counts by what the shell could make of it: a file whose name starts
@@ -698,7 +700,7 @@ writes to one.
 | --- | --- | --- |
 | `GET tasks?chat=<id>` | | `{ tasks }`, newest first: all of the app's, or one chat's, each without its `asked` |
 | `GET tasks/:id` | | The task as `task.json` has it, `asked` too |
-| `GET tasks/:id/events?after=<offset>` | | NDJSON: the transcript from byte `after`, then each step as it is stored, until the run ends. `416 range-not-satisfiable` past the file's end |
+| `GET tasks/:id/events?after=<offset>` | | NDJSON: the transcript from byte `after`, then each step as it is stored, until the run ends or waits for the owner. `416 range-not-satisfiable` past the file's end |
 | `POST tasks/:id/approve` | `{ answer, pending? }` | The task, going on or stopped. `answer` is `allow`, `allow-all` or `deny`. `409 nothing-pending` when it asks nothing, or something other than `pending` |
 | `POST tasks/:id/continue` | | The task, running. `409 not-interrupted`, `assistant-off`, `assistant-not-ready`, or `task-locked` while another process runs it |
 | `DELETE tasks/:id` | | Stop: the task once it has ended. It works with Assistant Mode off. `409 task-locked` |

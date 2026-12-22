@@ -353,11 +353,7 @@ class TaskRun {
 
   async #turn(): Promise<Turn | TaskOutcome> {
     this.#signal.throwIfAborted();
-    // Before the lines are taken: one sent while the question waits is read by this request.
-    await this.#checkSpend();
-    for (const text of this.#request.inbox.takeSteering()) {
-      await this.#append({ type: "steer", text });
-    }
+    await this.#takeLines();
     await this.#takeNotices();
     const turn = ++this.#turns;
     this.#emit({ type: "turn", state: "start", turn });
@@ -379,6 +375,17 @@ class TaskRun {
       return { assistant, batch: await this.#answer(assistant, pending) };
     } finally {
       this.#emit({ type: "turn", state: "end", turn });
+    }
+  }
+
+  /**
+   * Stores the lines that wait for the worker, once the owner is asked about its spend where that is
+   * due: one sent while the question waits is read by the next request too.
+   */
+  async #takeLines(): Promise<void> {
+    await this.#checkSpend();
+    for (const text of this.#request.inbox.takeSteering()) {
+      await this.#append({ type: "steer", text });
     }
   }
 
@@ -630,6 +637,8 @@ class TaskRun {
       });
       this.#counted = null;
     }
+    // Its own spend may have brought the question, before the request it made room for.
+    await this.#takeLines();
     return true;
   }
 

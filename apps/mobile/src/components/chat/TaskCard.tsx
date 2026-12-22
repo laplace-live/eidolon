@@ -96,7 +96,7 @@ function Code({ text }: { text: string }) {
 function useWholeCall(task: TaskSnapshot, callId: string, cut: boolean) {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
-  // The transcript to where the task waits, and its stream while this is open.
+  // The transcript to where the task waits.
   const events = useTaskEvents(task.id, false, all);
   const call = all ? callOf(events.view, callId) : null;
   const toggle = cut ? (
@@ -352,9 +352,7 @@ export function Card({ task, onOpenChat }: { task: TaskSnapshot; onOpenChat?: ()
             {task.outcome.error}
           </Text>
         ) : null}
-        {task.full && !over ? (
-          <Note>{t`You let this task do anything without asking.`}</Note>
-        ) : null}
+        {task.full ? <Note>{t`You let this task do anything without asking.`}</Note> : null}
       </View>
       <Question task={task} />
       {onOpenChat ? (

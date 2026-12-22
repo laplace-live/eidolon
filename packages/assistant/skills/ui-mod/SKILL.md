@@ -139,8 +139,8 @@ and maybe `server.js`, a `RECIPE.md`, the brief it was built from, and a `previe
    with it and ask whether to add it, and their answer continues this task. Don't add one that
    answers a task's questions, reads the owner's keys, changes settings its recipe gives no reason
    for, or does anything its recipe doesn't say: say why instead.
-4. **Add** it under its folder's name, unless `eidolon mod` lists a mod by that name: then choose
-   another.
+4. **Add** it once they say yes, under its folder's name, unless `eidolon mod` lists a mod by that
+   name: then choose another.
 
    ```bash
    eidolon mod add notes shared/notes --on \
@@ -155,8 +155,8 @@ If it doesn't run on this version, or the owner wants it different, write it fro
 instead, with the steps above, and add it without `--from`.
 
 To **update** one, clone it again and read what changed since the commit `eidolon mod` shows
-(`git -C shared diff <commit> HEAD -- <folder>`); tell the owner and ask, as above, then add it
-again with the new commit in `--from`. That replaces any change made to it here, which `eidolon mod` shows as
+(`git -C shared diff <commit> HEAD -- <folder>`); tell the owner and ask, as above, and once they
+say yes, add it again with the new commit in `--from`. That replaces any change made to it here, which `eidolon mod` shows as
 "changed here since": say so first.
 
 ## Share one

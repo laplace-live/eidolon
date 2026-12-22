@@ -155,6 +155,24 @@ describe("the card's details", () => {
     expect(text(card("normal", [other], other))).not.toContain("Kind");
   });
 
+  test("says what it spent, when it asks next and that some of it has no known price, both at once", () => {
+    const spent = { ...task(10, "running"), spentUsd: 0.25, spendPauseUsd: 1 };
+    const spend = (shown: TaskSnapshot) =>
+      /Spent (.*?) Show Steps/.exec(text(card("normal", [shown], shown)))?.[1];
+    expect(spend(spent)).toBe("$0.25 · asks at $1.00");
+    const unpriced = { ...spent, unpriced: "no price for test/model" };
+    expect(spend(unpriced)).toBe("$0.25 · asks at $1.00 · some of it has no known price");
+  });
+
+  test("says the owner let it do anything, on an ended task too, since it goes on that way", () => {
+    for (const status of ["running", "succeeded"] as const) {
+      const full = { ...task(11, status), full: true } as const;
+      expect(card("normal", [full], full)).toContain("data-full");
+    }
+    const asks = task(12, "succeeded");
+    expect(card("normal", [asks], asks)).not.toContain("data-full");
+  });
+
   test("lists its commands in the background, each escaped on one line with when its timeout stops it", () => {
     const endsAt = Date.UTC(2026, 10, 17, 14, 32, 5);
     const running = {

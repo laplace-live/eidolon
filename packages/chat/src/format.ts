@@ -87,9 +87,9 @@ export function isChatDisplay(value: unknown): value is ChatDisplay {
 }
 
 /**
- * When her tasks in a chat ask the owner before they act: `ask` before each command, script or MCP
- * call that does more than look and each write outside their folders, `auto` only when a review
- * finds that it could do harm the owner didn't ask for, and `full` never.
+ * When her tasks in a chat ask the owner before they act: `ask` before each command that does more
+ * than look, script, MCP call, write outside their folders and web address they made up, `auto` only
+ * when a review finds that one could do harm the owner didn't ask for, and `full` never.
  */
 export const PERMISSION_LEVELS = ["ask", "auto", "full"] as const;
 export type PermissionLevel = (typeof PERMISSION_LEVELS)[number];

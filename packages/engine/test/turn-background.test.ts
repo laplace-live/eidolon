@@ -515,6 +515,36 @@ describe("her answer round", () => {
     expect(eventsOf(outputs).at(-1)).toMatchObject({ type: "message", text: "点一下允许就开始" });
   });
 
+  test("after one that settled or was refused in her tool rounds, the answer round still offers them", async () => {
+    process.env.CHAT_MAX_ROUNDS = "1";
+    for (const [result, settled] of [
+      [{ task: 1, note: "Passed on." }, () => true],
+      [{ error: "There is no folder /site." }, undefined],
+    ] as const) {
+      const { mind, requests } = fakeMind(
+        [callStart, DONE],
+        [{ type: "text", text: "说过啦" }, DONE],
+      );
+      const tool = startTask(async () => result);
+      await collect(
+        runTurn(
+          {
+            chat: chat(user("跟它说一声")),
+            persona: PERSONA,
+            viewer: VIEWER,
+            signal: new AbortController().signal,
+            background: { tools: [{ ...tool, ...(settled ? { settled } : {}) }], hint: HINT },
+          },
+          deps(mind).engine,
+        ),
+      );
+      expect(requests.map((asked) => [toolNames(asked), asked.toolChoice])).toEqual([
+        [["take_selfie", "start_task"], undefined],
+        [["start_task"], undefined],
+      ]);
+    }
+  });
+
   test("with no background tools, the answer round offers hers with tool_choice none and ends the turn", async () => {
     process.env.CHAT_MAX_ROUNDS = "1";
     const { mind, requests } = fakeMind(

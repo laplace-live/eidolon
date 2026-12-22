@@ -312,6 +312,35 @@ describe("FolderPolicy", () => {
     }
   });
 
+  test("a link counts by its own name and by its file's, unless it leads to where the task may write", async () => {
+    const { home, folder, options } = layout();
+    const other = join(home, "Git", "other");
+    const kept = join(home, "dotfiles");
+    for (const dir of [other, kept, join(folder, "config")]) mkdirSync(dir, { recursive: true });
+    for (const file of [
+      join(kept, "project-env"),
+      join(kept, "server.pem"),
+      join(folder, "config", "local"),
+    ]) {
+      writeFileSync(file, "");
+    }
+    symlinkSync(join(kept, "project-env"), join(other, ".env"));
+    symlinkSync(join(kept, "project-env"), join(folder, ".env"));
+    symlinkSync(join(kept, "server.pem"), join(folder, "certificate"));
+    symlinkSync(join(folder, "config", "local"), join(folder, ".env.local"));
+    const policy = new FolderPolicy(options);
+    for (const link of [join(other, ".env"), ".env", "certificate"]) {
+      await expect(policy.resolve(link, "read")).rejects.toMatchObject({ why: "outside" });
+    }
+    expect(await policy.mayHoldKeys(other, 1)).toBe(true);
+    expect(await policy.resolve(".env.local", "read")).toBe(
+      onDisk(join(folder, "config", "local")),
+    );
+    expect(await policy.resolve(join(kept, "project-env"), "read")).toBe(
+      onDisk(join(kept, "project-env")),
+    );
+  });
+
   test("nothing in a .git folder may be written, where git would run what it says", async () => {
     const { folder, options } = layout();
     mkdirSync(join(folder, ".git", "hooks"), { recursive: true });

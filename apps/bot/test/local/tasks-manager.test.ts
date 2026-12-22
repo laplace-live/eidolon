@@ -19,6 +19,7 @@ import type { TaskManager } from "../../src/local/tasks/manager.ts";
 import { deferred } from "../fakes.ts";
 import {
   asked,
+  bash,
   call,
   calls,
   ELSEWHERE,
@@ -979,6 +980,27 @@ describe("reading tasks", () => {
     const past = await refused(tasks.events(id, Buffer.byteLength(text) + 1));
     expect([past.status, past.code]).toEqual([416, "range-not-satisfiable"]);
     expect((await refused(tasks.events(newTaskId(), 0))).code).toBe("unknown-task");
+  });
+
+  test("events: a stream ends where the task waits for the owner, and one opened then has nothing to wait for", async () => {
+    const first = deferred();
+    bench.minds.script("Ask", [
+      held(first.promise, calls([bash("b1", "printf x > x.txt")])),
+      says("Done."),
+    ]);
+    const tasks = await bench.booted({ permissions: async () => "ask" });
+    const { id } = await tasks.start({ goal: "Ask", folder: folder("a") }, ORIGIN);
+    const before = new Response(await tasks.events(id, 0)).text();
+    first.resolve();
+    await asked(tasks, id);
+    const text = await before;
+    expect(text).toBe(readFileSync(join(tasksDir(), id, "transcript.jsonl"), "utf8"));
+    const from = Buffer.byteLength(text);
+    expect(await new Response(await tasks.events(id, from)).text()).toBe("");
+    await tasks.approve(id, { answer: "allow" });
+    const rest = await new Response(await tasks.events(id, from)).text();
+    expect(text + rest).toBe(readFileSync(join(tasksDir(), id, "transcript.jsonl"), "utf8"));
+    expect(types(id).at(-1)).toBe("end");
   });
 });
 

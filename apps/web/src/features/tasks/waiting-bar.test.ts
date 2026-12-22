@@ -132,6 +132,17 @@ test("a command shows whole and escaped, in a box that scrolls, with its size, s
   expect(text(about(powershell))).toContain("with PowerShell and no sandbox");
 });
 
+test("a tall question scrolls in the bar, and its answers stay in view under it", () => {
+  const markup = about({ kind: "command", command: "npm test" });
+  // The bar's own bound, and what the question is about in a part that scrolls inside it.
+  expect(markup).toMatch(/<section[^>]*class="[^"]*\bmax-h-\[50dvh\]/);
+  const scrolls = /<div class="flex min-h-0 [^"]*\boverflow-y-auto\b[^"]*">/.exec(markup);
+  const after = markup.indexOf('<div class="flex shrink-0 flex-wrap');
+  expect(scrolls?.index).toBeLessThan(markup.indexOf("<pre data-command"));
+  expect(after).toBeGreaterThan(markup.indexOf("</pre>"));
+  expect(markup.indexOf("data-answer")).toBeGreaterThan(after);
+});
+
 test("a question Approve for Me's review sent says what the review saw in it", () => {
   const command = { kind: "command", command: "rm -rf ~/Photos" } as const;
   const risk = "It could delete or overwrite something of yours for good.";

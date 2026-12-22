@@ -19,6 +19,7 @@ import {
   says,
   taskRequest,
   tool,
+  userLines,
 } from "./task-fakes.ts";
 
 const UNPRICED = "No price is known for test/model at openrouter";
@@ -204,7 +205,7 @@ describe("runTask's meter", () => {
     { type: "done", finishReason: "model_context_window_exceeded" },
   ];
 
-  test("a summary's cost counts: the spend question comes before the request after it", async () => {
+  test("a summary's cost counts: the spend question comes before the request after it, which reads a line sent while it waits", async () => {
     const spending = new FakeMeter();
     const sent: string[] = [];
     const mind = new ScriptedMind([says("done")], {
@@ -219,10 +220,14 @@ describe("runTask's meter", () => {
       tools: [tool("read")],
       meter: spending,
       limits: { contextTokens: 30_000, spendPauseUsd: 1, maskAfterTokens: 1e9 },
-      onSpend: async (spentUsd) => void sent.push(`asked at ${spentUsd}`),
+      onSpend: async (spentUsd) => {
+        sent.push(`asked at ${spentUsd}`);
+        request.inbox.steering.push("use blue");
+      },
     });
     expect((await drain(request)).outcome).toEqual({ status: "succeeded", report: "done" });
     expect(sent).toEqual(["You summarize.", "asked at 1", "You do the work."]);
+    expect(userLines(mind.requests[0]).at(-1)).toBe("use blue");
   });
 
   test("hears of each request whose reply came back whole, a summary's included, never a failed attempt's", async () => {

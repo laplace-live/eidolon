@@ -1064,7 +1064,7 @@ section says what the pages show (`features/tasks/`).
     it;
   - the MCP servers it works without and why, and how many of their tools were left out;
   - why it failed, when it did;
-  - after an Allow All, that the owner let it do anything without asking;
+  - after an Allow All, that the owner let it do anything without asking, its spending aside;
   - its plan, and the files it wrote;
   - **Stop**, while it is live, which asks first, in the page.
 - **Show Steps**, at the card's foot, opens the task's transcript (`transcript.ts`,

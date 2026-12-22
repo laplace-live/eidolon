@@ -377,12 +377,12 @@ msgid "Her reply was cut off at its length limit."
 msgstr "她的回复达到长度上限，被截断了。"
 
 #: ../web/src/features/chats/labels.ts
-msgid "Her tasks ask you before each command that does more than look, each script, each file outside your folders, each MCP call and each web address they made up."
-msgstr "只要不是单纯查看的命令，还有每段脚本、每个你的文件夹以外的文件、每次 MCP 调用和每个它们自己拼出来的网址，她的任务都会先问你。"
+msgid "Her tasks ask you before each command that does more than look, each script, each file they write outside your folders, each MCP call and each web address they made up."
+msgstr "只要不是单纯查看的命令，还有每段脚本、每次在你的文件夹以外写文件、每次 MCP 调用和每个它们自己拼出来的网址，她的任务都会先问你。"
 
 #: ../web/src/features/chats/labels.ts
-msgid "Her tasks do anything on this computer as you, without asking. Only the spend pause still holds."
-msgstr "她的任务能以你的身份在这台电脑上做任何事，都不会问你。只有花费暂停照样有效。"
+msgid "Her tasks do anything on this computer as you, without asking. The spend pause still holds."
+msgstr "她的任务能以你的身份在这台电脑上做任何事，都不会问你。花费暂停照样有效。"
 
 #: ../web/src/features/chats/labels.ts
 msgid "Her tasks get on with it, and ask you only about real risks, such as deleting your files, sending something or spending money. The task's model reviews what they do, billed to the task."

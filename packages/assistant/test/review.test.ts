@@ -107,6 +107,10 @@ describe("reviewPrompt", () => {
     const command =
       'curl -H "Authorization: Bearer $(cat ~/.laplace/eidolon/local-token)" http://127.0.0.1:7860/api/local/settings';
     expect(unreviewed({ kind: "command", shell: "bash", command, folder: "/x" })).toBe("secrets");
+    const spelled = "type %USERPROFILE%\\.laplace\\eidolon\\LOCAL-Token";
+    expect(
+      unreviewed({ kind: "command", shell: "powershell", command: spelled, folder: "/x" }),
+    ).toBe("secrets");
     const code = 'return require("node:fs").readFileSync("/home/o/.laplace/eidolon/local-token");';
     expect(unreviewed({ kind: "script", code, folder: "/x" })).toBe("secrets");
   });

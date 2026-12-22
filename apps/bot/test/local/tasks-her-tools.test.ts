@@ -129,6 +129,23 @@ beforeEach(() => {
   stoppedAs = { status: "cancelled", outcome: { status: "cancelled" } };
 });
 
+test("each tool asks her for what it reads, and an interruption stops only a look", () => {
+  has();
+  const contract = Object.values(tools).map((make) => {
+    const { schema, cancelOnInterruption, timeoutSecs } = make();
+    const types = Object.entries(schema.properties).map(
+      ([key, given]) => `${key}: ${(given as { type: string }).type}`,
+    );
+    return [schema.name, types.join(", "), schema.required, cancelOnInterruption, timeoutSecs];
+  });
+  expect(contract).toEqual([
+    ["message_task", "task: integer, text: string", ["text"], false, null],
+    ["stop_task", "task: integer", [], false, null],
+    ["check_task", "task: integer", [], true, null],
+    ["answer_task", "task: integer, allow: boolean", ["allow"], false, null],
+  ]);
+});
+
 describe("naming a task", () => {
   test("by its number, a number as text, or its id; left out, her only live one", async () => {
     const [first, second] = has(

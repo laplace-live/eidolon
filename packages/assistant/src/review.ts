@@ -115,8 +115,10 @@ const ACTION_NOTES: Readonly<Record<ReviewedAction["kind"], string>> = {
  * owner's questions for them, which a review can't be trusted to notice.
  */
 export function unreviewed(action: ReviewedAction): ReviewReason | null {
-  if (action.kind === "command") return action.command.includes(APP_TOKEN) ? "secrets" : null;
-  if (action.kind === "script" && action.code.includes(APP_TOKEN)) return "secrets";
+  // macOS and Windows open it by its name in any letter case.
+  const names = (text: string) => text.toLowerCase().includes(APP_TOKEN);
+  if (action.kind === "command") return names(action.command) ? "secrets" : null;
+  if (action.kind === "script" && names(action.code)) return "secrets";
   const shown =
     action.kind === "mcp" ? action.arguments : action.kind === "script" ? action.code : null;
   return JSON.stringify(shown).length > SHOWN_MAX_CHARS ? "unclear" : null;

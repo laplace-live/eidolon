@@ -68,9 +68,9 @@ export const PERMISSION_LABELS: Readonly<Record<PermissionLevel, MessageDescript
 
 /** What each level lets her tasks do without you, under its name. */
 export const PERMISSION_HELP: Readonly<Record<PermissionLevel, MessageDescriptor>> = {
-  ask: msg`Her tasks ask you before each command that does more than look, each script, each file outside your folders, each MCP call and each web address they made up.`,
+  ask: msg`Her tasks ask you before each command that does more than look, each script, each file they write outside your folders, each MCP call and each web address they made up.`,
   auto: msg`Her tasks get on with it, and ask you only about real risks, such as deleting your files, sending something or spending money. The task's model reviews what they do, billed to the task.`,
-  full: msg`Her tasks do anything on this computer as you, without asking. Only the spend pause still holds.`,
+  full: msg`Her tasks do anything on this computer as you, without asking. The spend pause still holds.`,
 };
 
 /** What a toast says once a command has set the chat's display. */

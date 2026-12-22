@@ -4,8 +4,9 @@
 // Ported from pi-mono packages/coding-agent/src/extensions/mcp/runtime.ts@ac78a60
 //
 // One task's MCP servers, started together at each run and killed, process groups and all,
-// when it ends. Each runs outside the task's folder, with the task's cut environment plus its
-// entry's own, and every secret one was given is hidden in the errors and stderr it hands back.
+// when it ends. Each starts in a folder of the app's, or its entry's own cwd, with the task's cut
+// environment plus its entry's, and every secret one was given is hidden in the errors and stderr
+// it hands back.
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, delimiter } from "node:path";

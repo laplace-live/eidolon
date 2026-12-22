@@ -159,8 +159,8 @@ A task's card (`src/components/chat/TaskCard.tsx`) shows in the chat, at her cal
 task going, and on the Tasks tab: the goal, where it stands, its question with the answers, and
 Stop. In Focus a chat shows only the cards that wait on the owner. The task's state, its labels and
 its requests are the web app's modules ([web-app.md](web-app.md#tasks)), but each side words its
-questions in its own card, so a new kind of question needs its words here too; the typecheck fails
-until it has them.
+questions itself, this app in the card and the web app in its waiting bar, so a new kind of question
+needs its words here too; the typecheck fails until it has them.
 
 ## Calls
 

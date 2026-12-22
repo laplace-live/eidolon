@@ -140,15 +140,22 @@ afterEach(() => {
 
 describe("laplace-task", () => {
   test("a scripted task writes its file, keeping every step in its transcript and task.json", async () => {
+    const path = () => join(tasksDir(), `${readdirSync(tasksDir())[0]}`, "task.json");
+    let atFirst = false;
     // task.json trails the run by the events the command hasn't taken yet.
     let midRun: { spentUsd: number; files: { written: string[] } } | undefined;
     const mind = scripted(
       [
-        calls([call("c1", "write", { path: "hello.txt", content: "hi\n" })], "Writing it."),
         async function* () {
-          const path = join(tasksDir(), `${readdirSync(tasksDir())[0]}`, "task.json");
+          atFirst = existsSync(path());
+          yield* calls(
+            [call("c1", "write", { path: "hello.txt", content: "hi\n" })],
+            "Writing it.",
+          );
+        },
+        async function* () {
           for (let wait = 0; wait < 400 && !midRun?.files.written.length; wait++) {
-            midRun = JSON.parse(readFileSync(path, "utf8"));
+            midRun = JSON.parse(readFileSync(path(), "utf8"));
             await delay(5);
           }
           yield* says("Wrote hello.txt.");
@@ -189,6 +196,8 @@ describe("laplace-task", () => {
       outcome: { status: "succeeded", report: "Wrote hello.txt." },
     });
     expect(snapshot?.endedAt).toBeNumber();
+    // On disk before the first request, so a kill at any point leaves a task --resume can find.
+    expect(atFirst).toBe(true);
     // Kept current as the task runs: while it still ran, it held the first request's spend and file.
     expect(midRun?.spentUsd).toBeGreaterThanOrEqual(0.25);
     expect(midRun).toMatchObject({ status: "running", files: { written: [realpathSync(file)] } });

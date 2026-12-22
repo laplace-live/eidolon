@@ -206,7 +206,7 @@ describe("task.json", () => {
         action: {
           kind: "script",
           head: 'console.log(await tools.read({ path: "a.md" }));',
-          chars: 49,
+          chars: 48,
           lines: 1,
         },
       },
@@ -278,7 +278,7 @@ describe("task.json", () => {
         pending: { kind: "command", call: "call_9", command: "npm test", timeout: 120 },
         pause: { reason: "approval", detail: "run a command" },
         outcome: { status: "paused", reason: "approval", detail: "run a command" },
-        inbox: { steer: ["use Vue instead"], followUp: ["and a dark theme"] },
+        inbox: { steer: ["use Vue instead", "and a dark theme"], followUp: [] },
         web: { mode: "ask", hosts: ["react.dev"], denied: [] },
         bash: { denied: ["rm -rf build"] },
         mcp: { denied: ["fedcba9876543210fedcba9876543210"], left: [{ server: "big", count: 12 }] },

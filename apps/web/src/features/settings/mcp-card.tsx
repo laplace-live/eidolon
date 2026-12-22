@@ -139,7 +139,7 @@ export function McpServersCard() {
       <Alert>
         <TriangleExclamationPointIcon />
         <AlertTitle>{t`Only Add Programs You Trust`}</AlertTitle>
-        <AlertDescription>{t`An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions, and every task reads how it describes its tools.`}</AlertDescription>
+        <AlertDescription>{t`An MCP server is a program on this computer. Eidolon starts it with the command in mcp.json whenever a task begins, with your permissions and outside the task's folders, and every task reads how it describes its tools.`}</AlertDescription>
       </Alert>
       {servers.isPending ? (
         <FieldSkeletons rows={2} />

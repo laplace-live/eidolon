@@ -83,7 +83,7 @@ The task kinds follow the assistant as memory follows the mind (`follows: "assis
 with nothing set runs on the assistant's account and model, a model alone on the assistant's
 account, another account of the assistant's provider its model too, and an account of another
 provider takes its own model or, unset, that provider's default model. `selectTask(kind)`
-(`resolve.ts`) picks a task's at each run, and when a kind's own can't run (a modelless
+(`resolve.ts`) picks a task's model at each run, and when a kind's own can't run (a modelless
 provider's account without a model, an account with no key, one Eidolon doesn't know), it returns
 the assistant's with the reason as `fallback`; `other`, and no kind, are the assistant's own. It
 throws as `select` does when the assistant can't run either. Each kind's usage is recorded as role

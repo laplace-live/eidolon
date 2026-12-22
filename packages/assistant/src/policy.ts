@@ -328,7 +328,8 @@ export class FolderPolicy implements PathGuard {
       throw new PathRefused(target, access, "denied");
     }
     if (access === "read") {
-      const names = relative(this.#realHome, target).split(sep);
+      // A link's own name counts too: a `.env` may lead to a file that goes by any other.
+      const names = [target, path].flatMap((at) => relative(this.#realHome, at).split(sep));
       if (!names.some(isKeyName) || (await this.#mayWrite(target))) return target;
       throw new PathRefused(target, access, "outside");
     }
