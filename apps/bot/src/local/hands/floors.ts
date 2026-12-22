@@ -13,8 +13,8 @@ const REFUSED_TEXT: readonly RegExp[] = [
   /:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/,
 ];
 /**
- * Refused where the first comes and, anywhere after it, the second: two searches stay linear in a
- * text of any length, where one pattern with `.*` between them wouldn't.
+ * Refused where one line has the first and, after it, the second: two searches stay linear in a line
+ * of any length, where one pattern with `.*` between them wouldn't.
  */
 const REFUSED_PAIRS: readonly (readonly [RegExp, RegExp])[] = [
   [/\bdd\s/, /\bif=/],
@@ -22,12 +22,14 @@ const REFUSED_PAIRS: readonly (readonly [RegExp, RegExp])[] = [
 ];
 
 function refusedText(text: string): boolean {
-  return (
-    REFUSED_TEXT.some((pattern) => pattern.test(text)) ||
+  if (REFUSED_TEXT.some((pattern) => pattern.test(text))) return true;
+  // A shell reads on past the line breaks after a pipe or a backslash.
+  const lines = text.replace(/([|\\])\s*\n/g, "$1 ").split("\n");
+  return lines.some((line) =>
     REFUSED_PAIRS.some(([first, then]) => {
-      const at = text.search(first);
-      return at >= 0 && then.test(text.slice(at));
-    })
+      const at = line.search(first);
+      return at >= 0 && then.test(line.slice(at));
+    }),
   );
 }
 
@@ -42,7 +44,7 @@ const REFUSED_CHORDS: readonly (readonly [readonly string[], string])[] = [
 ];
 
 /**
- * What stands typed once `action` has run, after `typed`: Skydive can spread one command over texts,
+ * What stands typed once `action` runs, after `typed`: Skydive can spread one command over texts,
  * single keys and lines. Whatever else it does (a click, an arrow key, a shortcut) may have taken it
  * elsewhere, so what it types next starts a new line.
  */
@@ -68,6 +70,8 @@ export function typedAfter(action: HandsAction, held: readonly string[], typed: 
 
 /** Why `action` is refused with `held` down after `typed`; null when it may run. */
 export function refusal(action: HandsAction, held: readonly string[], typed = ""): string | null {
+  // A text on its own as well: what came before it, typed or only tried, can't hide it.
+  if (action.kind === "text" && refusedText(action.text)) return "denied";
   if (action.kind === "text" || action.kind === "press") {
     if (refusedText(typedAfter(action, held, typed))) return "denied";
   }

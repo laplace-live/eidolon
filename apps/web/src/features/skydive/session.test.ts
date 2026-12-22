@@ -10,11 +10,15 @@ const HALTED: HandsState = { ...OPEN, halted: true };
 /** Every exchange the page made, in order, and how the test answers each. */
 let exchanges: { readonly body: HandsExchangeRequest; readonly answer: (s: HandsState) => void }[];
 let channel: { onmessage?: (event: { readonly data: string }) => void };
+/** The display's track, and what happens as the server takes the page's offer. */
+let video: MediaStreamTrack;
+let offered: () => void;
 let shown: unknown[];
 let link: SkydiveLink;
 
 const track = () =>
   ({
+    readyState: "live",
     stop() {},
     addEventListener() {},
     getSettings: () => ({ width: 1280, height: 800 }),
@@ -27,10 +31,28 @@ function send(x: number): void {
   channel.onmessage?.({ data: JSON.stringify({ type: "computer.commands", updates }) });
 }
 
+const open = () =>
+  openSkydive({
+    signal: new AbortController().signal,
+    screen: {
+      source: "screen:1:0",
+      display: { x: 0, y: 0, width: 1280, height: 800 },
+      menuBar: 24,
+      shortcut: "⌃⌥Space",
+      recording: true,
+    },
+    model: "sd-fast",
+    onState: () => {},
+    onCommands: (updates) => shown.push(...updates),
+    onLost: () => {},
+  });
+
 beforeEach(async () => {
   exchanges = [];
   shown = [];
   channel = {};
+  offered = () => {};
+  video = track();
   const node = { connect: () => node, start() {}, gain: { value: 1 } };
   vi.stubGlobal(
     "AudioContext",
@@ -42,7 +64,7 @@ beforeEach(async () => {
     },
   );
   vi.stubGlobal("navigator", {
-    mediaDevices: { getUserMedia: async () => ({ getVideoTracks: () => [track()] }) },
+    mediaDevices: { getUserMedia: async () => ({ getVideoTracks: () => [video] }) },
   });
   vi.stubGlobal("RTCRtpSender", {
     getCapabilities: () => ({ codecs: [{ mimeType: "video/H264" }] }),
@@ -77,22 +99,11 @@ beforeEach(async () => {
       });
     }
     if (url.endsWith("/stop")) return Response.json(HALTED);
-    return Response.json(init.method === "POST" ? { sdp: "v=0 answer" } : OPEN);
+    if (init.method !== "POST") return Response.json(OPEN);
+    offered();
+    return Response.json({ sdp: "v=0 answer" });
   });
-  link = await openSkydive({
-    signal: new AbortController().signal,
-    screen: {
-      source: "screen:1:0",
-      display: { x: 0, y: 0, width: 1280, height: 800 },
-      menuBar: 24,
-      shortcut: "⌃⌥Space",
-      recording: true,
-    },
-    model: "sd-fast",
-    onState: () => {},
-    onCommands: (updates) => shown.push(...updates),
-    onLost: () => {},
-  });
+  link = await open();
 });
 
 afterEach(() => {
@@ -101,8 +112,9 @@ afterEach(() => {
 });
 
 test("after a stop, Skydive's commands show again from when the owner asks, as they run again", async () => {
-  await link.stop();
+  const stopping = link.stop();
   send(1);
+  await stopping;
   expect(shown).toHaveLength(0);
   // They ask while the refused batch is still out: its answer is from before.
   link.talk(track());
@@ -119,15 +131,21 @@ test("after a stop, Skydive's commands show again from when the owner asks, as t
 });
 
 test("a stop takes back what the owner asked for while the server was busy", async () => {
-  send(1);
+  link.note();
   link.instruct("Open Notes");
   link.talk(track());
   await link.stop();
+  send(1);
   exchanges[0]?.answer(HALTED);
-  send(2);
   await settle();
-  expect(shown).toHaveLength(1);
-  expect(exchanges).toHaveLength(2);
-  expect(exchanges[1]?.body).not.toHaveProperty("instruct");
-  expect(exchanges[1]?.body).not.toHaveProperty("talking");
+  expect(shown).toHaveLength(0);
+  expect(exchanges.map(({ body }) => Object.keys(body))).toEqual([
+    ["received", "view", "front"],
+    ["received", "view"],
+  ]);
+});
+
+test("a display that goes while Skydive answers opens nothing", async () => {
+  offered = () => Object.assign(video, { readyState: "ended" });
+  await expect(open()).rejects.toThrow("The display's video ended");
 });

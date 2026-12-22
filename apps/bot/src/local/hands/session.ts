@@ -65,7 +65,7 @@ export class HandsSession {
   #view: HandsView | null = null;
   /** The last request was cut short, and the owner has asked for nothing since. */
   #halted = false;
-  /** What Skydive has typed, which the floors read as one text. */
+  /** What Skydive has typed, or tried to, which the floors read as one text. */
   #typed = "";
 
   constructor(deps: HandsSessionDeps) {
@@ -237,12 +237,12 @@ export class HandsSession {
       await abortableSleep(this.#deps.glideMs ?? HANDS_GLIDE_MS, turn.over.signal).catch(() => {});
       if (turn.outcome !== null) return this.#answer(id, "stopped");
     }
+    // However it goes: one that fails may have typed some of it.
+    this.#typed = typedAfter(action, held, this.#typed).slice(-MAX_TYPED_CHARS);
     const started = this.#now();
     const ran = await this.#deps.executor.run(action, view);
-    if (ran.ok) {
-      turn.actions++;
-      this.#typed = typedAfter(action, held, this.#typed).slice(-MAX_TYPED_CHARS);
-    } else if (ran.code === "takeover") this.#end(turn, "takeover");
+    if (ran.ok) turn.actions++;
+    else if (ran.code === "takeover") this.#end(turn, "takeover");
     return this.#answer(id, ran.ok ? undefined : ran.code, started);
   }
 

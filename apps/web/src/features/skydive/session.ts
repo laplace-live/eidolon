@@ -151,6 +151,8 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
       body: { sdp: pc.localDescription?.sdp ?? "", model: options.model },
     });
     await pc.setRemoteDescription({ type: "answer", sdp: opened.sdp });
+    // Its end is listened for from here on, and macOS's Stop Sharing can come sooner.
+    if (video.readyState === "ended") throw new Error("The display's video ended");
   } catch (error) {
     close();
     throw error;
@@ -288,9 +290,11 @@ export async function openSkydive(options: SkydiveOptions): Promise<SkydiveLink>
     },
     frame: () => frame,
     async stop() {
-      // What they asked for that has yet to go, too: heard after the stop, it would start.
+      // Nothing runs from here until they ask again: not what Skydive sends, nor what has yet to go.
+      halted = true;
       asking = false;
       instruct = undefined;
+      front = undefined;
       talking = undefined;
       try {
         show(await call("POST /api/local/skydive/stop"));
