@@ -1,8 +1,17 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { consoleSink, type LogRecord, logger } from "@eidolon/config";
-import { afterEach, beforeEach, expect, type Mock, onTestFinished, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  type Mock,
+  onTestFinished,
+  vi,
+} from "vitest";
 import {
   closeReadTablesUnder,
   openTable,
@@ -133,21 +142,56 @@ function fact(
   return { id, source, date, floor: Number(id.slice(1)), text, tokens, vector };
 }
 
-/** A fresh Zvec table with the HNSW + whitespace FTS indexes, in a folder removed after the test. */
-export async function memoryTable(
-  rows: readonly FactRow[] = FACT_ROWS,
-  name = "persona_facts",
-): Promise<{ dir: string; table: ZvecTable }> {
-  const dir = mkdtempSync(join(tmpdir(), "retrieval-zvec-"));
-  onTestFinished(() => {
-    closeReadTablesUnder(dir);
-    rmSync(dir, { recursive: true, force: true });
-  });
-  const dim = rows[0]?.vector.length ?? 4;
+/** Writes `rows` as the persona_facts table in `dir`. */
+export async function writeFacts(dir: string, rows: readonly FactRow[] = FACT_ROWS): Promise<void> {
   const vectors = Float32Array.from(rows.flatMap((row) => row.vector));
-  await writeTable(dir, name, rows, personaFactsSchema(dim), vectors);
-  const table = (await openTable(dir, name)) as ZvecTable;
-  return { dir, table };
+  await writeTable(dir, "persona_facts", rows, personaFactsSchema(4), vectors);
+}
+
+function removeIndex(dir: string): void {
+  closeReadTablesUnder(dir);
+  rmSync(dir, { recursive: true, force: true });
+}
+
+export interface Built {
+  /** What `build` wrote, for tests that only read it. */
+  readonly dir: string;
+  /** What `build` logged. */
+  readonly logs: readonly LogRecord[];
+  /** A copy for a test that changes it, file times included, removed after that test. */
+  copy(): string;
+}
+
+/**
+ * A folder that `build` fills once for the test file calling this as it loads. Zvec takes 0.3 s to
+ * build a table on CI and most of a second on a busy Mac, however few rows it has; a copy takes
+ * 12 ms.
+ */
+export function buildOnce(build: (dir: string) => Promise<void>): Built {
+  let dir = "";
+  const logs: LogRecord[] = [];
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "retrieval-built-"));
+    logger.setSink((record) => logs.push(record));
+    try {
+      await build(dir);
+    } finally {
+      logger.setSink(consoleSink);
+    }
+  }, 20_000);
+  afterAll(() => removeIndex(dir));
+  return {
+    get dir() {
+      return dir;
+    },
+    logs,
+    copy() {
+      const copy = mkdtempSync(join(tmpdir(), "retrieval-copy-"));
+      onTestFinished(() => removeIndex(copy));
+      cpSync(dir, copy, { recursive: true, preserveTimestamps: true });
+      return copy;
+    },
+  };
 }
 
 /** 奶绿's real index, where the developer's data home holds one; the parity tests skip without it. */

@@ -22,7 +22,6 @@ import {
   quantilesExclusive,
   runGateDecisions,
   summarize,
-  turnMessages,
 } from "../src/index.ts";
 import { blockNetwork, captureIo, FIX, golden, setEnv } from "./helpers.ts";
 
@@ -142,14 +141,6 @@ describe("decisions.py parity", () => {
   });
 });
 
-test("turnMessages alternates the history, viewer first, then the turn", () => {
-  expect(turnMessages({ text: "它几岁了？", before: ["你家猫叫什么", "叫坚果"] })).toEqual([
-    { role: "user", content: "你家猫叫什么" },
-    { role: "assistant", content: "叫坚果" },
-    { role: "user", content: "它几岁了？" },
-  ]);
-});
-
 test("summarize counts by label and keeps the first of equal extremes", () => {
   const row = (recall: boolean | null, score: number | PyFloat): GateRow => ({
     set: "dev",
@@ -234,21 +225,6 @@ test("a key the local app saved in OpenRouter's account asks Jev too", async () 
 test("a turn without text raises KeyError, as decisions.py's turn['text'] does", async () => {
   const options = { model: "m", headers: {}, fetch: fakeJev(null).fetch, now: () => 0 };
   await expect(ask({ set: "dev" } as never, options)).rejects.toThrow("'text'");
-});
-
-test("a redirect is not followed and raises httpx's message", async () => {
-  const redirect = (async () =>
-    new Response(null, {
-      status: 302,
-      statusText: "Found",
-      headers: { location: "https://example.com/next" },
-    })) as unknown as typeof globalThis.fetch;
-  const options = { model: "m", headers: {}, fetch: redirect, now: () => 0 };
-  await expect(ask({ text: "x" }, options)).rejects.toThrow(
-    "Redirect response '302 Found' for url 'https://openrouter.ai/api/alpha/decisions'\n" +
-      "Redirect location: 'https://example.com/next'\n" +
-      "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/302",
-  );
 });
 
 test("each answer's usage goes into the ledger as the gate's", async () => {

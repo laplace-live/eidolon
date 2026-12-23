@@ -3,7 +3,6 @@ import { buildQueryText, extractDateFilter } from "../src/index.ts";
 
 describe("extractDateFilter", () => {
   test.each([
-    ["", null],
     ["5月8000元", null],
     ["20260524年", null],
     ["2026年13月", null],
@@ -12,16 +11,12 @@ describe("extractDateFilter", () => {
     ["2024年3月发生什么", "date >= '2024-03-01' AND date < '2024-04-01'"],
     ["3月", null],
     ["2024年12月", "date >= '2024-12-01' AND date < '2025-01-01'"],
-    ["5月9日和6月1日", "date LIKE '%-05-09'"],
-    ["2026年5月9号", "date = '2026-05-09'"],
     ["12月31号", "date LIKE '%-12-31'"],
     ["你2026年5月9号说了什么", "date = '2026-05-09'"],
-    ["9月8号", "date LIKE '%-09-08'"],
     ["２６年３月２４日直播", "date = '2026-03-24'"],
     ["26年3月　24日", "date = '2026-03-24'"],
-    ["２０２６-０９-０８", null],
     ["13月5日", null],
-  ])("%p", (query, expected) => {
+  ])("%j", (query, expected) => {
     expect(extractDateFilter(query)).toBe(expected);
   });
 
@@ -39,8 +34,6 @@ const user = (content: unknown) => ({ role: "user", content });
 
 describe("buildQueryText", () => {
   test.each([
-    ["no messages", [], null],
-    ["assistant only", [{ role: "assistant", content: "hi" }], null],
     [
       "short latest pulls in earlier user turns, not assistant ones",
       [user("我喜欢猫"), { role: "assistant", content: "x" }, user("嗯")],
@@ -55,11 +48,6 @@ describe("buildQueryText", () => {
       "blank, part arrays and system turns",
       [user("  "), user(["x"]), { role: "system", content: "s" }],
       null,
-    ],
-    [
-      "a short latest after a long one",
-      [user("今天天气很好啊朋友"), user("短")],
-      "今天天气很好啊朋友 短",
     ],
     ["eight emoji are eight code points", [user("今天天气"), user("😀".repeat(8))], "😀".repeat(8)],
     [

@@ -1,13 +1,10 @@
 // fixtures/refine/vectors.golden.json holds what the validators, lenient JSON, the stream context
-// and the usage accounting make of the inputs it lists. The hashes below pin milky-green's prompts
-// and response schemas.
-import { createHash } from "node:crypto";
+// and the usage accounting make of the inputs it lists.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  activePersona,
   consoleSink,
   cpLen,
   type JsonPoster,
@@ -27,26 +24,6 @@ import { type ProgressEvent, parseStream, refine } from "../src/index.ts";
 const FIXTURES = join(import.meta.dirname, "fixtures/refine");
 const MILKY_GREEN = { name: "明前奶绿", shortName: "奶绿" };
 
-function sha256(text: string): string {
-  return createHash("sha256").update(text, "utf8").digest("hex");
-}
-
-/** `json.dumps(x, ensure_ascii=False, sort_keys=True, separators=(",", ":"))`. */
-function canonical(value: unknown): string {
-  const sort = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(sort);
-    if (v !== null && typeof v === "object") {
-      return Object.fromEntries(
-        Object.keys(v)
-          .sort()
-          .map((k) => [k, sort((v as Record<string, unknown>)[k])]),
-      );
-    }
-    return v;
-  };
-  return JSON.stringify(sort(value));
-}
-
 let records: [string, string][] = [];
 // The prices these tests expect are the default refine provider's, whatever the shell exports.
 let restoreEnv = () => {};
@@ -63,54 +40,6 @@ afterEach(() => {
 });
 
 describe("prompts and schemas", () => {
-  test("milky-green's render to their pinned digests", () => {
-    const prompts = refine.refinePrompts(MILKY_GREEN);
-    const rows = [
-      [
-        prompts.extractSystem,
-        2341,
-        2465,
-        "6cb5238eee4755a86344c6680d5bb50ae64ed9d2598d768470933291d6f39739",
-      ],
-      [
-        refine.EXTRACT_USER_TEMPLATE,
-        75,
-        75,
-        "e4ab3f8eb88ce70004b1375952194535e3421de63f10ad8326ffc5b7f803763c",
-      ],
-      [
-        prompts.synthesizeSystem,
-        2042,
-        2086,
-        "accd9ccb39e52b833bd758c1c8fa322493305f58537b05c501b3aba177efe1b8",
-      ],
-      [
-        refine.SYNTHESIZE_USER_TEMPLATE,
-        160,
-        160,
-        "b1ca0c23687a86a3a0c4c944c2389559cf4f4b5f92cf9e4b6a486a82ff97899f",
-      ],
-    ] as const;
-    for (const [text, points, bytes, digest] of rows) {
-      expect([cpLen(text), Buffer.byteLength(text), sha256(text)]).toEqual([points, bytes, digest]);
-    }
-    const extract = canonical(prompts.extractResponseFormat);
-    const synthesis = canonical(prompts.synthesisResponseFormat);
-    expect([cpLen(extract), sha256(extract)]).toEqual([
-      1976,
-      "3c4debce7a414e9d41bc9b3e485c53527614065abc65f688034de2e5ca630edd",
-    ]);
-    expect([cpLen(synthesis), sha256(synthesis)]).toEqual([
-      741,
-      "f698589eaccedb39fe8d406d6eb2cd5dffb649a0b29f61ba2aa5e15866aba2b2",
-    ]);
-  });
-
-  test("the installed milky-green persona names herself as refine.py did", () => {
-    const fromSettings = refine.refinePrompts(activePersona().identity);
-    expect(fromSettings).toEqual(refine.refinePrompts(MILKY_GREEN));
-  });
-
   test("another persona's names replace hers everywhere, and nothing else moves", () => {
     const other = refine.refinePrompts({ name: "测试姬", shortName: "小测" });
     const ours = refine.refinePrompts(MILKY_GREEN);

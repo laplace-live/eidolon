@@ -10,6 +10,8 @@ const ROOT = resolve(import.meta.dirname, "../../..");
 const SELF = relative(ROOT, import.meta.filename);
 /** uv, uvx, pytest, or python, versioned or not: `python3`, `python3.13`. */
 const COMMANDS = String.raw`(?:uvx?|pytest|python(?:\d+(?:\.\d+)*)?)(?![\w.-])`;
+/** What a file that runs the Python has in it, comments or not: most files don't, and needn't be parsed. */
+const MENTION = /\b(?:uvx?|pytest)\b|python|\.py\b/;
 /** A string that is one of the commands: `which("uv")`, `[UV, "run", "python", script]`. */
 const COMMAND_STRING = new RegExp(`(["'\`])${COMMANDS}\\1`);
 /** A shell template, as zx's `$`, that runs one. */
@@ -53,6 +55,7 @@ function callArguments(code: string, open: number): string {
 
 /** What in `source` runs the Python: a command string, a shell template, a spawn's argument. */
 function pythonRuns(source: string): string[] {
+  if (!MENTION.test(source)) return [];
   // Comments are gone, so only code is checked.
   const code = withoutComments(source);
   const found: string[] = [];

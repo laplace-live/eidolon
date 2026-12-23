@@ -1,31 +1,35 @@
-// A cancel that reaches the cleanup limit while writeTable rebuilds: the new table is written but
-// its FTS index is not built yet.
-import { existsSync } from "node:fs";
-import { logger } from "@eidolon/config";
+// A cancel that reaches the cleanup limit while writeTable is building the new table.
+import { readdirSync } from "node:fs";
 import { runWithSignals, type SignalHost } from "../src/index.ts";
 
 /**
- * Runs `ingest` under runWithSignals with a 1 ms cleanup limit, sends SIGINT from writeTable's
- * `Wrote N rows` line and blocks past the limit. Resolves to the exit code and, for each forced
- * exit, whether `metaPath` existed at that moment.
+ * Runs `ingest` under runWithSignals with a 1 ms cleanup limit and sends SIGINT once a new build
+ * shows beside the finished one in `tableDir`, a `.zvec` folder. Resolves to the exit code and, for
+ * each forced exit, what the folder held at that moment.
  */
 export async function cancelMidRebuild(
   ingest: (signal: AbortSignal) => Promise<{ readonly ok: boolean }>,
-  metaPath: string,
-): Promise<{ code: number; exits: boolean[] }> {
+  tableDir: string,
+): Promise<{ code: number; exits: string[][] }> {
   const listeners = new Map<string, () => void>();
-  const exits: boolean[] = [];
+  const exits: string[][] = [];
+  const entries = (): string[] => readdirSync(tableDir).sort();
   const host: SignalHost = {
     on: (event, listener) => listeners.set(event, listener),
     off: (event) => listeners.delete(event),
-    exit: () => exits.push(existsSync(metaPath)),
+    exit: () => exits.push(entries()),
     stderr: { write: () => {} },
   };
-  logger.setSink((record) => {
-    if (!/^Wrote \d+ rows to /.test(record.message)) return;
+  const finished = entries().length;
+  const watch = setInterval(() => {
+    if (entries().length === finished) return;
+    clearInterval(watch);
     listeners.get("SIGINT")?.();
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
-  });
-  const code = await runWithSignals(async (signal) => ((await ingest(signal)).ok ? 0 : 1), host, 1);
-  return { code, exits };
+  }, 1);
+  try {
+    const run = async (signal: AbortSignal) => ((await ingest(signal)).ok ? 0 : 1);
+    return { code: await runWithSignals(run, host, 1), exits };
+  } finally {
+    clearInterval(watch);
+  }
 }

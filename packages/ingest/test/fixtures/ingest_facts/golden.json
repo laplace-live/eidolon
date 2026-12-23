@@ -2005,14 +2005,61 @@
       "cache_count": 133
     },
     {
-      "name": "warm",
+      "name": "files",
       "argv": [
         "--data-dir",
         "<TMP>/facts",
         "--db-path",
         "<TMP>/index",
         "--cache-path",
-        "<TMP>/cache/embed_cache.db"
+        "<TMP>/cache/embed_cache.db",
+        "--files",
+        "<TMP>/facts/甲设定集.txt",
+        "<TMP>/facts/missing.txt",
+        "<TMP>/facts/甲设定集.txt",
+        "--dry-run"
+      ],
+      "exit_code": 0,
+      "logs": [
+        ["INFO", "Ingesting from: ['甲设定集.txt', 'missing.txt', '甲设定集.txt']"],
+        ["INFO", "Loaded 甲设定集.txt: 3 facts kept, 1 duplicates skipped"],
+        ["WARNING", "Fact file not found, skipping: <TMP>/facts/missing.txt"],
+        ["INFO", "Loaded 甲设定集.txt: 0 facts kept, 4 duplicates skipped"],
+        ["INFO", "Total: 3 unique facts from 8 raw lines across 3 file(s)"],
+        ["INFO", "Dry run: 3 facts would be embedded and written."],
+        ["INFO", "  - e8dbeb7c7b1d22b1 [undated, no-floor, 甲设定集.txt]"],
+        ["INFO", "      text:        明前奶绿喜欢喝奶茶"],
+        ["INFO", "      embed_input: 喝奶茶"],
+        ["INFO", "      tokens:      明前 奶绿 喜欢 喝 奶茶"],
+        ["INFO", "  - a114a3827324488d [2022-07-24, no-floor, 甲设定集.txt]"],
+        ["INFO", "      text:        明前奶绿声称坚果喜欢在花店门口晒太阳"],
+        ["INFO", "      embed_input: 2022-07-24：坚果喜欢在花店门口晒太阳"],
+        ["INFO", "      tokens:      明前 奶绿 声称 坚果 喜欢 在 花 店门 门口 店门口 太阳 晒太阳"],
+        ["INFO", "  - a12faa3fa4d8a9c1 [2023-03-01, no-floor, 甲设定集.txt]"],
+        ["INFO", "      text:        明前奶绿声明花店周一休息"],
+        ["INFO", "      embed_input: 2023-03-01：花店周一休息"],
+        ["INFO", "      tokens:      明前 奶绿 声明 花店 周一 休息"]
+      ],
+      "calls": [],
+      "table": "persona_facts",
+      "state": {
+        "rows": 133,
+        "rows_sha256": "291cad5aabbc449da09f7df73b1ab69d0a890cf1c7bf9e857496b14bb3ca5429",
+        "vectors_sha256": "84373d4a424f2fbd69f6f9231137986ea76a2bea5a8a792560dc3082f014b85f"
+      },
+      "cache_count": 133
+    },
+    {
+      "name": "files-empty",
+      "argv": [
+        "--data-dir",
+        "<TMP>/facts",
+        "--db-path",
+        "<TMP>/index",
+        "--cache-path",
+        "<TMP>/cache/embed_cache.db",
+        "--files",
+        "--dry-run"
       ],
       "exit_code": 0,
       "logs": [
@@ -2026,15 +2073,87 @@
         ["INFO", "Loaded 丙事件集.txt: 110 facts kept, 0 duplicates skipped"],
         ["INFO", "Filtered out 1 lines shorter than 4 chars"],
         ["INFO", "Total: 133 unique facts from 140 raw lines across 4 file(s)"],
-        ["INFO", "Embedding cache: <TMP>/cache/embed_cache.db (133 vectors on disk)"],
-        ["INFO", "Cache: 133/133 embeddings reused, 0 need fresh embedding"],
-        ["INFO", "All embeddings served from cache; nothing to embed."],
-        ["INFO", "Wrote 133 rows to <TMP>/index/persona_facts.lance"],
-        ["INFO", "Built FTS index on 'tokens' for persona_facts"],
+        ["INFO", "Dry run: 133 facts would be embedded and written."],
+        ["INFO", "  - 9511999760c56b12 [undated, no-floor, .备份设定集.txt]"],
+        ["INFO", "      text:        明前奶绿说这是备份文件里的事实"],
+        ["INFO", "      embed_input: 这是备份文件里的事实"],
+        ["INFO", "      tokens:      明前 奶绿 说 这 是 备份 文件 份文件 备份文件 里 的 事实"],
+        ["INFO", "  - 7bd46b35cd1da2a3 [undated, no-floor, 乙设定集.txt]"],
+        ["INFO", "      text:        ﻿2022年7月24日 / BOM开头的第一行不会被解析成日期"],
+        ["INFO", "      embed_input: ﻿2022年7月24日 / BOM开头的第一行不会被解析成日期"],
         [
           "INFO",
-          "Embedding totals: 133 facts, 0 tokens (provider did not report cost and no local price entry — add the model's price to the provider catalog to fix)"
+          "      tokens:      ﻿ 2022 年 7 月 24 日 / BOM 开头 的 第一 一行 第一行 不会 被 解析 成 日期"
+        ],
+        ["INFO", "  - a114a3827324488d [2022-07-24, no-floor, 乙设定集.txt]"],
+        ["INFO", "      text:        明前奶绿声称坚果喜欢在花店门口晒太阳"],
+        ["INFO", "      embed_input: 2022-07-24：坚果喜欢在花店门口晒太阳"],
+        ["INFO", "      tokens:      明前 奶绿 声称 坚果 喜欢 在 花 店门 门口 店门口 太阳 晒太阳"],
+        ["INFO", "  - 7f7a9da7ef3427a0 [2025-12-29, no-floor, 乙设定集.txt]"],
+        ["INFO", "      text:        发言：今天开播吗 / 回复：晚上见。"],
+        ["INFO", "      embed_input: 2025-12-29：发言：今天开播吗 / 回复：晚上见。"],
+        ["INFO", "      tokens:      发言 ： 今天 开播 吗 / 回复 ： 晚上 见 。"],
+        ["INFO", "  - a3c7325bcbe53f87 [2022-10-03, 第12楼, 乙设定集.txt]"],
+        ["INFO", "      text:        明前奶绿说过想养一只柴犬"],
+        ["INFO", "      embed_input: 2022-10-03：想养一只柴犬"],
+        ["INFO", "      tokens:      明前 奶绿 说 过 想养 一只 柴犬"]
+      ],
+      "calls": [],
+      "table": "persona_facts",
+      "state": {
+        "rows": 133,
+        "rows_sha256": "291cad5aabbc449da09f7df73b1ab69d0a890cf1c7bf9e857496b14bb3ca5429",
+        "vectors_sha256": "84373d4a424f2fbd69f6f9231137986ea76a2bea5a8a792560dc3082f014b85f"
+      },
+      "cache_count": 133
+    },
+    {
+      "name": "no-files",
+      "argv": [
+        "--data-dir",
+        "<TMP>/facts",
+        "--db-path",
+        "<TMP>/index",
+        "--cache-path",
+        "<TMP>/cache/embed_cache.db",
+        "--data-dir",
+        "<TMP>/nowhere"
+      ],
+      "exit_code": 0,
+      "logs": [
+        [
+          "WARNING",
+          "No fact files found. Looked under <TMP>/nowhere for ['*设定集.txt', '*事件集.txt']. Pass --files to specify explicitly."
         ]
+      ],
+      "calls": [],
+      "table": "persona_facts",
+      "state": {
+        "rows": 133,
+        "rows_sha256": "291cad5aabbc449da09f7df73b1ab69d0a890cf1c7bf9e857496b14bb3ca5429",
+        "vectors_sha256": "84373d4a424f2fbd69f6f9231137986ea76a2bea5a8a792560dc3082f014b85f"
+      },
+      "cache_count": 133
+    },
+    {
+      "name": "no-rows",
+      "argv": [
+        "--data-dir",
+        "<TMP>/facts",
+        "--db-path",
+        "<TMP>/index",
+        "--cache-path",
+        "<TMP>/cache/embed_cache.db",
+        "--files",
+        "<TMP>/facts/short.txt"
+      ],
+      "exit_code": 0,
+      "logs": [
+        ["INFO", "Ingesting from: ['short.txt']"],
+        ["INFO", "Loaded short.txt: 0 facts kept, 0 duplicates skipped"],
+        ["INFO", "Filtered out 2 lines shorter than 4 chars"],
+        ["INFO", "Total: 0 unique facts from 5 raw lines across 1 file(s)"],
+        ["WARNING", "No facts to ingest. Files were empty or filtered out."]
       ],
       "calls": [],
       "table": "persona_facts",
@@ -2282,355 +2401,6 @@
         "vectors_sha256": "5070cdfbe07967b0c34b1ca85025673182156a007856c3124191285d538841c6"
       },
       "cache_count": 134
-    },
-    {
-      "name": "clear-cache",
-      "argv": [
-        "--data-dir",
-        "<TMP>/facts",
-        "--db-path",
-        "<TMP>/index",
-        "--cache-path",
-        "<TMP>/cache/embed_cache.db",
-        "--clear-cache"
-      ],
-      "exit_code": 0,
-      "logs": [
-        [
-          "INFO",
-          "Ingesting from: ['.备份设定集.txt', '乙设定集.txt', '甲设定集.txt', '丙事件集.txt']"
-        ],
-        ["INFO", "Loaded .备份设定集.txt: 1 facts kept, 0 duplicates skipped"],
-        ["INFO", "Loaded 乙设定集.txt: 20 facts kept, 1 duplicates skipped"],
-        ["INFO", "Loaded 甲设定集.txt: 2 facts kept, 2 duplicates skipped"],
-        ["INFO", "Loaded 丙事件集.txt: 110 facts kept, 0 duplicates skipped"],
-        ["INFO", "Filtered out 1 lines shorter than 4 chars"],
-        ["INFO", "Total: 133 unique facts from 140 raw lines across 4 file(s)"],
-        ["INFO", "Cleared embedding cache at <TMP>/cache/embed_cache.db"],
-        ["INFO", "Embedding cache: <TMP>/cache/embed_cache.db (0 vectors on disk)"],
-        ["INFO", "Embedded 96/133 facts (2920 tokens, $0.000438 est.)"],
-        ["INFO", "Embedded 133/133 facts (1314 tokens, $0.000197 est.)"],
-        ["INFO", "Wrote 133 rows to <TMP>/index/persona_facts.lance"],
-        ["INFO", "Built FTS index on 'tokens' for persona_facts"],
-        [
-          "INFO",
-          "Embedding totals: 133 facts, 4234 tokens, $0.000635 USD (client-side estimate; BYOK on /v1/embeddings — OpenRouter withholds cost data)"
-        ]
-      ],
-      "calls": [
-        {
-          "texts": [
-            "这是备份文件里的事实",
-            "﻿2022年7月24日 / BOM开头的第一行不会被解析成日期",
-            "2022-07-24：坚果喜欢在花店门口晒太阳",
-            "2025-12-29：发言：今天开播吗 / 回复：晚上见。",
-            "2022-10-03：想养一只柴犬",
-            "2023-01-05：草莓蛋糕最好吃",
-            "2023年圣诞节新衣回 / 明前奶黑的剑是一把伞",
-            "2022-13-45：日期不做日历校验的例子",
-            "2022-07-24：／明前奶绿说全角数字也算日期",
-            "2025-12-290 后面紧跟数字的不算日期",
-            "第5楼 没有冒号的不算楼层标记",
-            "明前奶绿声称",
-            "不喜欢下雨天出门",
-            "猫派而不是狗派",
-            "🎉🎉",
-            "强调自己不是明前奶绿",
-            "2024-02-30：BV1xx411c7mD / 日期后面的BV号不会被去掉",
-            "第 7 楼 ： 2024年2月3日、 明前奶绿：  回应了弹幕",
-            "走路很快",
-            "多次提到的事",
-            "2021-07-02：以文静的身份首次直播",
-            "喝奶茶",
-            "2023-03-01：花店周一休息",
-            "2023-02-02：合成事件第1条：明前奶绿强调今天的花是第1种",
-            "2023-02-03：合成事件第2条：明前奶绿说今天的花是第2种",
-            "2023-02-04：合成事件第3条：明前奶绿认为今天的花是第3种",
-            "2023-02-05：合成事件第4条：明前奶绿觉得今天的花是第4种",
-            "2023-02-06：合成事件第5条：明前奶绿表示今天的花是第5种",
-            "2023-02-07：合成事件第6条：明前奶绿回应今天的花是第6种",
-            "2023-02-08：合成事件第7条：明前奶绿喜欢今天的花是第7种",
-            "2023-02-09：合成事件第8条：明前奶绿分享今天的花是第8种",
-            "2023-02-10：合成事件第9条：明前奶绿多次今天的花是第9种",
-            "2023-02-11：合成事件第10条：明前奶绿声称今天的花是第10种",
-            "2023-02-12：合成事件第11条：明前奶绿强调今天的花是第11种",
-            "2023-02-13：合成事件第12条：明前奶绿说今天的花是第12种",
-            "2023-02-14：合成事件第13条：明前奶绿认为今天的花是第13种",
-            "2023-02-15：合成事件第14条：明前奶绿觉得今天的花是第14种",
-            "2023-02-16：合成事件第15条：明前奶绿表示今天的花是第15种",
-            "2023-02-17：合成事件第16条：明前奶绿回应今天的花是第16种",
-            "2023-02-18：合成事件第17条：明前奶绿喜欢今天的花是第17种",
-            "2023-02-19：合成事件第18条：明前奶绿分享今天的花是第18种",
-            "2023-02-20：合成事件第19条：明前奶绿多次今天的花是第19种",
-            "2023-02-21：合成事件第20条：明前奶绿声称今天的花是第20种",
-            "2023-02-22：合成事件第21条：明前奶绿强调今天的花是第21种",
-            "2023-02-23：合成事件第22条：明前奶绿说今天的花是第22种",
-            "2023-02-24：合成事件第23条：明前奶绿认为今天的花是第23种",
-            "2023-02-25：合成事件第24条：明前奶绿觉得今天的花是第24种",
-            "2023-02-26：合成事件第25条：明前奶绿表示今天的花是第25种",
-            "2023-02-27：合成事件第26条：明前奶绿回应今天的花是第26种",
-            "2023-02-28：合成事件第27条：明前奶绿喜欢今天的花是第27种",
-            "2023-02-01：合成事件第28条：明前奶绿分享今天的花是第28种",
-            "2023-02-02：合成事件第29条：明前奶绿多次今天的花是第29种",
-            "2023-02-03：合成事件第30条：明前奶绿声称今天的花是第30种",
-            "2023-02-04：合成事件第31条：明前奶绿强调今天的花是第31种",
-            "2023-02-05：合成事件第32条：明前奶绿说今天的花是第32种",
-            "2023-02-06：合成事件第33条：明前奶绿认为今天的花是第33种",
-            "2023-02-07：合成事件第34条：明前奶绿觉得今天的花是第34种",
-            "2023-02-08：合成事件第35条：明前奶绿表示今天的花是第35种",
-            "2023-02-09：合成事件第36条：明前奶绿回应今天的花是第36种",
-            "2023-02-10：合成事件第37条：明前奶绿喜欢今天的花是第37种",
-            "2023-02-11：合成事件第38条：明前奶绿分享今天的花是第38种",
-            "2023-02-12：合成事件第39条：明前奶绿多次今天的花是第39种",
-            "2023-02-13：合成事件第40条：明前奶绿声称今天的花是第40种",
-            "2023-02-14：合成事件第41条：明前奶绿强调今天的花是第41种",
-            "2023-02-15：合成事件第42条：明前奶绿说今天的花是第42种",
-            "2023-02-16：合成事件第43条：明前奶绿认为今天的花是第43种",
-            "2023-02-17：合成事件第44条：明前奶绿觉得今天的花是第44种",
-            "2023-02-18：合成事件第45条：明前奶绿表示今天的花是第45种",
-            "2023-02-19：合成事件第46条：明前奶绿回应今天的花是第46种",
-            "2023-02-20：合成事件第47条：明前奶绿喜欢今天的花是第47种",
-            "2023-02-21：合成事件第48条：明前奶绿分享今天的花是第48种",
-            "2023-02-22：合成事件第49条：明前奶绿多次今天的花是第49种",
-            "2023-02-23：合成事件第50条：明前奶绿声称今天的花是第50种",
-            "2023-02-24：合成事件第51条：明前奶绿强调今天的花是第51种",
-            "2023-02-25：合成事件第52条：明前奶绿说今天的花是第52种",
-            "2023-02-26：合成事件第53条：明前奶绿认为今天的花是第53种",
-            "2023-02-27：合成事件第54条：明前奶绿觉得今天的花是第54种",
-            "2023-02-28：合成事件第55条：明前奶绿表示今天的花是第55种",
-            "2023-02-01：合成事件第56条：明前奶绿回应今天的花是第56种",
-            "2023-02-02：合成事件第57条：明前奶绿喜欢今天的花是第57种",
-            "2023-02-03：合成事件第58条：明前奶绿分享今天的花是第58种",
-            "2023-02-04：合成事件第59条：明前奶绿多次今天的花是第59种",
-            "2023-02-05：合成事件第60条：明前奶绿声称今天的花是第60种",
-            "2023-02-06：合成事件第61条：明前奶绿强调今天的花是第61种",
-            "2023-02-07：合成事件第62条：明前奶绿说今天的花是第62种",
-            "2023-02-08：合成事件第63条：明前奶绿认为今天的花是第63种",
-            "2023-02-09：合成事件第64条：明前奶绿觉得今天的花是第64种",
-            "2023-02-10：合成事件第65条：明前奶绿表示今天的花是第65种",
-            "2023-02-11：合成事件第66条：明前奶绿回应今天的花是第66种",
-            "2023-02-12：合成事件第67条：明前奶绿喜欢今天的花是第67种",
-            "2023-02-13：合成事件第68条：明前奶绿分享今天的花是第68种",
-            "2023-02-14：合成事件第69条：明前奶绿多次今天的花是第69种",
-            "2023-02-15：合成事件第70条：明前奶绿声称今天的花是第70种",
-            "2023-02-16：合成事件第71条：明前奶绿强调今天的花是第71种",
-            "2023-02-17：合成事件第72条：明前奶绿说今天的花是第72种",
-            "2023-02-18：合成事件第73条：明前奶绿认为今天的花是第73种"
-          ],
-          "model": "google/gemini-embedding-2-preview",
-          "dimensions": 4
-        },
-        {
-          "texts": [
-            "2023-02-19：合成事件第74条：明前奶绿觉得今天的花是第74种",
-            "2023-02-20：合成事件第75条：明前奶绿表示今天的花是第75种",
-            "2023-02-21：合成事件第76条：明前奶绿回应今天的花是第76种",
-            "2023-02-22：合成事件第77条：明前奶绿喜欢今天的花是第77种",
-            "2023-02-23：合成事件第78条：明前奶绿分享今天的花是第78种",
-            "2023-02-24：合成事件第79条：明前奶绿多次今天的花是第79种",
-            "2023-02-25：合成事件第80条：明前奶绿声称今天的花是第80种",
-            "2023-02-26：合成事件第81条：明前奶绿强调今天的花是第81种",
-            "2023-02-27：合成事件第82条：明前奶绿说今天的花是第82种",
-            "2023-02-28：合成事件第83条：明前奶绿认为今天的花是第83种",
-            "2023-02-01：合成事件第84条：明前奶绿觉得今天的花是第84种",
-            "2023-02-02：合成事件第85条：明前奶绿表示今天的花是第85种",
-            "2023-02-03：合成事件第86条：明前奶绿回应今天的花是第86种",
-            "2023-02-04：合成事件第87条：明前奶绿喜欢今天的花是第87种",
-            "2023-02-05：合成事件第88条：明前奶绿分享今天的花是第88种",
-            "2023-02-06：合成事件第89条：明前奶绿多次今天的花是第89种",
-            "2023-02-07：合成事件第90条：明前奶绿声称今天的花是第90种",
-            "2023-02-08：合成事件第91条：明前奶绿强调今天的花是第91种",
-            "2023-02-09：合成事件第92条：明前奶绿说今天的花是第92种",
-            "2023-02-10：合成事件第93条：明前奶绿认为今天的花是第93种",
-            "2023-02-11：合成事件第94条：明前奶绿觉得今天的花是第94种",
-            "2023-02-12：合成事件第95条：明前奶绿表示今天的花是第95种",
-            "2023-02-13：合成事件第96条：明前奶绿回应今天的花是第96种",
-            "2023-02-14：合成事件第97条：明前奶绿喜欢今天的花是第97种",
-            "2023-02-15：合成事件第98条：明前奶绿分享今天的花是第98种",
-            "2023-02-16：合成事件第99条：明前奶绿多次今天的花是第99种",
-            "2023-02-17：合成事件第100条：明前奶绿声称今天的花是第100种",
-            "2023-02-18：合成事件第101条：明前奶绿强调今天的花是第101种",
-            "2023-02-19：合成事件第102条：明前奶绿说今天的花是第102种",
-            "2023-02-20：合成事件第103条：明前奶绿认为今天的花是第103种",
-            "2023-02-21：合成事件第104条：明前奶绿觉得今天的花是第104种",
-            "2023-02-22：合成事件第105条：明前奶绿表示今天的花是第105种",
-            "2023-02-23：合成事件第106条：明前奶绿回应今天的花是第106种",
-            "2023-02-24：合成事件第107条：明前奶绿喜欢今天的花是第107种",
-            "2023-02-25：合成事件第108条：明前奶绿分享今天的花是第108种",
-            "2023-02-26：合成事件第109条：明前奶绿多次今天的花是第109种",
-            "2023-02-27：合成事件第110条：明前奶绿声称今天的花是第110种"
-          ],
-          "model": "google/gemini-embedding-2-preview",
-          "dimensions": 4
-        }
-      ],
-      "table": "persona_facts",
-      "state": {
-        "rows": 133,
-        "rows_sha256": "291cad5aabbc449da09f7df73b1ab69d0a890cf1c7bf9e857496b14bb3ca5429",
-        "vectors_sha256": "84373d4a424f2fbd69f6f9231137986ea76a2bea5a8a792560dc3082f014b85f"
-      },
-      "cache_count": 133
-    },
-    {
-      "name": "files",
-      "argv": [
-        "--data-dir",
-        "<TMP>/facts",
-        "--db-path",
-        "<TMP>/index",
-        "--cache-path",
-        "<TMP>/cache/embed_cache.db",
-        "--files",
-        "<TMP>/facts/甲设定集.txt",
-        "<TMP>/facts/missing.txt",
-        "<TMP>/facts/甲设定集.txt",
-        "--dry-run"
-      ],
-      "exit_code": 0,
-      "logs": [
-        ["INFO", "Ingesting from: ['甲设定集.txt', 'missing.txt', '甲设定集.txt']"],
-        ["INFO", "Loaded 甲设定集.txt: 3 facts kept, 1 duplicates skipped"],
-        ["WARNING", "Fact file not found, skipping: <TMP>/facts/missing.txt"],
-        ["INFO", "Loaded 甲设定集.txt: 0 facts kept, 4 duplicates skipped"],
-        ["INFO", "Total: 3 unique facts from 8 raw lines across 3 file(s)"],
-        ["INFO", "Dry run: 3 facts would be embedded and written."],
-        ["INFO", "  - e8dbeb7c7b1d22b1 [undated, no-floor, 甲设定集.txt]"],
-        ["INFO", "      text:        明前奶绿喜欢喝奶茶"],
-        ["INFO", "      embed_input: 喝奶茶"],
-        ["INFO", "      tokens:      明前 奶绿 喜欢 喝 奶茶"],
-        ["INFO", "  - a114a3827324488d [2022-07-24, no-floor, 甲设定集.txt]"],
-        ["INFO", "      text:        明前奶绿声称坚果喜欢在花店门口晒太阳"],
-        ["INFO", "      embed_input: 2022-07-24：坚果喜欢在花店门口晒太阳"],
-        ["INFO", "      tokens:      明前 奶绿 声称 坚果 喜欢 在 花 店门 门口 店门口 太阳 晒太阳"],
-        ["INFO", "  - a12faa3fa4d8a9c1 [2023-03-01, no-floor, 甲设定集.txt]"],
-        ["INFO", "      text:        明前奶绿声明花店周一休息"],
-        ["INFO", "      embed_input: 2023-03-01：花店周一休息"],
-        ["INFO", "      tokens:      明前 奶绿 声明 花店 周一 休息"]
-      ],
-      "calls": [],
-      "table": "persona_facts",
-      "state": {
-        "rows": 133,
-        "rows_sha256": "291cad5aabbc449da09f7df73b1ab69d0a890cf1c7bf9e857496b14bb3ca5429",
-        "vectors_sha256": "84373d4a424f2fbd69f6f9231137986ea76a2bea5a8a792560dc3082f014b85f"
-      },
-      "cache_count": 133
-    },
-    {
-      "name": "files-empty",
-      "argv": [
-        "--data-dir",
-        "<TMP>/facts",
-        "--db-path",
-        "<TMP>/index",
-        "--cache-path",
-        "<TMP>/cache/embed_cache.db",
-        "--files",
-        "--dry-run"
-      ],
-      "exit_code": 0,
-      "logs": [
-        [
-          "INFO",
-          "Ingesting from: ['.备份设定集.txt', '乙设定集.txt', '甲设定集.txt', '丙事件集.txt']"
-        ],
-        ["INFO", "Loaded .备份设定集.txt: 1 facts kept, 0 duplicates skipped"],
-        ["INFO", "Loaded 乙设定集.txt: 20 facts kept, 1 duplicates skipped"],
-        ["INFO", "Loaded 甲设定集.txt: 2 facts kept, 2 duplicates skipped"],
-        ["INFO", "Loaded 丙事件集.txt: 110 facts kept, 0 duplicates skipped"],
-        ["INFO", "Filtered out 1 lines shorter than 4 chars"],
-        ["INFO", "Total: 133 unique facts from 140 raw lines across 4 file(s)"],
-        ["INFO", "Dry run: 133 facts would be embedded and written."],
-        ["INFO", "  - 9511999760c56b12 [undated, no-floor, .备份设定集.txt]"],
-        ["INFO", "      text:        明前奶绿说这是备份文件里的事实"],
-        ["INFO", "      embed_input: 这是备份文件里的事实"],
-        ["INFO", "      tokens:      明前 奶绿 说 这 是 备份 文件 份文件 备份文件 里 的 事实"],
-        ["INFO", "  - 7bd46b35cd1da2a3 [undated, no-floor, 乙设定集.txt]"],
-        ["INFO", "      text:        ﻿2022年7月24日 / BOM开头的第一行不会被解析成日期"],
-        ["INFO", "      embed_input: ﻿2022年7月24日 / BOM开头的第一行不会被解析成日期"],
-        [
-          "INFO",
-          "      tokens:      ﻿ 2022 年 7 月 24 日 / BOM 开头 的 第一 一行 第一行 不会 被 解析 成 日期"
-        ],
-        ["INFO", "  - a114a3827324488d [2022-07-24, no-floor, 乙设定集.txt]"],
-        ["INFO", "      text:        明前奶绿声称坚果喜欢在花店门口晒太阳"],
-        ["INFO", "      embed_input: 2022-07-24：坚果喜欢在花店门口晒太阳"],
-        ["INFO", "      tokens:      明前 奶绿 声称 坚果 喜欢 在 花 店门 门口 店门口 太阳 晒太阳"],
-        ["INFO", "  - 7f7a9da7ef3427a0 [2025-12-29, no-floor, 乙设定集.txt]"],
-        ["INFO", "      text:        发言：今天开播吗 / 回复：晚上见。"],
-        ["INFO", "      embed_input: 2025-12-29：发言：今天开播吗 / 回复：晚上见。"],
-        ["INFO", "      tokens:      发言 ： 今天 开播 吗 / 回复 ： 晚上 见 。"],
-        ["INFO", "  - a3c7325bcbe53f87 [2022-10-03, 第12楼, 乙设定集.txt]"],
-        ["INFO", "      text:        明前奶绿说过想养一只柴犬"],
-        ["INFO", "      embed_input: 2022-10-03：想养一只柴犬"],
-        ["INFO", "      tokens:      明前 奶绿 说 过 想养 一只 柴犬"]
-      ],
-      "calls": [],
-      "table": "persona_facts",
-      "state": {
-        "rows": 133,
-        "rows_sha256": "291cad5aabbc449da09f7df73b1ab69d0a890cf1c7bf9e857496b14bb3ca5429",
-        "vectors_sha256": "84373d4a424f2fbd69f6f9231137986ea76a2bea5a8a792560dc3082f014b85f"
-      },
-      "cache_count": 133
-    },
-    {
-      "name": "no-files",
-      "argv": [
-        "--data-dir",
-        "<TMP>/facts",
-        "--db-path",
-        "<TMP>/index",
-        "--cache-path",
-        "<TMP>/cache/embed_cache.db",
-        "--data-dir",
-        "<TMP>/nowhere"
-      ],
-      "exit_code": 0,
-      "logs": [
-        [
-          "WARNING",
-          "No fact files found. Looked under <TMP>/nowhere for ['*设定集.txt', '*事件集.txt']. Pass --files to specify explicitly."
-        ]
-      ],
-      "calls": [],
-      "table": "persona_facts",
-      "state": {
-        "rows": 133,
-        "rows_sha256": "291cad5aabbc449da09f7df73b1ab69d0a890cf1c7bf9e857496b14bb3ca5429",
-        "vectors_sha256": "84373d4a424f2fbd69f6f9231137986ea76a2bea5a8a792560dc3082f014b85f"
-      },
-      "cache_count": 133
-    },
-    {
-      "name": "no-rows",
-      "argv": [
-        "--data-dir",
-        "<TMP>/facts",
-        "--db-path",
-        "<TMP>/index",
-        "--cache-path",
-        "<TMP>/cache/embed_cache.db",
-        "--files",
-        "<TMP>/facts/short.txt"
-      ],
-      "exit_code": 0,
-      "logs": [
-        ["INFO", "Ingesting from: ['short.txt']"],
-        ["INFO", "Loaded short.txt: 0 facts kept, 0 duplicates skipped"],
-        ["INFO", "Filtered out 2 lines shorter than 4 chars"],
-        ["INFO", "Total: 0 unique facts from 5 raw lines across 1 file(s)"],
-        ["WARNING", "No facts to ingest. Files were empty or filtered out."]
-      ],
-      "calls": [],
-      "table": "persona_facts",
-      "state": {
-        "rows": 133,
-        "rows_sha256": "291cad5aabbc449da09f7df73b1ab69d0a890cf1c7bf9e857496b14bb3ca5429",
-        "vectors_sha256": "84373d4a424f2fbd69f6f9231137986ea76a2bea5a8a792560dc3082f014b85f"
-      },
-      "cache_count": 133
     }
   ]
 }

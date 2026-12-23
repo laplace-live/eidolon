@@ -102,8 +102,7 @@ function asked(requests: readonly { input: string[]; model: string; dimensions: 
 }
 
 describe("add replays mem0", () => {
-  // batch_reversed's out-of-order response is the embedding model's to put back (http.test.ts).
-  for (const c of fixtures.add.filter((a) => a.name !== "batch_reversed")) {
+  for (const c of fixtures.add) {
     test(c.name, async () => {
       const pins = pinned(c.input.base, c.input.step);
       const fake = new FakeStore({ fail: c.input.fail });
@@ -169,8 +168,7 @@ function seeded(points: Record<string, Payload>, scores: Record<string, number> 
 }
 
 describe("search replays mem0", () => {
-  // trim_ids crashes mem0 in its telemetry (`None.encode()`), which this engine leaves out.
-  for (const c of fixtures.search.filter((s) => s.name !== "trim_ids")) {
+  for (const c of fixtures.search) {
     test(c.name, async () => {
       const pins = pinned(1793678706123456, 1000001);
       const fake = seeded(fixtures.search_points, fixtures.search_scores);
@@ -194,19 +192,6 @@ describe("search replays mem0", () => {
       expect(pins.state.clockReads).toBe(c.clock_reads);
     });
   }
-
-  test("ids are trimmed before they filter", async () => {
-    const fake = seeded(fixtures.search_points, fixtures.search_scores);
-    const pins = pinned(1793678706123456, 1);
-    const { engine } = build({ fake, poster: new FakePoster(), pins });
-    const hits = await engine.search("q", {
-      filters: { userId: " 12345678 " },
-      topK: 10,
-      threshold: 0.3,
-    });
-    expect(hits.map((h) => h.memory)).toEqual(["A fact", "B cloud", "F future", "H bad expiry"]);
-    expect(json((fake.calls[0] as unknown[])[1])).toContain('"value":"12345678"');
-  });
 });
 
 describe("get_all replays mem0", () => {
@@ -407,13 +392,4 @@ describe("sortNewestFirst follows laplace's get_memories sort", () => {
       expect(result).toEqual(expected);
     });
   }
-
-  test("equal instants keep their scroll order", () => {
-    const items = [
-      { id: "a", created_at: "2026-01-01T08:00:00+08:00" },
-      { id: "b", created_at: "2026-01-01T00:00:00+00:00" },
-      { id: "c", created_at: "2025-12-31T17:00:00-07:00" },
-    ];
-    expect(sortNewestFirst(items as MemoryItem[]).map((m) => m.id)).toEqual(["a", "b", "c"]);
-  });
 });

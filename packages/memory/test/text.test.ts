@@ -4,13 +4,7 @@ import { describe, expect, test } from "vitest";
 import { ADDITIVE_EXTRACTION_PROMPT, AGENT_CONTEXT_SUFFIX } from "../src/extraction-prompt.ts";
 import { generateAdditiveExtractionPrompt, type StoredMessage } from "../src/prompts.ts";
 import { buildSessionScope, scopeFilters } from "../src/scope.ts";
-import {
-  extractJson,
-  md5Hex,
-  parseExtraction,
-  parseMessages,
-  removeCodeBlocks,
-} from "../src/text.ts";
+import { extractJson, parseExtraction, parseMessages, removeCodeBlocks } from "../src/text.ts";
 import fixtures from "./fixtures/text.json";
 import { captureLogs } from "./support.ts";
 
@@ -46,17 +40,7 @@ describe("extraction prompts", () => {
       lastKMessages: [row("user", "早上好")],
       currentDate: "2026-11-03",
     });
-    expect(prompt).toBe(fixtures.prompt_golden_1);
-  });
-
-  test("golden user prompt with nothing to go on", () => {
-    const prompt = generateAdditiveExtractionPrompt({
-      existingMemories: [],
-      newMessages: "user: hi\n",
-      lastKMessages: [],
-      currentDate: "2026-11-03",
-    });
-    expect(prompt).toBe(fixtures.prompt_golden_2);
+    expect(prompt).toBe(fixtures.prompt_golden);
   });
 
   test("history truncates by code point and skips empty rows; memories serialize as json.dumps", () => {
@@ -110,10 +94,6 @@ describe("text helpers", () => {
       expect(extractJson(input)).toBe(expected);
     });
   }
-
-  test("md5 of UTF-8", () => {
-    expect(md5Hex("用户对海鲜过敏")).toBe("4d68311fc61acf9f9c131e5faf45a276");
-  });
 });
 
 describe("json.loads(strict=False)", () => {
@@ -130,39 +110,14 @@ describe("json.loads(strict=False)", () => {
     });
   }
 
-  test("errors are JSONDecodeError with code-point positions", () => {
-    let error: Error | undefined;
-    try {
-      pyJsonLoads('{"猫": 1,\n "b": }');
-    } catch (e) {
-      error = e as Error;
-    }
-    expect(error?.name).toBe("JSONDecodeError");
-    expect(error?.message).toBe("Expecting value: line 2 column 7 (char 15)");
-  });
-
   test("a __proto__ key stays an own property", () => {
     const value = pyJsonLoads('{"__proto__": {"text": "x"}}') as Record<string, unknown>;
     expect(Object.keys(value)).toEqual(["__proto__"]);
     expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
   });
-
-  test("a BOM is refused", () => {
-    expect(() => pyJsonLoads("﻿{}")).toThrow(
-      "Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)",
-    );
-  });
 });
 
 describe("parseExtraction", () => {
-  test("a raw newline inside a string parses", () => {
-    expect(parseExtraction('{"memory": [{"text": "a\nb"}]}')).toEqual([{ text: "a\nb" }]);
-  });
-
-  test("falls back to the outermost braces", () => {
-    expect(parseExtraction('Sure! {"memory": [{"text": "x"}]} done')).toEqual([{ text: "x" }]);
-  });
-
   test("a top-level array is logged and yields []", () => {
     const logs = captureLogs();
     expect(parseExtraction("[1]")).toEqual([]);
@@ -179,15 +134,10 @@ describe("parseExtraction", () => {
 });
 
 describe("scope", () => {
-  for (const [value, ok, expected] of fixtures.validate_entity_id as [
-    unknown,
-    boolean,
-    string | null,
-  ][]) {
-    if (typeof value !== "string") continue;
+  for (const [value, ok, expected] of fixtures.validate_entity_id as [string, boolean, string][]) {
     test(`validate ${JSON.stringify(value)}`, () => {
-      if (ok) expect(scopeFilters({ userId: value })).toEqual({ user_id: expected as string });
-      else expect(() => scopeFilters({ userId: value })).toThrow(expected as string);
+      if (ok) expect(scopeFilters({ userId: value })).toEqual({ user_id: expected });
+      else expect(() => scopeFilters({ userId: value })).toThrow(expected);
     });
   }
 

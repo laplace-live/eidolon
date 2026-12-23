@@ -37,6 +37,9 @@ const BANNED = new RegExp(
   "g",
 );
 
+/** What a file with a banned use has in it, comments or not: most files don't, and needn't be parsed. */
+const MENTION = /["']bun[:"']|\bBun\b|HTMLRewriter|import\.meta\.(?:dir|path)\b/;
+
 function sourceFiles(dir: string): string[] {
   let entries: Dirent[];
   try {
@@ -56,6 +59,7 @@ function sourceFiles(dir: string): string[] {
 
 /** Each banned use in `source`, as `line: text`. */
 function bunUses(source: string): string[] {
+  if (!MENTION.test(source)) return [];
   const code = withoutComments(source);
   return [...code.matchAll(BANNED)].map((match) => {
     const line = code.slice(0, match.index).split("\n").length;

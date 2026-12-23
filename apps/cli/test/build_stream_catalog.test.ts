@@ -1,6 +1,6 @@
 // The command around the library: the golden catalog runs (see
-// packages/ingest/test/ingest_streams_golden.ts) replayed from their argv, the help, the defaults
-// and the lock. Every run happens in a temporary data home.
+// packages/ingest/test/ingest_streams_golden.ts) replayed from their argv, the defaults and
+// the lock. Every run happens in a temporary data home.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,21 +52,6 @@ afterEach(() => {
 });
 
 describe("buildStreamCatalogMain", () => {
-  test("-h prints the help argparse lays out; a bad flag prints its usage and exits 2", async () => {
-    const [usage, help] = GOLDEN.help.build_stream_catalog;
-    const shown = captureIo();
-    expect(await buildStreamCatalogMain(["-h"], shown.io)).toBe(0);
-    expect([shown.stdout(), shown.stderr()]).toEqual([
-      help.replace("$LANCEDB_PATH", "$INDEX_PATH"),
-      "",
-    ]);
-    const bad = captureIo();
-    expect(await buildStreamCatalogMain(["--table", "x"], bad.io)).toBe(2);
-    expect(bad.stderr()).toBe(
-      `${usage}laplace-build-stream-catalog: error: unrecognized arguments: --table x\n`,
-    );
-  });
-
   for (const run of GOLDEN.catalog) {
     test(`replays main's ${run.name} run from its argv`, async () => {
       const argv = run.argv.map((arg) => substitute(arg, paths));

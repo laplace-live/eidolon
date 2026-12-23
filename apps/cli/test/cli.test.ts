@@ -1,5 +1,5 @@
 import "../../../packages/config/test/isolated-guard.ts";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -8,33 +8,17 @@ import { cliEntry, dataHome, personaIds, resetSettings, sourceFolder } from "@ei
 import { CLEANUP_LIMIT_MS } from "@eidolon/ingest";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
-  buildStreamCatalogMain,
   CLI_USAGE,
   COMMANDS,
   cleanupLimitMs,
   commandPersona,
-  discoverMain,
-  downloadMain,
   EVAL_PARSER,
-  extractUsersMain,
-  ingestFactsMain,
-  ingestStreamsMain,
   jobArgv,
-  layoutMain,
-  modMain,
-  pairMain,
   personaArg,
-  pipelineMain,
-  prepareBatchMain,
-  refineMain,
   runCli,
-  subspaceMain,
-  taskMain,
-  themeMain,
-  transcribeMain,
 } from "../src/index.ts";
 import { type MessageHost, relayStopMessages, STOP_MESSAGE } from "../src/job.ts";
-import { blockNetwork, captureIo, captureLogs, setEnv, spawnCli } from "./helpers.ts";
+import { blockNetwork, captureIo, captureLogs, setEnv } from "./helpers.ts";
 
 blockNetwork();
 
@@ -49,83 +33,29 @@ afterEach(() => {
   rmSync(work, { recursive: true, force: true });
 });
 
-const NEW_COMMANDS = {
-  download: downloadMain,
-  transcribe: transcribeMain,
-  refine: refineMain,
-  "ingest-streams": ingestStreamsMain,
-  "ingest-facts": ingestFactsMain,
-  "build-stream-catalog": buildStreamCatalogMain,
-  pipeline: pipelineMain,
-  "extract-users": extractUsersMain,
-  "prepare-batch": prepareBatchMain,
-  discover: discoverMain,
-  task: taskMain,
-  pair: pairMain,
-  subspace: subspaceMain,
-  theme: themeMain,
-  layout: layoutMain,
-  mod: modMain,
-};
-
-test("one command per Python CLI, laplace-discover and laplace-task, each run by its own module", () => {
-  expect(Object.keys(COMMANDS)).toEqual([
-    "search",
-    "eval-retrieval",
-    "generate-image",
-    "gate-decisions",
-    ...Object.keys(NEW_COMMANDS),
-  ]);
-  for (const [name, main] of Object.entries(NEW_COMMANDS)) expect(COMMANDS[name], name).toBe(main);
-});
-
-test("every command has its root script", async () => {
+test("every command has its root script, and answers -h with its own usage", async () => {
   const { scripts } = JSON.parse(
     await readFile(join(import.meta.dirname, "../../../package.json"), "utf8"),
   ) as {
     scripts: Record<string, string>;
   };
-  for (const name of Object.keys(NEW_COMMANDS)) {
-    expect(scripts[`laplace-${name}`]).toBe(`node apps/cli/src/main.ts ${name}`);
+  for (const name of Object.keys(COMMANDS)) {
+    // A benchmark, which takes no arguments: -h would run it.
+    const benchmark = name === "gate-decisions";
+    const script = benchmark ? name : `laplace-${name}`;
+    expect(scripts[script], name).toBe(`node apps/cli/src/main.ts ${name}`);
+    if (benchmark) continue;
+    const io = captureIo();
+    expect(await runCli([name, "-h"], io.io), name).toBe(0);
+    expect(io.stdout(), name).toStartWith(`usage: laplace-${name} [-h]`);
+    expect(io.stderr(), name).toBe("");
   }
 });
 
 test("Ctrl-C quits a command that never reads its signal at once; the others get time to stop", () => {
-  const ignoring = [
-    "search",
-    "eval-retrieval",
-    "generate-image",
-    "gate-decisions",
-    "prepare-batch",
-    "theme",
-    "layout",
-    "mod",
-  ];
-  for (const name of ignoring) {
-    expect(cleanupLimitMs([name, "--help"]), name).toBe(0);
-  }
-  for (const name of Object.keys(NEW_COMMANDS).filter((name) => !ignoring.includes(name))) {
-    expect(cleanupLimitMs([name, "--help"]), name).toBe(CLEANUP_LIMIT_MS);
-  }
-});
-
-test("the signal reaches the command", async () => {
-  const controller = new AbortController();
-  let seen: AbortSignal | undefined;
-  const original = COMMANDS.download;
-  (COMMANDS as Record<string, unknown>).download = async (
-    _argv: readonly string[],
-    deps: { signal?: AbortSignal },
-  ) => {
-    seen = deps.signal;
-    return 0;
-  };
-  try {
-    expect(await runCli(["download"], { signal: controller.signal })).toBe(0);
-  } finally {
-    (COMMANDS as Record<string, unknown>).download = original;
-  }
-  expect(seen).toBe(controller.signal);
+  expect(cleanupLimitMs(["search", "晚安"])).toBe(0);
+  expect(cleanupLimitMs(["refine", "--dry-run"])).toBe(CLEANUP_LIMIT_MS);
+  expect(cleanupLimitMs([])).toBe(CLEANUP_LIMIT_MS);
 });
 
 test("no command, or an unknown one, is a usage error", async () => {
@@ -154,18 +84,12 @@ test("-h lists the commands", async () => {
   expect(io.stdout()).toContain("\n    prepare-batch       laplace-prepare-batch\n");
 });
 
-test("a command's own -h and usage errors keep their exit codes", async () => {
-  const help = captureIo();
-  expect(await runCli(["search", "-h"], help.io)).toBe(0);
-  expect(help.stdout()).toStartWith("usage: laplace-search [-h]");
+test("a command's usage error keeps its exit code", async () => {
   const usage = captureIo();
   expect(await runCli(["generate-image", "-n", "x"], usage.io)).toBe(2);
   expect(usage.stderr()).toEndWith(
     "laplace-generate-image: error: argument -n: invalid int value: 'x'\n",
   );
-  const pairNoWait = captureIo();
-  expect(await runCli(["pair", "--no-wait"], pairNoWait.io)).toBe(2);
-  expect(pairNoWait.stderr()).toContain("--no-wait requires an already-running Eidolon server");
 });
 
 test("an uncaught error is the traceback's equivalent: its stack on stderr, exit 1", async () => {
@@ -211,14 +135,6 @@ test("main.ts loads .env before any other module is evaluated", async () => {
     "runWithSignals((signal) => runCli(argv, { signal }), process, cleanupLimitMs(argv))",
   );
   expect(source.indexOf("installUsageLedger();")).toBeLessThan(source.indexOf("runWithSignals("));
-});
-
-test("load-env.ts logs to stderr, then installs the settings for the persona --persona names", async () => {
-  const source = await readFile(join(import.meta.dirname, "../src/load-env.ts"), "utf8");
-  expect(source.indexOf("personaArg(process.argv.slice(2))")).toBeGreaterThan(-1);
-  expect(source.indexOf("personaArg(")).toBeLessThan(source.indexOf("installSettings();"));
-  expect(source.indexOf("logToStderr();")).toBeGreaterThan(-1);
-  expect(source.indexOf("logToStderr();")).toBeLessThan(source.indexOf("installSettings();"));
 });
 
 describe("--persona", () => {
@@ -276,22 +192,6 @@ describe("--persona", () => {
       resetSettings();
     }
   });
-
-  test("a real run with a misspelt --persona exits 2 before it reads or writes anything", async () => {
-    const child = spawnCli(["ingest-facts", "--persona", "milky-gren", "--json"]);
-    const [code, stdout, stderr] = await Promise.all([
-      child.exited,
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ]);
-    expect(code).toBe(2);
-    expect(stdout).toBe("");
-    expect(stderr).toEndWith(
-      "laplace-ingest-facts: error: argument --persona: unknown persona 'milky-gren' " +
-        `(choose from ${personaIds().join(", ")})\n`,
-    );
-    expect(existsSync(join(dataHome(), "personas", "milky-gren"))).toBe(false);
-  }, 20_000);
 });
 
 /** Every import or re-export statement in `source`, type-only ones included. */

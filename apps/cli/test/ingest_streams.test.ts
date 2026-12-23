@@ -14,7 +14,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installSettings, PROJECT_ROOT, resetSettings, sourceFolder } from "@eidolon/config";
 import { acquireLock, embedCachePath, indexLockKey } from "@eidolon/ingest";
-import { closeAllReadTables, resetEmbeddingModel } from "@eidolon/retrieval";
+import {
+  closeAllReadTables,
+  DEFAULT_EMBED_MODEL,
+  EmbedCache,
+  resetEmbeddingModel,
+} from "@eidolon/retrieval";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   expectGoldenTable,
@@ -79,53 +84,50 @@ function events(text: string): Record<string, unknown>[] {
 }
 
 describe("ingestStreamsMain", () => {
-  test("-h prints the help argparse lays out; a bad flag prints its usage and exits 2", async () => {
-    const [usage, help] = GOLDEN.help.ingest_streams;
-    const shown = captureIo();
-    expect(await ingestStreamsMain(["-h"], shown.io)).toBe(0);
-    expect([shown.stdout(), shown.stderr()]).toEqual([
-      help
-        .replace(
-          "Ingest streams/*.md into a local LanceDB index.",
-          "Ingest streams/*.md into a local Zvec index.",
-        )
-        .replace("LanceDB directory", "Zvec index directory")
-        .replace("$LANCEDB_PATH", "$INDEX_PATH"),
-      "",
-    ]);
-    const bad = captureIo();
-    expect(await ingestStreamsMain(["--bogus"], bad.io)).toBe(2);
-    expect(bad.stderr()).toBe(
-      `${usage}laplace-ingest-streams: error: unrecognized arguments: --bogus\n`,
-    );
-  });
-
-  test("replays the golden runs from their argv: exit codes, logs, requests, rows", async () => {
+  test("replays the golden runs from their argv: exit codes, logs, requests, rows; --json writes only events", async () => {
     mkdirSync(join(work, "empty"));
+    const output = new Map<string, Record<string, unknown>[]>();
     for (const run of GOLDEN.ingest) {
       logs.records.length = 0;
       const calls: number[] = [];
-      const argv = run.argv.map((arg) => substitute(arg, paths));
-      const code = await ingestStreamsMain(argv, {
-        ...captureIo().io,
-        embeddingModel: fakeModel(calls),
-      });
+      const io = captureIo();
+      const argv = [...run.argv.map((arg) => substitute(arg, paths)), "--json"];
+      const code = await ingestStreamsMain(argv, { ...io.io, embeddingModel: fakeModel(calls) });
       const [first, ...rest] = logs.records.map(([level, message]) => [
         level,
         placehold(message, paths),
       ]);
       const db = substitute(run.argv[run.argv.indexOf("--db-path") + 1] as string, paths);
-      expect({ run: run.name, code, first, rest, calls }).toEqual({
+      expect({ run: run.name, code, first, rest, calls, stderr: io.stderr() }).toEqual({
         run: run.name,
         code: run.exit_code,
         first: ["INFO", `Persona milky-green's index: ${placehold(db, paths)}`],
         rest: portIngestLogs(run.logs),
         calls: run.embed_calls,
+        stderr: "",
       });
       if (run.table) expectGoldenTable(await readTable(db), run.table);
+      output.set(run.name, events(io.stdout()));
     }
-    // The default cache was never needed: every run named one, or used none.
+    // No dry run, empty folder or uncached run touches a cache or an index it wasn't given.
+    expect(readdirSync(work).sort()).toEqual(["cache", "db", "db3", "empty", "home", "streams"]);
     expect(existsSync(embedCachePath())).toBe(false);
+
+    const cold = output.get("cold") ?? [];
+    expect(cold[0]).toEqual({ type: "stage", stage: "ingest-streams", status: "start", total: 11 });
+    expect({ ...cold.at(-1), durationSec: 0 }).toEqual({
+      type: "summary",
+      stage: "ingest-streams",
+      ok: true,
+      counts: { rows: 13, cacheHits: 0, embedded: 13 },
+      durationSec: 0,
+      costUsd: 0.000001 * 13,
+      costSource: "reported",
+    });
+    expect(readdirSync(join(work, "db")).sort()).toEqual([
+      "stream_chunks.meta.json",
+      "stream_chunks.zvec",
+    ]);
   }, 60_000);
 
   test("defaults: the persona's sources, the index the bot reads, the shared cache", () => {
@@ -220,49 +222,34 @@ describe("ingestStreamsMain", () => {
         },
       ]);
       const dry = ["--dry-run", "--streams-dir", streams, "--db-path", db];
-      expect(await ingestStreamsMain(dry, captureIo().io)).toBe(0);
+      const quiet = captureIo();
+      expect([await ingestStreamsMain(dry, quiet.io), quiet.stdout()]).toEqual([0, ""]);
     } finally {
       release();
     }
     expect(existsSync(db)).toBe(false);
   });
 
-  test("--json writes only events to stdout, ending in the summary", async () => {
+  test("--clear-cache empties the cache; a miss without a key: exit 1, code missing-credential", async () => {
+    resetEmbeddingModel();
+    const cachePath = join(work, "embed_cache.db");
+    const cache = new EmbedCache(cachePath);
+    cache.putMany(DEFAULT_EMBED_MODEL, 4, [["an old chunk", [1, 0, 0, 0]]]);
+    cache.close();
     const io = captureIo();
     const db = join(work, "db");
-    const argv = ["--json", "--streams-dir", streams, "--db-path", db, "--no-cache"];
-    expect(await ingestStreamsMain(argv, { ...io.io, embeddingModel: fakeModel([]) })).toBe(0);
-    const lines = events(io.stdout());
-    expect(lines[0]).toEqual({
-      type: "stage",
-      stage: "ingest-streams",
-      status: "start",
-      total: 11,
-    });
-    const summary: Record<string, unknown> = { ...lines.at(-1), durationSec: 0 };
-    expect(summary).toEqual({
-      type: "summary",
-      stage: "ingest-streams",
-      ok: true,
-      counts: { rows: 13, cacheHits: 0, embedded: 13 },
-      durationSec: 0,
-      costUsd: 0.000001 * 13,
-      costSource: "reported",
-    });
-    expect(io.stderr()).toBe("");
-    expect(readdirSync(db).sort()).toEqual(["stream_chunks.meta.json", "stream_chunks.zvec"]);
-  });
-
-  test("a cache miss without a key: exit 1, code missing-credential", async () => {
-    resetEmbeddingModel();
-    const io = captureIo();
-    const argv = ["--json", "--streams-dir", streams, "--db-path", join(work, "db"), "--no-cache"];
-    expect(await ingestStreamsMain(argv, io.io)).toBe(1);
+    const argv = ["--json", "--streams-dir", streams, "--db-path", db, "--clear-cache"];
+    expect(await ingestStreamsMain([...argv, "--cache-path", cachePath], io.io)).toBe(1);
+    expect(logs.records.slice(-3)).toEqual([
+      ["INFO", `Cleared embedding cache at ${cachePath}`],
+      ["INFO", `Embedding cache: ${cachePath} (0 vectors on disk)`],
+      ["ERROR", expect.stringMatching(/^OpenRouter needs an API key: set OPENROUTER_API_KEY/)],
+    ]);
     expect(events(io.stdout()).at(-2)).toMatchObject({
       type: "stage",
       status: "failed",
       code: "missing-credential",
     });
-    expect(existsSync(join(work, "db", "stream_chunks.zvec"))).toBe(false);
+    expect(existsSync(join(db, "stream_chunks.zvec"))).toBe(false);
   });
 });

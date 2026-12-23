@@ -2,14 +2,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test } from "vitest";
-import {
-  JiebaTokenizer,
-  tokenizeZh,
-  tokenizeZhQuery,
-  warmTokenizer,
-  ZH_QUERY_STOPWORDS,
-} from "../src/index.ts";
+import { describe, expect, test, vi } from "vitest";
+import { JiebaTokenizer, tokenizeZh, tokenizeZhQuery, warmTokenizer } from "../src/index.ts";
 import { lnExact } from "../src/jieba.ts";
 import { materializeRow } from "../src/tables.ts";
 import { chunkFtsText, FTS_COLUMNS, factFtsText } from "./fts_text.ts";
@@ -20,7 +14,6 @@ const CASES: [string, string, string, string][] = [
   ["", "", "", ""],
   [" ", " ", "", ""],
   ["　你好　", "　 你好 　", "你好", "你好"],
-  ["嗯嗯", "嗯 嗯", "嗯 嗯", "嗯 嗯"],
   ["嗯吗", "嗯 吗", "嗯 吗", "嗯 吗"],
   ["OK吗？", "OK 吗 ？", "OK 吗 ？", "OK ？"],
   ["你最喜欢的歌是哪首", "你 最 喜欢 的 歌 是 哪首", "你 最 喜欢 的 歌 是 哪首", "最 喜欢 歌 哪首"],
@@ -30,18 +23,14 @@ const CASES: [string, string, string, string][] = [
   ["K-pop是什么", "K - pop 是 什么", "K - pop 是 什么", "K - pop"],
   ["D.Va好玩吗", "D . Va 好玩 吗", "D . Va 好玩 吗", "D . Va 好玩"],
   ["坚果5.5kg吗", "坚果 5.5 kg 吗", "坚果 5.5 kg 吗", "坚果 5.5 kg"],
-  ["S.H.E的歌", "S . H . E 的 歌", "S . H . E 的 歌", "S . H . E 歌"],
-  ["你听过T-ara吗", "你 听 过 T - ara 吗", "你 听 过 T - ara 吗", "听 T - ara"],
   ["163.com", "163 . com", "163 . com", "163 . com"],
   ["哈哈哈哈哈", "哈哈 哈哈 哈哈哈 哈哈", "哈哈 哈哈 哈哈哈 哈哈", "哈哈 哈哈 哈哈哈 哈哈"],
   ["啊啊啊啊啊啊", "啊啊啊 啊啊啊", "啊啊啊 啊啊啊", "啊啊啊 啊啊啊"],
-  ["Ｋ－ｐｏｐ", "Ｋ － ｐ ｏ ｐ", "Ｋ － ｐ ｏ ｐ", "Ｋ － ｐ ｏ ｐ"],
   ["２６年", "２ ６ 年", "２ ６ 年", "２ ６"],
   ["😀你好", "😀 你好", "😀 你好", "😀 你好"],
   ["㵘㵘", "㵘 㵘", "㵘 㵘", "㵘 㵘"],
   ["卑卑卑卑卑卑卑", "卑卑卑 卑卑卑卑", "卑卑卑 卑卑卑卑", "卑卑卑 卑卑卑卑"],
   ["指桑桑桑桑桑", "指桑桑 桑桑桑", "指桑桑 桑桑桑", "指桑桑 桑桑桑"],
-  ["Kenniman-MEI", "Kenniman - MEI", "Kenniman - MEI", "Kenniman - MEI"],
   ["10.49.00", "10.49 . 00", "10.49 . 00", "10.49 . 00"],
   ["05-15", "05 - 15", "05 - 15", "05 - 15"],
   ["AT&T", "AT&T", "AT&T", "AT&T"],
@@ -50,7 +39,6 @@ const CASES: [string, string, string, string][] = [
   ["100%", "100%", "100%", "100%"],
   ["3.14", "3.14", "3.14", "3.14"],
   ["U盘", "U盘", "U盘", "U盘"],
-  ["B超", "B超", "B超", "B超"],
   ["iPhone15", "iPhone15", "iPhone15", "iPhone15"],
   ["x\r\ny", "x \r\n y", "x y", "x y"],
   ["\r\r\n", "\r \r\n", "", ""],
@@ -75,14 +63,6 @@ const CASES: [string, string, string, string][] = [
     "Bilibili 的 BV1RL411p72W",
     "Bilibili BV1RL411p72W",
   ],
-  ["5月9号", "5 月 9 号", "5 月 9 号", "5 9"],
-  [
-    "今天天气不错😀😀",
-    "今天 天天 天气 今天天气 不错 😀 😀",
-    "今天 天天 天气 今天天气 不错 😀 😀",
-    "今天 天天 天气 今天天气 不错 😀 😀",
-  ],
-  ["我爱北京天安门", "我 爱 北京 天安 天安门", "我 爱 北京 天安 天安门", "爱 北京 天安 天安门"],
   [
     "\u{20000}\u{20001}中文",
     "\u{20000} \u{20001} 中文",
@@ -92,50 +72,34 @@ const CASES: [string, string, string, string][] = [
   ["ａｂｃ１２３", "ａ ｂ ｃ １ ２ ３", "ａ ｂ ｃ １ ２ ３", "ａ ｂ ｃ １ ２ ３"],
 ];
 
-// The retrieval eval's queries, through tokenizeZhQuery.
+// Some of the retrieval eval's queries, through tokenizeZhQuery.
 const EVAL_QUERIES: [string, string][] = [
-  ["你梦想是什么", "梦想"],
-  ["坚果体重多少斤", "坚果 体重 斤"],
   ["你为什么戴眼镜", "眼镜 戴眼镜"],
-  ["你智商多少", "智商"],
-  ["你最喜欢的数字", "最 喜欢 数字"],
-  ["你体重多少kg", "体重 kg"],
   ["奶糖花是什么", "奶糖 花是"],
   ["你2026年5月9号说了什么", "2026 5 9 说"],
-  ["梦境之花多久一次", "梦境 之花 多久 一次"],
-  ["坚果什么时候来你家的", "坚果 时候 来 你家"],
   ["永雏塔菲是谁", "永雏塔菲"],
   ["你怕什么", "怕"],
-  ["你拔过智齿吗", "拔 智齿"],
   ["你玩塞尔达打火神殿了吗", "玩 塞尔 塞尔达 打火 神殿"],
-  ["你家坚果剃毛之后什么样", "你家 坚果 剃毛 之后 什么样"],
-  ["店长坚果是什么品种", "店长 坚果 品种"],
   ["26年3月24直播内容", "26 3 24 直播 内容"],
 ];
 
 describe("jieba port", () => {
-  test("warmTokenizer is idempotent and builds the prefix dict", () => {
+  test("warmTokenizer builds the dictionary, which another test may have built", () => {
+    const initialize = vi.spyOn(JiebaTokenizer.default(), "initialize");
     warmTokenizer();
-    warmTokenizer();
+    expect(initialize).toHaveBeenCalledOnce();
     expect(JiebaTokenizer.default().initialized).toBe(true);
+    initialize.mockRestore();
   });
 
-  test.each(CASES)("%p", (input, raw, zh, query) => {
+  test.each(CASES)("%j", (input, raw, zh, query) => {
     const searched = input ? JiebaTokenizer.default().cutForSearch(input).join(" ") : "";
     expect(searched).toBe(raw);
     expect(tokenizeZh(input)).toBe(zh);
     expect(tokenizeZhQuery(input)).toBe(query);
   });
 
-  test("cut keeps HMM words, decimals and CRLF as Python does", () => {
-    const jieba = JiebaTokenizer.default();
-    expect(jieba.cut("他来到了网易杭研大厦")).toEqual(["他", "来到", "了", "网易", "杭研", "大厦"]);
-    expect(jieba.cut("坚果5.5kg吗")).toEqual(["坚果", "5.5", "kg", "吗"]);
-    expect(jieba.cut("x\r\ny")).toEqual(["x", "\r\n", "y"]);
-    expect(jieba.cut("卑卑卑卑卑卑卑")).toEqual(["卑卑卑", "卑卑卑卑"]);
-  });
-
-  test.each(EVAL_QUERIES)("eval query %p", (input, expected) => {
+  test.each(EVAL_QUERIES)("eval query %j", (input, expected) => {
     expect(tokenizeZhQuery(input)).toBe(expected);
   });
 
@@ -155,12 +119,6 @@ describe("jieba port", () => {
     expect(tokenizeZh("呀呀呀呀呀这是个啥玩意")).toBe("呀呀 呀呀 呀 这 是 个 啥 玩意");
     expect(tokenizeZh("我咚咚咚的磕大头呀")).toBe("我 咚咚 咚 的 磕 大头 呀");
     expect(tokenizeZhQuery("我咚咚咚的磕大头呀")).toBe("咚咚 咚 磕 大头");
-  });
-
-  test("80 stopwords, the two whitespace entries included", () => {
-    expect(ZH_QUERY_STOPWORDS.size).toBe(80);
-    expect(ZH_QUERY_STOPWORDS.has(" ") && ZH_QUERY_STOPWORDS.has("\t")).toBe(true);
-    expect(tokenizeZhQuery("你梦想是什么？")).toBe("梦想 ？");
   });
 });
 

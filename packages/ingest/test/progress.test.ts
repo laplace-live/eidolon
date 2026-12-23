@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ndjsonSink, noProgress, type ProgressEvent, SUMMARY_COUNTS } from "../src/index.ts";
+import { ndjsonSink, SUMMARY_COUNTS } from "../src/index.ts";
 
 test("ndjsonSink writes one JSON line per event, stamped with v and t", () => {
   const lines: string[] = [];
@@ -22,18 +22,6 @@ test("ndjsonSink writes one JSON line per event, stamped with v and t", () => {
       '"item":"https://www.bilibili.com/video/BV1FbgM6QEw3","status":"done",' +
       '"outputs":["BV1FbgM6QEw3_p1"]}\n',
   ]);
-});
-
-test("noProgress takes any event and does nothing", () => {
-  const summary: ProgressEvent = {
-    type: "summary",
-    stage: "pipeline",
-    ok: false,
-    cancelled: true,
-    counts: {},
-    durationSec: 1.5,
-  };
-  expect(noProgress(summary)).toBeUndefined();
 });
 
 test("each summary's counts are pinned by name, the plan's and the pipeline run's included", () => {

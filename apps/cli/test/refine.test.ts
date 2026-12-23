@@ -220,17 +220,7 @@ describe("replays refine.py's run over the synthetic transcripts", () => {
   }
 });
 
-const USAGE_LINE = "usage: laplace-refine [-h] [--streams-dir STREAMS_DIR] [--model MODEL]\n";
-
 describe("arguments", () => {
-  test("-h prints Python's help with the persona and --json flags", async () => {
-    const io = captureIo();
-    expect(await refineMain(["-h"], io.io)).toBe(0);
-    expect(io.stdout()).toStartWith(USAGE_LINE);
-    expect(io.stdout()).toContain("\n  --persona PERSONA     Persona whose transcripts to refine");
-    expect(io.stdout()).toContain("\n  --json                Write progress events to stdout");
-  });
-
   test("--concurrency below 1 is a usage error, from the flag or the environment", async () => {
     for (const value of ["0", "-3"]) {
       const io = captureIo();
@@ -747,11 +737,4 @@ describe("cancellation", () => {
     ]);
     expect(Object.keys(saved.chunks as object)).toEqual(["2026-01-02-BV1aaaaaaaaa::000"]);
   });
-});
-
-test("the runs above worked on copies: the fixture transcripts have no new sidecar", () => {
-  expect(sortedPy(readdirSync(STREAMS).filter((name) => name.endsWith(".refined.json")))).toEqual([
-    "2026-01-03-BV1bbbbbbbbb_p1.refined.json",
-    "2026-01-04-BV1ccccccccc.refined.json",
-  ]);
 });

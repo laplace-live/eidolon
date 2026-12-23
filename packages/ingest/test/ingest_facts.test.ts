@@ -1,6 +1,6 @@
 // fixtures/ingest_facts/golden.json holds what line parsing, the prefix strip, pathlib's glob and
-// fact loading make of the inputs it lists. The CLI's tests replay its command runs; these cover
-// the library alone, and what the golden doesn't.
+// fact loading make of the inputs it lists. The CLI's tests replay its command runs, a full build's
+// events and record included; these cover the library alone, and what the golden doesn't.
 import "../../config/test/isolated-guard.ts";
 import { createHash } from "node:crypto";
 import {
@@ -10,7 +10,6 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -34,6 +33,8 @@ import {
   type ZvecTable,
 } from "@eidolon/retrieval";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { buildOnce } from "../../retrieval/test/helpers.ts";
+import { fakeVector } from "../../retrieval/test/write_golden.ts";
 import { indexMetaPath, ingestFacts, type ProgressEvent } from "../src/index.ts";
 import { cancelMidRebuild } from "./forced_exit.ts";
 
@@ -126,21 +127,11 @@ function writeFiles(dir: string, files: Record<string, string>): void {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text, "utf8");
 }
 
-/** The golden's stub vector, as float64 values the cache and the table round to float32. */
-function fakeVector(text: string): number[] {
-  let sum = 0;
-  for (const ch of text) sum += ch.codePointAt(0) as number;
-  const base = sum % 97;
-  // `0 - base`, not `-base`: for a base of 0 the golden holds 0.0, never -0.0.
-  return [base / 7, (0 - base) / 3, 0.1 * base, 1 / (base + 3)];
-}
-
-function fakeModel(calls: string[][] = []): EmbeddingModel {
+function fakeModel(): EmbeddingModel {
   return {
     provider: "openrouter",
     model: DEFAULT_EMBED_MODEL,
     async embed(texts) {
-      calls.push([...texts]);
       const tokens = texts.reduce((n, t) => n + [...t].length, 0);
       return [
         texts.map(fakeVector),
@@ -311,19 +302,14 @@ async function tableState(dbPath: string, name: string) {
 }
 
 describe("ingestFactFiles", () => {
-  let facts = "";
-  beforeEach(() => {
-    process.env.EMBED_DIM = "4";
-    facts = join(work, "facts");
-    writeFiles(facts, golden.fact_files);
-  });
-
-  function run(extra: Partial<Parameters<typeof ingestFactFiles>[0]> = {}) {
+  /** A run in `root`, from its facts/ through its cache/ into its index/. */
+  function run(root: string, extra: Partial<Parameters<typeof ingestFactFiles>[0]> = {}) {
     const events: ProgressEvent[] = [];
     const report = ingestFactFiles({
-      factsDir: facts,
-      dbPath: join(work, "index"),
-      cachePath: join(work, "cache", "embed_cache.db"),
+      factsDir: join(root, "facts"),
+      dbPath: join(root, "index"),
+      cachePath: join(root, "cache", "embed_cache.db"),
+      dim: 4,
       ...MILKY_GREEN,
       onProgress: (event) => events.push(event),
       ...extra,
@@ -331,89 +317,32 @@ describe("ingestFactFiles", () => {
     return { events, report };
   }
 
-  test("reports each file, the embedding's progress and a summary, and records the build", async () => {
-    const calls: string[][] = [];
-    const { events, report } = run({
-      embedding: fakeModel(calls),
-      now: () => new Date("2026-11-05T01:02:03.004Z"),
-    });
-    const done = await report;
-    expect(done).toMatchObject({
-      ok: true,
-      cancelled: false,
-      rows: 133,
-      cacheHits: 0,
-      embedded: 133,
-    });
-    expect(calls.map((c) => c.length)).toEqual([96, 37]);
-    const summary = events.at(-1) as Extract<ProgressEvent, { type: "summary" }>;
-    expect(
-      events.map((e) => [e.type, "status" in e ? e.status : "done" in e ? e.done : null]),
-    ).toEqual([
-      ["stage", "start"],
-      ["item", "done"],
-      ["item", "done"],
-      ["item", "done"],
-      ["item", "done"],
-      ["progress", 96],
-      ["progress", 133],
-      ["stage", "done"],
-      ["summary", null],
-    ]);
-    expect(events[1]).toEqual({
-      type: "item",
-      stage: "ingest-facts",
-      item: ".备份设定集.txt",
-      status: "done",
-      message: "1 facts kept, 0 duplicates skipped",
-      index: 1,
-      total: 4,
-    });
-    expect(events[5]).toEqual({
-      type: "progress",
-      stage: "ingest-facts",
-      done: 96,
-      total: 133,
-      unit: "rows",
-    });
-    expect(summary).toMatchObject({
-      type: "summary",
-      stage: "ingest-facts",
-      ok: true,
-      counts: { files: 4, rows: 133, cacheHits: 0, embedded: 133 },
-      costSource: "estimated",
-    });
-    expect(summary.costUsd).toBeCloseTo((4234 * 0.15) / 1e6, 12);
-
-    const meta = JSON.parse(
-      readFileSync(indexMetaPath(join(work, "index"), "persona_facts"), "utf8"),
-    );
-    expect(meta).toEqual({
-      embedModel: "google/gemini-embedding-2-preview",
-      embedDim: 4,
-      rows: 133,
-      builtAt: "2026-11-05T01:02:03.004Z",
-      sources: golden.load.files.map((name) => {
-        const stat = statSync(join(facts, name));
-        return { name, size: stat.size, mtime: stat.mtime.toISOString() };
-      }),
-      patterns: MILKY_GREEN.patterns,
-    });
-    expect(readdirSync(join(work, "index")).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+  const named = (root: string) =>
+    ["甲设定集.txt", "missing.txt"].map((name) => join(root, "facts", name));
+  let first!: ReturnType<typeof run>;
+  const built = buildOnce(async (dir) => {
+    writeFiles(join(dir, "facts"), golden.fact_files);
+    first = run(dir, { files: named(dir), embedding: fakeModel() });
+    await first.report;
   });
 
-  test("a fully cached run needs no key, and costs nothing", async () => {
-    await run({ embedding: fakeModel() }).report;
-    const { events, report } = run();
-    expect(await report).toMatchObject({ ok: true, cacheHits: 133, embedded: 0 });
-    expect(events.at(-1)).toMatchObject({ type: "summary", ok: true, costUsd: 0 });
-    expect(events.at(-1)).not.toHaveProperty("costSource");
+  test("explicit files record no patterns; a missing one is reported skipped", async () => {
+    expect(await first.report).toMatchObject({ ok: true, rows: 3 });
+    expect(first.events.filter((e) => e.type === "item")).toEqual([
+      expect.objectContaining({ item: "甲设定集.txt", status: "done", index: 1, total: 2 }),
+      expect.objectContaining({ item: "missing.txt", status: "skipped", index: 2, total: 2 }),
+    ]);
+    const meta = JSON.parse(
+      readFileSync(indexMetaPath(join(built.dir, "index"), "persona_facts"), "utf8"),
+    );
+    expect(meta.patterns).toBeNull();
+    expect(meta.sources.map((s: { name: string }) => s.name)).toEqual(["甲设定集.txt"]);
   });
 
   test("a cache miss without a key fails as missing-credential, and the old table stays", async () => {
-    await run({ embedding: fakeModel(), cachePath: null }).report;
-    const before = await tableState(join(work, "index"), "persona_facts");
-    const { events, report } = run({ cachePath: null });
+    const root = built.copy();
+    const before = await tableState(join(root, "index"), "persona_facts");
+    const { events, report } = run(root, { cachePath: null });
     expect(await report).toMatchObject({ ok: false, code: "missing-credential", written: false });
     expect(events.at(-2)).toMatchObject({
       type: "stage",
@@ -422,7 +351,7 @@ describe("ingestFactFiles", () => {
       message: expect.stringContaining("OpenRouter needs an API key"),
     });
     expect(events.at(-1)).toMatchObject({ type: "summary", ok: false });
-    expect(await tableState(join(work, "index"), "persona_facts")).toEqual(before);
+    expect(await tableState(join(root, "index"), "persona_facts")).toEqual(before);
   });
 
   test("a provider that rejects the key fails the run with code auth-failed", async () => {
@@ -440,7 +369,11 @@ describe("ingestFactFiles", () => {
         )) as unknown as typeof fetch,
       retries: { http: 0 },
     });
-    const { events, report } = run({ embedding: rejected, cachePath: null });
+    const { events, report } = run(built.dir, {
+      embedding: rejected,
+      cachePath: null,
+      dbPath: join(work, "index"),
+    });
     expect(await report).toMatchObject({ ok: false, written: false });
     expect(events.at(-2)).toMatchObject({
       type: "stage",
@@ -451,21 +384,28 @@ describe("ingestFactFiles", () => {
   });
 
   test("an abort while embedding cancels the run and keeps the old table and its record", async () => {
-    await run({ embedding: fakeModel() }).report;
-    const before = await tableState(join(work, "index"), "persona_facts");
-    const metaBefore = readFileSync(indexMetaPath(join(work, "index"), "persona_facts"), "utf8");
+    const root = built.copy();
+    const index = join(root, "index");
+    const before = await tableState(index, "persona_facts");
+    const metaBefore = readFileSync(indexMetaPath(index, "persona_facts"), "utf8");
     const controller = new AbortController();
+    let passed: AbortSignal | undefined;
     const embedding: EmbeddingModel = {
       provider: "openrouter",
       model: DEFAULT_EMBED_MODEL,
       async embed(_texts, _dimensions, signal) {
+        passed = signal;
         controller.abort(new DOMException("Interrupted by SIGINT", "AbortError"));
-        signal?.throwIfAborted();
-        throw new Error("the signal should have been passed");
+        throw controller.signal.reason;
       },
     };
-    const { events, report } = run({ embedding, cachePath: null, signal: controller.signal });
+    const { events, report } = run(root, {
+      embedding,
+      cachePath: null,
+      signal: controller.signal,
+    });
     expect(await report).toMatchObject({ ok: false, cancelled: true, written: false });
+    expect(passed).toBe(controller.signal);
     expect(events.at(-2)).toEqual({
       type: "stage",
       stage: "ingest-facts",
@@ -474,38 +414,51 @@ describe("ingestFactFiles", () => {
     });
     expect(events.at(-1)).toMatchObject({ type: "summary", ok: false, cancelled: true });
     expect(events.at(-1)).not.toHaveProperty("failures");
-    expect(await tableState(join(work, "index"), "persona_facts")).toEqual(before);
-    expect(readFileSync(indexMetaPath(join(work, "index"), "persona_facts"), "utf8")).toBe(
-      metaBefore,
-    );
+    expect(await tableState(index, "persona_facts")).toEqual(before);
+    expect(readFileSync(indexMetaPath(index, "persona_facts"), "utf8")).toBe(metaBefore);
   });
 
-  test("a cancel's forced exit waits for the rebuild: table, FTS index and build record", async () => {
-    await run({ embedding: fakeModel() }).report;
-    const index = join(work, "index");
-    const metaPath = indexMetaPath(index, "persona_facts");
+  test("a cancel's forced exit waits until the partial build is gone, on a run the cache serves without a key", async () => {
+    const root = built.copy();
+    const index = join(root, "index");
     const before = await tableState(index, "persona_facts");
-    rmSync(metaPath);
+    const finished = readdirSync(join(index, "persona_facts.zvec")).sort();
+    let events: ProgressEvent[] = [];
     const { code, exits } = await cancelMidRebuild(
-      (signal) => run({ embedding: fakeModel(), signal }).report,
-      metaPath,
+      (signal) => {
+        const cancelled = run(root, { files: named(root), signal });
+        events = cancelled.events;
+        return cancelled.report;
+      },
+      join(index, "persona_facts.zvec"),
     );
-    expect([code, exits]).toEqual([130, [true]]);
+    expect([code, exits]).toEqual([130, [finished]]);
     expect(await tableState(index, "persona_facts")).toEqual(before);
+    expect(events.at(-1)).toMatchObject({
+      cancelled: true,
+      counts: { files: 1, rows: 3, cacheHits: 3, embedded: 0 },
+      costUsd: 0,
+    });
+    expect(events.at(-1)).not.toHaveProperty("costSource");
   });
 
   test("an abort before the run starts reads nothing", async () => {
     const controller = new AbortController();
     controller.abort();
-    const { events, report } = run({ embedding: fakeModel(), signal: controller.signal });
+    const { events, report } = run(built.dir, {
+      dbPath: join(work, "index"),
+      embedding: fakeModel(),
+      signal: controller.signal,
+    });
     expect(await report).toMatchObject({ ok: false, cancelled: true, rows: 0 });
     expect(events.map((e) => e.type)).toEqual(["stage", "summary"]);
     expect(existsSync(join(work, "index"))).toBe(false);
   });
 
   test("a file that isn't UTF-8 fails the run, naming it", async () => {
-    writeFileSync(join(facts, "坏设定集.txt"), Buffer.from([0x61, 0xff, 0x0a]));
-    const { events, report } = run({ embedding: fakeModel() });
+    writeFiles(join(work, "facts"), golden.fact_files);
+    writeFileSync(join(work, "facts", "坏设定集.txt"), Buffer.from([0x61, 0xff, 0x0a]));
+    const { events, report } = run(work, { embedding: fakeModel() });
     const done = await report;
     expect(done).toMatchObject({ ok: false, written: false });
     expect(done.error).toEndWith("坏设定集.txt is not valid UTF-8");
@@ -517,25 +470,8 @@ describe("ingestFactFiles", () => {
     expect(existsSync(join(work, "index", "persona_facts.zvec"))).toBe(false);
   });
 
-  test("explicit files record no patterns; a missing one is reported skipped", async () => {
-    const { events, report } = run({
-      embedding: fakeModel(),
-      files: [join(facts, "甲设定集.txt"), join(facts, "missing.txt")],
-    });
-    expect(await report).toMatchObject({ ok: true, rows: 3 });
-    expect(events.filter((e) => e.type === "item")).toEqual([
-      expect.objectContaining({ item: "甲设定集.txt", status: "done", index: 1, total: 2 }),
-      expect.objectContaining({ item: "missing.txt", status: "skipped", index: 2, total: 2 }),
-    ]);
-    const meta = JSON.parse(
-      readFileSync(indexMetaPath(join(work, "index"), "persona_facts"), "utf8"),
-    );
-    expect(meta.patterns).toBeNull();
-    expect(meta.sources.map((s: { name: string }) => s.name)).toEqual(["甲设定集.txt"]);
-  });
-
   test("nothing to read is skipped, not failed", async () => {
-    const empty = run({ embedding: fakeModel(), factsDir: join(work, "nowhere") });
+    const empty = run(work, { embedding: fakeModel() });
     expect(await empty.report).toMatchObject({ ok: true, rows: 0 });
     expect(empty.events).toEqual([
       expect.objectContaining({ type: "stage", status: "skipped" }),

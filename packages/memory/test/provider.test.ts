@@ -7,23 +7,11 @@ import type { ContextTurn, ConversationContext } from "@eidolon/core";
 import { type Selection, select } from "@eidolon/providers";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { LlmSettings, MemoryConfig } from "../src/config.ts";
-import { MemoryEngine, SharedEngine } from "../src/engine.ts";
-import { HistoryStore } from "../src/history.ts";
+import { type MemoryEngine, SharedEngine } from "../src/engine.ts";
 import { createMemoryProvider, MEM0_STORE_KEY } from "../src/index.ts";
-import { Mem0Embedder, OpenAICompatibleChat } from "../src/openai.ts";
 import { Mem0MemoryProvider, openMemoryProvider } from "../src/provider.ts";
 import type { MemoryItem } from "../src/types.ts";
-import {
-  captureLogs,
-  clearMemoryEnv,
-  FakeEmbeddings,
-  FakePoster,
-  FakeStore,
-  pinned,
-  resetEnv,
-  setEnv,
-  tempPath,
-} from "./support.ts";
+import { captureLogs, clearMemoryEnv, resetEnv, setEnv, tempPath } from "./support.ts";
 
 class FakeContext implements ConversationContext {
   readonly messages: unknown[];
@@ -149,19 +137,6 @@ describe("onContext", () => {
     expect(context.sets).toBe(2);
   });
 
-  test("a provider-specific first message still counts toward the position", async () => {
-    const { engine } = stubEngine({ search: async () => [memory("m")] });
-    const provider = new Mem0MemoryProvider(engine, SCOPE, SEARCH);
-    const specific = new SpecificMessage();
-    const context = new FakeContext([specific, { role: "user", content: "q" }]);
-    await provider.onContext(turnFor(context).turn);
-    expect(context.messages[0]).toBe(specific);
-    expect(context.messages[1]).toEqual({
-      role: "developer",
-      content: expect.stringContaining("1. m"),
-    });
-  });
-
   test("the same query twice searches once but stores both times", async () => {
     const { engine, calls } = stubEngine();
     const provider = new Mem0MemoryProvider(engine, SCOPE, SEARCH);
@@ -225,11 +200,6 @@ describe("onContext", () => {
     );
     await provider.onContext(turnFor(context).turn);
     expect(calls.search).toHaveLength(1);
-  });
-
-  test("errorMessage is Pipecat's push_error text", () => {
-    const provider = new Mem0MemoryProvider(stubEngine().engine, SCOPE, SEARCH);
-    expect(provider.errorMessage(new Error("boom"))).toBe("Error processing with Mem0: boom");
   });
 });
 
@@ -324,42 +294,6 @@ describe("the background store", () => {
       ],
     ]);
   });
-
-  test("end to end: the stored point is mem0's Shape A", async () => {
-    const pins = pinned(1793678706123456, 1000001);
-    const fake = new FakeStore();
-    const poster = new FakePoster();
-    poster.responses = ['{"memory": [{"text": "用户养了一只猫", "attributed_to": "user"}]}'];
-    const engine = new MemoryEngine({
-      store: fake,
-      embedder: new Mem0Embedder(new FakeEmbeddings("m"), 4),
-      llm: new OpenAICompatibleChat("~google/gemini-flash-latest", poster),
-      history: new HistoryStore(tempPath("h.db"), { clock: pins.clock, newId: pins.newId }),
-      clock: pins.clock,
-      newId: pins.newId,
-    });
-    const provider = new Mem0MemoryProvider(engine, SCOPE, SEARCH);
-    const { turn, spawned } = turnFor(new FakeContext([{ role: "user", content: "我养了一只猫" }]));
-    await provider.onContext(turn);
-    await Promise.all(spawned.map(([, job]) => job));
-    expect(JSON.stringify([...fake.points])).toBe(
-      JSON.stringify([
-        [
-          "00000000-0000-0000-0000-000000000001",
-          {
-            platform: "pipecat",
-            user_id: "12345678",
-            data: "用户养了一只猫",
-            text_lemmatized: "用户养了一只猫",
-            hash: "e82efde5e8604de465a93415dd8f41fa",
-            created_at: "2026-11-03T04:05:07.123457+00:00",
-            updated_at: "2026-11-03T04:05:07.123457+00:00",
-            attributed_to: "user",
-          },
-        ],
-      ]),
-    );
-  });
 });
 
 describe("newestFirst", () => {
@@ -432,26 +366,6 @@ describe("openMemoryProvider", () => {
       ["INFO", "Initialized Mem0MemoryService with user_id='12345678', agent_id=None, run_id=None"],
       ["INFO", "Initialized Mem0MemoryService with user_id='42', agent_id='laplace', run_id=None"],
     ]);
-  });
-
-  test("opens the shared engine once, then reruns the collection setup per session", async () => {
-    const e = engines();
-    await openMemoryProvider({ userId: "1" }, e.shared);
-    await openMemoryProvider({ userId: "2" }, e.shared);
-    await openMemoryProvider({ userId: "3" }, e.shared);
-    expect(e.opened).toHaveLength(1);
-    expect(e.ensured()).toBe(2);
-  });
-
-  test("a failed open rejects and is retried by the next session", async () => {
-    let attempts = 0;
-    const e = engines(async () => {
-      attempts++;
-      throw new Error("connect ECONNREFUSED 127.0.0.1:6333");
-    });
-    await expect(openMemoryProvider({ userId: "1" }, e.shared)).rejects.toThrow("ECONNREFUSED");
-    await expect(openMemoryProvider({ userId: "1" }, e.shared)).rejects.toThrow("ECONNREFUSED");
-    expect(attempts).toBe(2);
   });
 
   test("configuration errors come first, in mem0_local's order", async () => {

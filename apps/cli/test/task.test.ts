@@ -33,7 +33,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { call, calls, says } from "../../../packages/engine/test/task-fakes.ts";
 import { ArgparseExit } from "../src/argparse.ts";
 import { parseTaskArgs, taskMain } from "../src/task.ts";
-import { blockNetwork, captureIo, captureLogs, setEnv } from "./helpers.ts";
+import { blockNetwork, captureIo, captureLogs, cutWait, setEnv } from "./helpers.ts";
 
 blockNetwork();
 
@@ -579,6 +579,7 @@ describe("laplace-task", () => {
   });
 
   test("a retried reply starts on a line of its own", async () => {
+    cutWait(1_000, 0);
     const mind = scripted([
       // Words, then no finish reason: a failed attempt, which the loop retries.
       [{ type: "text", text: "I'll create index.html." }],
@@ -603,7 +604,7 @@ describe("laplace-task", () => {
       "WARNING",
       "The task's request failed; retrying in 1 s: The model's reply ended with no finish reason",
     ]);
-  }, 10_000);
+  });
 
   test("a request that fails for good fails the task, which exits 1 and can be resumed", async () => {
     const mind = scripted([refused]);
@@ -1241,19 +1242,5 @@ describe("parseTaskArgs", () => {
     expect(usageError(["--resume", id, "--folder", "/tmp/x"])).toBe(
       "argument --resume: not allowed with argument --folder",
     );
-  });
-
-  test("-h says it ignores Assistant Mode, and how it exits", () => {
-    let help = "";
-    try {
-      parseTaskArgs(["-h"]);
-    } catch (error) {
-      if (!(error instanceof ArgparseExit)) throw error;
-      expect(error.code).toBe(0);
-      help = error.stdout;
-    }
-    expect(help).toStartWith("usage: laplace-task [-h] [--folder FOLDER] [--allow PATH] [--web]\n");
-    expect(help).toContain("Assistant Mode (assistant.enabled) governs the");
-    expect(help).toContain("It exits 0 when the task succeeded, 1 when it failed, 3 when it");
   });
 });

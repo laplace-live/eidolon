@@ -8,8 +8,8 @@ import { sourceFolder } from "@eidolon/config";
 import { acquireLock, sourcesLockKey } from "@eidolon/ingest";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
+  fakeYtDlp,
   downloadGolden as golden,
-  installFakeYtDlp,
   type MainGolden,
   readArgvLog,
   withPortArgs,
@@ -19,13 +19,12 @@ import { blockNetwork, captureIo, captureLogs, setEnv } from "./helpers.ts";
 
 blockNetwork();
 
+const fake = fakeYtDlp();
 let work = "";
-let fake = "";
 let logs!: ReturnType<typeof captureLogs>;
 let restore: () => void = () => {};
 beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), "cli-download-"));
-  fake = installFakeYtDlp(work);
   restore = setEnv({
     YT_DLP_PATH: fake,
     FAKE_YTDLP_LOG: join(work, "argv.log"),
@@ -302,8 +301,5 @@ describe("laplace-download", () => {
       expect(io.stderr()).toStartWith(usage);
       expect(io.stderr()).toEndWith(`laplace-download: error: ${message}\n`);
     }
-    const help = captureIo();
-    expect(await downloadMain(["-h"], help.io)).toBe(0);
-    expect(help.stdout()).toContain("--expand URL          Print the video URLs");
   });
 });

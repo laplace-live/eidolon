@@ -20,19 +20,20 @@ test("Biome refuses @eidolon/ingest everywhere the bot image loads code, and onl
   const dir = mkdtempSync(join(tmpdir(), "ingest-boundary-"));
   try {
     copyFileSync(join(PROJECT_ROOT, "biome.json"), join(dir, "biome.json"));
-    const linted = await Promise.all(
-      Object.keys(refused).map(async (file) => {
-        mkdirSync(dirname(join(dir, file)), { recursive: true });
-        writeFileSync(join(dir, file), 'import "@eidolon/ingest";\n');
-        const lint = spawnProcess([join(PROJECT_ROOT, "node_modules/.bin/biome"), "lint", file], {
-          cwd: dir,
-          stdout: "ignore",
-          stderr: "ignore",
-        });
-        return [file, (await lint.exited) !== 0] as const;
-      }),
+    const files = Object.keys(refused);
+    for (const file of files) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), 'import "@eidolon/ingest";\n');
+    }
+    const lint = spawnProcess(
+      [join(PROJECT_ROOT, "node_modules/.bin/biome"), "lint", "--reporter=github", ...files],
+      { cwd: dir, stdout: "pipe", stderr: "ignore" },
     );
-    expect(Object.fromEntries(linted)).toEqual(refused);
+    // A line per error: ::error title=lint/style/noRestrictedImports,file=<path>,line=1,…
+    const errors = await new Response(lint.stdout).text();
+    expect(Object.fromEntries(files.map((file) => [file, errors.includes(`/${file},`)]))).toEqual(
+      refused,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

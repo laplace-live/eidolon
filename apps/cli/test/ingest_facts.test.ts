@@ -3,7 +3,16 @@
 // ingestFactsMain, in order, over the same files, stub and EMBED_DIM.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +37,7 @@ import { type EmbeddingModel, EmbeddingUsage } from "@eidolon/providers";
 import {
   closeAllReadTables,
   DEFAULT_EMBED_MODEL,
+  EmbedCache,
   openTable,
   resetEmbeddingModel,
   tableExists,
@@ -64,7 +74,7 @@ const golden = JSON.parse(
     join(PROJECT_ROOT, "packages/ingest/test/fixtures/ingest_facts/golden.json"),
     "utf8",
   ),
-) as { fact_files: Record<string, string>; scenarios: Scenario[] };
+) as { fact_files: Record<string, string>; load: { files: string[] }; scenarios: Scenario[] };
 
 const ISOLATED = [
   "FACTS_FILES",
@@ -170,13 +180,79 @@ describe("replays ingest_facts.py's main() over the synthetic fact files", () =>
     rmSync(work, { recursive: true, force: true });
   });
 
+  /** What --json wrote of the first full build, and the record beside its table. */
+  function expectBuild(stdout: string): void {
+    const events = stdout
+      .trimEnd()
+      .split("\n")
+      .map((line) => {
+        const { v, t, ...event } = JSON.parse(line) as Record<string, unknown>;
+        expect([v, typeof t]).toEqual([1, "number"]);
+        return event;
+      });
+    expect(events.map((e) => [e.type, e.status ?? e.done ?? null])).toEqual([
+      ["stage", "start"],
+      ["item", "done"],
+      ["item", "done"],
+      ["item", "done"],
+      ["item", "done"],
+      ["progress", 96],
+      ["progress", 133],
+      ["stage", "done"],
+      ["summary", null],
+    ]);
+    expect(events[1]).toEqual({
+      type: "item",
+      stage: "ingest-facts",
+      item: ".备份设定集.txt",
+      status: "done",
+      message: "1 facts kept, 0 duplicates skipped",
+      index: 1,
+      total: 4,
+    });
+    expect(events[5]).toEqual({
+      type: "progress",
+      stage: "ingest-facts",
+      done: 96,
+      total: 133,
+      unit: "rows",
+    });
+    expect(events.at(-1)).toEqual({
+      type: "summary",
+      stage: "ingest-facts",
+      ok: true,
+      counts: { files: 4, rows: 133, cacheHits: 0, embedded: 133 },
+      durationSec: expect.any(Number),
+      costUsd: expect.closeTo((4234 * 0.15) / 1e6, 12),
+      costSource: "estimated",
+    });
+    const index = join(work, "index");
+    expect(JSON.parse(readFileSync(join(index, "persona_facts.meta.json"), "utf8"))).toEqual({
+      embedModel: "google/gemini-embedding-2-preview",
+      embedDim: 4,
+      rows: 133,
+      builtAt: "2026-11-05T01:02:03.004Z",
+      sources: golden.load.files.map((name) => {
+        const stat = statSync(join(work, "facts", name));
+        return { name, size: stat.size, mtime: stat.mtime.toISOString() };
+      }),
+      patterns: ["*设定集.txt", "*事件集.txt"],
+    });
+    expect(readdirSync(index).sort()).toEqual(["persona_facts.meta.json", "persona_facts.zvec"]);
+  }
+
   let coldVectorsSha = "";
   for (const scenario of golden.scenarios) {
-    test(scenario.name, async () => {
+    const json = scenario.name === "cold";
+    test(json ? "cold, under --json" : scenario.name, async () => {
       const calls: Call[] = [];
       const io = captureIo();
       const argv = scenario.argv.map((arg) => substitute(arg, { "<TMP>": work }));
-      const code = await ingestFactsMain(argv, { ...io.io, embedding: fakeModel(calls) });
+      const code = await ingestFactsMain(json ? [...argv, "--json"] : argv, {
+        ...io.io,
+        embedding: fakeModel(calls),
+        now: () => new Date("2026-11-05T01:02:03.004Z"),
+      });
       const paths = { "<TMP>": canonicalPath(work) };
       const records = logs.records.map(([level, message]) => [level, placehold(message, paths)]);
       expect(records.filter(([, message]) => !INDEX_LINE.test(message as string))).toEqual(
@@ -211,30 +287,15 @@ describe("replays ingest_facts.py's main() over the synthetic fact files", () =>
         }
       }
       expect(cacheCount(join(work, "cache", "embed_cache.db"))).toBe(scenario.cache_count);
-      expect(io.stdout()).toBe("");
       expect(io.stderr()).toBe("");
       expect(code).toBe(scenario.exit_code);
+      if (json) expectBuild(io.stdout());
+      else expect(io.stdout()).toBe("");
     });
   }
 });
 
 describe("arguments", () => {
-  test("-h prints the help, with the persona and --json flags", async () => {
-    const io = captureIo();
-    expect(await ingestFactsMain(["-h"], io.io)).toBe(0);
-    expect(io.stdout()).toStartWith(
-      "usage: laplace-ingest-facts [-h] [--data-dir DATA_DIR] [--files [FILES ...]]\n",
-    );
-    expect(io.stdout()).toContain("\n  --persona PERSONA     Persona whose facts to ingest");
-    expect(io.stdout()).toContain("\n  --clear-cache         Delete every cached vector, of every");
-    // ingest-streams' words, since both default to the index the bot reads.
-    expect(io.stdout()).toContain(
-      "\n  --db-path DB_PATH     Zvec index directory (default: the index the bot reads:\n" +
-        "                        knowledge.index or $INDEX_PATH, else the persona's\n" +
-        "                        index/ in the data home)\n",
-    );
-  });
-
   test("the folders default to the persona's, in the data home; explicit paths resolve", () => {
     const args = parseIngestFactsArgs(["--persona", "milky-green"]);
     expect(args).toMatchObject({
@@ -282,12 +343,14 @@ describe("arguments", () => {
     installSettings();
     try {
       const io = captureIo();
-      expect(await ingestFactsMain(["--persona", "nobody", "--dry-run"], io.io)).toBe(2);
+      expect(await ingestFactsMain(["--persona", "nobody", "--json"], io.io)).toBe(2);
+      expect(io.stdout()).toBe("");
       expect(io.stderr()).toEndWith(
         "laplace-ingest-facts: error: argument --persona: unknown persona 'nobody' " +
           `(choose from ${personaIds().join(", ")})\n`,
       );
       expect(logs.records).toEqual([]);
+      expect(existsSync(join(dataHome(), "personas", "nobody"))).toBe(false);
     } finally {
       if (saved === undefined) delete process.env.EIDOLON_PERSONA;
       else process.env.EIDOLON_PERSONA = saved;
@@ -393,45 +456,19 @@ describe("the index it writes", () => {
     acquireLock(indexLockKey(db), "test")();
   });
 
-  test("--json writes only events to stdout, ending in the summary, and records the build", async () => {
+  test("--clear-cache empties the cache before the run; a miss without a key exits 1", async () => {
+    const cachePath = join(work, "embed_cache.db");
+    const cache = new EmbedCache(cachePath);
+    cache.putMany(DEFAULT_EMBED_MODEL, 4, [["an old fact", [1, 0, 0, 0]]]);
+    cache.close();
     const io = captureIo();
-    const calls: Call[] = [];
-    const db = join(work, "index");
-    const code = await ingestFactsMain(
-      ["--json", "--data-dir", join(work, "facts"), "--db-path", db, "--no-cache"],
-      { ...io.io, embedding: fakeModel(calls), now: () => new Date("2026-11-05T00:00:00Z") },
-    );
-    expect(code).toBe(0);
-    const events = io
-      .stdout()
-      .trimEnd()
-      .split("\n")
-      .map((line) => {
-        const { v, t, ...event } = JSON.parse(line) as Record<string, unknown>;
-        expect([v, typeof t]).toEqual([1, "number"]);
-        return event;
-      });
-    expect(events.map((e) => [e.type, e.status ?? null])).toEqual([
-      ["stage", "start"],
-      ["item", "done"],
-      ["progress", null],
-      ["stage", "done"],
-      ["summary", null],
+    const argv = ["--data-dir", join(work, "facts"), "--db-path", join(work, "index")];
+    const flags = ["--cache-path", cachePath, "--clear-cache"];
+    expect(await ingestFactsMain([...argv, ...flags], io.io)).toBe(1);
+    expect(logs.records.slice(-3)).toEqual([
+      ["INFO", `Cleared embedding cache at ${canonicalPath(cachePath)}`],
+      ["INFO", `Embedding cache: ${canonicalPath(cachePath)} (0 vectors on disk)`],
+      ["ERROR", expect.stringMatching(/^OpenRouter needs an API key/)],
     ]);
-    expect(events.at(-1)).toMatchObject({
-      stage: "ingest-facts",
-      ok: true,
-      counts: { files: 1, rows: 1, cacheHits: 0, embedded: 1 },
-      costSource: "estimated",
-    });
-    const meta = JSON.parse(readFileSync(join(db, "persona_facts.meta.json"), "utf8"));
-    expect(meta).toMatchObject({
-      embedModel: "google/gemini-embedding-2-preview",
-      embedDim: 4,
-      rows: 1,
-      builtAt: "2026-11-05T00:00:00.000Z",
-      sources: [{ name: "甲设定集.txt", size: 28 }],
-      patterns: ["*设定集.txt", "*事件集.txt"],
-    });
   });
 });

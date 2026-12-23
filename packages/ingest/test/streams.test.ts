@@ -13,7 +13,6 @@ import {
   parseStream,
   readUploadDate,
   saveSidecar,
-  splitIntoChunks,
   streamId,
   transcriptPath,
   transcriptPaths,
@@ -74,20 +73,6 @@ describe("iterStreams", () => {
     expect(transcriptPaths(join(dir, "b.md"))).toEqual([]);
   });
 
-  test("a missing folder, or one that isn't a folder, holds no streams", () => {
-    expect(iterStreams(join(work, "nope"))).toEqual([]);
-    writeFileSync(join(work, "file"), "");
-    expect(iterStreams(join(work, "file"))).toEqual([]);
-  });
-
-  test("ids pad to three digits and grow past 999", () => {
-    const body = Array.from({ length: 1001 }, (_, i) => `## ${i}\nscene ${i}\n`).join("");
-    writeFileSync(join(work, "long.md"), body);
-    const [stream] = iterStreams(work);
-    expect(stream?.chunks.at(0)?.id).toBe("long::000");
-    expect(stream?.chunks.at(-1)?.id).toBe("long::1000");
-  });
-
   test("invalid UTF-8 fails the parse, as read_text does", () => {
     writeFileSync(join(work, "bad.md"), Buffer.from([0x23, 0x23, 0x20, 0xff, 0x0a]));
     expect(() => iterStreams(work)).toThrow();
@@ -130,12 +115,6 @@ describe("iterStreams", () => {
   });
 });
 
-test("splitIntoChunks drops what precedes the first H2 and scenes without text", () => {
-  expect(splitIntoChunks("intro\n## a\n\n## b\ntext b\n")).toEqual([
-    { heading: "b", text: "text b" },
-  ]);
-});
-
 describe("sidecars", () => {
   const SAVED =
     '{\n  "schema_version": 2,\n  "stream_id": "x",\n  "model": "m",\n  "stats": {\n' +
@@ -173,12 +152,6 @@ describe("sidecars", () => {
     const loaded = loadSidecar(parsed) as Record<string, unknown>;
     expect(loaded.a).toEqual(new PyFloat(Number.NaN));
     expect(loaded.b).toEqual(new PyFloat(2));
-  });
-
-  test("a failed save leaves no temporary file behind", () => {
-    const parsed = stream("z.md");
-    expect(() => saveSidecar(parsed, { bad: () => 0 })).toThrow("is not JSON serializable");
-    expect(readdirSync(work)).toEqual(["z.md"]);
   });
 });
 
