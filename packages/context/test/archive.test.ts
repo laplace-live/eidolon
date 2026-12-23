@@ -1,9 +1,9 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LogRecord } from "@eidolon/config";
 import type { Broadcast, SearchRow, StreamScope } from "@eidolon/retrieval";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import {
   GATE_FRAME_KEY,
   GateDecision,
@@ -638,6 +638,7 @@ describe("a question about when, or how often, gets the catalog's timeline", () 
 describe("open()", () => {
   test("an empty index directory gives providers that never search or offer the tool", async () => {
     const dir = mkdtempSync(join(tmpdir(), "eidolon-zvec-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const archive = await StreamArchive.open({ dbPath: dir, timeZone: "UTC" });
     expect(await archive.recallTool()).toBeNull();
     const facts = await PersonaFacts.open({ dbPath: dir });

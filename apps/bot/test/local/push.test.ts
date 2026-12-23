@@ -19,7 +19,7 @@ import {
   type SubspacePushRegistration,
   SubspaceStore,
 } from "@eidolon/subspace";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import type {
   ErrorBody,
   PushNotice,
@@ -551,6 +551,7 @@ describe("the notifier in the server", () => {
 
     const origin = { id: "chat-1", persona: PERSONA, call: "call-1" };
     const folder = join(tmpdir(), `eidolon-push-${newId()}`);
+    onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
     const started = await tasks.start({ goal: "Sort my photos", folder }, origin);
     await asked(tasks, started.id);
     await advance();

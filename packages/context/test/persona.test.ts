@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type LogRecord, PROJECT_ROOT } from "@eidolon/config";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   buildGreetingKickoff,
   buildPersonaPrefix,
@@ -17,6 +17,17 @@ import {
   type Viewer,
 } from "../src/index.ts";
 import { captureLogs, deferred, resetEnv, setEnv } from "./helpers.ts";
+
+const dirs: string[] = [];
+afterAll(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "eidolon-persona-"));
+  dirs.push(dir);
+  return dir;
+}
 
 const TEMPLATE_PROMPT = readFileSync(
   join(PROJECT_ROOT, "personas", "milky-green", "prompt.md"),
@@ -128,7 +139,7 @@ describe("humanizeDaysAgo", () => {
 });
 
 describe("loadPersona", () => {
-  const dir = mkdtempSync(join(tmpdir(), "eidolon-persona-"));
+  const dir = tempDir();
 
   function warningsOf(): string[] {
     return logs.records.filter((r) => r.level === "WARNING").map((r) => r.message);
@@ -162,7 +173,7 @@ describe("loadPersona", () => {
   });
 
   test("an absolute path outside the root loads and logs in full", async () => {
-    const outside = mkdtempSync(join(tmpdir(), "eidolon-elsewhere-"));
+    const outside = tempDir();
     const path = join(outside, "persona.md");
     writeFileSync(path, "elsewhere");
     setEnv("PERSONA_FILE", path);
@@ -285,7 +296,7 @@ describe("getRecentStreamDates", () => {
 
 describe("buildSystemInstruction", () => {
   test("is persona.md followed by the session's facts", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "eidolon-instruction-"));
+    const dir = tempDir();
     writeFileSync(join(dir, "persona.md"), "  人设正文  \n");
     setEnv("PERSONA_FILE", join(dir, "persona.md"));
     const instruction = await buildSystemInstruction({
@@ -308,7 +319,7 @@ describe("buildSystemInstruction", () => {
   });
 
   test("defaults the zone to PERSONA_TIMEZONE", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "eidolon-instruction-"));
+    const dir = tempDir();
     writeFileSync(join(dir, "persona.md"), "p");
     setEnv("PERSONA_FILE", join(dir, "persona.md"));
     setEnv("PERSONA_TIMEZONE", "UTC");
