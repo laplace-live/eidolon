@@ -294,6 +294,7 @@ describe("openChatWindow", () => {
 
   test("rebuilds the viewer's own events from the fields a turn reads", async () => {
     const photo = { kind: "image", name: `${"a".repeat(64)}.png`, mime: "image/png" };
+    const sound = { kind: "audio", name: `${"b".repeat(64)}.mp3`, mime: "audio/mpeg" };
     const events: unknown[] = [
       {
         ...user(1, "听我说"),
@@ -311,7 +312,7 @@ describe("openChatWindow", () => {
       { seq: 7, at: 1007, type: "call-ended", call: "c1", reason: "hangup", extra: 1 },
       { ...user(8, "这张"), attachments: [photo] },
       // One file a line doesn't take leaves the rest behind too.
-      { ...user(9, "那张"), attachments: [photo, { ...photo, kind: "audio" }] },
+      { ...user(9, "那张"), attachments: [photo, sound] },
     ];
     expect(await eventsOf(await open(events))).toEqual([
       { ...user(1, "听我说"), modality: "voice" },

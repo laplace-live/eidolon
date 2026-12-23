@@ -152,8 +152,9 @@ describe("the block", () => {
   test("its last line names each of her task tools only when the turn has it", () => {
     const hers = ["message_task", "stop_task", "check_task", "answer_task"];
     const last = (tools: readonly string[]) => only({}, tools).split("\n").at(-1);
-    const named = (...tools: string[]) => hers.filter((tool) => last(tools)?.includes(tool));
-    expect(named()).toEqual([]);
+    const named = (...tools: string[]) =>
+      ["start_task", ...hers].filter((tool) => last(tools)?.includes(tool));
+    expect(named("start_task")).toEqual([]);
     for (const tool of hers) expect(named(tool)).toEqual([tool]);
     expect(named(...hers)).toEqual(hers);
   });

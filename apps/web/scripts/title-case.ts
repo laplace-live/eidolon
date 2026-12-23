@@ -345,16 +345,12 @@ function mapEntry(path: readonly Node[], index: number): string | null {
   return LABEL_MAP.test(name) ? name : null;
 }
 
-/** A macro's call. A source without one holds no message, and needn't be parsed. */
-const MACRO_CALL = /\b(?:t|msg)[`(]/;
-
 /** Every Lingui message in `source` that sits where a label goes. */
 export function labelsIn(
   file: string,
   source: string,
   parse: (source: string, tsx: boolean) => unknown,
 ): Label[] {
-  if (!MACRO_CALL.test(source)) return [];
   const labels: Label[] = [];
   const macros = new Set(["t", "msg"]);
   const ast = parse(source, file.endsWith(".tsx")) as Node;

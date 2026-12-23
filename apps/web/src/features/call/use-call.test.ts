@@ -1,5 +1,14 @@
 import * as sdk from "@laplace.live/eidolon-sdk";
-import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  type MockInstance,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { EXPECTED_HOST_HEADER } from "../../../../bot/src/local/api.ts";
 import {
   bumpHostMutationEpoch,
@@ -76,7 +85,7 @@ describe("useCall host pinning and cancellation", () => {
     vi.mocked(media.probeMic).mockReturnValue(mic.promise);
     connect.mockRejectedValueOnce(Object.assign(new Error("Host changed"), { status: 409 }));
     const onConflict = vi.fn();
-    const unsubscribe = subscribeExpectedHostConflict(onConflict);
+    onTestFinished(subscribeExpectedHostConflict(onConflict));
     const call = await mountCall();
     await call.act(() => call.current.start());
 
@@ -87,7 +96,6 @@ describe("useCall host pinning and cancellation", () => {
       mic.resolve(null);
       await soon(() => expect(connect).toHaveBeenCalledOnce());
     });
-    unsubscribe();
 
     expect(signalling.fetchIceServers).toHaveBeenCalledWith("srv_dial");
     const sent = new Headers(connect.mock.calls[0]?.[0].headers);

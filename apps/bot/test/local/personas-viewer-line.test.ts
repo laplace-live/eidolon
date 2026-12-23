@@ -1,5 +1,5 @@
 // The local viewer's line in the persona prefix: identity.localViewerLine, which names no UID,
-// while a Bilibili viewer's names it.
+// while a Bilibili viewer's line names theirs.
 import "../../../../packages/config/test/isolated-guard.ts";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

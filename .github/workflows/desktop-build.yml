@@ -171,7 +171,8 @@ jobs:
           EIDOLON_EXPECT_PROVISIONING_PROFILE: ${{ runner.os == 'macOS' && secrets.APPLE_PROVISIONING_PROFILE != '' && '1' || '0' }}
         run: node apps/desktop/scripts/signed-check.ts
 
-      # Side by side: each has a home, a profile and ports of its own, and none changes the app.
+      # Side by side: none changes the app, and each launch of it has a home, a profile and ports of
+      # its own.
       - parallel:
           # What the payload holds, pinned to pnpm-lock.yaml; its natives loading from it; on macOS
           # the signing list and pruned locales, and on Windows the VC++ runtime beside them and

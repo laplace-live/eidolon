@@ -136,15 +136,7 @@ jobs:
           echo "COREPACK_HOME=$RUNNER_TEMP\\corepack" >> "$GITHUB_ENV"
           corepack enable pnpm
 
-      - parallel:
-          - run: pnpm install --frozen-lockfile
-
-          # Here rather than with `needs`, which would hold the tests up too.
-          - name: Fetch the npm package
-            timeout-minutes: 5
-            run: until gh run download "$GITHUB_RUN_ID" --name npm-package --dir "$RUNNER_TEMP/npm-package"; do sleep 3; done
-            env:
-              GH_TOKEN: ${{ github.token }}
+      - run: pnpm install --frozen-lockfile
 
       - parallel:
           - run: >-
@@ -170,9 +162,16 @@ jobs:
               apps/desktop/test/node-shim-windows.test.ts
               apps/desktop/test/npx-windows.test.ts
 
+          # It waits for the npm-package job here: `needs` would hold the tests up too. No package's
+          # install script gets the token.
           - name: The npm package on Windows
-            run: node apps/eidolon/scripts/ci-install-check.ts "$RUNNER_TEMP"/npm-package/*.tgz
+            timeout-minutes: 10
+            run: |
+              until gh run download "$GITHUB_RUN_ID" --name npm-package --dir "$RUNNER_TEMP/npm-package"; do sleep 3; done
+              unset GH_TOKEN
+              node apps/eidolon/scripts/ci-install-check.ts "$RUNNER_TEMP"/npm-package/*.tgz
             env:
+              GH_TOKEN: ${{ github.token }}
               TEMP: ${{ runner.temp }}
               TMP: ${{ runner.temp }}
               npm_config_cache: ${{ runner.temp }}\npm-cache

@@ -1909,8 +1909,8 @@ platform with its secrets alone ([Secrets](#secrets)):
    `v<version>/` installers and final links in parallel), a `sign` dispatch's as
    `<OS>-installers-signed-unreleased`.
 
-Steps 5 to 8 run side by side: each has a home, a profile and ports of its own, and none changes the
-app. Each check runs once the step it needs succeeded, so one that fails hides none of the others.
+Steps 5 to 8 run side by side: none changes the app, and each launch of it has a home, a profile and
+ports of its own. Each check runs once the step it needs succeeded, so one that fails hides none of the others.
 
 The Electron lane is `desktop.yml`'s own `electron-node` job, beside the builds: `test-on-electron.ts`
 on the whole `node` projects on macOS, and on Windows on the `node`-project tests of `ts.yml`'s Windows

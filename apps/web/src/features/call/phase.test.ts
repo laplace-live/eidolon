@@ -55,7 +55,10 @@ describe("reducePhase", () => {
 
   test("a call that fails, or whose session drops, before it is live says why; the first end wins", () => {
     const mic = { kind: "mic", problem: "denied" } as const;
-    expect(run(START, { type: "failed", at: 2, end: mic })).toMatchObject({ end: mic });
+    expect(run(START, { type: "failed", at: 2, end: mic })).toMatchObject({
+      name: "ended",
+      end: mic,
+    });
     expect(run(START, DIAL, { type: "failed", at: 3, end: refused })).toMatchObject({
       name: "ended",
       end: refused,
