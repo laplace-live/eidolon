@@ -16,7 +16,7 @@ export interface AnthropicMindOptions {
   readonly model: string;
   /** Fields over the request's own: the catalog's call-time ones, and `fallbacks`. */
   readonly extra: Readonly<Record<string, unknown>>;
-  /** The most a reply may run to, thinking included; her chat's 4,096 when unset. */
+  /** The most a reply may run to, thinking included; her chat's 16,000 when unset. */
   readonly maxTokens?: number;
 }
 
@@ -45,9 +45,8 @@ interface Thought {
   readonly leading: boolean;
 }
 
-const MAX_TOKENS = 4096;
-
-const BETAS = ["interleaved-thinking-2025-05-14"];
+// Thinking counts toward it, and Opus 5.5, the default here, can't turn thinking off.
+const MAX_TOKENS = 16_000;
 
 /**
  * Each model's lowest thinking setting, as pipedog sends it unless the request sets `thinking` or
@@ -370,7 +369,6 @@ function bodyFor(
       body[field] = { ...(isPlainObject(body[field]) ? body[field] : {}), ...(value as Block) };
     }
   }
-  body.betas = [...BETAS];
   return { body, prefix };
 }
 

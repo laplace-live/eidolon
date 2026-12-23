@@ -69,8 +69,9 @@ conversation immediately rather than holding the turn, and the result goes in
 later, starting a follow-up reply once the floor is free
 ([voice-engine.md](voice-engine.md#tools-and-async-results)). A
 render takes ten-odd seconds, and a voice bot that goes silent that long sounds
-broken. The persona prompt tells it to say something like 等我一下 on the way
-out, and the schema description tells it not to read the URL aloud.
+broken. The tool's description and its line in her system prompt
+(`selfiePromptHint`) tell her to ask the viewer to wait a moment, and not to
+read the URL or file name aloud.
 
 `timeoutSecs` (`SELFIE_TIMEOUT_SECONDS`, 120 by default) bounds it. The
 request's own idle timeout (`IMAGE_REQUEST_IDLE_TIMEOUT_MS`, 600 s, in
@@ -101,11 +102,12 @@ RTVI event surface.
 ## The prompt
 
 `SELFIE_PROMPT` in `packages/imagegen/src/prompt.ts`, not `prompt.md` — it
-describes a drawing, not the persona. It carries two slots, `{time}` and
-`{light}`, filled by `fillTime()` from the persona's timezone
-(`PERSONA_TIMEZONE`), so a selfie taken at 23:00 is lit by a lamp against a
-dark window. Substitution is plain string replacement, never a template
-engine, so a brace in an edited prompt can't break it.
+describes a drawing, not the persona. It carries four slots.
+`buildSelfiePrompt()` fills `{company}` and `{setting}`: her alone indoors, or
+out with the friends named. `fillTime()` fills `{time}` and `{light}` from the
+persona's timezone (`PERSONA_TIMEZONE`), so a selfie taken at 23:00 is lit by a
+screen's glow in a dim room. Substitution is plain string replacement, never a
+template engine, so a brace in an edited prompt can't break it.
 
 ## Outfits are mutually exclusive
 

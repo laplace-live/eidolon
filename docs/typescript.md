@@ -34,8 +34,9 @@ nothing.
 | `apps/cli` | every `laplace-*` command and the gate benchmark: argparse specs, the persona, locks, printing, exit codes |
 
 A new context tier implements `ContextProvider`; a new LLM tool implements `LlmTool`; the turn
-engine runs both, in a chat and a call alike. Clients (the `/ai` page, and the local app's pages in
-a browser or the desktop app's window; Expo later) talk to `apps/bot` over HTTP and RTVI.
+engine runs both, in a chat and a call alike. Clients (the `/ai` page, the local app's pages in a
+browser or the desktop app's window, and the phone app, [mobile.md](mobile.md)) talk to `apps/bot`
+over HTTP and RTVI.
 
 The bot reads each persona's index from the data home ([personas.md](personas.md)) and keeps
 viewers' memories in a local Zvec collection (`MEM0_DIR`). The compose `bot-ts` service keeps
@@ -119,9 +120,9 @@ Things it relies on:
   SIGTERM aborts the run's signal, a second exits at once unless it comes within `REPEAT_MS`
   (500 ms), as the first delivered twice, and the exit code is 130 or 143. No new item starts,
   children get SIGTERM and then SIGKILL after 5 s, requests and retry waits abort, and cleanup is
-  cut off after 10 s, except inside a `criticalSection` (`limit.ts`): an ingest's rebuild, from
-  dropping the table to its FTS index and build record, finishes first, since the cut would leave
-  no table or an unfinished index. A command that never reads the signal goes in `IGNORE_SIGNAL`
+  cut off after 10 s, except inside a `criticalSection` (`limit.ts`), which covers an ingest's
+  rebuild up to its build record: the exit waits until the new build is swapped in and recorded,
+  or a cancelled one is removed. A command that never reads the signal goes in `IGNORE_SIGNAL`
   (`cli.ts`), which exits at the first.
 - **Rebuilds never leave a half index.** Every file is written to a temporary file beside it and
   renamed. `writeTable` validates every scalar value and the vector buffer's dimension, builds and
@@ -547,8 +548,8 @@ It takes no lock: it reads, and `--save` writes one new batch, never over anothe
   build is opened, and `<table.zvec>/CURRENT` is swapped atomically only after `optimize()` finishes,
   so a bad row, a short response or a cancel leaves the old table and its meta file. Values the
   schema can't hold exactly are refused before writing (a missing column, a non-string text, a
-  non-boolean `refined`, an out-of-range or fractional `floor`). Once `writeTable` begins writing
-  the critical section finishes.
+  non-boolean `refined`, an out-of-range or fractional `floor`). A cancel during the build takes
+  effect at its next batch, or once `optimize()` returns, and removes the new build.
 - `--clear-cache` empties the cache with `DELETE` and `VACUUM` (busy_timeout 5000) and keeps the
   file, since every persona and model shares it; its help says so. `Cleared embedding cache at …`
   is logged only when the file existed.
@@ -619,8 +620,6 @@ It takes no lock: it reads, and `--save` writes one new batch, never over anothe
   viewer's memories; offer→connected took 2.5 s, 1.5 s of it ICE and 1 s the DTLS handshake.
 - **Transcripts.** All 1,697 real `.soniox.json` payloads re-render to their `.md` byte for byte,
   the 168 sliced ones included.
-- **Memory.** On LanceDB, a full stream ingest peaked at 5.7 GB (7.9 GB RSS), mostly serializing
-  the table into one IPC buffer.
 
 Still open:
 

@@ -490,7 +490,7 @@ holds:
 
 1. what the worker is for: look first, do the work without asking, check it, and end with a short
    report in the owner's language;
-2. its tools and their rules;
+2. the rules for its tools;
 3. the brief, and what was said in the chat before the start;
 4. `AGENTS.md` and `CLAUDE.md` from the home folder down to the task's folder, 20,000 characters
    each and 60,000 in all;

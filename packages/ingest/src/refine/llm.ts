@@ -104,8 +104,14 @@ export async function callLlmJson(
     const reason = pyRepr(finishReason);
 
     if (!pyTruthy(content)) {
-      // An empty body cut off at max_tokens means the prompt itself blew the budget, so a bigger
-      // budget won't help.
+      // A thinking model's reasoning counts toward max_tokens and can use all of it.
+      if (finishReason === "length" && attempt === 0) {
+        maxTokens = Math.min(maxTokens * 2, MAX_TOKENS_CEILING);
+        logger.warning(
+          `  empty response (finish_reason=length); retrying with max_tokens=${maxTokens}`,
+        );
+        continue;
+      }
       logger.error(`  empty response (finish_reason=${reason}, max_tokens=${maxTokens})`);
       return [null, usage];
     }

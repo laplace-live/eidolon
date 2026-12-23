@@ -792,13 +792,11 @@ describe("an Anthropic mind", () => {
     expect(seen[0]?.headers.get("authorization")).toBeNull();
     expect(seen[0]?.headers.get("x-title")).toBeNull();
     expect(seen[0]?.headers.get("anthropic-version")).toBe(ANTHROPIC_VERSION);
-    expect(seen[0]?.headers.get("anthropic-beta")).toBe(
-      "interleaved-thinking-2025-05-14,server-side-fallback-2026-07-01",
-    );
+    expect(seen[0]?.headers.get("anthropic-beta")).toBe("server-side-fallback-2026-07-01");
     const marked = { cache_control: { type: "ephemeral" } };
     expect(seen[0]?.body).toEqual({
       model: "claude-opus-5-5",
-      max_tokens: 4096,
+      max_tokens: 16_000,
       stream: true,
       system: [{ type: "text", text: "persona", ...marked }],
       messages: [
@@ -887,7 +885,7 @@ describe("an Anthropic mind", () => {
       }),
     );
     await drain(mind, ask({ messages: [{ role: "system", content: "alone" }] }));
-    expect(seen[0]?.headers.get("anthropic-beta")).toBe("interleaved-thinking-2025-05-14");
+    expect(seen[0]?.headers.get("anthropic-beta")).toBeNull();
     const marked = { cache_control: { type: "ephemeral" } };
     expect(seen[0]?.body).toMatchObject({
       model: "claude-haiku-5-5",
@@ -1533,7 +1531,7 @@ describe("a task's mind", () => {
     expect(seen).toEqual([]);
   });
 
-  test("on Anthropic, a task's reply may run to 64,000 tokens, while hers stays at 4,096", async () => {
+  test("on Anthropic, a task's reply may run to 64,000 tokens, while hers stays at 16,000", async () => {
     setEnv({ ANTHROPIC_API_KEY: "ak", ANTHROPIC_BASE_URL: base(), LLM_PROVIDER: "anthropic" });
     reply = () =>
       messages([
@@ -1543,7 +1541,7 @@ describe("a task's mind", () => {
     const task = createMind("assistant", { account: "anthropic", model: "claude-sonnet-4-5" });
     await drain(task, ask());
     await drain(createMind("mind", { model: "claude-sonnet-4-5" }), ask());
-    expect(seen.map((request) => request.body.max_tokens)).toEqual([64_000, 4096]);
+    expect(seen.map((request) => request.body.max_tokens)).toEqual([64_000, 16_000]);
   });
 
   test("her mind takes the same overrides, and still bills as her mind", async () => {

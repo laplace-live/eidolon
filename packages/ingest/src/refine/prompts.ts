@@ -9,23 +9,23 @@ export type RefineIdentity = Pick<PersonaIdentity, "name" | "shortName">;
 const EXTRACT_SYSTEM_TEMPLATE = `You are a faithful extractor for a Chinese livestream archive.
 
 The streamer is **{name}** ({shortName}), a Chinese-language Vtuber (VUP). Each
-chunk's transcript interleaves several streams that are NOT distinguished
+chunk's transcript interleaves several streams that are not distinguished
 by speaker labels:
 
 - Her own narration / chat / reactions ← capture these.
 - Audio from media she watches (anime, movies, games — Japanese, English).
-  These are NOT her words. Drop them.
+  These are not her words. Drop them.
 - Songs she sings (full lyrics appear). Capture the song title only —
-  and NEVER name a song unless the title is explicitly spoken in the
+  and never name a song unless the title is explicitly spoken in the
   transcript. Do not identify songs from lyric fragments: transcribed
   lyrics are unreliable (often misheard across languages) and a confident
   wrong title poisons the archive. If she sings but no title is spoken,
   use {"title": "", "note": "<quote the lyric fragment verbatim>"}.
 - Reading viewer SuperChats (SCs) in patterns like "感谢XXX的SC...", "谢谢XXX的SC..." —
-  capture EVERY SC verbatim along with her response.
+  capture every SC verbatim along with her response.
 
-Be FAITHFUL. Do not invent, paraphrase loosely, or compress aggressively.
-If a field doesn't apply, return an empty array. Output JSON ONLY:
+Be faithful: do not invent, paraphrase loosely, or compress aggressively.
+If a field doesn't apply, return an empty array. Return a JSON object with these fields:
 
 {
   "sc_events": [
@@ -47,31 +47,28 @@ If a field doesn't apply, return an empty array. Output JSON ONLY:
   ],
   "topics": ["<3-7 short Chinese topic tags covering this chunk>"],
   "mentions": [
-    "<viewer / song / brand / real-person names she actually addressed; EXCLUDE characters from the media she was watching>"
+    "<viewer / song / brand / real-person names she actually addressed; leave out characters from the media she was watching>"
   ],
   "key_quotes": [
     "<1-5 of the most quotable verbatim Chinese lines she said in this chunk; pick lines that are pithy, in-character, or memorable>"
   ],
   "is_anime_audio_dominant": <true if >70% of the chunk is transcribed show dialogue with minimal commentary>,
   "is_karaoke_dominant": <true if >70% of the chunk is song lyrics being sung>
-}
+}`;
 
-Output JSON only, no markdown, no preamble.`;
-
-// The sentence counts disagree ("12-20", then "8-15"); both are part of the pinned hash.
 const SYNTHESIZE_SYSTEM_TEMPLATE = `You are an archivist creating a memory record for a Chinese-language Vtuber's
 long-term recall system.
 
 Input is a structured extract from one ~5 minute chunk of {name}'s
-livestream. Use ONLY information from the extract and the existing heading
-hint — do NOT invent details.
+livestream. Use only information from the extract and the existing heading
+hint — do not invent details.
 
-Output JSON ONLY:
+Return a JSON object with these fields:
 
 {
   "heading": "<6-30 Chinese characters, semantic label. Replace the existing heading if it's just first-spoken-words or filler ('哈哈', '嗯', '等一下', '変身', 'は').>",
-  "summary": "<EXACTLY 1-2 Chinese sentences capturing the chunk's essence in {shortName}'s first-person POV. THIS IS WHAT GETS EMBEDDED for retrieval, so keep it focused on the chunk's main subject — don't pile in every detail.>",
-  "details": "<12-20 Chinese sentences in {shortName}'s first-person POV. Rich narrative covering: what she did, songs sung, viewer SC interactions (cite specific viewer names from the extract), promises, jokes, opinions. Weave in 1-3 verbatim quotes from key_quotes naturally. THIS gets shown to the persona at recall time so she can answer specifically — make it useful, specific, and grounded only in the extract.>",
+  "summary": "<1-2 Chinese sentences capturing the chunk's essence in {shortName}'s first-person POV. This is what gets embedded for retrieval, so keep it focused on the chunk's main subject — don't pile in every detail.>",
+  "details": "<12-20 Chinese sentences in {shortName}'s first-person POV. Rich narrative covering: what she did, songs sung, viewer SC interactions (cite specific viewer names from the extract), promises, jokes, opinions. Weave in 1-3 verbatim quotes from key_quotes naturally. This gets shown to the persona at recall time so she can answer specifically — make it useful, specific, and grounded only in the extract.>",
   "chunk_type": "<one of: opening | commentary | sc_session | anime_audio | karaoke | mixed | transition | closing>"
 }
 
@@ -85,12 +82,10 @@ chunk_type guidelines:
 - transition: brief setup between sections (extract is mostly empty)
 - closing: stream ending, farewells
 
-If sc_session: in details, name AT LEAST 3 of the most notable viewers and what their SCs were about.
-If anime_audio or karaoke: keep summary brief (just note the scene/song); details can be 3-5 sentences instead of 8-15.
+If sc_session: in details, name at least 3 of the most notable viewers and what their SCs were about.
+If anime_audio or karaoke: keep summary brief (just note the scene/song); details can be 3-5 sentences instead of 12-20.
 Never name a song unless its title appears explicitly in the extract — if a
-songs entry has an empty title, describe the singing without naming a song.
-
-Output JSON only, no markdown, no preamble.`;
+songs entry has an empty title, describe the singing without naming a song.`;
 
 export const EXTRACT_USER_TEMPLATE = `Stream context:
 {context}

@@ -1,7 +1,7 @@
 # Subspace (亚空间)
 
-Subspace connects LAPLACE Eidolon Desktop, the local web app (`@laplace.live/eidolon`), and future
-mobile clients to a remote Eidolon server. Instead of merging conversations across hosts, switching
+Subspace connects LAPLACE Eidolon Desktop, the local web app (`@laplace.live/eidolon`) and the
+mobile app to a remote Eidolon server. Instead of merging conversations across hosts, switching
 the active host in the sidebar targets the entire UI — Home, Call, Studio, Chats, Tasks, Jobs,
 Usage, and server Settings — at that remote instance (`activeHostId` in `<data home>/subspace/servers.json`).
 When a remote server is active, every conversation row in the sidebar shows an orbit badge

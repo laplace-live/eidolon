@@ -54,8 +54,7 @@ All from the `chrome-devtools` MCP server:
 `evaluate_script` is the workhorse. It takes a JS function declaration
 string and returns the function's JSON-serializable return value.
 
-Two hard limits constrain every `evaluate_script` call (both bit us in
-the existing selector-hardcoded variant of this scraper):
+Two hard limits constrain every `evaluate_script` call:
 
 - **~45 s CDP timeout per call.** Scrolling must be batched.
 - **~1500 char return-string truncation.** Never `return` full text.
@@ -99,7 +98,7 @@ reset for a thread, delete its line (or the whole file).
 matching thread ID → fall back to starting floor `1`. Never block the
 scrape on progress-file errors.
 
-## Execution constraints (verbatim from spec)
+## Execution constraints
 
 **定位真正的滚动容器（不要假设是 window）。** 探测所有元素中
 `overflowY` 为 `auto` / `scroll` 且 `scrollHeight > clientHeight + 一定阈值`
@@ -367,7 +366,6 @@ mark to `<project-root>/.tieba-scrape-progress.txt`.
 
 ## Heuristic helpers — implementation notes
 
-Some details that bit the selector-hardcoded variant of this scraper.
 Encode these inside the `extract` / `findCards` helpers, not as
 top-level assumptions:
 

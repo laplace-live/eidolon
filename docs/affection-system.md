@@ -274,8 +274,8 @@ Risks and mitigations:
   "几乎每个回合都应该调用." If observability shows <70% turn-coverage
   after a week, fall back to "Tool + heuristic floor" (the option we
   declined). The fallback is a 10-line change.
-- **Inconsistent scoring across models:** a future swap from GPT-4o to
-  a weaker model could under-call the tool. Mitigation: keep the system
+- **Inconsistent scoring across models:** a future model swap could
+  under-call the tool. Mitigation: keep the system
   prompt rules as the single source of truth so a model swap means
   re-validating with the existing prompt, not rewriting scoring logic.
 

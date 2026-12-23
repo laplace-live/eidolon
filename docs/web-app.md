@@ -77,8 +77,8 @@ The launcher exits as its child does. A terminal's Ctrl-C reaches the child dire
 or SIGHUP sent to the launcher reach it as SIGTERM. A SIGINT sent to the launcher's pid alone is
 ignored, so that Ctrl-C reaches a running command once. A SIGTERM sent to the whole process group,
 as `timeout` sends one, reaches the child twice, directly and through the launcher; a command
-counts a second signal within half a second as the first, and only a later one makes it quit
-without finishing an index. A tool that stops the app should send SIGTERM.
+counts a second signal within half a second as the first, and only a later one makes it quit at
+once, without cleaning up. A tool that stops the app should send SIGTERM.
 
 Windows has no SIGTERM to send and no process groups. Ctrl-C and closing the console window
 reach the launcher, the supervisor and the server alike, and the first two wait for the server's
@@ -1199,18 +1199,19 @@ watched; and `failed` when it died on its own.
 
 - **Cancel and force stop.** `DELETE jobs/:id` saves why, then sends the CLI `STOP_MESSAGE` over
   its IPC channel, which the CLI takes as SIGTERM (`relayStopMessages`), since Windows has no
-  SIGTERM to send: it starts nothing new, cancels what runs, and first finishes an index rebuild
-  it is in, so a table is never left half built. The snapshot says `stopping` until it exits, and
-  a repeat sends nothing, since a second stop makes the CLI quit at once.
+  SIGTERM to send: it starts nothing new and cancels what runs. An index rebuild stops at its next
+  batch, or once its optimize step returns, and leaves the old index in use. The snapshot says
+  `stopping` until it exits, and a repeat sends nothing, since a second stop makes the CLI quit at
+  once.
   `DELETE jobs/:id?force=1` on a job already stopping kills it and what it started (`killTree`:
-  its process group, or on Windows its tree through taskkill), which can leave an index without
-  its table or its full-text index until the next ingest; the job page offers it as Force stop
+  its process group, or on Windows its tree through taskkill). The index in use stays whole, and
+  the next ingest removes the unfinished build. The job page offers this as Force stop
   once a cancel has hung for 20 s. Nothing is killed on a timer. A job an earlier server started
   can't be stopped from here (409 `conflict`), since a server signals only the processes it
   spawned: its snapshot says `signalable: false`, and its page offers neither Cancel nor Force stop
   and says instead that it will finish on its own or be marked interrupted.
-- **Interrupted and Resume.** Stopping the server asks its jobs to stop and kills none: one
-  finishing an index rebuild runs on in its own process group (on Windows, as a detached process),
+- **Interrupted and Resume.** Stopping the server asks its jobs to stop and kills none: one still in
+  an index rebuild may run on in its own process group (on Windows, as a detached process),
   and the next start watches it to its end. At a start, a record still `running` whose process is
   gone, or that began before the computer booted, ends as its events say, else `interrupted`.
   `POST jobs/:id/resume` reruns an interrupted, failed or cancelled job's request once, as a new
@@ -1535,6 +1536,7 @@ else.
 - **She says she can't use the computer, or never offers a task**: Assistant Mode is off or not
   ready (Settings → Assistant Mode says why), or the chat holds more than her, or the call is a
   realtime or group call.
-- **A cancelled job stays `stopping`**: it is finishing an index rebuild, which can take a while
-  on a large archive. Wait, or Force stop it and run that ingest again. A job an earlier start
-  of Eidolon ran has no Force stop: it will finish on its own or be marked interrupted.
+- **A cancelled job stays `stopping`**: it is in an index rebuild, which on a large archive can take
+  a while to reach a point where it stops. Wait, or Force stop it: the old index stays in use until
+  that ingest runs again. A job an earlier start of Eidolon ran has no Force stop: it will finish on
+  its own or be marked interrupted.

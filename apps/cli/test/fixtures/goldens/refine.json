@@ -13,7 +13,7 @@
         "1"
       ],
       "exit_code": 1,
-      "stdout": "\n========================================================================\nRefinement Summary\n========================================================================\nFile                                       New  Skip  Fail         Tokens       Cost\n------------------------------------------------------------------------\n2026-01-02-BV1aaaaaaaaa.md                   3     0     0    9250/  6276    $0.0102\n2026-01-03-BV1bbbbbbbbb_p1.md                0     1     1     900/  4096    $0.0025\n2026-01-04-BV1ccccccccc.md                   0     1     0       0/     0          —\n2026-01-05-BV1ddddddddd.md                   0     0     2       0/     0          —\n2026-01-06-BV1eeeeeeeee.md                   0     0     5    4900/  1397    $0.0015\n2026-01-07-BV1fffffffff.md                   0     0     0       0/     0          —\n------------------------------------------------------------------------\nTOTAL                                        3     2     8   15050/ 11769    $0.0142\n========================================================================\nModel:    ~google/gemini-flash-latest\nDuration: 0.0s\nPer chunk: 0.00s avg, $0.004733 avg\n\n⚠  8 chunks failed and stay unrefined — re-run the same command to retry just the failures.\n\n",
+      "stdout": "\n========================================================================\nRefinement Summary\n========================================================================\nFile                                       New  Skip  Fail         Tokens       Cost\n------------------------------------------------------------------------\n2026-01-02-BV1aaaaaaaaa.md                   3     0     0    9250/  6276    $0.0102\n2026-01-03-BV1bbbbbbbbb_p1.md                0     1     1    1800/ 12288    $0.0075\n2026-01-04-BV1ccccccccc.md                   0     1     0       0/     0          —\n2026-01-05-BV1ddddddddd.md                   0     0     2       0/     0          —\n2026-01-06-BV1eeeeeeeee.md                   0     0     5    4900/  1397    $0.0015\n2026-01-07-BV1fffffffff.md                   0     0     0       0/     0          —\n------------------------------------------------------------------------\nTOTAL                                        3     2     8   15950/ 19961    $0.0192\n========================================================================\nModel:    ~google/gemini-flash-latest\nDuration: 0.0s\nPer chunk: 0.00s avg, $0.006400 avg\n\n⚠  8 chunks failed and stay unrefined — re-run the same command to retry just the failures.\n\n",
       "logs": [
         [
           "INFO",
@@ -50,7 +50,8 @@
           "INFO",
           "  2026-01-03-BV1bbbbbbbbb_p1.md: 1 chunks to refine (1 already done) using ~google/gemini-flash-latest"
         ],
-        ["ERROR", "  empty response (finish_reason='length', max_tokens=4096)"],
+        ["WARNING", "  empty response (finish_reason=length); retrying with max_tokens=8192"],
+        ["ERROR", "  empty response (finish_reason='length', max_tokens=8192)"],
         ["ERROR", "  ✗ 2026-01-03-BV1bbbbbbbbb_p1::001: pass 1 (extract) failed"],
         ["INFO", "  2026-01-04-BV1ccccccccc.md: all 1 chunks already refined"],
         [
@@ -106,7 +107,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "f7f34d52a425a516937a4c52cc88c8e6c0852bd8def914cac6e1d4da0b831691",
+          "sha256": "bf34061c26e5934f5e9ed5cf536b6198fafe2877cc8b98eb53ade4dbaed24a39",
           "body": {
             "messages": [
               {
@@ -141,7 +142,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "d38326b0a52c2c68adfd4c5838b4c16564b16359e679202d426c09857427063f",
+          "sha256": "b6fd245336247453c8a636aa6ba16be72626190329a6a6a9768bb35a71141309",
           "body": {
             "messages": [
               {
@@ -176,7 +177,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "783064f8f7084f22452e799f4bc30b6feee56dbe5e45ced3ca7ebefb2417210f",
+          "sha256": "7bb018dff333df42b6cb65950f5c94c4af176bed155ec78fdd779e7725521cfb",
           "body": {
             "messages": [
               {
@@ -211,7 +212,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "79d104ab5a11acee399e40742038114bacc90164c23a0966b3d9137f43093500",
+          "sha256": "9d4bdb443991ccb6f09b3de018891da20dac2fa63247b28a4e9cdd5a2d1140d2",
           "body": {
             "messages": [
               {
@@ -246,7 +247,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "255abc84e10638f5ef28b2bf3e5e923477056e9adb90f1a356283b60df7d82e9",
+          "sha256": "cb65d606487aed86a81896d98ee58793f5a2e0ba4070eb70797aa5e7238c7934",
           "body": {
             "messages": [
               {
@@ -281,7 +282,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "ed3675c59db9c04d3a314b717e0deaf5963af8db9632ee5e4de01049cf4586a5",
+          "sha256": "5500a7aa36406d0a055b6d40e4a35fa3b67627ce50945ab276185bcdbb294b7d",
           "body": {
             "messages": [
               {
@@ -316,7 +317,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "b88b6c724f04ed36813da01566f3986d21a2995e1e1c1826ffccc31c3c4e8210",
+          "sha256": "2130b43fca849e977ae8a9ef5d73108540f9c697a24d9a6704a4217f8ba89901",
           "body": {
             "messages": [
               {
@@ -351,7 +352,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "b88b6c724f04ed36813da01566f3986d21a2995e1e1c1826ffccc31c3c4e8210",
+          "sha256": "2130b43fca849e977ae8a9ef5d73108540f9c697a24d9a6704a4217f8ba89901",
           "body": {
             "messages": [
               {
@@ -386,7 +387,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "36e5b58e49e92ed6c4c2bcf220506246837a01ebceb58759f7e72b710aa7fd45",
+          "sha256": "bba70840b26b023c6fb6b72e99ec6edb1784f5ef3c9a62c649060c03b8217af8",
           "body": {
             "messages": [
               {
@@ -421,7 +422,42 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "4f784978a5bda78eb8fb4de8ea6721a5eaa7a67a98e12511578c1440ab47adf0",
+          "sha256": "379dde3bf808739315aaf36ae58b1763cfd75598ad71864fdba50b07234ec9b4",
+          "body": {
+            "messages": [
+              {
+                "role": "system",
+                "content": "<EXTRACT_SYSTEM_PROMPT>"
+              },
+              {
+                "role": "user",
+                "content": "Stream context:\ndate=2026-01-03; language=zh\n\nChunk timestamp: 01:00 无破折号的标题\n\nTranscript:\n这一段的标题没有破折号。我们来聊聊天气。"
+              }
+            ],
+            "model": "~google/gemini-flash-latest",
+            "max_tokens": 8192,
+            "response_format": "<ExtractResult>",
+            "temperature": 0.2,
+            "usage": {
+              "include": true
+            },
+            "provider": {
+              "require_parameters": true
+            }
+          }
+        },
+        {
+          "url": "https://openrouter.ai/api/v1/chat/completions",
+          "headers": {
+            "authorization": "Bearer test-key",
+            "content-type": "application/json",
+            "accept": "application/json",
+            "http-referer": "https://laplace.live/ai",
+            "x-title": "LAPLACE Live!",
+            "x-openrouter-title": "LAPLACE Live!",
+            "x-openrouter-categories": "roleplay"
+          },
+          "sha256": "b80a51c6f4ab829710af492848f410938a0d5040fea8e5b0b1d51f851c1e2293",
           "body": {
             "messages": [
               {
@@ -456,7 +492,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "246089edcefc692d8573f57d62c19c6646265afc823cc51c20bf79dfab95798f",
+          "sha256": "9aea92a2bdf7354681414f0f4c9b69bba31ab76ba2163f6220b3fd13ddfc85f9",
           "body": {
             "messages": [
               {
@@ -491,7 +527,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "5dab7efe6ef9e8c083af47c39afd3d703bc564c72642c6663737ba36d14296cd",
+          "sha256": "eb84f3091cfe3155b40bfc51ed4d07078fa6ac119333cc5e2a1a0db70bd0cb8e",
           "body": {
             "messages": [
               {
@@ -526,7 +562,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "e6e3af33e730793b23d8b2bb7cf45cd9e6d13d716c051e02f7c190c04bd4f14f",
+          "sha256": "01a632c5c8410b566f212bcda439328a705a4582d903ec17a5c3f945a234b2c9",
           "body": {
             "messages": [
               {
@@ -561,7 +597,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "1e227aec6b0ae6c7b6b81e9b9a975b9df9a0bc1f3a6b125e7aef1730ce8ee31a",
+          "sha256": "e2751bfeeb9b1bd1f8ba6eb32237be1a7510d6b86be310f833b7b4136deeedc0",
           "body": {
             "messages": [
               {
@@ -596,7 +632,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "56e7e5f3d23dc88c655b37926df08bcd3f422df092be030d75c09de293371578",
+          "sha256": "0643b608c830b1cc4678a55e9e0ddd003857597527c01d89a509a000c98b8108",
           "body": {
             "messages": [
               {
@@ -631,7 +667,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "254f3bc574706c9603762dddbf6f9fa49dc66e711d5075aad23d5455135da3f0",
+          "sha256": "9042432facf72f0a95875f28753a2af5dc2ae209a93e77aff172e1d51bb2553b",
           "body": {
             "messages": [
               {
@@ -666,7 +702,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "09e353fd13afd8776c86fe92652907143b29d132bf5627e368b3b4f13cfe2d69",
+          "sha256": "c4dce69d81cba4181903a2c14ee63a9aa3688742e1a7737f083d42105ac967ac",
           "body": {
             "messages": [
               {
@@ -694,7 +730,7 @@
       "unused_responses": 0,
       "sidecars": {
         "2026-01-02-BV1aaaaaaaaa.refined.json": "{\n  \"schema_version\": 2,\n  \"stream_id\": \"2026-01-02-BV1aaaaaaaaa\",\n  \"chunks\": {\n    \"2026-01-02-BV1aaaaaaaaa::000\": {\n      \"heading\": \"开场聊花店和坚果\",\n      \"summary\": \"我开播和大家打招呼，聊了花店和坚果。\",\n      \"details\": \"我一开播就和大家打招呼。我聊了花店的事情，还说“坚果今天也很乖。”小明送了SC。\",\n      \"chunk_type\": \"opening\",\n      \"topics\": [\n        \"开场\",\n        \"花店\",\n        \"坚果\",\n        \"t4\",\n        \"t5\",\n        \"t6\",\n        \"t7\"\n      ],\n      \"mentions\": [\n        \"小明\",\n        \"坚果\"\n      ],\n      \"key_quotes\": [\n        \"坚果今天也很乖。\"\n      ],\n      \"sc_events\": [\n        {\n          \"viewer\": \"小明\",\n          \"amount_yuan\": 30,\n          \"content\": \"今天的歌很好听\",\n          \"response\": \"谢谢你呀\"\n        },\n        {\n          \"viewer\": \"None\",\n          \"amount_yuan\": 12,\n          \"content\": \"加油\",\n          \"response\": \"\"\n        }\n      ],\n      \"songs\": [],\n      \"events\": [\n        \"和大家打招呼\",\n        \"聊花店\"\n      ],\n      \"promises\": [\n        \"下次再唱\"\n      ]\n    },\n    \"2026-01-02-BV1aaaaaaaaa::001\": {\n      \"heading\": \"感谢小明的SC\",\n      \"summary\": \"我感谢了小明的SC。\",\n      \"details\": \"小明送了三十块的SC，说今天的歌很好听，我说谢谢你呀。\",\n      \"chunk_type\": \"sc_session\",\n      \"topics\": [\n        \"SC\"\n      ],\n      \"mentions\": [\n        \"小明\"\n      ],\n      \"key_quotes\": [\n        \"谢谢你呀。\"\n      ],\n      \"sc_events\": [\n        {\n          \"viewer\": \"小明\",\n          \"amount_yuan\": 30,\n          \"content\": \"今天的歌\\n很好听\",\n          \"response\": \"谢谢你呀\"\n        }\n      ],\n      \"songs\": [],\n      \"events\": [\n        \"感谢SC\"\n      ],\n      \"promises\": []\n    },\n    \"2026-01-02-BV1aaaaaaaaa::002\": {\n      \"heading\": \"唱小星星\",\n      \"summary\": \"我唱了小星星。\",\n      \"details\": \"我唱了一首小星星。\",\n      \"chunk_type\": \"karaoke\",\n      \"topics\": [\n        \"唱歌\",\n        \"小星星\"\n      ],\n      \"mentions\": [],\n      \"key_quotes\": [\n        \"一闪一闪亮晶晶\"\n      ],\n      \"sc_events\": [],\n      \"songs\": [\n        {\n          \"title\": \"小星星\",\n          \"note\": \"唱了一段\"\n        }\n      ],\n      \"events\": [\n        \"唱歌\"\n      ],\n      \"promises\": []\n    }\n  },\n  \"model\": \"~google/gemini-flash-latest\",\n  \"refined_at\": \"2026-01-09T12:00:00+00:00\",\n  \"stats\": {\n    \"chunks_total\": 3,\n    \"chunks_refined\": 3,\n    \"tokens_in\": 9250,\n    \"tokens_out\": 6276,\n    \"cost_usd\": 0.0102,\n    \"cost_source\": \"openrouter\",\n    \"model\": \"~google/gemini-flash-latest\",\n    \"duration_sec\": 0.0\n  }\n}",
-        "2026-01-03-BV1bbbbbbbbb_p1.refined.json": "{\n  \"schema_version\": 2,\n  \"stream_id\": \"2026-01-03-BV1bbbbbbbbb_p1\",\n  \"chunks\": {\n    \"2026-01-03-BV1bbbbbbbbb_p1::000\": {\n      \"heading\": \"开播\",\n      \"summary\": \"旧的摘要。\",\n      \"topics\": [\n        \"开播\"\n      ]\n    }\n  },\n  \"model\": \"~google/gemini-flash-latest\",\n  \"refined_at\": \"2026-01-09T12:00:00+00:00\",\n  \"stats\": {\n    \"chunks_total\": 2,\n    \"chunks_refined\": 1,\n    \"tokens_in\": 900,\n    \"tokens_out\": 4096,\n    \"cost_usd\": 0.0025,\n    \"cost_source\": \"openrouter\",\n    \"model\": \"~google/gemini-flash-latest\",\n    \"duration_sec\": 0.0\n  }\n}",
+        "2026-01-03-BV1bbbbbbbbb_p1.refined.json": "{\n  \"schema_version\": 2,\n  \"stream_id\": \"2026-01-03-BV1bbbbbbbbb_p1\",\n  \"chunks\": {\n    \"2026-01-03-BV1bbbbbbbbb_p1::000\": {\n      \"heading\": \"开播\",\n      \"summary\": \"旧的摘要。\",\n      \"topics\": [\n        \"开播\"\n      ]\n    }\n  },\n  \"model\": \"~google/gemini-flash-latest\",\n  \"refined_at\": \"2026-01-09T12:00:00+00:00\",\n  \"stats\": {\n    \"chunks_total\": 2,\n    \"chunks_refined\": 1,\n    \"tokens_in\": 1800,\n    \"tokens_out\": 12288,\n    \"cost_usd\": 0.0075,\n    \"cost_source\": \"openrouter\",\n    \"model\": \"~google/gemini-flash-latest\",\n    \"duration_sec\": 0.0\n  }\n}",
         "2026-01-04-BV1ccccccccc.refined.json": "{\n  \"schema_version\": 2,\n  \"stream_id\": \"2026-01-04-BV1ccccccccc\",\n  \"chunks\": {\n    \"2026-01-04-BV1ccccccccc::000\": {\n      \"heading\": \"旧标题\",\n      \"summary\": \"旧摘要。\",\n      \"details\": \"旧细节。\",\n      \"chunk_type\": \"commentary\",\n      \"topics\": [\"旧\"],\n      \"mentions\": [],\n      \"key_quotes\": [],\n      \"sc_events\": [],\n      \"songs\": [],\n      \"events\": [],\n      \"promises\": []\n    },\n    \"2026-01-04-BV1ccccccccc::007\": {\n      \"heading\": \"孤儿记录\",\n      \"summary\": \"旧摘要。\",\n      \"details\": \"旧细节。\",\n      \"chunk_type\": \"commentary\",\n      \"topics\": [\"旧\"],\n      \"mentions\": [],\n      \"key_quotes\": [],\n      \"sc_events\": [],\n      \"songs\": [],\n      \"events\": [],\n      \"promises\": []\n    }\n  },\n  \"model\": \"~google/gemini-flash-latest\",\n  \"refined_at\": \"2025-12-30T00:00:00+00:00\",\n  \"stats\": {\n    \"chunks_total\": 1,\n    \"chunks_refined\": 2,\n    \"tokens_in\": 100,\n    \"tokens_out\": 50,\n    \"cost_usd\": 0.0001,\n    \"cost_source\": \"openrouter\",\n    \"model\": \"~google/gemini-flash-latest\",\n    \"duration_sec\": 2.5\n  }\n}\n",
         "2026-01-05-BV1ddddddddd.refined.json": "{\n  \"schema_version\": 2,\n  \"stream_id\": \"2026-01-05-BV1ddddddddd\",\n  \"chunks\": {},\n  \"model\": \"~google/gemini-flash-latest\",\n  \"refined_at\": \"2026-01-09T12:00:00+00:00\",\n  \"stats\": {\n    \"chunks_total\": 2,\n    \"chunks_refined\": 0,\n    \"tokens_in\": 0,\n    \"tokens_out\": 0,\n    \"cost_usd\": 0.0,\n    \"cost_source\": \"unknown\",\n    \"model\": \"~google/gemini-flash-latest\",\n    \"duration_sec\": 0.0\n  }\n}",
         "2026-01-06-BV1eeeeeeeee.refined.json": "{\n  \"schema_version\": 2,\n  \"stream_id\": \"2026-01-06-BV1eeeeeeeee\",\n  \"chunks\": {},\n  \"model\": \"~google/gemini-flash-latest\",\n  \"refined_at\": \"2026-01-09T12:00:00+00:00\",\n  \"stats\": {\n    \"chunks_total\": 5,\n    \"chunks_refined\": 0,\n    \"tokens_in\": 4900,\n    \"tokens_out\": 1397,\n    \"cost_usd\": 0.0015,\n    \"cost_source\": \"openrouter\",\n    \"model\": \"~google/gemini-flash-latest\",\n    \"duration_sec\": 0.0\n  }\n}"
@@ -754,7 +790,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "2303aaf4ed259e0740a463b51b780c93dcb82c534b2974364916d32cdb6947a7",
+          "sha256": "f6461573c3db9d767e7d669b3be02a431c31b456dcec460dc363ffe70430a3be",
           "body": {
             "messages": [
               {
@@ -789,7 +825,7 @@
             "x-openrouter-title": "LAPLACE Live!",
             "x-openrouter-categories": "roleplay"
           },
-          "sha256": "89fb84eb6b99c22b76ff6ab3c6fdd2b74953bfbbc093ce7d6cb54779c6679620",
+          "sha256": "cf1ae938b4fffd5638d23bbfd03ba39d13b2e3138d1055cc95f68dc23cb16b8c",
           "body": {
             "messages": [
               {

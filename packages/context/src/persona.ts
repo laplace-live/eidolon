@@ -1,5 +1,6 @@
-// The per-session system instruction: a prefix of session facts (clock, viewer, recent stream
-// dates, tool hints) on top of the persona's prompt.md, which carries the persona itself.
+// The per-session system instruction: the persona's prompt.md, which carries the persona itself,
+// then the session's facts (clock, viewer, recent stream dates, tool hints). The clock changes
+// every minute, so it goes last, where it leaves the text before it to a provider's prefix cache.
 import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import {
@@ -87,8 +88,8 @@ export const REALTIME_DELIVERY_LINE =
   "情绪、笑声和语气直接用声音表达。";
 
 /**
- * The preamble prepended to prompt.md. The 不要主动念 lines are load-bearing: without them the
- * model occasionally narrates the current time or reads the UID aloud, which sounds robotic and
+ * The session's facts, which follow prompt.md. The 不要主动念 lines are load-bearing: without them
+ * the model occasionally narrates the current time or reads the UID aloud, which sounds robotic and
  * breaks the persona's 短简、不像 AI 助手 rule. The viewer line is the persona's own wording. Only a
  * group chat gets the line naming the others.
  */
@@ -228,7 +229,7 @@ export async function getRecentStreamDates(
   }
 }
 
-/** The per-session system instruction: persona prefix + persona.md. */
+/** The per-session system instruction: prompt.md, then the session's facts. */
 export async function buildSystemInstruction(input: {
   viewer: Viewer;
   /** Pre-rendered tool hint lines; "" when the tool isn't offered. */
@@ -259,5 +260,5 @@ export async function buildSystemInstruction(input: {
     ...(input.realtime ? { realtime: true } : {}),
     ...(input.participants ? { participants: input.participants } : {}),
   });
-  return prefix + (await loadPersona());
+  return `${await loadPersona()}\n\n${prefix.trimEnd()}`;
 }

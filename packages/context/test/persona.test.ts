@@ -375,7 +375,7 @@ describe("getRecentStreamDates", () => {
 });
 
 describe("buildSystemInstruction", () => {
-  test("is the prefix followed by persona.md", async () => {
+  test("is persona.md followed by the session's facts", async () => {
     const dir = mkdtempSync(join(tmpdir(), "eidolon-instruction-"));
     writeFileSync(join(dir, "persona.md"), "  人设正文  \n");
     setEnv("PERSONA_FILE", join(dir, "persona.md"));
@@ -388,9 +388,10 @@ describe("buildSystemInstruction", () => {
       dbPath: join(dir, "no-lancedb"),
     });
     expect(instruction).toBe(
-      "现在是 2026年9月9日 周三 07:05。如果用户问到时间或日期，根据这里的事实回答；不要主动念时间，除非话题相关。\n" +
+      "人设正文\n\n" +
+        "现在是 2026年9月9日 周三 07:05。如果用户问到时间或日期，根据这里的事实回答；不要主动念时间，除非话题相关。\n" +
         "今天来花店的奶糖花叫「小明」（B站UID:123）。聊天里可以自然地叫她/他的名字，但不要每句都重复，也不要主动念UID。\n" +
-        "VOICE\n\n人设正文",
+        "VOICE",
     );
   });
 
@@ -406,7 +407,7 @@ describe("buildSystemInstruction", () => {
       now: new Date("2026-09-08T23:05:00Z"),
       dbPath: join(dir, "no-lancedb"),
     });
-    expect(instruction.startsWith("现在是 2026年9月8日 周二 23:05。")).toBe(true);
+    expect(instruction.startsWith("p\n\n现在是 2026年9月8日 周二 23:05。")).toBe(true);
   });
 
   test("carries the assistant's hint into the prefix", async () => {
@@ -422,7 +423,7 @@ describe("buildSystemInstruction", () => {
       now: new Date("2026-09-08T23:05:00Z"),
       dbPath: join(dir, "no-lancedb"),
     });
-    expect(instruction.split("\n").slice(1)).toEqual(["SELFIE", "ASSISTANT", "", "p"]);
+    expect(instruction.split("\n").slice(3)).toEqual(["SELFIE", "ASSISTANT"]);
   });
 
   test("names a group chat's other personas", async () => {
@@ -438,7 +439,7 @@ describe("buildSystemInstruction", () => {
       now: new Date("2026-09-08T23:05:00Z"),
       dbPath: join(dir, "no-lancedb"),
     });
-    expect(instruction.split("\n")[1]).toBe(
+    expect(instruction.split("\n")[3]).toBe(
       "这是群聊，群里还有：露比；只用你自己的身份说话，不要替别人说话。",
     );
   });

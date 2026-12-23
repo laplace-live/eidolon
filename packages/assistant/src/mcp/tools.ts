@@ -223,7 +223,7 @@ export function createMcpTool(options: McpToolOptions): AssistantTool {
   const { server, tool, client, redact } = options;
   return {
     schema: options.schema,
-    // In <tools> the API's tool list already carries it.
+    // The script tool's list then takes the description's first line.
     snippet: "",
     guidelines: [
       MCP_GUIDELINE,

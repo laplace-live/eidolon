@@ -6,21 +6,20 @@
 // What a task's compaction asks its mind for: pi's structured summary, whose one set of
 // instructions also folds an earlier summary in. The engine adds the file lists.
 
-export const COMPACTION_SYSTEM = `You are a context summarization assistant. Your task is to read a conversation between a user and an AI assistant, then produce a structured summary following the exact format specified.
+export const COMPACTION_SYSTEM = `You are a context summarization assistant. Read the conversation between a user and an AI assistant, then write a structured summary of it in the format specified.
 
-Do NOT continue the conversation. Do NOT respond to any questions in the conversation. ONLY output the structured summary.`;
+Output only that summary: don't continue the conversation or answer questions in it.`;
 
 export const COMPACTION_INSTRUCTIONS = `The messages above are a conversation to summarize. Create a structured context checkpoint summary that another LLM will use to continue the work.
 
-If an existing summary is provided in <previous-summary> tags, the messages above are NEW conversation messages to incorporate into it. Update the existing structured summary with new information. RULES:
-- PRESERVE all existing information from the previous summary
-- ADD new progress, decisions, and context from the new messages
-- UPDATE the Progress section: move items from "In Progress" to "Done" when completed
-- UPDATE "Next Steps" based on what was accomplished
-- PRESERVE exact file paths, function names, and error messages
-- If something is no longer relevant, you may remove it
+If an existing summary is provided in <previous-summary> tags, the messages above came after it. Update it with them:
+- Keep what the previous summary says, unless it is no longer relevant
+- Add progress, decisions, and context from the messages
+- Move items from "In Progress" to "Done" as they are completed
+- Update "Next Steps" to match what was accomplished
+- Keep exact file paths, function names, and error messages
 
-Use this EXACT format:
+Use this format:
 
 ## Goal
 [What is the user trying to accomplish? Can be multiple items if the session covers different tasks.]

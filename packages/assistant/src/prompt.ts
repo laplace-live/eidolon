@@ -199,13 +199,8 @@ function attribute(value: string): string {
 }
 
 export function buildTaskPrompt(input: TaskPromptInput): string {
-  const listed = input.tools.filter((tool) => tool.snippet.trim() !== "");
   const { goal, deliverable, check, folder } = input.brief;
   const sections: [string, string][] = [
-    [
-      "tools",
-      listed.map((tool) => `- ${tool.schema.name}: ${tool.snippet}`).join("\n") || "(none)",
-    ],
     ["rules", buildRules(input.tools)],
     [
       "brief",

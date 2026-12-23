@@ -4,7 +4,7 @@ import { COMPACTION_INSTRUCTIONS, COMPACTION_SYSTEM } from "../src/compaction.ts
 describe("compaction", () => {
   test("the system prompt asks for the summary alone", () => {
     expect(COMPACTION_SYSTEM).toStartWith("You are a context summarization assistant.");
-    expect(COMPACTION_SYSTEM).toEndWith("ONLY output the structured summary.");
+    expect(COMPACTION_SYSTEM).toContain("Output only that summary");
   });
 
   test("the instructions ask for pi's sections, in order, and fold a previous summary in", () => {
@@ -21,8 +21,6 @@ describe("compaction", () => {
       "## Critical Context",
     ]);
     expect(COMPACTION_INSTRUCTIONS).toContain("<previous-summary>");
-    expect(COMPACTION_INSTRUCTIONS).toContain(
-      "- PRESERVE all existing information from the previous summary",
-    );
+    expect(COMPACTION_INSTRUCTIONS).toContain("- Keep what the previous summary says");
   });
 });

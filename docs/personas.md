@@ -561,7 +561,7 @@ instant; the cache moves with its `-wal` and `-shm` once checkpointed. Then
 ## Prompt and code rules
 
 - **Persona edits go in `prompt.md` and `persona.yaml`, not in code.** `buildPersonaPrefix`
-  (`packages/context/src/persona.ts`) layers only per-session facts on top — current date, viewer
+  (`packages/context/src/persona.ts`) adds only per-session facts after it — current date, viewer
   name, recent stream dates, and hints for voice, selfie, and assistant tools.
 - **The Chinese prompt text is load-bearing.** The `不要主动念` lines in `buildPersonaPrefix` stop
   the model narrating the clock and reading UIDs aloud, tracking `prompt.md`'s vocabulary; do not

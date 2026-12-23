@@ -134,7 +134,7 @@ both are empty, report that the archive has no new or unfinished batches. A zero
 
 ## 4. Run the full pipeline
 
-The ingest drops and rebuilds the whole `stream_chunks` table from `streams/`, so
+The ingest rebuilds the whole `stream_chunks` table from `streams/`, so
 a stream indexed without a local transcript would vanish from the index. Before
 the first run, snapshot the index. `home` and `DB` follow the introduction:
 export `EIDOLON_HOME` and `INDEX_PATH` (or legacy `LANCEDB_PATH`) first when only

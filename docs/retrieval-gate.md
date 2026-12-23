@@ -10,11 +10,11 @@ search when it does not.
 
 ## Deciding a turn
 
-`RetrievalGate` is the first processor after the user aggregator, ahead of
-Mem0, so its call overlaps Mem0's search for logged-in viewers. On each new
-user turn it starts one decision and attaches it to the frame's metadata
-under `GATE_FRAME_KEY`. A turn is its user-message count plus the latest
-user text, so tool continuations within a turn reuse the same decision.
+Each turn starts `RetrievalGate`'s decision before any context provider runs
+(`#enrich`, `packages/engine/src/turn.ts`), so its call overlaps Mem0's search
+for logged-in viewers. A user turn has one decision, kept in the turn's
+metadata under `GATE_FRAME_KEY`. A turn is its id, its user-message count and
+the latest user text, so tool continuations within a turn reuse the same decision.
 
 Jev sees the latest user line, the exchange just before it, and a one-line
 description of the persona (`gateState`). What she said before a tool call,

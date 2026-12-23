@@ -102,8 +102,8 @@ call would hold for her, without the system message:
     placeholder) and `CANCELLED`. `check_task`'s result is stubbed, since asking again gives a
     fresh one.
   - **The boundary moves by whole turns,** not in steps a provider's cache would like: each turn
-    makes its own mind, so no thinking crosses turns, and the clock to the minute at the top of
-    her system instruction already makes each turn's request a new prefix.
+    makes its own mind, so no thinking crosses turns, and the clock to the minute at the end of
+    her system instruction already makes each turn's history a new prefix.
 - **pipedog's async call,** one whose `started` result is `{}` (`take_selfie` on a call), reads
   pipedog's placeholder while it runs. Its `final` replaces the placeholder in place unless the
   conversation moved on, and otherwise arrives as a `developer` message carrying pipedog's final

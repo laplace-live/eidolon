@@ -58,7 +58,8 @@ unless the environment set it.
 - `Bot session failed: <why>` when it can't start, which `apps/bot/src/local/status.ts` parses;
 - one `[voice] ttfb <stage> <ms>` line per stage per reply: `llm`, `text`, `speaking`.
 
-Every change under `packages/` rebuilds `:edge` and restarts production, so merge in a quiet hour.
+A change under `packages/` rebuilds `:edge` and restarts production unless `docker.yml` ignores its
+folder (`ingest`, `assistant`, `sdk`, `subspace`, every package's `test/`), so merge in a quiet hour.
 
 ## The loop
 

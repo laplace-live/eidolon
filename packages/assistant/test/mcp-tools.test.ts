@@ -810,7 +810,6 @@ describe("what the worker and the gate see", () => {
       contextFiles: [],
       date: "2026-11-17",
     });
-    expect(prompt).toContain("<tools>\n(none)\n</tools>");
     expect(prompt.split(MCP_GUIDELINE)).toHaveLength(2);
     expect(prompt).toContain("- mcp__fake__*: Fake things\n");
     expect(prompt).not.toContain("Says the text back.");
@@ -874,7 +873,7 @@ describe("resources", () => {
     expect(session.left).toEqual([{ server: "many", count: 70 + without.length - 64 }]);
   });
 
-  test("they state their rule once, none is listed in <tools>, and each is safe to replay", async () => {
+  test("they state their rule once, and each is safe to replay", async () => {
     const { session, folder } = await open({ fake: fake(["--resources"], { tools: [] }) });
     const prompt = buildTaskPrompt({
       brief: { goal: "g", deliverable: "d", folder, check: "c" },
@@ -882,7 +881,6 @@ describe("resources", () => {
       contextFiles: [],
       date: "2026-11-17",
     });
-    expect(prompt).toContain("<tools>\n(none)\n</tools>");
     expect(prompt.split(MCP_RESOURCE_GUIDELINE)).toHaveLength(2);
     expect(
       session.tools.map(({ snippet, guidelines, replay }) => ({ snippet, guidelines, replay })),

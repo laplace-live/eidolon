@@ -34,7 +34,10 @@ export class PathRefused extends Error {
   }
 }
 
-/** A task tool with what the worker's prompt says about it (pi's promptSnippet and promptGuidelines). */
+/**
+ * A task tool with its line in the script tool's list (pi's promptSnippet) and its rules in the
+ * worker's prompt (promptGuidelines).
+ */
 export interface AssistantTool extends TaskTool {
   readonly snippet: string;
   readonly guidelines: readonly string[];

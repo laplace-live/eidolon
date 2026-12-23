@@ -65,7 +65,7 @@ These two endpoints are the surface for that.
 ### `GET /api/memories`
 
 List every memory Mem0 has stored under the caller's UID. Returns up to
-`memory_admin.LIST_LIMIT` (1000) memories in a single call. No pagination
+`LIST_LIMIT` (1000, `packages/memory/src/engine.ts`) memories in a single call. No pagination
 is exposed today — if a viewer ever ends up with more memories than that,
 the backend will need to grow a paging parameter; flag it and we'll add
 one.
@@ -90,12 +90,14 @@ Authorization: Bearer <loginSyncToken>
       "memory": "用户对海鲜过敏",
       "created_at": "2026-04-12T08:30:11Z",
       "updated_at": "2026-04-12T08:30:11Z",
-      "categories": ["health"]
+      "categories": null
     },
     { "id": "…", "memory": "…", "created_at": "…", "updated_at": "…", "categories": null }
   ]
 }
 ```
+
+`categories` is always `null`: self-hosted Mem0 returns none.
 
 `count` is exactly `memories.length` — convenient when you only want to render
 a count without iterating. Empty list (`count: 0`) is a normal `200`, not

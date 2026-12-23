@@ -30,7 +30,7 @@ chunk vectors or require either embedding ingest to run again.
 
 ## Answering a turn
 
-The stream archive processor runs before persona facts. It supplies compact
+The stream archive provider runs before persona facts. It supplies compact
 overviews of three recent broadcasts, and resolves common Chinese and English
 dates and periods using `PERSONA_TIMEZONE`. Last week means the previous
 Monday through Sunday; the past seven days includes today. Date ranges use
@@ -43,7 +43,8 @@ embedding, reranking, and persona-fact retrieval. Questions about a particular
 topic within a period use the existing `ZvecRetriever` and `hybridSearch`
 with a metadata prefilter. Mem0 remains unchanged for logged-in
 viewers. Catalog files are cached across sessions and refresh when the file
-changes; loading runs off the audio event loop.
+changes. Loading parses one broadcast at a time and yields in between, so it
+never stalls a call's audio.
 
 The `recall_streams` tool handles requests whose time reference or scope needs
 the conversational model. It accepts a symbolic period, a validated date

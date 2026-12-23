@@ -96,6 +96,16 @@
     },
     {
       "status": 200,
+      "content": "",
+      "finish_reason": "length",
+      "usage": {
+        "prompt_tokens": 900,
+        "completion_tokens": 8192,
+        "cost": 0.005
+      }
+    },
+    {
+      "status": 200,
       "json": {
         "error": {
           "message": "Provider returned error",

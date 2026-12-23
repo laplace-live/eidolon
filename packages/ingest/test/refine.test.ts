@@ -63,14 +63,14 @@ afterEach(() => {
 });
 
 describe("prompts and schemas", () => {
-  test("milky-green's render to refine.py's constants (Appendix B)", () => {
+  test("milky-green's render to their pinned digests", () => {
     const prompts = refine.refinePrompts(MILKY_GREEN);
     const rows = [
       [
         prompts.extractSystem,
-        2362,
-        2486,
-        "e5dc0b6363ec6b797d8a049d3546cdf5792a0cb5af7642d856769f665187baab",
+        2341,
+        2465,
+        "6cb5238eee4755a86344c6680d5bb50ae64ed9d2598d768470933291d6f39739",
       ],
       [
         refine.EXTRACT_USER_TEMPLATE,
@@ -80,9 +80,9 @@ describe("prompts and schemas", () => {
       ],
       [
         prompts.synthesizeSystem,
-        2072,
-        2116,
-        "2041b783399b16aab0e976ee1e0b3eb32501d0eda91e0edea38ec0dbadea83fe",
+        2042,
+        2086,
+        "accd9ccb39e52b833bd758c1c8fa322493305f58537b05c501b3aba177efe1b8",
       ],
       [
         refine.SYNTHESIZE_USER_TEMPLATE,

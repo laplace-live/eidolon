@@ -81,32 +81,14 @@ const SKILLS_INTRO =
   "SKILL.md: give them to tools as absolute paths.";
 
 describe("buildTaskPrompt", () => {
-  describe("empty tools", () => {
-    test("shows (none) for empty tools list", () => {
-      expect(prompt()).toContain("<tools>\n(none)\n");
-    });
-
-    test("shows file paths guideline even with no tools", () => {
-      expect(prompt()).toContain("Show file paths clearly");
-    });
+  test("shows file paths guideline even with no tools", () => {
+    expect(prompt()).toContain("Show file paths clearly");
   });
 
-  describe("tool snippets", () => {
-    test("includes tools in the tool list when they have a snippet", () => {
-      const text = prompt({
-        tools: [
-          tool("read", "Read file contents"),
-          tool("dynamic_tool", "Run dynamic test behavior"),
-        ],
-      });
-      expect(text).toContain("- dynamic_tool: Run dynamic test behavior");
-    });
-
-    test("omits tools from the tool list when they have no snippet", () => {
-      expect(
-        prompt({ tools: [tool("read", "Read file contents"), tool("dynamic_tool", "")] }),
-      ).not.toContain("dynamic_tool");
-    });
+  test("lists no tools, which the request's own tool list carries", () => {
+    const text = prompt({ tools: [tool("read", "Read file contents")] });
+    expect(text).not.toContain("<tools>");
+    expect(text).not.toContain("Read file contents");
   });
 
   describe("guidelines", () => {
@@ -139,7 +121,7 @@ describe("buildTaskPrompt", () => {
     expect(text).toContain("<folder>\n/tmp/todo\n</folder>");
   });
 
-  test("opens with the worker's job, then its tools, rules, brief, context, skills, date and folder", () => {
+  test("opens with the worker's job, then its rules, brief, context, skills, date and folder", () => {
     const text = prompt({
       tools: [
         tool("read", "Read file contents", ["Use read to examine files instead of cat or sed."]),
@@ -163,14 +145,11 @@ describe("buildTaskPrompt", () => {
     ]) {
       expect(text).toContain(ask);
     }
-    const at = ["tools", "rules", "brief", "project_context", "skills", "date", "folder"].map(
-      (name) => text.indexOf(`\n\n<${name}>\n`),
+    const at = ["rules", "brief", "project_context", "skills", "date", "folder"].map((name) =>
+      text.indexOf(`\n\n<${name}>\n`),
     );
     expect(at[0]).toBeGreaterThan(0);
     expect(at).toEqual([...at].sort((a, b) => a - b));
-    expect(text).toContain(
-      "<tools>\n- read: Read file contents\n- write: Create or overwrite files\n</tools>",
-    );
     expect(text).toContain(
       "<rules>\n- Use read to examine files instead of cat or sed.\n" +
         "- Use write only for new files or complete rewrites.\n" +

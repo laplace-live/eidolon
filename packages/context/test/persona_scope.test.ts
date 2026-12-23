@@ -87,12 +87,14 @@ describe("two personas in one process", () => {
 
     const [carol, dave] = await Promise.all([instruction("carol"), instruction("dave")]);
     expect(carol).toBe(
-      "现在是 2026年9月8日 周二 23:05。如果用户问到时间或日期，根据这里的事实回答；不要主动念时间，除非话题相关。\n" +
-        `来喂鱼的小鱼干叫「小明」（UID:123）。${viewerTail}\n\nCarol 的人设`,
+      "Carol 的人设\n\n" +
+        "现在是 2026年9月8日 周二 23:05。如果用户问到时间或日期，根据这里的事实回答；不要主动念时间，除非话题相关。\n" +
+        `来喂鱼的小鱼干叫「小明」（UID:123）。${viewerTail}`,
     );
     expect(dave).toBe(
-      "现在是 2026年9月9日 周三 07:05。如果用户问到时间或日期，根据这里的事实回答；不要主动念时间，除非话题相关。\n" +
-        `正在和你聊天的豆子叫「小明」（UID:123）。${viewerTail}\n\nDave 的人设`,
+      "Dave 的人设\n\n" +
+        "现在是 2026年9月9日 周三 07:05。如果用户问到时间或日期，根据这里的事实回答；不要主动念时间，除非话题相关。\n" +
+        `正在和你聊天的豆子叫「小明」（UID:123）。${viewerTail}`,
     );
 
     expect(withPersona("carol", gateStreamer)).toBe("Carol, who keeps an aquarium");

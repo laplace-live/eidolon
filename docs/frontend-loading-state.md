@@ -176,7 +176,7 @@ On a call to a persona who talks through a realtime model:
 ### 1. Dependencies
 
 The client needs `@pipecat-ai/client-js` and `@pipecat-ai/small-webrtc-transport`.
-`apps/web/package.json` has the versions the local web app's call page runs on; `bot-output` and
+`packages/sdk/package.json` has the versions the local web app's calls run on; `bot-output` and
 `user-input` need a client-js that has `onBotOutput` and `onUserInput`.
 
 ```bash
@@ -209,7 +209,7 @@ UI mapping:
 |---|---|
 | `idle` | Nothing, or a subtle "ready" cue |
 | `listening` | "Processing your message…" or a typing-dots animation |
-| `thinking` | "Thinking…" (this is the one the user specifically asked for) |
+| `thinking` | "Thinking…" |
 | `speaking` | Waveform / equaliser visual (the bot is now actually talking) |
 
 ### 3. Richer: state machine with watchdog timer
@@ -311,7 +311,7 @@ diagram you need:
 | 12 | `BotTtsStopped` | `onBotTtsStopped` | TTS finishes synthesising the reply | usually before the audio has played out |
 | 13 | `BotStoppedSpeaking` | `onBotStoppedSpeaking` | Last audio sample played | at the audio's end |
 
-Bold rows are the "LLM wait" window the original question was about.
+Bold rows are the LLM wait.
 
 The final transcript comes *before* `UserStoppedSpeaking`: the turn ends only once Smart Turn
 judges it complete and a final transcript is in (the TurnDetector,
