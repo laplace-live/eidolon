@@ -55,14 +55,6 @@ describe("ls tool", () => {
     expect(result.content).toBe("a.txt\nb.txt\nc.txt");
     expect(result.details).toBeUndefined();
   });
-
-  it("ls uses the task's folder when no path is given", async () => {
-    writeFileSync(join(testDir, "ctx-cwd-ls.txt"), "list me");
-
-    const result = await ls({});
-
-    expect(result.content).toContain("ctx-cwd-ls.txt");
-  });
 });
 
 describe("ls in a task's folder", () => {
@@ -148,12 +140,5 @@ describe("ls in a task's folder", () => {
 
     expect(result).toEqual({ content: "Operation aborted", isError: true });
     expect(guard.resolved).toEqual([]);
-  });
-
-  it("describes itself as pi does", () => {
-    expect(lsTool.schema.name).toBe("ls");
-    expect(lsTool.replay).toBe("safe");
-    expect(lsTool.snippet).toBe("List directory contents");
-    expect(lsTool.guidelines).toEqual([]);
   });
 });

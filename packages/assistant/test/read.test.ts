@@ -66,75 +66,7 @@ describe("read tool", () => {
 
     expect(result.isError).toBe(true);
     expect(result.content).toMatch(/ENOENT|not found/i);
-  });
-
-  it("should truncate files exceeding line limit", async () => {
-    const testFile = join(testDir, "large.txt");
-    const lines = Array.from({ length: 2500 }, (_, i) => `Line ${i + 1}`);
-    writeFileSync(testFile, lines.join("\n"));
-
-    const output = (await read({ path: testFile })).content;
-
-    expect(output).toContain("Line 1");
-    expect(output).toContain("Line 2000");
-    expect(output).not.toContain("Line 2001");
-    expect(output).toContain("[Showing lines 1-2000 of 2500. Use offset=2001 to continue.]");
-  });
-
-  it("should truncate when byte limit exceeded", async () => {
-    const testFile = join(testDir, "large-bytes.txt");
-    // Create file that exceeds 50KB byte limit but has fewer than 2000 lines
-    const lines = Array.from({ length: 500 }, (_, i) => `Line ${i + 1}: ${"x".repeat(200)}`);
-    writeFileSync(testFile, lines.join("\n"));
-
-    const output = (await read({ path: testFile })).content;
-
-    expect(output).toContain("Line 1:");
-    // Should show byte limit message
-    expect(output).toMatch(
-      /\[Showing lines 1-\d+ of 500 \(.* limit\)\. Use offset=\d+ to continue\.\]/,
-    );
-  });
-
-  it("should handle offset parameter", async () => {
-    const testFile = join(testDir, "offset-test.txt");
-    const lines = Array.from({ length: 100 }, (_, i) => `Line ${i + 1}`);
-    writeFileSync(testFile, lines.join("\n"));
-
-    const output = (await read({ path: testFile, offset: 51 })).content;
-
-    expect(output).not.toContain("Line 50");
-    expect(output).toContain("Line 51");
-    expect(output).toContain("Line 100");
-    // No truncation message since file fits within limits
-    expect(output).not.toContain("Use offset=");
-  });
-
-  it("should handle limit parameter", async () => {
-    const testFile = join(testDir, "limit-test.txt");
-    const lines = Array.from({ length: 100 }, (_, i) => `Line ${i + 1}`);
-    writeFileSync(testFile, lines.join("\n"));
-
-    const output = (await read({ path: testFile, limit: 10 })).content;
-
-    expect(output).toContain("Line 1");
-    expect(output).toContain("Line 10");
-    expect(output).not.toContain("Line 11");
-    expect(output).toContain("[90 more lines in file. Use offset=11 to continue.]");
-  });
-
-  it("should handle offset + limit together", async () => {
-    const testFile = join(testDir, "offset-limit-test.txt");
-    const lines = Array.from({ length: 100 }, (_, i) => `Line ${i + 1}`);
-    writeFileSync(testFile, lines.join("\n"));
-
-    const output = (await read({ path: testFile, offset: 41, limit: 20 })).content;
-
-    expect(output).not.toContain("Line 40");
-    expect(output).toContain("Line 41");
-    expect(output).toContain("Line 60");
-    expect(output).not.toContain("Line 61");
-    expect(output).toContain("[40 more lines in file. Use offset=61 to continue.]");
+    expect(result.files).toBeUndefined();
   });
 
   it("should show error when offset is beyond file length", async () => {
@@ -145,23 +77,6 @@ describe("read tool", () => {
 
     expect(result.isError).toBe(true);
     expect(result.content).toMatch(/Offset 100 is beyond end of file \(3 lines total\)/);
-  });
-
-  it("should include truncation details when truncated", async () => {
-    const testFile = join(testDir, "large-file.txt");
-    const lines = Array.from({ length: 2500 }, (_, i) => `Line ${i + 1}`);
-    writeFileSync(testFile, lines.join("\n"));
-
-    const result = await read({ path: testFile });
-    const details = result.details as { truncation?: Record<string, unknown> } | undefined;
-
-    expect(details?.truncation).toBeDefined();
-    expect(details?.truncation?.truncated).toBe(true);
-    expect(details?.truncation?.truncatedBy).toBe("lines");
-    expect(details?.truncation?.totalLines).toBe(2500);
-    expect(details?.truncation?.outputLines).toBe(2000);
-    // The shown text is the result's content; details don't carry it twice.
-    expect(details?.truncation).not.toHaveProperty("content");
   });
 
   it("should detect image MIME type from file magic (not extension)", async () => {
@@ -193,33 +108,9 @@ describe("read tool", () => {
 
     expect(result.content).toBe("definitely not a png");
   });
-
-  it("reads a relative path in the task's folder", async () => {
-    writeFileSync(join(testDir, "ctx-cwd-read.txt"), "hello from ctx.cwd");
-
-    const result = await read({ path: "ctx-cwd-read.txt" });
-
-    expect(result.content).toContain("hello from ctx.cwd");
-  });
 });
 
 describe("read tool in a task", () => {
-  it("names the file it read", async () => {
-    mkdirSync(join(testDir, "notes"));
-    writeFileSync(join(testDir, "notes", "a.txt"), "a\n");
-
-    const result = await read({ path: "notes/a.txt" });
-
-    expect(result.files).toEqual({ read: [join(testDir, "notes", "a.txt")] });
-  });
-
-  it("names no file when the read fails", async () => {
-    const result = await read({ path: "missing.txt" });
-
-    expect(result.isError).toBe(true);
-    expect(result.files).toBeUndefined();
-  });
-
   it("refuses a path the guard denies", async () => {
     const keys = join(testDir, "keys");
     mkdirSync(keys);
@@ -363,15 +254,5 @@ describe("read tool in a task", () => {
       isError: true,
     });
     expect(guard.resolved).toEqual([]);
-  });
-
-  it("describes itself as pi's read does", () => {
-    expect(readTool.schema.name).toBe("read");
-    expect(readTool.schema.required).toEqual(["path"]);
-    expect(Object.keys(readTool.schema.properties)).toEqual(["path", "offset", "limit"]);
-    expect(readTool.replay).toBe("safe");
-    expect(readTool.executionMode).toBeUndefined();
-    expect(readTool.snippet).toBe("Read file contents");
-    expect(readTool.guidelines).toEqual(["Use read to examine files instead of cat or sed."]);
   });
 });

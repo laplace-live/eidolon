@@ -17,7 +17,8 @@ export async function tempFolder(): Promise<string> {
 
 export async function removeTempFolders(): Promise<void> {
   await Promise.all(
-    folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })),
+    // BashJobs saves runs.json with nobody waiting, so one can land while its folder goes.
+    folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true, maxRetries: 5 })),
   );
 }
 

@@ -6,17 +6,20 @@
 // pi's grep cases without context lines, which this grep doesn't have, or those that test rg itself,
 // and with whole-number limits; then the search's own: regexes and case, binary files, the ignore
 // rules, globs, refusals, aborts and arguments.
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { spawnProcess } from "@eidolon/config";
 import type { TaskToolResult } from "@eidolon/engine";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { asElectron } from "../../config/test/electron.ts";
 import { createGrepTool, type GrepDetails } from "../src/tools/grep.ts";
 import { GREP_MAX_LINE_LENGTH } from "../src/tools/truncate.ts";
 import type { AssistantTool, PathGuard } from "../src/types.ts";
 import { folderGuard, removeTempFolders, tempFolder, toolContext } from "./tool-folder.ts";
+import { deadWithin, holdTimeouts, until } from "./waits.ts";
 
 let testDir: string;
 let grepTool: AssistantTool;
@@ -40,34 +43,18 @@ async function rows(args: Record<string, unknown>): Promise<string[]> {
 beforeEach(async () => {
   testDir = await tempFolder();
   grepTool = createGrepTool(folderGuard(testDir));
+  // A search's two seconds for a batch run while its matcher starts, which can take longer on a
+  // busy computer: they pass when a test moves the clock.
+  holdTimeouts();
 });
 
-afterEach(removeTempFolders);
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  await removeTempFolders();
+});
 
 describe("grep tool", () => {
-  it("should include filename when searching a single file", async () => {
-    const testFile = join(testDir, "example.txt");
-    writeFileSync(testFile, "first line\nmatch line\nlast line");
-
-    const result = await grep({ pattern: "match", path: testFile });
-
-    expect(result.content).toContain("example.txt:2: match line");
-  });
-
-  it("should respect global limit", async () => {
-    const testFile = join(testDir, "context.txt");
-    const content = ["before", "match one", "after", "middle", "match two", "after two"].join("\n");
-    writeFileSync(testFile, content);
-
-    const result = await grep({ pattern: "match", path: testFile, limit: 1 });
-
-    expect(result.content).toContain("context.txt:2: match one");
-    expect(result.content).toContain(
-      "[1 matches limit reached. Use limit=2 for more, or refine pattern]",
-    );
-    expect(result.content).not.toContain("match two");
-  });
-
   // https://github.com/earendil-works/pi/issues/9276
   it("should keep counting matches past the byte cap", async () => {
     const testFile = join(testDir, "byte-cap.txt");
@@ -98,24 +85,17 @@ describe("grep tool", () => {
     expect((result.details as GrepDetails).truncation?.totalLines).toBe(105);
   });
 
-  // https://github.com/earendil-works/pi/issues/11423
-  it("should decode UTF-16 files", async () => {
-    const testFile = join(testDir, "utf16.txt");
-    writeFileSync(testFile, Buffer.from("﻿before\nneedle 中文\nafter\n", "utf16le"));
-
-    const result = await grep({ pattern: "needle", path: testFile });
-
-    expect(result.content).toBe("utf16.txt:2: needle 中文");
-  });
-
-  it("reads text that isn't UTF-8 as GB18030, as read does", async () => {
-    // 你好，世界 as GBK.
-    write("notes.txt", Buffer.from([0xc4, 0xe3, 0xba, 0xc3, 0xa3, 0xac, 0xca, 0xc0, 0xbd, 0xe7]));
-
-    expect(await rows({ pattern: "你好" })).toEqual(["notes.txt:1: 你好，世界"]);
-  });
-
-  it("reads UTF-8 with a stray byte, or Latin-1, as UTF-8, as read does", async () => {
+  it("reads each file's text as read does, and only a CRLF's CR as a line ending", async () => {
+    // https://github.com/earendil-works/pi/issues/11423
+    write("utf16.txt", Buffer.from("\ufeffbefore\nneedle 中文\nafter\n", "utf16le"));
+    // needle 你好，世界 as GBK.
+    write(
+      "gb18030.txt",
+      Buffer.concat([
+        Buffer.from("needle "),
+        Buffer.from([0xc4, 0xe3, 0xba, 0xc3, 0xa3, 0xac, 0xca, 0xc0, 0xbd, 0xe7]),
+      ]),
+    );
     // A Windows-1252 apostrophe pasted into UTF-8 notes, and a Windows-1252 CSV.
     write(
       "notes.md",
@@ -126,23 +106,16 @@ describe("grep tool", () => {
       ]),
     );
     write("kunden.csv", Buffer.from("Name;Stadt\nM\xfcller;M\xfcnchen\n", "latin1"));
+    write("mixed-cr.txt", "one\rtwo needle\r\nnext\r\n");
 
-    expect(await rows({ pattern: "直播" })).toEqual([
+    expect(await rows({ pattern: "needle|直播|nchen$" })).toEqual([
+      "gb18030.txt:1: needle 你好，世界",
+      "kunden.csv:2: M\ufffdller;M\ufffdnchen",
+      "mixed-cr.txt:1: one\rtwo needle",
       "notes.md:1: # 直播笔记",
       "notes.md:4: 明天直播唱歌",
+      "utf16.txt:2: needle 中文",
     ]);
-    expect(await rows({ pattern: "nchen|ller" })).toEqual([
-      "kunden.csv:2: M\ufffdller;M\ufffdnchen",
-    ]);
-  });
-
-  it("should keep a lone CR inside a line and strip CRLF terminators", async () => {
-    const testFile = join(testDir, "mixed-cr.txt");
-    writeFileSync(testFile, "one\rtwo needle\r\nnext\r\n");
-
-    const plain = await grep({ pattern: "needle", path: testFile });
-
-    expect(plain.content).toBe("mixed-cr.txt:1: one\rtwo needle");
   });
 
   it("should not report the match limit when exactly limit matches exist", async () => {
@@ -154,8 +127,9 @@ describe("grep tool", () => {
     expect(exact.details).toBeUndefined();
 
     const over = await grep({ pattern: "match", path: testFile, limit: 1 });
-    expect(over.content).toContain(
-      "[1 matches limit reached. Use limit=2 for more, or refine pattern]",
+    expect(over.content).toBe(
+      "exact-limit.txt:1: match one\n\n" +
+        "[1 matches limit reached. Use limit=2 for more, or refine pattern]",
     );
     expect((over.details as GrepDetails).matchLimitReached).toBe(1);
   });
@@ -169,41 +143,22 @@ describe("grep tool", () => {
     writeFileSync(join(repo, "nested", "migrations", "main", "b.js"), "hello\n");
     const link = join(testDir, "repo-link");
     symlinkSync(repo, link);
+    const inMain = ["migrations/main/a.js:1: hello"];
+    const inNested = ["nested/migrations/main/b.js:1: hello"];
 
-    for (const searchPath of [repo, link]) {
-      const anchored = await grep({
-        pattern: "hello",
-        path: searchPath,
-        glob: "migrations/main/*.js",
-      });
-      // The decoy under nested/ stays out: the glob is anchored at path.
-      expect(anchored.content).toBe("migrations/main/a.js:1: hello");
-
-      const anyDepth = await grep({
-        pattern: "hello",
-        path: searchPath,
-        glob: "**/migrations/main/*.js",
-      });
-      expect(anyDepth.content.split("\n").sort()).toEqual([
-        "migrations/main/a.js:1: hello",
-        "nested/migrations/main/b.js:1: hello",
-      ]);
-
-      // rg matches nothing for a leading "./", so the tool drops it.
-      const dotSlash = await grep({
-        pattern: "hello",
-        path: searchPath,
-        glob: "./migrations/main/*.js",
-      });
-      expect(dotSlash.content).toBe("migrations/main/a.js:1: hello");
-
-      const negated = await grep({
-        pattern: "hello",
-        path: searchPath,
-        glob: "!./migrations/**",
-      });
-      expect(negated.content).toBe("nested/migrations/main/b.js:1: hello");
-    }
+    // The decoy under nested/ stays out: the glob is anchored at path. rg matches nothing for a
+    // leading "./", so the tool drops it.
+    const cases: [string, string, string[]][] = [
+      [repo, "migrations/main/*.js", inMain],
+      [link, "./migrations/main/*.js", inMain],
+      [repo, "**/migrations/main/*.js", [...inMain, ...inNested]],
+      [link, "!./migrations/**", inNested],
+    ];
+    await Promise.all(
+      cases.map(async ([path, glob, found]) =>
+        expect([glob, await rows({ pattern: "hello", path, glob })]).toEqual([glob, found]),
+      ),
+    );
   });
 
   it("should treat flag-like patterns as search text", async () => {
@@ -213,14 +168,6 @@ describe("grep tool", () => {
 
     expect(result.content).toContain("No matches found");
   });
-
-  it("grep uses the task's folder when no path is given", async () => {
-    writeFileSync(join(testDir, "ctx-cwd-grep.txt"), "match in ctx.cwd");
-
-    const result = await grep({ pattern: "match" });
-
-    expect(result.content).toContain("ctx-cwd-grep.txt");
-  });
 });
 
 describe("grep's search", () => {
@@ -228,28 +175,10 @@ describe("grep's search", () => {
     write("fixture.txt", "aXb\na.b\nA.B\n");
 
     expect(await rows({ pattern: "a.b" })).toEqual(["fixture.txt:1: aXb", "fixture.txt:2: a.b"]);
-    expect(await rows({ pattern: "a.b", literal: true })).toEqual(["fixture.txt:2: a.b"]);
     expect(await rows({ pattern: "a.b", literal: true, ignoreCase: true })).toEqual([
       "fixture.txt:2: a.b",
       "fixture.txt:3: A.B",
     ]);
-    expect(await rows({ pattern: "^a\\.b$" })).toEqual(["fixture.txt:2: a.b"]);
-  });
-
-  it("takes escapes that Unicode regexes refuse, and Unicode properties", async () => {
-    write("names.txt", "first-name\n名字\n");
-
-    expect(await rows({ pattern: "first\\-name" })).toEqual(["names.txt:1: first-name"]);
-    expect(await rows({ pattern: "\\p{Script=Han}" })).toEqual(["names.txt:2: 名字"]);
-  });
-
-  it("answers a pattern that isn't a regex with an error", async () => {
-    write("a.txt", "x");
-
-    const result = await grep({ pattern: "(" });
-
-    expect(result.isError).toBe(true);
-    expect(result.content).toContain("Invalid regular expression");
   });
 
   it("skips binary files, and stops in a file where binary data starts", async () => {
@@ -281,16 +210,15 @@ describe("grep's search", () => {
     expect(result.details).toEqual({ linesTruncated: true });
   });
 
-  it("sends a truncated line to read only when read shows it whole", async () => {
-    write("notes.txt", `${"a".repeat(2000)} needle\n`);
-    // read shows the first 50 KB of this line, short of the match.
-    write("export.json", `${"b".repeat(70_000)} needle ${"c".repeat(1000)}\n`);
+  it("sends a truncated line to read when read shows it whole", async () => {
+    write("head.txt", `needle ${"z".repeat(2000)}\n`);
+    write("tail.txt", `${"a".repeat(2000)} needle\n`);
 
-    expect((await grep({ pattern: "needle", path: "notes.txt" })).content).toEndWith(
-      "\n\n[Some lines truncated to 500 chars. Use read tool to see full lines]",
-    );
-    expect((await grep({ pattern: "needle", path: "export.json" })).content).toEndWith(
-      "\n\n[Some lines truncated to 500 chars. Use read tool to see full lines of up to 50.0KB; to see more of a longer one, grep a pattern further along it]",
+    const kept = GREP_MAX_LINE_LENGTH - "needle ".length;
+    expect((await grep({ pattern: "needle" })).content).toBe(
+      `head.txt:1: needle ${"z".repeat(kept)}... [truncated]\n` +
+        `tail.txt:1: [truncated] ...${"a".repeat(kept)} needle\n\n` +
+        "[Some lines truncated to 500 chars. Use read tool to see full lines]",
     );
   });
 
@@ -300,7 +228,6 @@ describe("grep's search", () => {
       (_, i) => `{"uid":${10_000 + i},"name":"viewer${i}"}`,
     );
     write("danmaku.json", `[${viewers.join(",")}]\n`);
-    write("head.txt", `needle ${"z".repeat(1000)}\n`);
 
     const deep = await grep({ pattern: "viewer1499\\b", path: "danmaku.json" });
     const row = deep.content.split("\n")[0] as string;
@@ -309,9 +236,6 @@ describe("grep's search", () => {
     expect(row).toContain('{"uid":11499,"name":"viewer1499"}');
     expect(row).toEndWith("... [truncated]");
     expect(row.length).toBeLessThan(GREP_MAX_LINE_LENGTH + 60);
-    expect((await grep({ pattern: "needle", path: "head.txt" })).content).toStartWith(
-      `head.txt:1: needle ${"z".repeat(GREP_MAX_LINE_LENGTH - "needle ".length)}... [truncated]`,
-    );
   });
 
   it("follows .gitignore files, and never searches .git or node_modules", async () => {
@@ -330,30 +254,27 @@ describe("grep's search", () => {
     ]);
   });
 
-  it("filters by glob: names at any depth, paths from the folder, and exclusions", async () => {
+  it("filters by glob: names at any depth, and exclusions", async () => {
     write("a.ts", "needle");
     write("src/b.ts", "needle");
     write("src/c.md", "needle");
     write("vendor/d.ts", "needle");
     write("src/vendor/e.ts", "needle");
 
-    expect(await rows({ pattern: "needle", glob: "*.ts" })).toEqual([
-      "a.ts:1: needle",
-      "src/b.ts:1: needle",
-      "src/vendor/e.ts:1: needle",
-      "vendor/d.ts:1: needle",
-    ]);
-    expect(await rows({ pattern: "needle", glob: "src/*" })).toEqual([
-      "src/b.ts:1: needle",
-      "src/c.md:1: needle",
-    ]);
-    expect(await rows({ pattern: "needle", glob: "!*.md" })).toHaveLength(4);
-    // An excluded folder takes what is under it along, at any depth.
-    expect(await rows({ pattern: "needle", glob: "!vendor" })).toEqual([
-      "a.ts:1: needle",
-      "src/b.ts:1: needle",
-      "src/c.md:1: needle",
-    ]);
+    const cases: [string, string[]][] = [
+      ["*.ts", ["a.ts", "src/b.ts", "src/vendor/e.ts", "vendor/d.ts"]],
+      ["!*.md", ["a.ts", "src/b.ts", "src/vendor/e.ts", "vendor/d.ts"]],
+      // An excluded folder takes what is under it along, at any depth.
+      ["!vendor", ["a.ts", "src/b.ts", "src/c.md"]],
+    ];
+    await Promise.all(
+      cases.map(async ([glob, files]) =>
+        expect([glob, await rows({ pattern: "needle", glob })]).toEqual([
+          glob,
+          files.map((file) => `${file}:1: needle`),
+        ]),
+      ),
+    );
   });
 
   it("searches a single file whatever the glob and the ignore rules say", async () => {
@@ -365,24 +286,16 @@ describe("grep's search", () => {
     ]);
   });
 
-  it("never reads through a symbolic link or into a denied folder", async () => {
+  it("never reads through a symbolic link, into a denied folder, or a denied file in an allowed one", async () => {
     const outside = await tempFolder();
     writeFileSync(join(outside, "secret.txt"), "needle");
     symlinkSync(join(outside, "secret.txt"), join(testDir, "link.txt"));
     symlinkSync(outside, join(testDir, "link-dir"));
     write("private/key.txt", "needle");
-    write("notes.txt", "needle");
-    const tool = createGrepTool(folderGuard(testDir, [join(testDir, "private")]));
-
-    expect(await tool.execute({ pattern: "needle" }, toolContext())).toEqual({
-      content: "notes.txt:1: needle",
-    });
-  });
-
-  it("skips a file the guard denies inside a folder it allows", async () => {
     write(".netrc", "needle");
     write("notes.txt", "needle");
-    const tool = createGrepTool(folderGuard(testDir, [join(testDir, ".netrc")]));
+    const denied = [join(testDir, "private"), join(testDir, ".netrc")];
+    const tool = createGrepTool(folderGuard(testDir, denied));
 
     expect(await tool.execute({ pattern: "needle" }, toolContext())).toEqual({
       content: "notes.txt:1: needle",
@@ -473,79 +386,74 @@ describe("grep's search", () => {
     expect(guard.resolved).not.toContain(join(testDir, "b.txt"));
   });
 
-  it("reads patterns as Unicode-mode regexes, and refuses rg's own syntax rather than misread it", async () => {
-    write("notes.md", "# Plan\n今天直播唱歌\nrun the app\nhappy path\n");
-    write("dash.txt", "foo-bar: baz\n");
+  it("reads patterns as Unicode-mode regexes, but takes rg's escapes, and a ] or } that closes nothing, as rg does", async () => {
+    // Each line but the last is matched by one alternative alone.
+    write("main.ts", "a[12] = 1;\n} else {\nrow[i]\n今天直播唱歌\nfoo-bar: baz\nrun the app\n");
+    const alternatives = [
+      "\\[[0-9]{2}]",
+      "^}",
+      "[}\\]]$",
+      "\\p{Script=Han}+",
+      // Punctuation rg takes escaped stands for itself, a class's \- included.
+      "foo\\-bar\\:\\ [\\w\\-]+",
+    ];
 
-    expect(await rows({ pattern: "\\p{Script=Han}+", path: "notes.md" })).toEqual([
-      "notes.md:2: 今天直播唱歌",
+    expect(await rows({ pattern: alternatives.join("|") })).toEqual([
+      "main.ts:1: a[12] = 1;",
+      "main.ts:2: } else {",
+      "main.ts:3: row[i]",
+      "main.ts:4: 今天直播唱歌",
+      "main.ts:5: foo-bar: baz",
     ]);
-    for (const pattern of ["\\p{Han}+", "[\\p{Han}]", "\\pL", "\\Arun", "\\x{4eca}"]) {
-      const result = await grep({ pattern, path: "notes.md" });
+  });
+
+  it("refuses rg's own syntax rather than misread it", async () => {
+    write("notes.md", "# Plan\nrun the app\nhappy path\n");
+
+    // As with rg, a { that opens no count is an error too.
+    for (const pattern of ["(", "\\p{Han}+", "\\pL", "\\Arun", "\\x{4eca}", "{ a: 1 }"]) {
+      const result = await grep({ pattern });
       expect([pattern, result.isError]).toEqual([pattern, true]);
+      expect(result.content).toStartWith("Invalid regular expression");
       expect(result.content).toEndWith(
         "grep takes JavaScript regexes in Unicode mode: write \\p{Script=Han} for \\p{Han}, \\p{L} for \\pL, \\u{...} for \\x{...}, and ^ and $ for \\A and \\z.",
       );
     }
-    // Punctuation rg takes escaped stands for itself, a class's \- included.
-    expect(await rows({ pattern: "foo\\-bar\\:\\ [\\w\\-]+", path: "dash.txt" })).toEqual([
-      "dash.txt:1: foo-bar: baz",
-    ]);
   });
 
-  it("takes a ] or } that closes nothing as itself, as rg does", async () => {
-    write("main.ts", "const first = args[0];\n}\nconst o = { a: 1 };\nitems[12]\n");
-
-    const cases: [string, string[]][] = [
-      ["args\\[0]", ["main.ts:1: const first = args[0];"]],
-      ["\\d+]", ["main.ts:1: const first = args[0];", "main.ts:4: items[12]"]],
-      ["items\\[\\d{2}]", ["main.ts:4: items[12]"]],
-      ["^}", ["main.ts:2: }"]],
-      ["1 }", ["main.ts:3: const o = { a: 1 };"]],
-      ["[}\\]]$", ["main.ts:2: }", "main.ts:4: items[12]"]],
-    ];
-    for (const [pattern, matched] of cases) {
-      expect([pattern, await rows({ pattern, path: "main.ts" })]).toEqual([pattern, matched]);
-    }
-    // As rg, a { that opens no count is still an error.
-    expect((await grep({ pattern: "{ a: 1 }", path: "main.ts" })).isError).toBe(true);
-  });
-
-  it("a cancel lands while a pattern backtracks, on a long line or on line after line", async () => {
-    // \w+bar rescans the line from every start; (\w+\s?)+\( nests quantifiers.
+  it("a cancel lands while a pattern backtracks", async () => {
+    // \w+bar rescans the line from every start.
     write("long.txt", `${"x".repeat(64 * 1024)}\n`);
-    write("prose.md", "The quick brown fox jumps over the lazy dog and runs far away\n".repeat(20));
-    for (const [pattern, path] of [
-      ["\\w+bar", "long.txt"],
-      ["(\\w+\\s?)+\\(", "prose.md"],
-    ]) {
-      const controller = new AbortController();
-      setTimeout(() => controller.abort(), 100);
-      const started = performance.now();
-      const result = await grep({ pattern, path }, controller.signal);
-      const elapsed = performance.now() - started;
-      expect([pattern, result]).toEqual([pattern, { content: "Operation aborted", isError: true }]);
-      expect([pattern, elapsed < 1000]).toEqual([pattern, true]);
-    }
+    const controller = new AbortController();
+    void delay(100).then(() => controller.abort());
+    const started = performance.now();
+    const result = await grep({ pattern: "\\w+bar", path: "long.txt" }, controller.signal);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(result).toEqual({ content: "Operation aborted", isError: true });
   });
 
-  it("names a line the pattern fails on slowly, and searches on past it", async () => {
-    // (a+)+b tries every split of the a's before it fails: about 250 ms for 25 of them once V8 has
+  it("names the lines the pattern fails on slowly, searches on past them, and stops once they have taken five seconds", async () => {
+    // (a+)+b tries every split of the a's before it fails: about 125 ms for 24 of them once V8 has
     // compiled it, which its test of the first line does, and five times that before.
-    write("log.txt", `# build\n${"a".repeat(25)}!\nshort ab\n`);
+    const slow = `${"a".repeat(24)}!\n`;
+    write("log.txt", `# build\n${slow}short ab\n${slow}late ab\n`);
+    write("z.txt", "ab\n");
+    // Each slow line counts as 2.5 s: its search reads the clock twice.
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 2500));
 
     const result = await grep({ pattern: "(a+)+b" });
 
     expect(result.isError).toBeUndefined();
     expect(result.content).toStartWith(
-      "log.txt:3: short ab\n\n[Not searched, the pattern was too slow there: log.txt:2. JavaScript regexes backtrack: avoid nested quantifiers such as (a+)+, and \\w+x or .* after a common word, which rescan a long line from every start",
+      "log.txt:3: short ab\n\n[Not searched, the pattern was too slow there: log.txt:2, log.txt:4. grep stopped after 5 s on such lines, and searched nothing after them. JavaScript regexes backtrack: avoid nested quantifiers such as (a+)+, and \\w+x or .* after a common word, which rescan a long line from every start",
     );
-    expect(result.details).toEqual({ unsearched: ["log.txt:2"] });
+    expect(result.details).toEqual({ unsearched: ["log.txt:2", "log.txt:4"] });
   });
 
   it("returns what it found past a long minified line the pattern is merely slow on", async () => {
     // .* after a common word scans on to the line's end from each one: right, but slowly.
-    write("public/vendor/app.min.js", `${"return a&&b(c,d);".padEnd(100, "x=1;").repeat(2000)}\n`);
+    write("public/vendor/app.min.js", `${"return a&&b(c,d);".padEnd(100, "x=1;").repeat(1500)}\n`);
     write(
       "src/user.ts",
       "export function load(id) {\n  return isLoading ? null : fetchUser(id);\n}\n",
@@ -555,41 +463,30 @@ describe("grep's search", () => {
 
     expect(result.isError).toBeUndefined();
     expect(result.content).toStartWith("src/user.ts:2:   return isLoading ? null : fetchUser(id);");
+    expect(result.details).toEqual({ unsearched: ["public/vendor/app.min.js:1"] });
   });
 
-  it("leaves a line the pattern still runs on after two seconds, and searches on", async () => {
-    write("min.js", `${"x".repeat(256 * 1024)}\n`);
+  it("leaves a line the pattern still runs on after two seconds, names ten such lines, and searches on", async () => {
+    const files = Array.from({ length: 11 }, (_, i) => `${10 + i}.min.js`);
+    for (const file of files) write(file, `${"x".repeat(256 * 1024)}\n`);
     write("src/a.ts", "foobar\n");
+    const guard = folderGuard(testDir);
+    const search = createGrepTool(guard).execute({ pattern: "\\w+bar" }, toolContext());
 
-    const started = performance.now();
-    const result = await grep({ pattern: "\\w+bar" });
+    for (const [i, file] of files.entries()) {
+      await until(() => vi.getTimerCount() === 1);
+      expect(guard.resolved.at(-1)).toBe(join(testDir, file));
+      vi.advanceTimersByTime(1999);
+      if (i === 0) await delay(20);
+      expect(guard.resolved.at(-1)).toBe(join(testDir, file));
+      vi.advanceTimersByTime(1);
+    }
 
-    expect(result.content).toStartWith(
-      "src/a.ts:1: foobar\n\n[Not searched, the pattern was too slow there: min.js:1. ",
+    const lines = files.slice(0, 10).map((file) => `${file}:1`);
+    expect((await search).content).toStartWith(
+      `src/a.ts:1: foobar\n\n[Not searched, the pattern was too slow there: ${lines.join(", ")} and 1 more. JavaScript regexes backtrack: `,
     );
-    expect(performance.now() - started).toBeLessThan(4000);
-  }, 10_000);
-
-  it("stops once lines it can't search have taken five seconds, with what it found", async () => {
-    // a.txt's test compiles the pattern, and each line of log.txt then fails in about 250 ms.
-    write("a.txt", "ab\n");
-    write("log.txt", `${"a".repeat(25)}!\n`.repeat(60));
-    write("z.txt", "ab\n");
-
-    const started = performance.now();
-    const result = await grep({ pattern: "(a+)+b" });
-    const elapsed = performance.now() - started;
-
-    expect(result.content).toStartWith(
-      "a.txt:1: ab\n\n[Not searched, the pattern was too slow there: log.txt:1, log.txt:2,",
-    );
-    expect(result.content).toContain(
-      ". grep stopped after 5 s on such lines, and searched nothing after them. ",
-    );
-    expect(result.content).not.toContain("z.txt");
-    expect(elapsed).toBeGreaterThan(5000);
-    expect(elapsed).toBeLessThan(8000);
-  }, 20_000);
+  });
 
   it("ends its matcher with the process that started it, even one killed outright", async () => {
     write("long.txt", `${"x".repeat(1024 * 1024)}\n`);
@@ -610,32 +507,38 @@ describe("grep's search", () => {
         .stdout.split("\n")
         .filter(Boolean)
         .map(Number);
-    let matcher: number | undefined;
-    for (let wait = 0; wait < 500 && matcher === undefined; wait++) {
-      await delay(10);
-      matcher = children()[0];
-    }
-    if (matcher === undefined) throw new Error("grep started no matcher");
+    await until(() => children().length > 0);
+    const [matcher] = children() as [number];
     // Busy in its test of the line, so it can't hear its channel close.
     await delay(300);
     task.kill("SIGKILL");
     await task.exited;
-    const alive = (pid: number) => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    let gone = false;
-    for (let wait = 0; wait < 100 && !gone; wait++) {
-      await delay(20);
-      gone = !alive(matcher);
-    }
+    const gone = await deadWithin(matcher, 2000);
     if (!gone) process.kill(matcher, "SIGKILL");
     expect(gone).toBe(true);
   }, 10_000);
+
+  it("runs its matcher, inside Electron, with the runtime's flags and variable", async () => {
+    write("a.txt", "hello needle\n");
+    const spawn = vi.spyOn(childProcess, "spawn");
+    syncBuiltinESMExports();
+    const restore = asElectron();
+    try {
+      expect(await grep({ pattern: "needle" })).toEqual({ content: "a.txt:1: hello needle" });
+      const [command, args, options] = spawn.mock.calls[0] ?? [];
+      expect([command, ...(args ?? []).slice(0, 3)]).toEqual([
+        process.execPath,
+        "--disable-sigusr1",
+        "--use-system-ca",
+        "-e",
+      ]);
+      expect(options?.env).toEqual({ ELECTRON_RUN_AS_NODE: "1" });
+    } finally {
+      restore();
+      spawn.mockRestore();
+      syncBuiltinESMExports();
+    }
+  });
 
   it("matches from a process whose working folder has been removed", async () => {
     write("a.txt", "hello needle\n");
@@ -667,21 +570,5 @@ describe("grep's search", () => {
     } finally {
       process.execPath = node;
     }
-  });
-
-  it("describes itself as pi does", () => {
-    expect(grepTool.schema.name).toBe("grep");
-    expect(grepTool.schema.required).toEqual(["pattern"]);
-    expect(Object.keys(grepTool.schema.properties)).toEqual([
-      "pattern",
-      "path",
-      "glob",
-      "ignoreCase",
-      "literal",
-      "limit",
-    ]);
-    expect(grepTool.replay).toBe("safe");
-    expect(grepTool.snippet).toBe("Search file contents for patterns (respects .gitignore)");
-    expect(grepTool.guidelines).toEqual([]);
   });
 });

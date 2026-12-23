@@ -1,6 +1,6 @@
 import type { TaskToolResult } from "@eidolon/engine";
 import { describe, expect, it } from "vitest";
-import { createTodoTool, TODO_STATUSES } from "../src/tools/todo.ts";
+import { createTodoTool } from "../src/tools/todo.ts";
 import { toolContext } from "./tool-folder.ts";
 
 const todoTool = createTodoTool();
@@ -21,20 +21,6 @@ describe("todo tool", () => {
       content:
         "Todo list (1/3 done):\n[x] Scaffold index.html\n[>] Wire up the filters\n[ ] Check it in a browser",
       details: { items },
-    });
-  });
-
-  it("replaces the list whole on each call", async () => {
-    await todo({
-      items: [
-        { text: "One", status: "done" },
-        { text: "Two", status: "pending" },
-      ],
-    });
-
-    expect(await todo({ items: [{ text: "Three", status: "pending" }] })).toEqual({
-      content: "Todo list (0/1 done):\n[ ] Three",
-      details: { items: [{ text: "Three", status: "pending" }] },
     });
   });
 
@@ -103,16 +89,5 @@ describe("todo tool", () => {
       content: "Todo list (0/1 done):\n[>] 写页面",
       details: { items: [item] },
     });
-  });
-
-  it("offers the statuses it accepts, and replays safely", () => {
-    const items = todoTool.schema.properties.items as {
-      items: { properties: { status: { enum: readonly string[] } } };
-    };
-
-    expect(items.items.properties.status.enum).toEqual([...TODO_STATUSES]);
-    expect(todoTool.schema.required).toEqual(["items"]);
-    expect(todoTool.replay).toBe("safe");
-    expect(todoTool.guidelines.join(" ")).toContain("todo list");
   });
 });

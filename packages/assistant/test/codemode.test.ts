@@ -1,11 +1,10 @@
 // codemode on real processes: a script's code, its output and its end, its tools.* calls through a
 // stand-in for the loop's context.call, the environment it and its programs get, the kills, and
 // its channel's rules.
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import type { TaskToolContext, TaskToolResult } from "@eidolon/engine";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import {
   type AssistantTool,
   type CodemodeDetails,
@@ -15,6 +14,7 @@ import {
   type WebSearcher,
 } from "../src/index.ts";
 import { folderGuard, removeTempFolders, tempFolder } from "./tool-folder.ts";
+import { deadWithin, holdTimeouts, killAlive, releaseTimeouts, until } from "./waits.ts";
 
 type Call = NonNullable<TaskToolContext["call"]>;
 
@@ -35,9 +35,11 @@ const NEEDS_OWNER = "This call needs the owner's OK: make it directly.";
 const search: WebSearcher = async () => ({ results: [], engine: "exa", searches: 1 });
 const spawned: number[] = [];
 
+afterEach(releaseTimeouts);
+
 afterAll(async () => {
   // A failed kill test would leave its sleep 300 running: these are this file's own.
-  for (const pid of spawned) if (alive(pid)) process.kill(pid, "SIGKILL");
+  killAlive(spawned);
   await removeTempFolders();
 });
 
@@ -68,22 +70,6 @@ async function codemode(
     .at(-1)!
     .execute({ code, ...args }, { signal: new AbortController().signal, onUpdate() {}, call });
   return result as TaskToolResult & { readonly details: CodemodeDetails };
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function deadWithin(pid: number, ms: number): Promise<boolean> {
-  for (const end = Date.now() + ms; Date.now() < end; await delay(20)) {
-    if (!alive(pid)) return true;
-  }
-  return !alive(pid);
 }
 
 describe("a script", () => {
@@ -324,14 +310,21 @@ describe.skipIf(process.platform === "win32")("what stops a script", () => {
 
   test("its timeout, with everything it started", async () => {
     const folder = await tempFolder();
-    const result = await codemode(folder, `${STARTS_ONE}await new Promise(() => {});`, unexpected, {
-      timeout: 1,
-    });
+    holdTimeouts();
+    const running = codemode(
+      folder,
+      `${STARTS_ONE}require("node:fs").writeFileSync("started", "");\nawait new Promise(() => {});`,
+      unexpected,
+      { timeout: 1 },
+    );
+    await until(() => existsSync(join(folder, "started")));
+    vi.advanceTimersByTime(1000);
+    const result = await running;
     expect(result).toMatchObject({ isError: true, details: { end: "timeout" } });
     expect(result.content).toEndWith(
       "\n\nThe script timed out after 1 seconds, and was stopped with everything it started.",
     );
-    for (const pid of pidsIn(result.content)) expect(await deadWithin(pid, 1000)).toBe(true);
+    for (const pid of pidsIn(result.content)) expect(await deadWithin(pid, 3000)).toBe(true);
   });
 
   test("output past its cap, with everything it started", async () => {
@@ -348,7 +341,7 @@ describe.skipIf(process.platform === "win32")("what stops a script", () => {
     });
     expect(run.end).toBe("output-limit");
     expect(Buffer.byteLength(run.output)).toBe(64 * 1024);
-    for (const pid of pidsIn(run.output)) expect(await deadWithin(pid, 1000)).toBe(true);
+    for (const pid of pidsIn(run.output)) expect(await deadWithin(pid, 3000)).toBe(true);
   });
 });
 

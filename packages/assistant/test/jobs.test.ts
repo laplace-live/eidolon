@@ -1,50 +1,37 @@
 // A task's commands past their calls: the move to the background, the notices of how each ended,
 // bash_output and bash_kill, the background limit, and what a stop or a crash leaves for the next
 // run. Real processes, on POSIX; PowerShell's on fake operations, anywhere.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   createBashKillTool,
   createBashOutputTool,
   createLocalBashOperations,
+  YIELD_MS,
 } from "../src/tools/bash.ts";
 import { type BackgroundCommand, BashJobs, type BashJobsOptions } from "../src/tools/jobs.ts";
 import { bashOffered } from "../src/tools/shell.ts";
 import type { PathGuard } from "../src/types.ts";
 import { folderGuard, removeTempFolders, tempFolder, toolContext } from "./tool-folder.ts";
+import { deadWithin, holdTimeouts, killLeft, pidsIn, until } from "./waits.ts";
 
-const spawned: number[] = [];
+// A command's yield and its timeout come when a test moves the clock.
+beforeEach(holdTimeouts);
+afterEach(() => vi.useRealTimers());
 
 afterAll(async () => {
-  // A failed kill test would leave its sleep 300 running: these are this file's own.
-  for (const pid of spawned) if (alive(pid)) process.kill(pid, "SIGKILL");
+  killLeft();
   await removeTempFolders();
 });
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
+/** Runs until `file` is in the task's folder, or for 20 s after a test that failed before then. */
+const untilThere = (file: string) =>
+  `until [ -e ${file} ] || ((SECONDS > 20)); do sleep 0.01; done`;
+const UNTIL_GO = untilThere("go");
 
-async function until(done: () => boolean, ms = 5000): Promise<void> {
-  for (const end = Date.now() + ms; !done(); await delay(20)) {
-    if (Date.now() > end) throw new Error("Timed out waiting");
-  }
-}
-
-async function deadWithin(pid: number, ms: number): Promise<boolean> {
-  try {
-    await until(() => !alive(pid), ms);
-    return true;
-  } catch {
-    return false;
-  }
+function touch({ guard }: Setup, file: string): void {
+  writeFileSync(join(guard.folder, file), "");
 }
 
 interface Setup {
@@ -61,7 +48,7 @@ async function setup(options: BashJobsOptions = {}): Promise<Setup> {
     records,
     dir: join(records, "bash"),
     guard: folderGuard(await tempFolder()),
-    jobs: await BashJobs.open(records, { yieldMs: 200, ...options }),
+    jobs: await BashJobs.open(records, options),
   };
 }
 
@@ -73,39 +60,48 @@ function start(
   return jobs.run(command, {
     shell: "bash",
     guard,
-    timeoutMs: more.timeoutMs ?? 10_000,
+    timeoutMs: more.timeoutMs ?? 120_000,
     wait: more.wait ?? false,
     signal: more.signal ?? new AbortController().signal,
     ...(more.steered === undefined ? {} : { steered: more.steered }),
   });
 }
 
-/** The pids a command printed into its log, once there are `count`. */
-async function pidsIn(log: string, count: number): Promise<number[]> {
-  let pids: number[] = [];
-  await until(() => {
-    let text = "";
-    try {
-      text = readFileSync(log, "utf8");
-    } catch {}
-    pids = text.split("\n").filter(Boolean).map(Number);
-    return pids.length >= count;
-  });
-  spawned.push(...pids);
-  return pids;
+/** `start`, with the yield passing once the command has printed `output`. */
+async function startPastYield(
+  setup_: Setup,
+  command: string,
+  { output = "", ...more }: { output?: string; timeoutMs?: number } = {},
+) {
+  const printed = () => {
+    const logs = readdirSync(setup_.dir).filter((name) => name.endsWith(".log"));
+    return readFileSync(join(setup_.dir, `${logs.length}.log`), "utf8");
+  };
+  const set = vi.getTimerCount();
+  const call = start(setup_, command, more);
+  await until(() => vi.getTimerCount() === set + 2 && printed() === output);
+  vi.advanceTimersByTime(YIELD_MS);
+  return call;
 }
 
 describe.skipIf(!bashOffered())("BashJobs", () => {
   test("past the yield the call returns, the run waits, and the end comes once, without output", async () => {
     const setup_ = await setup();
     const { jobs } = setup_;
-    const result = await start(setup_, "echo kept-out; sleep 0.6");
-    expect(result.content).toStartWith(
-      "Command 1 is still running after 0.2 s, so it moved to the background. Its output so " +
-        "far:\n\nkept-out\n",
-    );
+    const result = await startPastYield(setup_, `echo kept-out; ${UNTIL_GO}`, {
+      output: "kept-out\n",
+    });
+    expect(result).toEqual({
+      content:
+        "Command 1 is still running after 10 s, so it moved to the background. Its output so " +
+        "far:\n\nkept-out\n\n\nYou're told when it ends, and the task doesn't end before it does. " +
+        "It is killed if it still runs 120 s after it started. bash_output with id 1 shows what " +
+        "it prints, and bash_kill stops it.",
+      details: { id: 1, background: true },
+    });
     expect(jobs.running()).toBe(true);
     expect(jobs.takeEnded()).toEqual([]);
+    touch(setup_, "go");
     await until(() => !jobs.running());
     const notices = jobs.takeEnded();
     expect(notices).toHaveLength(1);
@@ -136,11 +132,16 @@ describe.skipIf(!bashOffered())("BashJobs", () => {
     const setup_ = await setup();
     const { jobs } = setup_;
     const output = createBashOutputTool(jobs);
-    await start(setup_, "for i in 1 2 3 4 5; do echo line-$i; done; sleep 0.5; echo last");
+    await startPastYield(
+      setup_,
+      `for i in 1 2 3 4 5; do echo line-$i; done; ${UNTIL_GO}; echo last`,
+      { output: "line-1\nline-2\nline-3\nline-4\nline-5\n" },
+    );
     const running = await output.execute({ id: 1 }, toolContext());
     expect(running.content).toMatch(
-      /^Command 1 is running in the background, for [\d.]+ s so far; it is killed at 10 s\.\n\nline-1\nline-2\nline-3\nline-4\nline-5\n$/,
+      /^Command 1 is running in the background, for [\d.]+ s so far; it is killed at 120 s\.\n\nline-1\nline-2\nline-3\nline-4\nline-5\n$/,
     );
+    touch(setup_, "go");
     await until(() => !jobs.running());
     const page = await output.execute({ id: 1, offset: 2, limit: 2 }, toolContext());
     expect(page.content).toMatch(
@@ -157,8 +158,10 @@ describe.skipIf(!bashOffered())("BashJobs", () => {
   test("bash_kill kills a command's whole group and marks its end seen", async () => {
     const setup_ = await setup();
     const { jobs, dir } = setup_;
-    await start(setup_, "echo $$; sleep 300 & echo $!; wait");
+    const moved = start(setup_, "echo $$; sleep 300 & echo $!; wait");
     const [shell, sleep] = (await pidsIn(join(dir, "1.log"), 2)) as [number, number];
+    vi.advanceTimersByTime(YIELD_MS);
+    await moved;
     const killed = await createBashKillTool(jobs).execute({ id: 1 }, toolContext());
     expect(killed.content).toMatch(
       /^Command 1 was stopped with bash_kill after [\d.]+ s\.\n\n\d+\n\d+\n$/,
@@ -174,11 +177,11 @@ describe.skipIf(!bashOffered())("BashJobs", () => {
   test("with 4 in the background another command runs, but one past the yield is stopped", async () => {
     const setup_ = await setup();
     const { jobs } = setup_;
-    for (let i = 0; i < 4; i++) await start(setup_, "sleep 30");
+    for (let i = 0; i < 4; i++) await startPastYield(setup_, "sleep 30");
     expect(jobs.background().map((command) => command.id)).toEqual([1, 2, 3, 4]);
     const quick = await start(setup_, "echo hi");
     expect(quick.content).toBe("hi\n");
-    const stopped = await start(setup_, "echo slow; sleep 30");
+    const stopped = await startPastYield(setup_, "echo slow; sleep 30", { output: "slow\n" });
     expect(stopped.isError).toBe(true);
     expect(stopped.content).toBe(
       "slow\n\n\nCommand 6 was stopped rather than moved to the background, where 4 commands " +
@@ -191,28 +194,42 @@ describe.skipIf(!bashOffered())("BashJobs", () => {
   });
 
   test("with 4 in the background, a steering line waits for a command's end or the yield", async () => {
-    const setup_ = await setup({ yieldMs: 1000, pollMs: 50 });
+    const setup_ = await setup({ pollMs: 5 });
     const { jobs } = setup_;
     for (let i = 0; i < 4; i++) await start(setup_, "sleep 30", { steered: () => true });
     expect(jobs.background().map((command) => command.id)).toEqual([1, 2, 3, 4]);
-    let line = false;
-    setTimeout(() => {
-      line = true;
-    }, 100);
+    /** Starts `command`, and answers once a line has come for it. */
+    const steer = async (command: string, wait: boolean) => {
+      let steered = false;
+      const call = start(setup_, command, {
+        wait,
+        steered: () => {
+          steered = true;
+          return true;
+        },
+      });
+      await until(() => steered);
+      return { call };
+    };
     // A test run the owner allowed, which ends before the yield: the line costs it nothing.
-    const tests = await start(setup_, "sleep 0.5; echo tests-passed", {
-      wait: true,
-      steered: () => line,
+    const tests = await steer(`${untilThere("tested")}; echo tests-passed`, false);
+    touch(setup_, "tested");
+    expect(await tests.call).toMatchObject({
+      content: "tests-passed\n",
+      details: { id: 5, end: "exit" },
     });
-    expect(tests).toMatchObject({ content: "tests-passed\n", details: { id: 5, end: "exit" } });
     // A waited one still running at the yield runs to its end, as it would without the line.
-    const built = await start(setup_, "sleep 1.5; echo built", { wait: true, steered: () => true });
-    expect(built).toMatchObject({ content: "built\n", details: { id: 6, end: "exit" } });
+    const build = await steer(`${UNTIL_GO}; echo built`, true);
+    vi.advanceTimersByTime(YIELD_MS);
+    touch(setup_, "go");
+    expect(await build.call).toMatchObject({
+      content: "built\n",
+      details: { id: 6, end: "exit" },
+    });
     // One not waited on is stopped at the yield, as without a steering line.
-    const started = Date.now();
-    const slow = await start(setup_, "sleep 30", { steered: () => true });
-    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
-    expect(slow.content).toBe(
+    const slow = await steer("sleep 30", false);
+    vi.advanceTimersByTime(YIELD_MS);
+    expect((await slow.call).content).toBe(
       "Command 7 was stopped rather than moved to the background, where 4 commands already run " +
         "(ids 1, 2, 3 and 4). Stop one with bash_kill, or wait for one to end, before you run it " +
         "again.",
@@ -246,21 +263,24 @@ describe.skipIf(!bashOffered())("BashJobs", () => {
   });
 
   test("a command stopped as it would move to the background ends in its call", async () => {
-    // A kill that takes 0.4 s, as a sandbox's can: the yield comes before the command is gone.
+    // A kill that takes a while, as a sandbox's can: the yield comes before the command is gone.
+    let die!: () => void;
     const setup_ = await setup({
       operations: {
         bash: {
-          exec: (_command, _cwd, { signal }) =>
+          exec: () =>
             new Promise((_resolve, reject) => {
-              const fail = () => setTimeout(() => reject(new Error("aborted")), 400);
-              signal?.addEventListener("abort", fail, { once: true });
+              die = () => reject(new Error("aborted"));
             }),
         },
       },
     });
     const result = start(setup_, "sleep 30");
-    await delay(100);
+    await until(() => vi.getTimerCount() === 2);
     const stopping = setup_.jobs.killAll("shutdown");
+    vi.advanceTimersByTime(YIELD_MS);
+    await new Promise(setImmediate);
+    die();
     expect(await result).toMatchObject({
       content: "Command stopped: Eidolon is stopping",
       isError: true,
@@ -273,18 +293,20 @@ describe.skipIf(!bashOffered())("BashJobs", () => {
   test("a timeout past the yield kills the command, and its notice says so", async () => {
     const setup_ = await setup();
     const { jobs } = setup_;
-    await start(setup_, "sleep 30", { timeoutMs: 1000 });
-    expect(jobs.running()).toBe(true);
+    await startPastYield(setup_, "sleep 30", { timeoutMs: YIELD_MS + 5000 });
+    vi.advanceTimersByTime(4999);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(1);
     await until(() => !jobs.running());
     expect(jobs.takeEnded()).toEqual([
-      "[Command 1 was killed at its timeout of 1 s. bash_output with id 1 shows its output.]",
+      "[Command 1 was killed at its timeout of 15 s. bash_output with id 1 shows its output.]",
     ]);
   });
 
   test("a stop ends every command, and the next start hears of those in the background only", async () => {
     const setup_ = await setup();
     const { jobs, records, guard } = setup_;
-    await start(setup_, "sleep 30");
+    await startPastYield(setup_, "sleep 30");
     // Running, not just recorded: a stop between the two answers that commands can't start.
     const foreground = start(setup_, "touch started && sleep 30", { wait: true });
     await until(() => existsSync(join(guard.folder, "started")));
@@ -349,12 +371,13 @@ describe.skipIf(!bashOffered())("BashJobs", () => {
   test("onChange lists the background commands each time they change", async () => {
     const lists: (readonly BackgroundCommand[])[] = [];
     const setup_ = await setup({ onChange: (list) => lists.push(list) });
-    await start(setup_, "sleep 0.5", { timeoutMs: 60_000 });
+    await startPastYield(setup_, UNTIL_GO, { timeoutMs: 60_000 });
+    touch(setup_, "go");
     await until(() => lists.length === 2);
     expect(lists[0]).toEqual([
       {
         id: 1,
-        command: "sleep 0.5",
+        command: UNTIL_GO,
         startedAt: expect.any(Number),
         endsAt: (lists[0]?.[0]?.startedAt ?? 0) + 60_000,
       },
@@ -367,10 +390,11 @@ describe.skipIf(!bashOffered())("BashJobs", () => {
     const { jobs } = setup_;
     const left = new AbortController();
     const run = jobs.forRun(left.signal);
-    await start(setup_, "sleep 0.4");
+    await startPastYield(setup_, UNTIL_GO);
     expect(run.running()).toBe(true);
     left.abort();
     expect(run.running()).toBe(false);
+    touch(setup_, "go");
     await until(() => !jobs.running());
     expect(run.takeEnded()).toEqual([]);
     expect(jobs.forRun(new AbortController().signal).takeEnded()).toHaveLength(1);
@@ -422,15 +446,17 @@ describe("BashJobs' PowerShell commands", () => {
       },
     });
     const { jobs, guard, dir } = setup_;
-    const moved = await jobs.run("npm run build", {
+    const call = jobs.run("npm run build", {
       shell: "powershell",
       guard,
-      timeoutMs: 10_000,
+      timeoutMs: 120_000,
       wait: false,
       signal: new AbortController().signal,
     });
-    expect(moved.content).toStartWith(
-      "PowerShell command 1 is still running after 0.2 s, so it moved to the background.",
+    await until(() => vi.getTimerCount() === 2);
+    vi.advanceTimersByTime(YIELD_MS);
+    expect((await call).content).toStartWith(
+      "PowerShell command 1 is still running after 10 s, so it moved to the background.",
     );
     finish();
     await until(() => !jobs.running());

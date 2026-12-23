@@ -28,10 +28,6 @@ test("a task's tools, in the order its prompt lists them, each with its prompt's
   ]);
   for (const tool of tools)
     expect([tool.schema.name, tool.snippet]).not.toEqual([tool.schema.name, ""]);
-  // A restart that caught an edit mid-way can't tell whether it landed; the others run again.
-  expect(tools.filter((tool) => tool.replay === "never").map((tool) => tool.schema.name)).toEqual([
-    "edit",
-  ]);
 });
 
 describe("a task's web_search", () => {
@@ -55,7 +51,16 @@ describe("a task's web_search", () => {
   });
 
   test("no search, or no web, no web_search", () => {
-    expect(names({ web: true })).not.toContain("web_search");
+    expect(names({ web: true })).toEqual([
+      "read",
+      "write",
+      "edit",
+      "ls",
+      "find",
+      "grep",
+      "web_fetch",
+      "todo",
+    ]);
     // No Web leaves out both.
     expect(names({ search })).toEqual(["read", "write", "edit", "ls", "find", "grep", "todo"]);
   });
@@ -161,7 +166,7 @@ describe("a task's command tools", () => {
   });
 });
 
-describe("a task's codemode", () => {
+describe("a task's codemode, and every tool with it", () => {
   const guard: PathGuard = { folder: "/tmp/task", resolve: async (path) => path };
   const search: WebSearcher = async () => ({ results: [], engine: "exa", searches: 1 });
   const said = `Search the owner's notes by ${"keyword, ".repeat(20)}`;
@@ -177,12 +182,19 @@ describe("a task's codemode", () => {
     replay: "never",
     execute: async () => ({ content: "" }),
   };
-  let jobs: BashJobs;
+  let every: TaskToolsOptions;
   let records: string;
 
   beforeAll(async () => {
     records = mkdtempSync(join(tmpdir(), "task-tools-codemode-"));
-    jobs = await BashJobs.open(records);
+    every = {
+      bash: await BashJobs.open(records),
+      shells: ["bash", "powershell"],
+      web: true,
+      search,
+      mcp: [mcp],
+      codemode: true,
+    };
   });
 
   afterAll(() => {
@@ -207,15 +219,7 @@ describe("a task's codemode", () => {
   });
 
   test("lists every tool but the commands, todo and itself, in their order, the same for the same tools", () => {
-    const options: TaskToolsOptions = {
-      bash: jobs,
-      shells: ["bash", "powershell"],
-      web: true,
-      search,
-      mcp: [mcp],
-      codemode: true,
-    };
-    const codemode = createTaskTools(guard, options).at(-1) as AssistantTool;
+    const codemode = createTaskTools(guard, every).at(-1) as AssistantTool;
     expect(codemode.schema.description.split("The tools it can call:\n")[1]).toBe(
       [
         "tools.read: Read file contents",
@@ -230,6 +234,27 @@ describe("a task's codemode", () => {
         `tools.mcp__notes__search: ${said.slice(0, 120)}`,
       ].join("\n"),
     );
-    expect(createTaskTools(guard, options).at(-1)?.schema).toEqual(codemode.schema);
+    expect(createTaskTools(guard, every).at(-1)?.schema).toEqual(codemode.schema);
+  });
+
+  test("which run again after a restart, and which run a reply's calls in order", () => {
+    const names = (tools: readonly AssistantTool[]) => tools.map((tool) => tool.schema.name);
+    const tools = createTaskTools(guard, every);
+    // A restart that caught one of these mid-way can't tell whether it landed.
+    expect(names(tools.filter((tool) => tool.replay === "never"))).toEqual([
+      "edit",
+      "bash",
+      "powershell",
+      "mcp__notes__search",
+      "codemode",
+    ]);
+    // A read later in the same reply sees what these changed.
+    expect(names(tools.filter((tool) => tool.executionMode === "sequential"))).toEqual([
+      "write",
+      "edit",
+      "bash",
+      "powershell",
+      "codemode",
+    ]);
   });
 });

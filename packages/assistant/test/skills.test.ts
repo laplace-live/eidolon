@@ -7,15 +7,19 @@
 // sources, the line fallback, the limits, links, clashes and the catalog's budget are this
 // package's own.
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, type Dirent, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import fsp from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
 import { estimateTokens } from "@eidolon/engine";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   catalogOf,
   loadSkills,
   type Skill,
   type SkillProblem,
+  type SkillScan,
+  type SkillSource,
   scanSkills,
   skillEntry,
   skillNames,
@@ -24,7 +28,11 @@ import {
 } from "../src/skills.ts";
 import { removeTempFolders, tempFolder } from "./tool-folder.ts";
 
-afterEach(removeTempFolders);
+afterEach(async () => {
+  vi.restoreAllMocks();
+  syncBuiltinESMExports();
+  await removeTempFolders();
+});
 
 function write(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -61,6 +69,35 @@ function messages(problems: readonly SkillProblem[]): string[] {
   return problems.map((problem) => problem.message);
 }
 
+/** `count` skills of `source`, named `<prefix>-000` and on. */
+function many(
+  count: number,
+  prefix: string,
+  source: SkillSource,
+  description = "A skill.",
+): Skill[] {
+  return Array.from({ length: count }, (_, i) => {
+    const name = `${prefix}-${String(i).padStart(3, "0")}`;
+    return { name, description, source, dir: `/skills/${name}` };
+  });
+}
+
+/** What a scan that finds `skills` gives, none of them switched off. */
+function scanOf(skills: readonly Skill[]): SkillScan {
+  const found = skills.map((skill) => ({
+    skill,
+    path: join(skill.dir, "SKILL.md"),
+    explicit: false,
+  }));
+  return {
+    found,
+    winners: new Map(found.map((each) => [each.skill.name, each])),
+    problems: [],
+    disabled: new Set(),
+    switchesProblem: null,
+  };
+}
+
 describe("loadSkills", () => {
   test("should load a valid skill", async () => {
     const { home, owner } = await places();
@@ -84,64 +121,37 @@ describe("loadSkills", () => {
     });
   });
 
-  test("should allow names that don't match parent directory", async () => {
+  test("should warn when name breaks a naming rule, and still load the skill", async () => {
     const { home, owner } = await places();
-    writeSkill(
-      join(owner, "name-mismatch"),
-      "name: different-name\ndescription: A skill with a name that doesn't match the directory.",
+    const long = "a".repeat(65);
+    const rules = [
+      [
+        "Invalid_Name",
+        "name contains invalid characters (must be lowercase a-z, 0-9, hyphens only)",
+      ],
+      ["-starts", "name must not start or end with a hyphen"],
+      ["bad--name", "name must not contain consecutive hyphens"],
+      ["ends-", "name must not start or end with a hyphen"],
+      [long, "name exceeds 64 characters (65)"],
+    ] as const;
+    const paths = rules.map(([name], i) =>
+      writeSkill(join(owner, `skill-${i}`), `name: ${name}\ndescription: A skill.`),
     );
+    const longest = "z".repeat(64);
+    writeSkill(join(owner, "within"), `name: ${longest}\ndescription: A skill.`);
     const { skills, problems } = await loadSkills({ dataHome: home });
-    expect(skills.map((skill) => skill.name)).toEqual(["different-name"]);
-    expect(problems).toEqual([]);
-  });
-
-  test("should use parent directory name when name not in frontmatter", async () => {
-    const { home, owner } = await places();
-    writeSkill(join(owner, "valid-skill"), "description: A valid skill for testing purposes.");
-    const { skills, problems } = await loadSkills({ dataHome: home });
-    expect(skills.map((skill) => skill.name)).toEqual(["valid-skill"]);
-    expect(problems).toEqual([]);
-  });
-
-  test("should warn when name contains invalid characters", async () => {
-    const { home, owner } = await places();
-    const path = writeSkill(
-      join(owner, "invalid-name-chars"),
-      "name: Invalid_Name\ndescription: A skill with invalid characters in the name.",
-    );
-    const { skills, problems } = await loadSkills({ dataHome: home });
-    expect(skills.map((skill) => skill.name)).toEqual(["Invalid_Name"]);
-    expect(problems).toEqual([
-      {
-        path,
-        message: "name contains invalid characters (must be lowercase a-z, 0-9, hyphens only)",
-        skipped: false,
-      },
+    expect(skills.map((skill) => skill.name)).toEqual([
+      "-starts",
+      "Invalid_Name",
+      long,
+      "bad--name",
+      "ends-",
+      longest,
     ]);
-  });
-
-  test("should warn when name exceeds 64 characters", async () => {
-    const { home, owner } = await places();
-    const name =
-      "this-is-a-very-long-skill-name-that-exceeds-the-sixty-four-character-limit-set-by-the-standard";
-    writeSkill(
-      join(owner, "long-name"),
-      `name: ${name}\ndescription: A skill with a name that exceeds 64 characters.`,
+    // A name that isn't its folder's is no problem.
+    expect(problems).toEqual(
+      rules.map(([, message], i) => ({ path: paths[i], message, skipped: false })),
     );
-    const { skills, problems } = await loadSkills({ dataHome: home });
-    expect(skills.map((skill) => skill.name)).toEqual([name]);
-    expect(messages(problems)).toEqual([`name exceeds 64 characters (${name.length})`]);
-  });
-
-  test("should warn when name contains consecutive hyphens", async () => {
-    const { home, owner } = await places();
-    writeSkill(
-      join(owner, "consecutive-hyphens"),
-      "name: bad--name\ndescription: A skill with consecutive hyphens in the name.",
-    );
-    const { skills, problems } = await loadSkills({ dataHome: home });
-    expect(skills.map((skill) => skill.name)).toEqual(["bad--name"]);
-    expect(messages(problems)).toEqual(["name must not contain consecutive hyphens"]);
   });
 
   test("should warn and skip skill when description is missing, or the frontmatter with it", async () => {
@@ -217,17 +227,6 @@ describe("loadSkills", () => {
         skipped: false,
       })),
     );
-  });
-
-  test("should ignore unknown frontmatter fields", async () => {
-    const { home, owner } = await places();
-    writeSkill(
-      join(owner, "unknown-field"),
-      "name: unknown-field\ndescription: A skill with an unknown frontmatter field.\nauthor: someone\nversion: 1.0",
-    );
-    const { skills, problems } = await loadSkills({ dataHome: home });
-    expect(skills.map((skill) => skill.name)).toEqual(["unknown-field"]);
-    expect(problems).toEqual([]);
   });
 
   test("a field given twice keeps its last value, and the frontmatter still parses", async () => {
@@ -340,7 +339,7 @@ describe("loadSkills", () => {
   });
 
   test("no folders, no skills and no problems", async () => {
-    const { home, folder } = await places();
+    const { home, shared, folder } = await places();
     const empty = {
       skills: [],
       requested: [],
@@ -350,8 +349,7 @@ describe("loadSkills", () => {
       problems: [],
       switchesProblem: null,
     };
-    expect(await loadSkills({ dataHome: home })).toEqual(empty);
-    expect(await loadSkills({ dataHome: home, folder })).toEqual(empty);
+    expect(await loadSkills({ dataHome: home, shared, folder })).toEqual(empty);
     mkdirSync(folder, { recursive: true });
     write(join(folder, ".agents", "AGENTS.md"), "no skills folder in here");
     expect(await loadSkills({ dataHome: home, folder })).toEqual(empty);
@@ -398,12 +396,35 @@ describe("loadSkills", () => {
 
   test("stops scanning a source after 2,000 folders", async () => {
     const { home, owner, folder } = await places();
-    for (let i = 0; i < 2000; i++)
-      mkdirSync(join(owner, `d${String(i).padStart(4, "0")}`), { recursive: true });
-    writeSkill(join(owner, "zz-last"), "description: Past the folders scanned.");
+    writeSkill(join(owner, "x-last"), "description: In the last folder scanned.");
+    writeSkill(join(owner, "y-past"), "description: Past the folders scanned.");
+    writeSkill(join(owner, "z-past"), "description: Past them too.");
     writeSkill(join(folder, ".agents", "skills", "own"), "description: The other source's.");
+    // With the source's own folder and x-last, 2,000: empty ones, which no disk has to hold.
+    const names = Array.from({ length: 1998 }, (_, i) => `d${String(i).padStart(4, "0")}`);
+    const empty = new Set(names.map((name) => join(owner, name)));
+    const { readdir, realpath } = fsp;
+    vi.spyOn(fsp, "realpath").mockImplementation((async (path: string) =>
+      empty.has(path) ? path : realpath(path)) as typeof realpath);
+    vi.spyOn(fsp, "readdir").mockImplementation((async (path: string) => {
+      if (empty.has(path)) return [];
+      const entries = await readdir(path, { withFileTypes: true });
+      if (path !== owner) return entries;
+      const [folderEntry] = entries as [Dirent];
+      return [
+        ...names.map((name) => Object.assign(Object.create(folderEntry) as Dirent, { name })),
+        ...entries,
+      ];
+    }) as unknown as typeof readdir);
+    syncBuiltinESMExports();
     expect(await loadSkills({ dataHome: home, folder })).toEqual({
       skills: [
+        {
+          name: "x-last",
+          description: "In the last folder scanned.",
+          source: "owner",
+          dir: join(owner, "x-last"),
+        },
         {
           name: "own",
           description: "The other source's.",
@@ -582,40 +603,26 @@ describe("loadSkills", () => {
     }
   });
 
-  test("a full catalog lists the owner's first, each source by name, and counts the rest", async () => {
-    const { home, owner, folder } = await places();
-    // Written out of order, so the order listed is the names'.
-    for (let i = 144; i >= 0; i--) {
-      const name = `owner-${String(i).padStart(3, "0")}`;
-      writeSkill(join(owner, name), `description: Skill ${i}.`);
-    }
-    for (let i = 9; i >= 0; i--) {
-      writeSkill(join(folder, ".agents", "skills", `a-folder-${i}`), `description: Folder ${i}.`);
-    }
-    const { skills, unlisted, problems } = await loadSkills({
-      dataHome: home,
-      folder,
-    });
-    expect(problems).toEqual([]);
-    // 38 to 51 tokens an entry, most of them its location in the temporary folder: 4,500 hold
-    // 88 to 118, never all the owner's.
-    expect(unlisted.length).toBeGreaterThan(10);
-    expect([...skills, ...unlisted].map((skill) => skill.name)).toEqual([
-      ...Array.from({ length: 145 }, (_, i) => `owner-${String(i).padStart(3, "0")}`),
-      ...Array.from({ length: 10 }, (_, i) => `a-folder-${i}`),
-    ]);
+  test("a full catalog lists the owner's first, each source by name, 150 at most, and counts the rest", () => {
+    const owner = many(145, "owner", "owner");
+    const folder = many(10, "a-folder", "folder");
+    // Found out of order, so the order listed is the names'.
+    const { skills, unlisted } = catalogOf(scanOf([...owner, ...folder].reverse()));
+    expect(skills).toEqual([...owner, ...folder.slice(0, 5)]);
+    expect(unlisted).toEqual(folder.slice(5));
   });
 
-  test("a Chinese catalog stops at the token budget, each entry's location counted", async () => {
-    const { home, owner } = await places();
+  test("a Chinese catalog stops at the token budget, each entry's location counted", () => {
     const description = "写网页时用这个技能，按主人的习惯排版、配色和命名".repeat(8);
-    for (let i = 0; i < 40; i++) {
-      writeSkill(join(owner, `zh-${String(i).padStart(2, "0")}`), `description: ${description}`);
-    }
-    const { skills, unlisted } = await loadSkills({ dataHome: home });
-    const entry = skillEntry(skills[0] as Skill);
+    // A location long enough to cost three entries.
+    const all = many(40, "zh", "owner", description).map((skill) => ({
+      ...skill,
+      dir: join("/", "skills".repeat(20), skill.name),
+    }));
+    const [first] = all as [Skill];
+    const entry = skillEntry(first);
     expect(entry).toBe(
-      `<skill name="zh-00" from="owner" location="${join(owner, "zh-00", "SKILL.md")}">${description}</skill>`,
+      `<skill name="zh-000" from="owner" location="${join(first.dir, "SKILL.md")}">${description}</skill>`,
     );
     // 18,000 characters would list all 40.
     expect(40 * entry.length).toBeLessThan(18_000);
@@ -624,10 +631,9 @@ describe("loadSkills", () => {
     const cost = 192 + Math.ceil((entry.length - 192) / 4);
     expect(estimateTokens(entry)).toBe(cost);
     const listed = Math.floor(4500 / cost);
-    expect(skills.map((skill) => skill.name)).toEqual(
-      Array.from({ length: listed }, (_, i) => `zh-${String(i).padStart(2, "0")}`),
-    );
-    expect(unlisted).toHaveLength(40 - listed);
+    const { skills, unlisted } = catalogOf(scanOf(all));
+    expect(skills).toEqual(all.slice(0, listed));
+    expect(unlisted).toEqual(all.slice(listed));
   });
 });
 
@@ -672,14 +678,6 @@ describe("the shared folder, the owner's switches and the skills she names", () 
       `<skill name="ship" from="owner" location="${join(shared, "ship", "SKILL.md")}">Ship a change.</skill>`,
       `<skill name="audit" from="folder" location="${join(folder, ".agents", "skills", "audit", "SKILL.md")}">Audit it.</skill>`,
     ]);
-  });
-
-  test("a shared folder that doesn't exist has no skills and no problems", async () => {
-    const { home, owner, shared } = await places();
-    writeSkill(join(owner, "notes"), "name: notes\ndescription: Notes.");
-    const { skills, problems } = await loadSkills({ dataHome: home, shared });
-    expect(skills.map((skill) => skill.name)).toEqual(["notes"]);
-    expect(problems).toEqual([]);
   });
 
   test("a name switched off in skills.json is off wherever it is found, and she can't name it", async () => {
@@ -807,21 +805,18 @@ describe("the built-in skills", () => {
     );
   });
 
-  test("she may name one, and past a full catalog and 150 names it is still listed and nameable", async () => {
-    const { home, owner, root } = await places();
-    const builtin = join(root, "app", "skills");
-    for (let i = 0; i < 160; i++) {
-      writeSkill(join(owner, `a-${String(i).padStart(3, "0")}`), `description: Skill ${i}.`);
-    }
-    const update = join(builtin, "persona-update");
-    writeSkill(update, "name: persona-update\ndescription: New streams.");
-    const scan = await scanSkills({ dataHome: home, builtin });
+  test("she may name one, and past a full catalog and 150 names it is still listed and nameable", () => {
+    const update: Skill = {
+      name: "persona-update",
+      description: "New streams.",
+      source: "builtin",
+      dir: "/app/skills/persona-update",
+    };
+    const scan = scanOf([...many(160, "a", "owner"), update]);
     const catalog = catalogOf(scan, ["persona-update"]);
-    expect(catalog.unlisted.length).toBeGreaterThan(0);
-    expect(catalog.skills[0]?.name).toBe("persona-update");
-    expect(catalog.requested).toEqual([
-      { name: "persona-update", description: "New streams.", source: "builtin", dir: update },
-    ]);
+    expect(catalog.unlisted).toHaveLength(11);
+    expect(catalog.skills[0]).toEqual(update);
+    expect(catalog.requested).toEqual([update]);
     const names = skillNames(scan);
     expect(names).toHaveLength(150);
     expect(names).toContain("persona-update");

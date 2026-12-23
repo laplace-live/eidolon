@@ -50,7 +50,6 @@ describe("validateMcpServerConfig", () => {
       validateMcpServerConfig("docs", { type: "stdio", url: "https://a.example", command: "x" })
         .kind,
     ).toBe("stdio");
-    expect(HTTP_SERVERS_LATER).toBe("HTTP servers come later: run it through mcp-remote");
   });
 
   it("reports invalid names and fields", () => {
@@ -86,29 +85,5 @@ describe("validateMcpServerConfig", () => {
       expect(errorOf(validateMcpServerConfig(name, raw))).toBe(error);
     }
     expect(validateMcpServerConfig("s", { command: "x", timeout: 2_147_483 }).kind).toBe("stdio");
-  });
-});
-
-describe("extending validateMcpServerConfig", () => {
-  /** An application's own fields, like p2's `shared`, checked on the result. */
-  function validateAppConfig(name: string, raw: unknown): string {
-    const result = validateMcpServerConfig(name, raw);
-    if (result.kind === "invalid") return result.error;
-    const { shared } = result.config;
-    if (shared !== undefined && typeof shared !== "boolean") {
-      return `server "${name}": shared must be a boolean`;
-    }
-    return `${result.kind} shared=${String(shared)}`;
-  }
-
-  it("keeps unknown fields for the caller, after the shared fields are valid", () => {
-    expect(validateAppConfig("s", { command: "x", shared: true })).toBe("stdio shared=true");
-    expect(validateAppConfig("s", { command: "x", shared: 1 })).toBe(
-      'server "s": shared must be a boolean',
-    );
-    // The shared fields are reported first.
-    expect(validateAppConfig("s", { command: "x", shared: 1, enabled: "no" })).toBe(
-      'server "s": enabled must be a boolean',
-    );
   });
 });

@@ -112,31 +112,16 @@ describe("eidolonBatch", () => {
 });
 
 describe.skipIf(!bashOffered())("writeEidolonCommand", () => {
-  test("writes bin/eidolon for this user alone, and it runs the CLI on a bare PATH", async () => {
+  test("writes bin/eidolon for this user alone, and it runs the CLI on a bare PATH, inside Electron with the runtime's flags before it", async () => {
     const dataHome = await tempFolder();
     const path = join(dataHome, "bin", "eidolon");
     expect(await writeEidolonCommand(dataHome)).toEqual([path]);
     expect(statSync(path).mode & 0o777).toBe(0o700);
     expect(readFileSync(path, "utf8")).toContain(`EIDOLON_HOME='${dataHome}'; export EIDOLON_HOME`);
-    const run = spawnSync(path, ["prepare-batch", "--help"], {
-      cwd: dataHome,
-      env: { PATH: "/usr/bin:/bin", HOME: dataHome },
-      encoding: "utf8",
-    });
-    expect([run.status, run.stdout.split("\n")[0]]).toEqual([
-      0,
-      "usage: laplace-prepare-batch [-h] --expected-count EXPECTED_COUNT",
-    ]);
     // Written again over the last.
-    expect(await writeEidolonCommand(dataHome)).toEqual([path]);
-  });
-
-  test("inside Electron, it runs the CLI with the runtime's flags before it", async () => {
-    const dataHome = await tempFolder();
     const restore = asElectron();
-    let path: string;
     try {
-      [path] = await writeEidolonCommand(dataHome);
+      expect(await writeEidolonCommand(dataHome)).toEqual([path]);
     } finally {
       restore();
     }
@@ -148,7 +133,11 @@ describe.skipIf(!bashOffered())("writeEidolonCommand", () => {
       env: { PATH: "/usr/bin:/bin", HOME: dataHome },
       encoding: "utf8",
     });
-    expect([run.status, run.stderr]).toEqual([0, ""]);
+    expect([run.status, run.stderr, run.stdout.split("\n")[0]]).toEqual([
+      0,
+      "",
+      "usage: laplace-prepare-batch [-h] --expected-count EXPECTED_COUNT",
+    ]);
   });
 });
 

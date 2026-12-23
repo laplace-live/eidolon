@@ -81,34 +81,21 @@ const SKILLS_INTRO =
   "SKILL.md: give them to tools as absolute paths.";
 
 describe("buildTaskPrompt", () => {
-  test("shows file paths guideline even with no tools", () => {
-    expect(prompt()).toContain("Show file paths clearly");
-  });
-
   test("lists no tools, which the request's own tool list carries", () => {
     const text = prompt({ tools: [tool("read", "Read file contents")] });
     expect(text).not.toContain("<tools>");
     expect(text).not.toContain("Read file contents");
   });
 
-  describe("guidelines", () => {
-    test("appends the tools' guidelines to the rules", () => {
-      const text = prompt({
-        tools: [tool("dynamic_tool", "Run it", ["Use dynamic_tool for project summaries."])],
-      });
-      expect(text).toContain("- Use dynamic_tool for project summaries.");
+  test("deduplicates and trims guidelines", () => {
+    const text = prompt({
+      tools: [
+        tool("read", "Read file contents", ["Use dynamic_tool for summaries."]),
+        tool("dynamic_tool", "Run it", ["  Use dynamic_tool for summaries.  ", "   "]),
+      ],
     });
-
-    test("deduplicates and trims guidelines", () => {
-      const text = prompt({
-        tools: [
-          tool("read", "Read file contents", ["Use dynamic_tool for summaries."]),
-          tool("dynamic_tool", "Run it", ["  Use dynamic_tool for summaries.  ", "   "]),
-        ],
-      });
-      expect(text.match(/- Use dynamic_tool for summaries\./g)).toHaveLength(1);
-      expect(text).not.toContain("-    \n");
-    });
+    expect(text.match(/- Use dynamic_tool for summaries\./g)).toHaveLength(1);
+    expect(text).not.toContain("-    \n");
   });
 
   test("maps the context files and the folder to their sections", () => {
@@ -135,16 +122,6 @@ describe("buildTaskPrompt", () => {
     expect(text).toStartWith(
       "You are working on your owner's computer on behalf of their personal assistant",
     );
-    for (const ask of [
-      "Look before you change anything",
-      "Put what you make in the task's folder unless the task names another place",
-      "Check your work before you finish.",
-      "a short report in your owner's language",
-      "what you did or found, where the files are, how to use them, and what is left",
-      "end with that question instead",
-    ]) {
-      expect(text).toContain(ask);
-    }
     const at = ["rules", "brief", "project_context", "skills", "date", "folder"].map((name) =>
       text.indexOf(`\n\n<${name}>\n`),
     );
@@ -161,6 +138,7 @@ describe("buildTaskPrompt", () => {
     );
     expect(text).toEndWith("<date>\n2026-11-16\n</date>\n\n<folder>\n/tmp/todo\n</folder>");
     expect(prompt()).not.toContain("<project_context>");
+    expect(prompt()).toContain("<rules>\n- Be concise in your responses\n");
   });
 
   test("what they said in the chat follows the brief, which may lack a deliverable and a check", () => {

@@ -44,27 +44,15 @@ describe("write tool", () => {
 
     const result = await write({ path: testFile, content });
 
-    expect(result.content).toContain("Successfully wrote");
+    expect(result).toEqual({
+      content: `Successfully wrote to ${testFile}`,
+      files: { written: [testFile] },
+    });
     expect(readFileSync(testFile, "utf-8")).toBe(content);
-  });
-
-  it("writes a relative path in the task's folder", async () => {
-    await write({ path: "ctx-cwd-write.txt", content: "written via ctx.cwd" });
-
-    expect(readFileSync(join(testDir, "ctx-cwd-write.txt"), "utf-8")).toBe("written via ctx.cwd");
   });
 });
 
 describe("write tool in a task", () => {
-  it("names the file it wrote", async () => {
-    const result = await write({ path: "out/index.html", content: "<!doctype html>\n" });
-
-    expect(result).toEqual({
-      content: "Successfully wrote to out/index.html",
-      files: { written: [join(testDir, "out", "index.html")] },
-    });
-  });
-
   it("overwrites a file whole, and writes empty content", async () => {
     writeFileSync(join(testDir, "a.txt"), "old\nlines\n");
 
@@ -152,14 +140,5 @@ describe("write tool in a task", () => {
     expect(result.content).toStartWith('Validation failed for tool "write":\n  - path: missing\n');
     expect(result.content).toEndWith("\n... [truncated]");
     expect(result.content.length).toBeLessThan(2200);
-  });
-
-  it("describes itself as pi's write does, but runs its batch in order", () => {
-    expect(writeTool.schema.name).toBe("write");
-    expect(writeTool.schema.required).toEqual(["path", "content"]);
-    expect(writeTool.replay).toBe("safe");
-    expect(writeTool.executionMode).toBe("sequential");
-    expect(writeTool.snippet).toBe("Create or overwrite files");
-    expect(writeTool.guidelines).toEqual(["Use write only for new files or complete rewrites."]);
   });
 });

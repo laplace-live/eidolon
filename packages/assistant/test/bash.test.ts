@@ -6,11 +6,10 @@
 // pi's bash cases that hold without its temp files, structured content or streaming updates, on
 // real processes and on fake operations; then this tool's own: the cut environment, no input or
 // terminal, cleaned output, the output cap, its arguments, real process-group kills, and `wait`.
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import type { TaskToolResult } from "@eidolon/engine";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import {
   BASH_OUTPUT,
   type BashOperations,
@@ -19,18 +18,20 @@ import {
   createBashTool,
   createLocalBashOperations,
   MAX_COMMAND_BYTES,
+  YIELD_MS,
 } from "../src/tools/bash.ts";
 import { type BashDetails, BashJobs, type BashJobsOptions } from "../src/tools/jobs.ts";
 import { bashOffered } from "../src/tools/shell.ts";
 import type { AssistantTool } from "../src/types.ts";
 import { folderGuard, removeTempFolders, tempFolder } from "./tool-folder.ts";
+import { deadWithin, holdTimeouts, killLeft, pidsIn, until } from "./waits.ts";
 
 const posix = !bashOffered();
-const spawned: number[] = [];
+
+afterEach(() => vi.useRealTimers());
 
 afterAll(async () => {
-  // A failed kill test would leave its sleep 300 running: these are this file's own.
-  for (const pid of spawned) if (alive(pid)) process.kill(pid, "SIGKILL");
+  killLeft();
   await removeTempFolders();
 });
 
@@ -70,38 +71,6 @@ function fake(script: BashOperations["exec"]): BashJobsOptions["operations"] {
   return { bash: { exec: script } };
 }
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function deadWithin(pid: number, ms: number): Promise<boolean> {
-  for (const end = Date.now() + ms; Date.now() < end; await delay(20)) {
-    if (!alive(pid)) return true;
-  }
-  return !alive(pid);
-}
-
-/** The pids a command printed into its log, once there are `count`. */
-async function pidsIn(log: string, count: number): Promise<number[]> {
-  for (const end = Date.now() + 5000; Date.now() < end; await delay(20)) {
-    let text = "";
-    try {
-      text = readFileSync(log, "utf8");
-    } catch {}
-    const pids = text.split("\n").filter(Boolean).map(Number);
-    if (pids.length >= count) {
-      spawned.push(...pids);
-      return pids;
-    }
-  }
-  throw new Error(`${log} never held ${count} pids`);
-}
-
 describe.skipIf(posix)("bash, as pi has it", () => {
   test("executes a simple command", async () => {
     const { tool } = await setup();
@@ -139,19 +108,7 @@ describe.skipIf(posix)("bash, as pi has it", () => {
     expect(log).toBe(`${Array.from({ length: 3000 }, (_, i) => i + 1).join("\n")}\n`);
   });
 
-  // Regression tests for https://github.com/earendil-works/pi/issues/9577
-  test("maps signal-killed commands to 128 plus the signal number", async () => {
-    const folder = await tempFolder();
-    const operations = createLocalBashOperations();
-    for (const { signal, exitCode } of [
-      { signal: "KILL", exitCode: 137 },
-      { signal: "TERM", exitCode: 143 },
-    ]) {
-      const result = await operations.exec(`kill -${signal} $$`, folder, { onData: () => {} });
-      expect(result.exitCode).toBe(exitCode);
-    }
-  });
-
+  // Regression test for https://github.com/earendil-works/pi/issues/9577
   test("reports signal-killed commands as errors while preserving partial output", async () => {
     const { tool } = await setup();
     for (const { signal, exitCode } of [
@@ -178,21 +135,19 @@ describe.skipIf(posix)("bash, as pi has it", () => {
     expect(result.content).toMatch(/partial\s+Command terminated without an exit code$/);
   });
 
-  test("respects its timeout", async () => {
-    const { tool } = await setup();
-    const result = await bash(tool, { command: "sleep 5", timeout: 1, wait: true });
-    expect(result).toMatchObject({ content: "Command timed out after 1 seconds", isError: true });
-  });
-
   test("keeps a timed-out command's cut tail, pointing at bash_output", async () => {
     const { tool } = await setup({
       operations: fake(async (_command, _cwd, { onData, signal }) => {
-        for (let i = 1; i <= 3000; i++) onData(Buffer.from(`${i}\n`, "utf-8"));
+        onData(Buffer.from(Array.from({ length: 3000 }, (_, i) => `${i + 1}\n`).join("")));
         await new Promise((resolve) => signal?.addEventListener("abort", resolve));
         throw new Error("aborted");
       }),
     });
-    const result = await bash(tool, { command: "chatty-fail", timeout: 1, wait: true });
+    holdTimeouts();
+    const call = bash(tool, { command: "chatty-fail", timeout: 1, wait: true });
+    await until(() => vi.getTimerCount() === 1);
+    vi.advanceTimersByTime(1000);
+    const result = await call;
     expect(result.isError).toBe(true);
     expect(result.content).toContain(
       `[Showing lines 1001-3000 of 3000. ${BASH_OUTPUT} with id 1 and an offset reads the rest.]`,
@@ -208,26 +163,6 @@ describe.skipIf(posix)("bash, as pi has it", () => {
     expect(result.content).toBe(
       `Couldn't run the command: Working directory does not exist: ${missing}\nCannot execute bash commands.`,
     );
-  });
-
-  test("doesn't count a trailing newline as an extra truncated line", async () => {
-    const { tool } = await setup({
-      operations: fake(async (_command, _cwd, { onData }) => {
-        for (let i = 1; i <= 4000; i++) {
-          onData(Buffer.from(`line-${String(i).padStart(4, "0")}\n`, "utf-8"));
-        }
-        return { exitCode: 0 };
-      }),
-    });
-    const result = await bash(tool, { command: "many-lines" });
-    expect((result.details as BashDetails).truncation).toMatchObject({
-      totalLines: 4000,
-      outputLines: 2000,
-    });
-    expect(result.content).toContain("line-2001");
-    expect(result.content).toContain("line-4000");
-    expect(result.content).toMatch(/\[Showing lines 2001-4000 of 4000\. /);
-    expect(result.content).not.toContain("4001");
   });
 
   // #12062: a short line followed by one line far past the limit returned no output at all.
@@ -270,12 +205,6 @@ describe.skipIf(posix)("bash, as pi has it", () => {
     });
     expect((await bash(tool, { command: "split-utf8" })).content.trim()).toBe("€");
   });
-
-  test("strips colours and CRLF, as pi's user bash does", async () => {
-    const { tool } = await setup();
-    const result = await bash(tool, { command: "printf '\\033[31mred\\033[0m\\r\\n'" });
-    expect(result.content).toBe("red\n");
-  });
 });
 
 describe.skipIf(posix)("bash's environment, input and output", () => {
@@ -285,14 +214,17 @@ describe.skipIf(posix)("bash's environment, input and output", () => {
   });
 
   test("gets only the cut environment: no key the server holds, and TERM=dumb", async () => {
-    const { tool } = await setup();
+    const { tool, folder } = await setup();
     process.env.OPENROUTER_API_KEY = "sk-or-test";
     try {
-      const result = await bash(tool, { command: "env" });
-      const names = result.content
-        .trim()
-        .split("\n")
-        .map((line) => line.split("=")[0] as string);
+      const { content } = await bash(tool, { command: "env" });
+      // What a command run with no environment given falls back to.
+      let fallback = "";
+      await createLocalBashOperations().exec("env", folder, {
+        onData: (data) => {
+          fallback += data.toString();
+        },
+      });
       const allowed = new Set([
         "PATH",
         "HOME",
@@ -315,9 +247,15 @@ describe.skipIf(posix)("bash's environment, input and output", () => {
         "SHLVL",
         "_",
       ]);
-      expect(names.filter((name) => !allowed.has(name) && !name.startsWith("LC_"))).toEqual([]);
-      expect(result.content).toContain("TERM=dumb\n");
-      expect(result.content).not.toContain("sk-or-test");
+      for (const env of [content, fallback]) {
+        const names = env
+          .trim()
+          .split("\n")
+          .map((line) => line.split("=")[0] as string);
+        expect(names.filter((name) => !allowed.has(name) && !name.startsWith("LC_"))).toEqual([]);
+        expect(env).toContain("TERM=dumb\n");
+        expect(env).not.toContain("sk-or-test");
+      }
     } finally {
       delete process.env.OPENROUTER_API_KEY;
     }
@@ -336,12 +274,14 @@ describe.skipIf(posix)("bash's environment, input and output", () => {
     expect(result.content).toContain("/dev/tty");
   });
 
-  test("shows a progress bar's last state, and binary output as a note", async () => {
+  test("strips colours and CRLF, shows a progress bar's last state, and binary output as a note", async () => {
     const { tool } = await setup();
-    expect((await bash(tool, { command: "printf '\\033[31mred\\033[0m'" })).content).toBe("red");
-    expect((await bash(tool, { command: "printf 'a\\rb\\rc\\n'" })).content).toBe("c\n");
+    const printed = await bash(tool, {
+      command: "printf '\\033[31mred\\033[0m\\r\\na\\rb\\rc\\n'",
+    });
+    expect(printed.content).toBe("red\nc\n");
     expect((await bash(tool, { command: "printf 'a\\0b'" })).content).toBe(
-      `(binary output: 3B, not shown; ${BASH_OUTPUT} with id 3 and an offset pages it as text)`,
+      `(binary output: 3B, not shown; ${BASH_OUTPUT} with id 2 and an offset pages it as text)`,
     );
   });
 
@@ -435,11 +375,6 @@ describe("bash's arguments", () => {
     );
     expect(tool.elided?.(undefined, 8120)).toBeUndefined();
   });
-
-  test("never runs again on its own after a restart, and runs one call at a time", async () => {
-    const { tool } = await setup();
-    expect([tool.replay, tool.executionMode]).toEqual(["never", "sequential"]);
-  });
 });
 
 describe.skipIf(posix)("real process-group kills", () => {
@@ -488,67 +423,61 @@ describe.skipIf(posix)("real process-group kills", () => {
   });
 
   test("a timeout kills the shell and what it started", async () => {
-    const { tool, dir } = await setup();
-    const result = bash(tool, {
-      command: "echo $$; sleep 300 & echo $!; wait",
+    const { tool, folder } = await setup();
+    holdTimeouts();
+    const call = bash(tool, {
+      command: "echo $$ > pids; sleep 300 & echo $! >> pids; wait",
       timeout: 1,
       wait: true,
     });
-    const [shell, sleep] = (await pidsIn(join(dir, "1.log"), 2)) as [number, number];
-    expect(await result).toMatchObject({ isError: true });
-    expect((await result).content).toEndWith("Command timed out after 1 seconds");
+    const [shell, sleep] = (await pidsIn(join(folder, "pids"), 2)) as [number, number];
+    vi.advanceTimersByTime(999);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(1);
+    expect(await call).toMatchObject({
+      content: "Command timed out after 1 seconds",
+      isError: true,
+    });
     expect(await deadWithin(shell, 1000)).toBe(true);
     expect(await deadWithin(sleep, 1000)).toBe(true);
   });
 
   test("what a command leaves running dies when it exits, and its call doesn't wait for it", async () => {
-    const { tool } = await setup();
+    const { tool, dir } = await setup();
     const started = Date.now();
-    const result = await bash(tool, { command: "sleep 300 & echo $!", wait: true });
+    await bash(tool, { command: "sleep 300 & echo $!", wait: true });
     expect(Date.now() - started).toBeLessThan(3000);
-    const straggler = Number(result.content.trim());
-    spawned.push(straggler);
+    const [straggler] = (await pidsIn(join(dir, "1.log"), 1)) as [number];
     expect(await deadWithin(straggler, 1000)).toBe(true);
   });
 });
 
 describe.skipIf(posix)("wait", () => {
   test("keeps the call open past the yield and returns the command's own output", async () => {
-    const { tool, jobs } = await setup({ yieldMs: 200 });
-    const result = await bash(tool, { command: "sleep 1; echo done", wait: true });
+    const { tool, jobs, folder } = await setup();
+    holdTimeouts();
+    const call = bash(tool, {
+      command: "until [ -e go ] || ((SECONDS > 20)); do sleep 0.01; done; echo done",
+      wait: true,
+    });
+    await until(() => vi.getTimerCount() > 0);
+    vi.advanceTimersByTime(YIELD_MS);
+    writeFileSync(join(folder, "go"), "");
+    const result = await call;
     expect(result.content).toBe("done\n");
     expect(result.details).toMatchObject({ background: false, end: "exit" });
     expect(jobs.running()).toBe(false);
     expect(jobs.takeEnded()).toEqual([]);
   });
 
-  test("without it, a command still running at the yield moves to the background", async () => {
-    const { tool, jobs } = await setup({ yieldMs: 200 });
-    const result = await bash(tool, { command: "echo started; sleep 1; echo done" });
-    expect(result.content).toBe(
-      "Command 1 is still running after 0.2 s, so it moved to the background. Its output so " +
-        "far:\n\nstarted\n\n\nYou're told when it ends, and the task doesn't end before it does. " +
-        "It is killed if it still runs 120 s after it started. bash_output with id 1 shows what " +
-        "it prints, and bash_kill stops it.",
-    );
-    expect(result.details).toEqual({ id: 1, background: true });
-    expect(jobs.running()).toBe(true);
-    await jobs.killAll("stopped");
-  });
-
   test("a steering line moves a waited-on command to the background within its poll", async () => {
-    const { tool, jobs } = await setup({ yieldMs: 200, pollMs: 50 });
-    let steering = false;
-    setTimeout(() => {
-      steering = true;
-    }, 300);
-    const started = Date.now();
+    const { tool, jobs } = await setup({ pollMs: 5 });
+    let polls = 0;
     const result = await bash(
       tool,
       { command: "sleep 30", wait: true },
-      { steered: () => steering },
+      { steered: () => ++polls === 3 },
     );
-    expect(Date.now() - started).toBeLessThan(2000);
     expect(result.content).toStartWith(
       "Command 1 is still running, and a message came in, so it moved to the background. It " +
         "has printed nothing so far.",
