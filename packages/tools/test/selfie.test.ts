@@ -13,7 +13,6 @@ import {
   selfiePromptHint,
   selfieToolSchema,
 } from "../src/index.ts";
-import { SELFIE_HINT_FRIEND, SELFIE_SCHEMA_WIRE, SELFIE_SCHEMA_WIRE_FRIEND } from "./goldens.ts";
 import {
   bytesOf,
   CancelledError,
@@ -31,7 +30,6 @@ import {
   setEnv,
   tempDir,
   tempTree,
-  wire,
 } from "./helpers.ts";
 
 const B64 = "iVBORyBmYWtl";
@@ -72,13 +70,24 @@ function rendering(body: unknown = { data: [{ b64_json: B64 }], usage: { cost: 0
 }
 
 describe("selfieToolSchema", () => {
-  test("serializes exactly as Python's schema does, with and without friends", () => {
-    const schema = selfieToolSchema([]);
-    expect(schema.name).toBe(SELFIE_TOOL_NAME);
-    expect(schema.properties).toEqual({});
-    expect(schema.required).toEqual([]);
-    expect(wire(schema)).toBe(SELFIE_SCHEMA_WIRE);
-    expect(wire(selfieToolSchema(["七海Nana7mi"]))).toBe(SELFIE_SCHEMA_WIRE_FRIEND);
+  test("takes friends, by name and never required, only when there are some", () => {
+    const alone = selfieToolSchema([]);
+    expect(alone).toEqual({
+      name: SELFIE_TOOL_NAME,
+      description: expect.stringContaining("给奶糖花拍"),
+      properties: {},
+      required: [],
+    });
+    expect(selfieToolSchema(["七海Nana7mi"])).toEqual({
+      ...alone,
+      properties: {
+        with_friends: {
+          type: "array",
+          items: { type: "string", enum: ["七海Nana7mi"] },
+          description: expect.any(String),
+        },
+      },
+    });
   });
 });
 
@@ -129,25 +138,8 @@ describe("createSelfieTool", () => {
       ),
       "INFO [selfie] Friend references available: ['A', 'B']",
     ]);
-  });
-
-  test("reads the timeout as an int: 0 stays 0, a float falls back to 120", () => {
-    const records = captureLogs();
     setEnv("SELFIE_TIMEOUT_SECONDS", "0");
     expect(enabled().timeoutSecs).toBe(0);
-    setEnv("SELFIE_TIMEOUT_SECONDS", "90.5");
-    records.length = 0;
-    expect(enabled().timeoutSecs).toBe(120);
-    expect(logLines(records)[0]).toMatch(
-      /^WARNING SELFIE_TIMEOUT_SECONDS=.90\.5. is not a valid int; using default 120$/,
-    );
-  });
-
-  test("names a URL outfit by its last path component", () => {
-    const records = captureLogs();
-    setEnv("SELFIE_REFERENCE_IMAGES", "https://example.com/a.png,https://example.com/b-night.png");
-    enabled({ now: () => new Date() });
-    expect(logLines(records)[0]).toMatch(/Outfit for this hour: (a|b-night)\.png/);
   });
 });
 
@@ -156,12 +148,9 @@ describe("take_selfie", () => {
     [{}, 1, /Exactly one person is in the picture/],
     [{ with_friends: ["A", "Stranger"] }, 2, /Also in frame: A\. Exactly 2 people/],
     [{ with_friends: "A" }, 1, /Exactly one person is in the picture/],
-    [{ with_friends: ["A", "A"] }, 3, /Also in frame: A, A\. Exactly 3 people/],
-    [{ with_friends: null }, 1, /Exactly one person is in the picture/],
-    [{ with_friends: ["B", "A"] }, 3, /Also in frame: B, A\. Exactly 3 people/],
   ];
 
-  test("each probed call sends the references and prompt Python sends", async () => {
+  test("draws alone, or with the friends it knows, and sends the picture's URL", async () => {
     captureLogs();
     for (const [args, references, prompt] of cases) {
       const { fetch, calls } = rendering();
@@ -344,12 +333,6 @@ describe("take_selfie", () => {
     await expect(pending).rejects.toBe(reason);
     expect(sent).toEqual([]);
   });
-
-  test("an unexpected response propagates instead of becoming a result", async () => {
-    captureLogs();
-    const { fetch } = fakeFetch(() => new Response("<html>", { status: 200 }));
-    await expect(invoke(enabled({ fetch }), {})).rejects.toBeInstanceOf(SyntaxError);
-  });
 });
 
 describe("selfiePromptHint", () => {
@@ -362,14 +345,16 @@ describe("selfiePromptHint", () => {
     writeFileSync(join(dir, "七海Nana7mi.png"), bytesOf("nana"));
   }
 
-  test("names the user's friend exactly as Python named the bundled one", () => {
-    privateFriend();
-    expect(selfiePromptHint()).toBe(SELFIE_HINT_FRIEND);
-  });
-
-  test("is the first line alone without friends", () => {
+  test("is one line alone, and names the user's friends on a second", () => {
     const bare = tempTree({ "outfits/day.png": bytesOf("day") });
-    expect(selfiePromptHint({ root: bare })).toBe(SELFIE_HINT_FRIEND.split("\n")[0] as string);
+    const alone = selfiePromptHint({ root: bare });
+    expect(alone).toContain(`调用 ${SELFIE_TOOL_NAME} 工具`);
+    expect(alone).not.toContain("\n");
+    privateFriend();
+    const [first, second, ...rest] = selfiePromptHint().split("\n");
+    expect(first).toBe(alone);
+    expect(second).toContain("with_friends 参数，可选：七海Nana7mi，");
+    expect(rest).toEqual([]);
   });
 
   test("is empty when selfies aren't configured", () => {

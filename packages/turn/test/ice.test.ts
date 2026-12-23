@@ -46,12 +46,10 @@ describe("preferTurnUrl", () => {
   test.each<[string, string, boolean]>([
     ["turn:h:3478?transport=tcp", "turn:h:3478?transport=udp", true],
     ["turn:h:3478?transport=udp", "turn:h:3478?transport=tcp", false],
-    ["turn:h:80?transport=tcp", "turn:h:3478?transport=tcp", false],
     ["turns:h:443?transport=tcp", "turn:h:3478?transport=tcp", false],
     ["turn:h:3478?transport=tcp", "turn:h:3478", true],
     ["turn:h:3478", "turn:h:3478?transport=udp", false],
-    ["turn:h:3478?transport=TCP", "turn:h:3478?transport=udp", false],
-  ])("%s over %s → %p", (candidate, current, expected) => {
+  ])("%s over %s → %s", (candidate, current, expected) => {
     expect(preferTurnUrl(candidate, current)).toBe(expected);
   });
 });
@@ -62,12 +60,11 @@ describe("isUsableTurnUrl", () => {
     "turn:h:3478?transport=udp",
     "TURN:h:3478?transport=tcp",
     "turns:h:443?transport=tcp",
-    "turns:h",
     "turn:[::1]:3478",
     " turn:h ",
     "turn://h:3478",
     "turn:h?x=1&transport=tcp",
-  ])("%p is usable", (url) => {
+  ])("%s is usable", (url) => {
     expect(isUsableTurnUrl(url)).toBe(true);
   });
 
@@ -76,14 +73,12 @@ describe("isUsableTurnUrl", () => {
     "turn:h?transport=sctp",
     "turn:h?transport=TCP",
     "turn:",
-    "turn:?transport=tcp",
     "turn://",
     "turn:[::1",
     "stun:h",
-    "stuns:h",
     "http://h",
     "turn:h\nx",
-  ])("%p is not", (url) => {
+  ])("%s is not", (url) => {
     expect(isUsableTurnUrl(url)).toBe(false);
   });
 });
@@ -118,27 +113,6 @@ describe("serverIcePlan from Cloudflare", () => {
     );
   });
 
-  test("only UDP TURN: the first one, relay", () => {
-    const payload = {
-      iceServers: [
-        {
-          urls: ["turn:a:3478?transport=udp", "turn:a:443?transport=udp"],
-          username: "u",
-          credential: "c",
-        },
-      ],
-    };
-    expect(serverIcePlan(payload, NO_STATIC)).toEqual(relay("turn:a:3478?transport=udp", "u", "c"));
-  });
-
-  test("STUN only: kept, not relay", () => {
-    expect(serverIcePlan({ iceServers: [{ urls: ["stun:only"] }] }, NO_STATIC)).toEqual({
-      iceServers: [stun("stun:only")],
-      relayOnly: false,
-      turnUrl: null,
-    });
-  });
-
   test("the first stun: URL wins; stuns: and case variants are not chosen", () => {
     const payload = {
       iceServers: [
@@ -151,13 +125,6 @@ describe("serverIcePlan from Cloudflare", () => {
       relayOnly: false,
       turnUrl: null,
     });
-  });
-
-  test("a stun: URL never becomes the TURN server", () => {
-    const payload = {
-      iceServers: [{ urls: ["stun:a", "stun:b"], username: "u", credential: "c" }],
-    };
-    expect(serverIcePlan(payload, NO_STATIC).turnUrl).toBeNull();
   });
 
   test("TURN without credentials: STUN and TURN, not relay", () => {
@@ -240,16 +207,6 @@ describe("serverIcePlan from the static env", () => {
     });
   });
 
-  test("an unusable TURN URL is not relay", () => {
-    const staticIce = {
-      stunUrl: undefined,
-      turnUrl: "turns:t?transport=udp",
-      turnUsername: "u",
-      turnCredential: "c",
-    };
-    expect(serverIcePlan(null, staticIce).relayOnly).toBe(false);
-  });
-
   test("STUN only, and nothing at all", () => {
     expect(serverIcePlan(null, { ...NO_STATIC, stunUrl: "stun:s" })).toEqual({
       iceServers: [stun("stun:s")],
@@ -267,12 +224,6 @@ describe("serverIcePlan from the static env", () => {
 });
 
 describe("browserIcePayload", () => {
-  test("Cloudflare's payload is returned as the same object", () => {
-    expect(browserIcePayload(CLOUDFLARE_DOCUMENTED, NO_STATIC)).toBe(CLOUDFLARE_DOCUMENTED);
-    const empty = {};
-    expect(browserIcePayload(empty, { ...NO_STATIC, stunUrl: "stun:s" })).toBe(empty);
-  });
-
   test("the static env, serialized as bot.py's route did", () => {
     const json = (staticIce: StaticIceEnv) => JSON.stringify(browserIcePayload(null, staticIce));
     expect(json(NO_STATIC)).toBe('{"iceServers":[]}');

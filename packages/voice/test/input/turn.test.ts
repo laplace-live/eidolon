@@ -257,21 +257,8 @@ describe("a turn a transcript starts", () => {
 });
 
 describe("the watchdog", () => {
-  test("ends a turn Smart Turn holds 5 s after the VAD's stop, with no text", () => {
+  test("ends a turn Smart Turn holds 5 s after the VAD's stop, with no text, however long the caller spoke", () => {
     const { turn, clock, events, counts } = detector();
-    turn.speechStarted();
-    clock.advance(700);
-    turn.speechStopped();
-    turn.analyzed("incomplete");
-    clock.advance(STOP_TIMEOUT_MS - 1);
-    expect(events).toEqual(["user-started"]);
-    clock.advance(1);
-    expect(events).toEqual(["user-started", "user-stopped null"]);
-    expect(counts.cleared).toBe(1);
-  });
-
-  test("waits while the VAD hears speech, then counts from its stop", () => {
-    const { turn, clock, events } = detector();
     turn.speechStarted();
     clock.advance(12_000);
     turn.speechStopped();
@@ -279,7 +266,8 @@ describe("the watchdog", () => {
     clock.advance(STOP_TIMEOUT_MS - 1);
     expect(events).toEqual(["user-started"]);
     clock.advance(1);
-    expect(events.at(-1)).toBe("user-stopped null");
+    expect(events).toEqual(["user-started", "user-stopped null"]);
+    expect(counts.cleared).toBe(1);
   });
 
   test("counts from the last transcript", () => {

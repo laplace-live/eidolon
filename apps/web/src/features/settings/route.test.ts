@@ -1,31 +1,17 @@
 // The settings page's sections as it lists and opens them: Desktop only in a desktop app that offers
-// its options, and Advanced opening on Developer Mode. Rendered to markup, with the macros stubbed.
-import { setupI18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement, type FunctionComponent } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, expect, test, vi } from "vitest";
-import { Router, type RouterOptions, type SsrContext } from "wouter";
+// its options, and Advanced opening on Developer Mode.
+import { QueryClient } from "@tanstack/react-query";
+import { createElement } from "react";
+import { afterEach, expect, test } from "vitest";
+import type { SsrContext } from "wouter";
 import type { EidolonDesktop } from "@/lib/desktop";
 import { statusQuery } from "@/lib/query";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
+import { markup } from "@/test/app";
+import { MILKY } from "@/test/call";
+import { desktopApp } from "@/test/desktop";
+import { Component as Settings } from "./route";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-// Its picture's store has no server snapshot, and no picture is checked here.
-vi.doMock("@/components/avatar", () => ({ PersonaAvatar: () => null }));
-const { Component: Settings } = await import("./route");
-
-const ignore = () => {};
-const older: EidolonDesktop = {
-  platform: "darwin",
-  version: "0.2.0",
-  serverVersion: "0.14.0",
-  setTheme: ignore,
-  setLanguage: ignore,
-  onCommand: ignore,
-};
+const older = desktopApp();
 const off = { state: "off" } as const;
 const absent = { state: "absent", path: "/usr/local/bin/eidolon" } as const;
 const current: EidolonDesktop = {
@@ -56,28 +42,14 @@ function render(path: string, app: EidolonDesktop | undefined) {
   const client = new QueryClient();
   // The page reads only the persona from the status.
   const status: readonly unknown[] = statusQuery.queryKey;
-  client.setQueryData(status, {
-    persona: { id: "milky-green", name: "明前奶绿", shortName: "奶绿", avatar: false },
-  });
-  const i18n = setupI18n({ locale: "en", messages: { en: {} } });
+  client.setQueryData(status, { persona: MILKY });
   const ssrContext: SsrContext = {};
-  const html = renderToStaticMarkup(
-    createElement(
-      Router as FunctionComponent<RouterOptions>,
-      { ssrPath: path, ssrContext },
-      createElement(
-        I18nProvider,
-        { i18n },
-        createElement(QueryClientProvider, { client }, createElement(Settings)),
-      ),
-    ),
-  );
+  const html = markup(createElement(Settings), { client, path, ssrContext });
   return { html, redirectTo: ssrContext.redirectTo };
 }
 
 /** The sections the nav links to, in order. */
-const tabs = (markup: string) =>
-  [...markup.matchAll(/href="[^"]*\?tab=([a-z]+)"/g)].map((m) => m[1]);
+const tabs = (page: string) => [...page.matchAll(/href="[^"]*\?tab=([a-z]+)"/g)].map((m) => m[1]);
 
 test("the nav lists Desktop, before Advanced, only in a desktop app that offers its options", () => {
   const others = [

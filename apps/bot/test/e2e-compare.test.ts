@@ -3,20 +3,14 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnProcess } from "@eidolon/config";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { beforeAll, expect, test } from "vitest";
 
 const SCRIPT = join(import.meta.dirname, "../scripts/e2e-compare.ts");
 
-let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "e2e-compare-"));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
+type Report = ReturnType<typeof report>;
 
-/** A text-mode report: her greeting and her reply, each as `spans`, stopped `stoppedAfter` ms after the last. */
-function report(spans: [number, number][][], stoppedAfter = 50): unknown {
+/** Her greeting and her reply, each as `spans`, stopped `stoppedAfter` ms after the last. */
+function report(spans: [number, number][][], stoppedAfter = 50) {
   const timeline: unknown[] = [
     { t: 0, source: "rtvi", event: "transportStateChanged", data: "connected" },
   ];
@@ -33,22 +27,26 @@ function report(spans: [number, number][][], stoppedAfter = 50): unknown {
   turn(100, greeting);
   timeline.push({ t: 5_000, source: "harness", event: "askText" });
   turn(5_100, reply);
+  return callReport([...greeting, ...reply], timeline);
+}
+
+function callReport(bot: [number, number][], timeline: unknown[]) {
   return {
-    harness: { mode: "text", engine: null, baseUrl: "http://x", startedAt: "2026-11-10T00:00:00Z" },
+    harness: { engine: null, baseUrl: "http://x", startedAt: "2026-11-10T00:00:00Z" },
     checks: [],
     latencyMs: { questionEndToReplyAudio: 1_000 },
     stagesMs: {},
     invariants: [],
-    audibleSpans: { bot: [...greeting, ...reply], mic: [] },
+    audibleSpans: { bot, mic: [] },
     timeline,
   };
 }
 
 /**
- * A barge-in report: her reply cut off once the server hears the caller, after the browser starts
+ * A barge-in: her reply cut off once the server hears the caller, after the browser starts
  * talking, its stop as given; then her answer to the barge-in.
  */
-function bargeInReport(cutOff: readonly string[]): unknown {
+function bargeIn(cutOff: readonly string[]): Report {
   const rtvi = (t: number, event: string) => ({ t, source: "rtvi", event });
   const timeline: unknown[] = [
     { t: 0, source: "rtvi", event: "transportStateChanged", data: "connected" },
@@ -69,94 +67,92 @@ function bargeInReport(cutOff: readonly string[]): unknown {
     rtvi(7_700, "botTtsStopped"),
     rtvi(9_050, "botStoppedSpeaking"),
   ];
-  return {
-    harness: {
-      mode: "barge-in",
-      engine: null,
-      baseUrl: "http://x",
-      startedAt: "2026-11-10T00:00:00Z",
-    },
-    checks: [],
-    latencyMs: { questionEndToReplyAudio: 1_000 },
-    stagesMs: {},
-    invariants: [],
-    audibleSpans: {
-      bot: [
-        [300, 2_000],
-        [5_300, 6_300],
-        [7_600, 9_000],
-      ],
-      mic: [],
-    },
+  return callReport(
+    [
+      [300, 2_000],
+      [5_300, 6_300],
+      [7_600, 9_000],
+    ],
     timeline,
-  };
-}
-
-/** The candidate's pass bar against the baseline, by check name. */
-async function bar(
-  baseline: unknown,
-  candidate: unknown,
-  mode = "text",
-): Promise<Record<string, boolean>> {
-  const files = ["base.json", "cand.json", "out.json"].map((name) => join(dir, name));
-  await writeFile(files[0] as string, JSON.stringify(baseline));
-  await writeFile(files[1] as string, JSON.stringify(candidate));
-  const run = spawnProcess(
-    [
-      process.execPath,
-      SCRIPT,
-      files[0] as string,
-      files[1] as string,
-      "--json",
-      files[2] as string,
-    ],
-    { stdout: "ignore", stderr: "inherit" },
   );
-  await run.exited;
-  const out = JSON.parse(await readFile(files[2] as string, "utf8")) as {
-    modes: Record<string, { bar: { name: string; pass: boolean }[] }>;
-  };
-  const checks = out.modes[mode]?.bar ?? [];
-  return Object.fromEntries(checks.map((check) => [check.name, check.pass]));
 }
 
-const SMOOTH = [[[300, 2_000]], [[5_300, 7_000]]] as [number, number][][];
+const TURNS: [number, number][][] = [[[300, 2_000]], [[5_300, 7_000]]];
+const SMOOTH = report(TURNS);
+const GAPPED = report([
+  [
+    [300, 1_000],
+    [1_200, 2_000],
+  ],
+  [[5_300, 7_000]],
+]);
 
-test("a call with no gaps between her sentences has gaps of none; one with no audio fails", async () => {
-  const gapped = report([
-    [
-      [300, 1_000],
-      [1_200, 2_000],
-    ],
-    [[5_300, 7_000]],
-  ]);
-  expect((await bar(report(SMOOTH), report(SMOOTH)))["gap between sentences"]).toBe(true);
-  expect((await bar(gapped, report(SMOOTH)))["gap between sentences"]).toBe(true);
-  expect((await bar(report(SMOOTH), report([])))["gap between sentences"]).toBe(false);
+/** The candidates, by the mode each is compared in, against SMOOTH unless a baseline follows. */
+const CANDIDATES: Readonly<Record<string, readonly [Report, Report?]>> = {
+  smooth: [SMOOTH],
+  "smooth against gaps": [SMOOTH, GAPPED],
+  silent: [report([])],
+  "500 ms late": [report(TURNS, 500)],
+  "501 ms late": [report(TURNS, 501)],
+  "100 ms early": [report(TURNS, -100)],
+  "101 ms early": [report(TURNS, -101)],
+  "cut off": [bargeIn(["botLlmStopped", "botTtsStopped", "botStoppedSpeaking"])],
+  "cut off, tts never stopped": [bargeIn(["botStoppedSpeaking"])],
+};
+
+let modes: Record<string, { bar: { name: string; pass: boolean }[] }>;
+
+const passed = (mode: string, check: string) =>
+  modes[mode]?.bar.find(({ name }) => name === check)?.pass;
+
+// One run scores every mode.
+beforeAll(async () => {
+  const dir = await mkdtemp(join(tmpdir(), "e2e-compare-"));
+  try {
+    const files: [baseline: string, candidate: string][] = [];
+    for (const [mode, [candidate, baseline = SMOOTH]] of Object.entries(CANDIDATES)) {
+      const save = async (side: string, { harness, ...rest }: Report) => {
+        const file = join(dir, `${files.length}-${side}.json`);
+        await writeFile(file, JSON.stringify({ harness: { mode, ...harness }, ...rest }));
+        return file;
+      };
+      files.push([await save("baseline", baseline), await save("candidate", candidate)]);
+    }
+    // In a folder it makes.
+    const out = join(dir, "reports", "out.json");
+    const run = spawnProcess(
+      [
+        process.execPath,
+        SCRIPT,
+        ...files.map(([baseline]) => baseline),
+        "--vs",
+        ...files.map(([, candidate]) => candidate),
+        "--json",
+        out,
+      ],
+      { stdout: "ignore", stderr: "inherit" },
+    );
+    expect(await run.exited).toBe(1);
+    modes = JSON.parse(await readFile(out, "utf8")).modes;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
-test("--json writes its file into a folder it makes", async () => {
-  const [base, out] = [join(dir, "base.json"), join(dir, "reports", "out.json")];
-  await writeFile(base, JSON.stringify(report(SMOOTH)));
-  const run = spawnProcess([process.execPath, SCRIPT, base, base, "--json", out], {
-    stdout: "ignore",
-    stderr: "inherit",
-  });
-  await run.exited;
-  expect(JSON.parse(await readFile(out, "utf8"))).toHaveProperty("modes.text");
+test("a call with no gaps between her sentences has gaps of none; one with no audio fails", () => {
+  expect(passed("smooth", "gap between sentences")).toBe(true);
+  expect(passed("smooth against gaps", "gap between sentences")).toBe(true);
+  expect(passed("silent", "gap between sentences")).toBe(false);
 });
 
-test("bot-stopped-speaking may come early only by the recorder's sampling interval", async () => {
-  const onTime = async (stoppedAfter: number) =>
-    (await bar(report(SMOOTH), report(SMOOTH, stoppedAfter)))["stopped speaking on time"];
-  expect([await onTime(500), await onTime(501)]).toEqual([true, false]);
-  expect([await onTime(-100), await onTime(-101)]).toEqual([true, false]);
+test("bot-stopped-speaking may come early only by the recorder's sampling interval", () => {
+  const onTime = (mode: string) => passed(mode, "stopped speaking on time");
+  expect([onTime("500 ms late"), onTime("501 ms late")]).toEqual([true, false]);
+  expect([onTime("100 ms early"), onTime("101 ms early")]).toEqual([true, false]);
 });
 
-test("an interrupted reply's bot-tts-stopped counts once the server hears the barge-in", async () => {
-  const stopped = async (cutOff: string[]) =>
-    (await bar(bargeInReport(cutOff), bargeInReport(cutOff), "barge-in"))["bot-tts-stopped"];
-  expect(await stopped(["botLlmStopped", "botTtsStopped", "botStoppedSpeaking"])).toBe(true);
+test("an interrupted reply's bot-tts-stopped counts once the server hears the barge-in", () => {
+  expect(passed("cut off", "bot-tts-stopped")).toBe(true);
   // Her answer to the barge-in stops its own speech, not the reply it cut off.
-  expect(await stopped(["botStoppedSpeaking"])).toBe(false);
+  expect(passed("cut off, tts never stopped", "bot-tts-stopped")).toBe(false);
 });

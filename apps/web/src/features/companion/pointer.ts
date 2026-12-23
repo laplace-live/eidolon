@@ -5,7 +5,7 @@ import { headAreaOf } from "@/lib/character-models";
 import type { TapArea } from "./director";
 
 /** Alpha above this is her (Phase 0's 24/255). */
-export const HIT_ALPHA = 24 / 255;
+const HIT_ALPHA = 24 / 255;
 /** A press that moves farther than this, in CSS px, is a drag. */
 export const TAP_SLOP = 4;
 /** The ring her picture keeps around it while she speaks, in CSS px. */

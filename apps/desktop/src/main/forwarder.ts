@@ -115,7 +115,7 @@ export interface Forwarder {
  * Main's own loads have no initiator; the app's page is eidolon-app://app. Node's URL gives a
  * custom scheme the origin "null", so protocol and host decide; an opaque origin is "null" itself.
  */
-export function fromApp(initiatorOrigin: string | undefined): boolean {
+function fromApp(initiatorOrigin: string | undefined): boolean {
   if (initiatorOrigin === undefined) return true;
   let url: URL;
   try {

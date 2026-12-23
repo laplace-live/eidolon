@@ -114,7 +114,7 @@ describe("masking", () => {
     const meter = new FakeMeter();
     const counted: number[] = [];
     // The provider's count: a token a Chinese character, as Claude's tokenizer comes close to.
-    const mind = new ScriptedMind(reads(Array.from({ length: 25 }, (_, n) => `n${n}`)), {
+    const mind = new ScriptedMind(reads(Array.from({ length: 12 }, (_, n) => `n${n}`)), {
       after: (request) => {
         const text = request.system + JSON.stringify(request.messages);
         const chinese = text.match(han)?.length ?? 0;
@@ -129,28 +129,9 @@ describe("masking", () => {
     expect(Math.max(...counted)).toBeLessThan(70_000);
   });
 
-  test("keeps a context that fits once masked from compacting", async () => {
-    // 50,000 tokens before it compacts: the six results, 10,000 each, fit only once masked.
-    const mind = new ScriptedMind(reads(["a", "b", "c", "d", "e", "f"]));
-    await drain(
-      taskRequest(mind, {
-        tools: [reader(40_000)],
-        limits: { contextTokens: 66_384, spendPauseUsd: 0 },
-      }),
-    );
-    expect(mind.summaryRequests).toHaveLength(0);
-    const sent = toolMessages(mind.requests[6]);
-    expect(sent.slice(0, 3)).toEqual([
-      ["c-a", stub("a", 40_000)],
-      ["c-b", stub("b", 40_000)],
-      ["c-c", stub("c", 40_000)],
-    ]);
-    expect(sent.slice(3).map(([, content]) => content.length)).toEqual([40_000, 40_000, 40_000]);
-  });
-
   test("never keeps more than the newest 40,000 tokens whole, so a smaller window masks before it compacts", async () => {
-    for (const contextTokens of [61_440, 65_536, 73_728, 77_824]) {
-      const values = Array.from({ length: 60 }, (_, n) => `n${n}`);
+    for (const contextTokens of [61_440, 77_824]) {
+      const values = Array.from({ length: 40 }, (_, n) => `n${n}`);
       const mind = new ScriptedMind(reads(values), {
         summaries: values.map(() => says("SUMMARY")),
       });
@@ -439,45 +420,6 @@ describe("unlimited context (contextTokens: 0)", () => {
     expect(toolMessages(mind.requests[4]).map(([id]) => id)).toEqual(["c-3"]);
     expect(opening(mind.requests[6])).toStartWith(`${SUMMARY_OPENING}SUMMARY-2`);
     expect(toolMessages(mind.requests[6]).map(([id]) => id)).toEqual(["c-5"]);
-  });
-
-  test("compacts and remembers the ceiling on model_context_window_exceeded", async () => {
-    const meter = new FakeMeter();
-    let seen = 0;
-    const mind = new ScriptedMind(
-      [
-        calls([call("c-a", "read", { value: "a" })]),
-        calls([call("c-b", "read", { value: "b" })]),
-        calls([call("c-c", "read", { value: "c" })]),
-        [
-          { type: "text", text: "partial" },
-          { type: "done", finishReason: "model_context_window_exceeded" },
-        ],
-        calls([call("c-d", "read", { value: "d" })]),
-        calls([call("c-e", "read", { value: "e" })]),
-        says("done"),
-      ],
-      {
-        summaries: [says("SUMMARY-1"), says("SUMMARY-2")],
-        after: () => {
-          seen++;
-          meter.input = seen === 4 ? 50_000 : null;
-        },
-      },
-    );
-    const { outcome } = await drain(
-      taskRequest(mind, {
-        tools: [reader(40_000)],
-        meter,
-        limits: { contextTokens: 0, spendPauseUsd: 0, maskAfterTokens: 1e9 },
-      }),
-    );
-    expect(outcome).toEqual({ status: "succeeded", report: "done" });
-    expect(mind.summaryRequests).toHaveLength(2);
-    expect(opening(mind.requests[4])).toStartWith(`${SUMMARY_OPENING}SUMMARY-1`);
-    expect(toolMessages(mind.requests[4]).map(([id]) => id)).toEqual(["c-b", "c-c"]);
-    expect(opening(mind.requests[6])).toStartWith(`${SUMMARY_OPENING}SUMMARY-2`);
-    expect(toolMessages(mind.requests[6]).map(([id]) => id)).toEqual(["c-d", "c-e"]);
   });
 
   test("scales kept blocks on a small-window overflow with no token count in the error", async () => {

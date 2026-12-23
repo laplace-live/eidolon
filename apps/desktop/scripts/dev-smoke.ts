@@ -50,6 +50,7 @@ import {
   GREETING,
   HEARD_REPLY,
   REPLY,
+  REPLY_HOLD_MS,
   SELFIE_REPLY,
   SELFIE_REQUEST,
   TASK_ACK,
@@ -1053,11 +1054,11 @@ async function chat(walk: Walk, driven: Driven, step: Step) {
   step.check(
     "her reply streams through the forwarder, its first part shown long before the rest",
     stream.firstAt !== null &&
-      gapMs >= fakes.replyHoldMs * 0.75 &&
-      firstMs < fakes.replyHoldMs &&
+      gapMs >= REPLY_HOLD_MS * 0.75 &&
+      firstMs < REPLY_HOLD_MS &&
       record !== undefined &&
       !record.cancelled,
-    `first part shown ${Math.round(firstMs)} ms after sending, the rest ${Math.round(gapMs)} ms later (the fake held ${fakes.replyHoldMs} ms)`,
+    `first part shown ${Math.round(firstMs)} ms after sending, the rest ${Math.round(gapMs)} ms later (the fake held ${REPLY_HOLD_MS} ms)`,
   );
   if (walk.background) {
     const expectedChatNotice = `${NOTICE}${persona.name}: ${REPLY.join("")}`;

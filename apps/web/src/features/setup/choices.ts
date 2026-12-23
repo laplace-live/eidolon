@@ -36,12 +36,7 @@ export function callNeeds(role: RoleId): boolean {
  * Optional roles the step doesn't pick for, whose accounts it still lists keys for: they run on
  * the accounts her settings name (or their defaults).
  */
-export const RIDERS = [
-  "rerank",
-  "selfie",
-  "assistant",
-  "search",
-] as const satisfies readonly RoleId[];
+const RIDERS = ["rerank", "selfie", "assistant", "search"] as const satisfies readonly RoleId[];
 
 /** Which optional rider roles still take a key: rerank and assistant roles unless off, and selfies once the persona has an outfit. */
 export function activeRiders(rows: Rows, selfieReferences: number): (typeof RIDERS)[number][] {

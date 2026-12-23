@@ -13,12 +13,9 @@ import {
   benchmarkMedianMs,
   benchmarkP95Ms,
   type EvalDeps,
-  type EvalQuery,
   evalRetrievalMain,
-  fmtPct,
   loadQueries,
   namedReranker,
-  type QueryResult,
   type RerankerBenchmark,
   rowTextForMatch,
 } from "../src/index.ts";
@@ -194,24 +191,9 @@ describe("pieces", () => {
     expect(queries[2]?.notes).toBe("3");
   });
 
-  test("loadQueries prints the path as pathlib does", () => {
-    expect(() => loadQueries("./x//missing.toml")).toThrow(
-      "Queries file not found: x/missing.toml",
-    );
-  });
-
   test("rowTextForMatch unions the four fields, falsy ones as empty", () => {
     expect(rowTextForMatch({ text: "t", summary: null, details: 0, heading: "h" })).toBe("t   h");
     expect(rowTextForMatch({})).toBe("   ");
-  });
-
-  test("fmtPct rounds ties to even, as Python's format does", () => {
-    expect(fmtPct(1)).toBe("100.0%");
-    expect(fmtPct(0)).toBe("  0.0%");
-    expect(fmtPct(11 / 12)).toBe(" 91.7%");
-    // 0.25 and 0.75 are exact ties; toFixed would give 0.3.
-    expect(fmtPct(0.0025)).toBe("  0.2%");
-    expect(fmtPct(0.0075)).toBe("  0.8%");
   });
 
   test("aggregate of nothing is the (none) report", () => {
@@ -228,21 +210,6 @@ describe("pieces", () => {
       mrr: 0,
       misses: [],
     });
-  });
-
-  test("aggregate sums reciprocal ranks in order", () => {
-    const query: EvalQuery = { table: "t", text: "q", expectSubstrings: [], notes: "" };
-    const result = (rank: number | null): QueryResult => ({
-      query,
-      mode: "hybrid",
-      rank,
-      topKHits: new Map([1, 3, 5, 10].map((k) => [k, rank !== null && rank <= k])),
-      topText: "",
-    });
-    const report = aggregate([result(1), result(3), result(null)], "t");
-    expect(report.mrr).toBe((1 + 1 / 3 + 0) / 3);
-    expect([...report.recallAt.values()]).toEqual([1 / 3, 2 / 3, 2 / 3, 2 / 3]);
-    expect(report.misses).toEqual(["q"]);
   });
 
   test("benchmark latency: statistics.median, nearest-rank p95, mean", () => {

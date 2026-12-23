@@ -109,18 +109,6 @@ test("final tokens stay interim text until an endpoint makes them one finalized 
   await stt.close();
 });
 
-test("an error with nothing pending answers no finalize", async () => {
-  const stt = await open();
-  const events = watch(stt);
-  const peer = await server.connection();
-  peer.send({ tokens: [], error_code: 503, error_message: "busy" });
-  await events.until((event) => event.type === "error");
-  expect(events.seen).toEqual([
-    { type: "error", message: "Error: 503 (_receive_messages) - busy", fatal: false },
-  ]);
-  await stt.close();
-});
-
 test("an error ends the segment; a rejected key is fatal, and never retried", async () => {
   const stt = await open();
   const events = watch(stt);

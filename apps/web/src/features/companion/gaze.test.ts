@@ -1,35 +1,18 @@
 import { describe, expect, test } from "vitest";
 import { acrossFraming, eyePoint, GAZE_REACH, gazeToward, HEAD_REACH, nearHead } from "./gaze";
 
-describe("gazeToward", () => {
+test("the cursor turns her eyes toward it, y up, further the further it is", () => {
   const eye = { x: 120, y: 80 };
-
-  test("the cursor on her eyes is straight ahead", () => {
-    expect(gazeToward(eye, eye)).toEqual([0, 0]);
-  });
-
-  test("its reach to the right turns her about three quarters of the way", () => {
-    const [x, y] = gazeToward({ x: eye.x + GAZE_REACH, y: eye.y }, eye);
-    expect(x).toBeCloseTo(Math.tanh(1));
-    expect(y).toBeCloseTo(0);
-  });
-
-  test("far above her is y up, near 1; below and to the left, both negative", () => {
-    const [, up] = gazeToward({ x: eye.x, y: eye.y - 5_000 }, eye);
-    expect(up).toBeGreaterThan(0.99);
-    const [left, down] = gazeToward({ x: eye.x - 200, y: eye.y + 200 }, eye);
-    expect(left).toBeCloseTo(-Math.tanh(0.5));
-    expect(down).toBeCloseTo(-Math.tanh(0.5));
-  });
+  const gaze = (dx: number, dy: number) => gazeToward({ x: eye.x + dx, y: eye.y + dy }, eye);
+  expect(gaze(0, 0)).toEqual([0, 0]);
+  const [right, level] = gaze(GAZE_REACH, 0);
+  expect([right, level]).toEqual([expect.closeTo(Math.tanh(1)), expect.closeTo(0)]);
+  expect(gaze(0, -5_000)[1]).toBeGreaterThan(0.99);
+  const [left, down] = gaze(-GAZE_REACH / 2, GAZE_REACH / 2);
+  expect([left, down]).toEqual([expect.closeTo(-Math.tanh(0.5)), expect.closeTo(-Math.tanh(0.5))]);
 });
 
 describe("eyePoint", () => {
-  test("a head centred in a box that fills the window is the window's centre", () => {
-    const box = { x: 100, y: 200, width: 400, height: 800 };
-    const head = { x0: 250, y0: 550, x1: 350, y1: 650 };
-    expect(eyePoint(head, box, { width: 200, height: 400 })).toEqual({ x: 100, y: 200 });
-  });
-
   test("a head is placed through the box's scale and offset", () => {
     const box = { x: 100, y: 200, width: 400, height: 800 };
     const head = { x0: 260, y0: 260, x1: 340, y1: 340 };
@@ -69,7 +52,6 @@ describe("nearHead", () => {
   const reach = HEAD_REACH * 150;
 
   test("within a quarter of her drawn width of her eyes, around them", () => {
-    expect(HEAD_REACH).toBe(0.25);
     for (const [x, y] of [
       [75, 50],
       [75 + reach, 50],

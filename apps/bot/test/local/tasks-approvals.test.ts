@@ -21,6 +21,7 @@ import type { PermissionLevel } from "@eidolon/chat";
 import { dataHome } from "@eidolon/config";
 import { ProviderHttpError } from "@eidolon/providers";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { cutWaits } from "../../../../packages/config/test/cut-waits.ts";
 import { STEER_PREFIX } from "../../src/local/api.ts";
 import { type Considering, consider } from "../../src/local/tasks/actions.ts";
 import type { TaskManager } from "../../src/local/tasks/manager.ts";
@@ -64,6 +65,13 @@ const fetches = (id: string, url: string) => call(id, "web_fetch", { url });
 function actionOf(pending: TaskPending): TaskAction {
   if (pending.kind !== "approval") throw new Error(`expected an action, not ${pending.kind}`);
   return pending.action;
+}
+
+/** The pid a command or script wrote to its folder's pid file. */
+async function pidIn(place: string): Promise<number> {
+  const file = join(place, "pid");
+  await until(() => existsSync(file) && readFileSync(file, "utf8") !== "");
+  return Number(readFileSync(file, "utf8"));
 }
 
 /** Runs `work` with each web page answered here: one under /docs links to /setup beside it. */
@@ -537,35 +545,44 @@ describe("Approve for Me", () => {
     await until(() => bench.minds.reviewed.length === 1);
     expect((await tasks.cancel(id)).status).toBe("cancelled");
     late.resolve();
-    await delay(50);
+    await delay(20);
     expect(await tasks.get(id)).toMatchObject({ status: "cancelled" });
     expect(await tasks.get(id)).not.toHaveProperty("pending");
     expect(waits).toEqual([]);
   });
 
-  test("a review that keeps failing, answers no verdict or takes too long asks, as failed; a busy server is tried again", async () => {
+  test("a review that keeps failing or answers no verdict asks, as failed; a busy server is tried again", async () => {
+    // The half second and the two between its tries.
+    cutWaits((ms) => (ms === 500 || ms === 2000 ? 5 : ms));
     const command = "printf x > x.txt";
-    const goals = ["Down", "Vague", "Slow", "Busy"];
+    const goals = ["Down", "Vague", "Busy"];
     for (const goal of goals) bench.minds.script(goal, [calls([bash("b1", command)])]);
     let busy = 0;
     bench.minds.review = (prompt) => {
       if (prompt.includes('"goal":"Down"')) return new Error("The reviewer is down");
       if (prompt.includes('"goal":"Vague"')) return "Looks fine to me.";
-      if (prompt.includes('"goal":"Slow"')) return held(new Promise<void>(() => {}));
       return busy++ === 0 ? new ProviderHttpError("OpenRouter", 503, "Busy") : ALLOW;
     };
-    const tasks = await bench.booted({ permissions: async () => level, reviewTimeoutMs: 800 });
+    const tasks = await leveled();
     const ids = await Promise.all(
       goals.map(async (goal) => (await tasks.start({ goal, folder: folder(goal) }, ORIGIN)).id),
     );
-    for (const id of ids.slice(0, 3)) {
+    for (const id of ids.slice(0, 2)) {
       expect(await asked(tasks, id)).toMatchObject({ call: "b1", review: "failed" });
     }
-    await reach(tasks, ids[3] as string, "succeeded");
+    await reach(tasks, ids[2] as string, "succeeded");
     expect(busy).toBe(2);
     expect(bench.logs.lines()).toContain(
       `WARNING Task ${ids[0]}: Approve for Me couldn't review the command: The reviewer is down`,
     );
+  });
+
+  test("a review that takes too long asks, as failed", async () => {
+    bench.minds.review = () => held(new Promise<void>(() => {}));
+    bench.minds.script("Slow", [calls([bash("b1", "printf x > x.txt")])]);
+    const tasks = await bench.booted({ permissions: async () => level, reviewTimeoutMs: 20 });
+    const { id } = await tasks.start({ goal: "Slow", folder: folder("slow") }, ORIGIN);
+    expect(await asked(tasks, id)).toMatchObject({ call: "b1", review: "failed" });
   });
 
   test("asks about a script too long to review whole, unreviewed", async () => {
@@ -602,10 +619,8 @@ describe("commands", () => {
     level = "full";
   });
 
-  /** Commands that move to the background after 0.3 s rather than 10. */
-  const quick = () =>
-    bench.booted({ permissions: async () => level, bash: { yieldMs: 300, pollMs: 50 } });
-  const pidIn = (place: string) => Number(readFileSync(join(place, "pid"), "utf8"));
+  /** Commands that move to the background after 0.05 s rather than 10. */
+  const quick = () => bench.booted({ permissions: async () => level, bash: { yieldMs: 50 } });
 
   test("find the eidolon command first on their PATH, and the persona whose chat started the task", async () => {
     const first = '"$(echo "$PATH" | cut -d: -f1)"';
@@ -712,27 +727,27 @@ describe("commands", () => {
   });
 
   test("one still running at the yield goes on in the background, listed on the card, and its end reaches the worker", async () => {
+    // The run looks once a second whether its commands ended.
+    cutWaits((ms) => (ms === 1000 ? 50 : ms));
+    const command = "until [ -e go ]; do sleep 0.02; done; echo slept";
     bench.minds.script("Background", [
-      calls([bash("b1", "sleep 1; echo slept")]),
+      calls([bash("b1", command)]),
       says("Waiting for it."),
       calls([call("o1", "bash_output", { id: 1 })]),
       says("It slept."),
     ]);
     const tasks = await quick();
     const { id } = await tasks.start({ goal: "Background", folder: folder("bg") }, ORIGIN);
-    await until(async () => (await tasks.get(id)).background !== undefined);
+    // The run waits on the command once the worker ends its reply.
+    await until(() => bench.minds.for("Background").length === 2);
     expect((await tasks.get(id)).background).toEqual([
-      {
-        id: 1,
-        command: "sleep 1; echo slept",
-        startedAt: expect.any(Number),
-        endsAt: expect.any(Number),
-      },
+      { id: 1, command, startedAt: expect.any(Number), endsAt: expect.any(Number) },
     ]);
+    writeFileSync(join(folder("bg"), "go"), "");
     const ended = await reach(tasks, id, "succeeded");
     expect(ended.background).toBeUndefined();
     expect(results(id)[0]?.[1]).toStartWith(
-      "Command 1 is still running after 0.3 s, so it moved to the background.",
+      "Command 1 is still running after 0.1 s, so it moved to the background.",
     );
     expect(userLines(bench.minds.for("Background")[2]).at(-1)).toMatch(
       /^\[Command 1 ended with code 0 after [\d.]+ s\. bash_output with id 1 shows its output\.\]$/,
@@ -764,7 +779,7 @@ describe("commands", () => {
         open.resolve();
         await asked(tasks, id);
       }
-      const pid = pidIn(folder(goal));
+      const pid = await pidIn(folder(goal));
       expect([goal, gone(pid)]).toEqual([goal, false]);
 
       if (goal === "Off") bench.settings = { ...bench.settings, enabled: false };
@@ -785,7 +800,7 @@ describe("commands", () => {
     const { id } = await first.start({ goal: "Restart", folder: folder("restart") }, ORIGIN);
     // The run waits on the command once the worker ends its reply.
     await until(() => bench.minds.for("Restart").length === 2);
-    const pid = pidIn(folder("restart"));
+    const pid = await pidIn(folder("restart"));
     await first.stop();
     expect(gone(pid)).toBe(true);
     const stopped = await onDisk(id);
@@ -902,9 +917,7 @@ describe("scripts", () => {
     bench.minds.script("Silent", [calls([script("s1", code)])]);
     const tasks = await leveled();
     await tasks.start({ goal: "Silent", folder: folder("silent") }, ORIGIN);
-    const file = join(folder("silent"), "pid");
-    await until(() => existsSync(file) && readFileSync(file, "utf8") !== "");
-    const pid = Number(readFileSync(file, "utf8"));
+    const pid = await pidIn(folder("silent"));
     expect(realpathSync(folder("silent"))).toBe(folder("silent"));
     await tasks.stop();
     await until(() => gone(pid), 2000);

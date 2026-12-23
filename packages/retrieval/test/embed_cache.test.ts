@@ -4,9 +4,9 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { spawnProcess } from "@eidolon/config";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { EmbedCache, embedCacheKey } from "../src/index.ts";
+import { writeWhileLocked } from "./sqlite_lock.ts";
 import { WRITE_GOLDEN } from "./write_golden.ts";
 
 let dir: string;
@@ -106,26 +106,15 @@ test("a batch that fails part way stores none of it", () => {
   cache.close();
 });
 
-test("a write waits for another process's lock, as Python's 5 s timeout did", async () => {
+test("a write waits for another connection's lock, as Python's 5 s timeout did", async () => {
   const path = join(dir, "embed_cache.db");
   const cache = new EmbedCache(path);
-  const holder = spawnProcess([
-    process.execPath,
-    "-e",
-    `const { DatabaseSync } = require("node:sqlite");
-     const db = new DatabaseSync(${JSON.stringify(path)});
-     db.exec("BEGIN IMMEDIATE");
-     db.exec("INSERT INTO embed_cache VALUES ('held', x'00000000')");
-     console.log("locked");
-     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
-     db.exec("COMMIT");`,
-  ]);
-  const reader = (holder.stdout as ReadableStream<Uint8Array>).getReader();
-  expect(new TextDecoder().decode((await reader.read()).value)).toContain("locked");
-  const start = performance.now();
-  cache.putMany("m", 1, [["a", [1]]]);
-  expect(performance.now() - start).toBeGreaterThan(100);
-  expect(await holder.exited).toBe(0);
+  const took = await writeWhileLocked(
+    path,
+    "INSERT INTO embed_cache VALUES ('held', x'00000000')",
+    () => cache.putMany("m", 1, [["a", [1]]]),
+  );
+  expect(took).toBeGreaterThan(40);
   expect(cache.count()).toBe(2);
   cache.close();
 });

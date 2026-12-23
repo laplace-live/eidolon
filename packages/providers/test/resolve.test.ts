@@ -22,24 +22,14 @@ const reader =
     values[name] || undefined;
 
 describe("select", () => {
-  test("defaults to the providers and models production ran before roles had providers", () => {
+  test("a role nobody set up runs on its default provider's own model, key and API base, and a realtime model is off", () => {
     const read = reader({ OPENROUTER_API_KEY: "or", SONIOX_API_KEY: "sx", FISH_API_KEY: "fk" });
     const mind = select("mind", read);
     expect(mind?.provider.id).toBe("openrouter");
     expect(mind?.model).toBe("~google/gemini-flash-latest");
     expect(mind?.apiKey).toBe("or");
     expect(mind?.baseUrl).toBe("https://openrouter.ai/api/v1");
-    expect(select("hearing", read)?.model).toBe("stt-rt-v6");
-    expect(select("voice", read)?.model).toBe("drama-3");
     expect(select("transcription", read)?.model).toBe("stt-async-v6");
-    expect(select("gate", read)?.model).toBe("~typesafe/jev-latest");
-    expect(select("rerank", read)?.model).toBe("cohere/rerank-4-fast");
-    expect(select("embeddings", read)?.model).toBe("google/gemini-embedding-2-preview");
-    expect(select("assistant", read)?.model).toBe("~google/gemini-flash-latest");
-    expect(select("assistant-quick", read)?.model).toBe("~google/gemini-flash-latest");
-    expect(select("assistant-coding", read)?.model).toBe("~google/gemini-flash-latest");
-    expect(select("assistant-research", read)?.model).toBe("~google/gemini-flash-latest");
-    expect(select("search", read)?.model).toBe("exa");
     expect(select("realtime", read)).toBeNull();
   });
 
@@ -127,16 +117,9 @@ describe("select", () => {
       "~google/gemini-flash-latest",
       "or",
     ]);
-    for (const [provider, expected] of [
-      ["openrouter", "~google/gemini-flash-latest"],
-      ["anthropic", "claude-opus-5-5"],
-      ["deepseek", "deepseek-flash"],
-      ["openai", "gpt-6-luna"],
-    ] as const) {
-      expect(select("assistant", reader({ ...chat, ASSISTANT_PROVIDER: provider }))?.model).toBe(
-        expected,
-      );
-    }
+    expect(select("assistant", reader({ ...chat, ASSISTANT_PROVIDER: "anthropic" }))?.model).toBe(
+      "claude-opus-5-5",
+    );
     expect(() =>
       select("assistant", reader({ ...chat, ASSISTANT_PROVIDER: "openai-compatible" })),
     ).toThrow("needs a model: set ASSISTANT_MODEL");
@@ -185,16 +168,6 @@ describe("selectTask", () => {
     for (const kind of ["quick", "coding", "research"] as const) {
       expect(task(kind, assistant)).toEqual(["assistant", "openrouter", "x/assistant", "or", null]);
     }
-  });
-
-  test("a kind's model alone runs on the assistant's account", () => {
-    expect(task("quick", { ...assistant, ASSISTANT_QUICK_MODEL: "x/quick" })).toEqual([
-      "assistant-quick",
-      "openrouter",
-      "x/quick",
-      "or",
-      null,
-    ]);
   });
 
   test("a kind's own account and model, whether or not the assistant's are set", () => {

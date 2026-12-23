@@ -1,10 +1,10 @@
 // Fakes shared by the tests. FakeStore, FakePoster and FakeEmbeddings behave like the fakes mem0
 // ran against to record fixtures/*.json, so a fixture case replays here unchanged.
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { consoleSink, cpLen, type JsonPoster, type LogRecord, logger } from "@eidolon/config";
 import { type EmbeddingModel, EmbeddingUsage } from "@eidolon/providers";
+import { tempDir } from "../../config/test/temp-dir.ts";
 import type { NewPoint, ScopeFilters, StoredPoint, VectorStore } from "../src/zvec.ts";
 
 export type Payload = Record<string, unknown>;
@@ -174,8 +174,9 @@ export const timeFixtures: typeof import("./fixtures/time.json") = JSON.parse(
   readFileSync(join(import.meta.dirname, "fixtures", "time.json"), "utf8"),
 );
 
+/** `name` in a new folder that goes when the test ends, after its afterEach hooks. */
 export function tempPath(name: string): string {
-  return join(mkdtempSync(join(tmpdir(), "eidolon-memory-")), name);
+  return join(tempDir("eidolon-memory-"), name);
 }
 
 const original = new Map<string, string | undefined>();

@@ -11,11 +11,6 @@ test("the dialog picks one folder, can make one, opens at home and stays off the
     message: "Her tasks can write in the folders you choose.",
     buttonLabel: "Choose",
   });
-  expect(folderDialogOptions(STRINGS["zh-Hans"], "C:\\Users\\me")).toMatchObject({
-    defaultPath: "C:\\Users\\me",
-    title: "选择文件夹",
-    buttonLabel: "选择",
-  });
 });
 
 /** A call whose answer the test gives. */
@@ -28,7 +23,7 @@ function deferred<T>() {
 }
 
 describe("joinPending", () => {
-  test("a call while one is pending joins it, and both get its answer", async () => {
+  test("a call while one is pending joins it, and both get its answer; the next starts another", async () => {
     const calls: ReturnType<typeof deferred<string | null>>[] = [];
     const choose = joinPending(() => {
       const call = deferred<string | null>();
@@ -41,13 +36,8 @@ describe("joinPending", () => {
     calls[0]?.resolve("/Users/me/Projects");
     expect(await first).toBe("/Users/me/Projects");
     expect(await second).toBe("/Users/me/Projects");
-  });
-
-  test("once it has settled, the next call starts another", async () => {
-    let started = 0;
-    const choose = joinPending(async () => ++started);
-    expect(await choose()).toBe(1);
-    expect(await choose()).toBe(2);
+    void choose();
+    expect(calls).toHaveLength(2);
   });
 
   test("a failure reaches every caller, and the next call starts afresh", async () => {

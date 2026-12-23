@@ -3,6 +3,8 @@ import { reloadInSafeMode, safeMode, takeSafeMode } from "./safe-mode";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  // Off again, for the files after this one in its process.
+  takeSafeMode({ pathname: "/", search: "", hash: "" }, history(), null);
 });
 
 function memory(): Pick<Storage, "getItem" | "setItem"> & { readonly items: Map<string, string> } {

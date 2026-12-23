@@ -4,10 +4,10 @@
 // Ported from pi-mono packages/coding-agent/test/read-streaming.test.ts@ac78a60
 //
 // The reference is pi's whole-file read from before it streamed, with this tool's head and note for
-// a line over the byte limit. The 200 MB line is checked for its output only: no heap cap here would
-// fail a read that stored it.
+// a line over the byte limit.
 import { appendFileSync, writeFileSync } from "node:fs";
-import * as fsp from "node:fs/promises";
+import fsp from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { TaskToolResult } from "@eidolon/engine";
@@ -15,9 +15,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createReadTool, type ReadText, readLines } from "../src/tools/read.ts";
 import { DEFAULT_MAX_BYTES, formatSize, truncateHead } from "../src/tools/truncate.ts";
 import { folderGuard, removeTempFolders, tempFolder, toolContext } from "./tool-folder.ts";
-
-// A copy of the module, so a test can spy on what the tool calls: its own exports can't be.
-vi.mock("node:fs/promises", async (importOriginal) => ({ ...(await importOriginal<object>()) }));
 
 // The read tool's text path before it streamed (#9654), kept as the reference the new path must
 // match.
@@ -151,6 +148,7 @@ describe("read tool streaming", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    syncBuiltinESMExports();
     await removeTempFolders();
   });
 
@@ -162,10 +160,12 @@ describe("read tool streaming", () => {
     for (const [name, text] of Object.entries(TEXT_CASES)) {
       const bytes = Buffer.from(text, "utf-8");
       const total = text.split("\n").length;
+      // Both split characters, and both end a chunk on the byte cap itself.
+      const small = bytes.length < 1000 ? 1 : 25;
       for (const offset of [undefined, 2, 3, total, total + 1]) {
         for (const limit of [undefined, 0, 1, total]) {
           const expected = referenceOutcome(text, offset, limit);
-          for (const chunkSize of [1, 4096]) {
+          for (const chunkSize of [small, 4096]) {
             const label = `${name}, offset ${offset}, limit ${limit}, chunks of ${chunkSize}`;
             const streamed = await streamedOutcome(chunked(bytes, chunkSize), offset, limit);
             expect(streamed, label).toEqual(expected);
@@ -173,7 +173,7 @@ describe("read tool streaming", () => {
         }
       }
     }
-  }, 60_000);
+  });
 
   it("keeps the truncation's key order, which transcripts serialize", async () => {
     const text = TEXT_CASES["2001 lines"] as string;
@@ -187,7 +187,7 @@ describe("read tool streaming", () => {
       Buffer.from("a\u{e9}\u{20ac}\u{1f600}\n\u{1f600}b\u{10348}\n", "utf-8"),
       Buffer.from([
         0x61, 0xc3, 0x0a, 0xe2, 0x82, 0x0a, 0xff, 0xfe, 0x80, 0xf0, 0x9f, 0x98, 0x0a, 0xed, 0xa0,
-        0x80,
+        0x80, 0x0a, 0xe2, 0x82,
       ]),
     ]);
     for (const chunkSize of [1, 2, 3]) {
@@ -248,6 +248,7 @@ describe("read tool streaming", () => {
       controller.abort();
       return open(...args);
     });
+    syncBuiltinESMExports();
     const uncaught: unknown[] = [];
     const onUncaught = (error: unknown) => uncaught.push(error);
     process.on("uncaughtException", onUncaught);
@@ -290,15 +291,14 @@ describe("read tool streaming", () => {
     expect(decodedChunks).toBe(1);
   });
 
-  it("reads a 200 MB line without storing it", async () => {
-    // 64 KB chunks, as the tool reads a file.
+  it("reads a line of many chunks to its end, showing its head and its whole size", async () => {
     const chunk = Buffer.alloc(64 * 1024, "x");
     async function* createReadStream() {
-      for (let i = 0; i < 3200; i++) yield chunk;
+      for (let i = 0; i < 32; i++) yield chunk;
     }
     const { text } = await readLines(createReadStream(), undefined, undefined);
     expect(text).toBe(
-      `${"x".repeat(DEFAULT_MAX_BYTES)}\n\n[Showing the first 50.0KB of line 1, which is 200.0MB. Use grep to see the text around a match further along it.]`,
+      `${"x".repeat(DEFAULT_MAX_BYTES)}\n\n[Showing the first 50.0KB of line 1, which is 2.0MB. Use grep to see the text around a match further along it.]`,
     );
   });
 

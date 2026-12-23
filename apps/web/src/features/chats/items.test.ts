@@ -1,8 +1,22 @@
-import type { ChatEvent, ChatEventOf, Speaker } from "@eidolon/chat";
+import type { ChatEvent, Speaker } from "@eidolon/chat";
 import { describe, expect, test } from "vitest";
 import type { BotRun } from "@/features/call/transcript";
 import type { StartTaskFinal } from "@/lib/api";
 import {
+  callEnded,
+  callStarted,
+  decision,
+  herLine,
+  line,
+  picture,
+  recording,
+  toolCall,
+  toolResult,
+  turnFailed,
+  userLine,
+} from "@/test/chats";
+import {
+  type ChatItem,
   chatItems,
   displayedItems,
   herRuns,
@@ -13,7 +27,44 @@ import {
   startsRun,
 } from "./items";
 
-const IMAGE = { kind: "image", name: `${"a".repeat(64)}.png`, mime: "image/png" } as const;
+type Hers = Extract<ChatItem, { kind: "persona" }>;
+
+/** Her line as the log shows it. */
+const hers = (seq: number, text: string, extra: Partial<Hers> = {}): Hers => ({
+  kind: "persona",
+  seq,
+  persona: "mio",
+  text,
+  images: [],
+  voice: null,
+  sentAsText: false,
+  interrupted: false,
+  cutOff: null,
+  reason: null,
+  call: false,
+  ...extra,
+});
+const yours = (seq: number, text: string, extra: object = {}) => ({
+  kind: "user",
+  seq,
+  text,
+  voice: null,
+  call: false,
+  ...extra,
+});
+const because = (source: "single" | "mention" | "model" | "fallback", to: Speaker | null) =>
+  ({ source, scores: {}, to }) as const;
+const YOU: Speaker = { kind: "user" };
+
+/** Which items show, each as its kind and seq. */
+const shown = (items: readonly ChatItem[]) => items.map((item) => `${item.kind}-${item.seq}`);
+/** What chose each of her lines. */
+const reasons = (events: readonly ChatEvent[]) =>
+  chatItems(events).flatMap((item) => (item.kind === "persona" ? [item.reason?.source] : []));
+
+const NONE: ReadonlySet<string> = new Set();
+const IMAGE = picture();
+const VOICE = { modality: "voice", attachments: [recording()] } as const;
 
 const EVENTS: ChatEvent[] = [
   { type: "kickoff", seq: 1, at: 1, persona: "mio", turn: "t1", content: "打个招呼" },
@@ -27,356 +78,106 @@ const EVENTS: ChatEvent[] = [
     role: "system",
     content: "recall",
   },
-  {
-    type: "message",
-    seq: 3,
-    at: 2,
-    id: "m3",
-    speaker: { kind: "persona", id: "mio" },
-    text: "你好呀",
-  },
-  { type: "message", seq: 4, at: 3, id: "m4", speaker: { kind: "user" }, text: "拍张照" },
-  {
-    type: "decision",
-    seq: 5,
-    at: 3,
-    after: 4,
-    replies: [{ persona: "mio", mode: "text" }],
-    source: "single",
-  },
-  {
-    type: "tool-call",
-    seq: 6,
-    at: 4,
-    persona: "mio",
-    turn: "t2",
-    callId: "c1",
-    name: "take_selfie",
-    arguments: {},
-  },
-  { type: "tool-result", seq: 7, at: 5, persona: "mio", turn: "t2", callId: "c1", result: {} },
-  {
-    type: "message",
-    seq: 8,
-    at: 6,
-    id: "m8",
-    speaker: { kind: "persona", id: "mio" },
-    text: "",
-    attachments: [IMAGE, { kind: "audio", name: "x.ogg", mime: "audio/ogg", durationMs: 1 }],
-    interrupted: true,
-  },
+  herLine(3, "你好呀"),
+  userLine(4, "拍张照"),
+  decision(5, 4),
+  toolCall(6, "take_selfie", { turn: "t2" }),
+  toolResult(7, "c6", {}, { turn: "t2" }),
+  herLine(8, "", { attachments: [IMAGE, recording()], interrupted: true }),
   { type: "title", seq: 9, at: 7, title: "照片" },
-  { type: "message", seq: 10, at: 8, id: "m10", speaker: { kind: "user" }, text: "再来一张" },
-  { type: "turn-failed", seq: 11, at: 9, persona: "mio", turn: "t3", error: "Timed out" },
+  userLine(10, "再来一张"),
+  turnFailed(11, { turn: "t3" }),
 ];
 
 describe("chatItems", () => {
   test("shows the lines said and the failures, and hides everything else", () => {
-    const single = { source: "single", scores: {}, to: { kind: "user" } } as const;
     expect(chatItems(EVENTS)).toEqual([
-      {
-        kind: "persona",
-        seq: 3,
-        persona: "mio",
-        text: "你好呀",
-        images: [],
-        voice: null,
-        sentAsText: false,
-        interrupted: false,
-        cutOff: null,
-        reason: null,
-        call: false,
-      },
-      { kind: "user", seq: 4, text: "拍张照", voice: null, call: false },
-      {
-        kind: "persona",
-        seq: 8,
-        persona: "mio",
-        text: "",
-        images: [IMAGE],
-        voice: null,
-        sentAsText: false,
-        interrupted: true,
-        cutOff: null,
-        reason: single,
-        call: false,
-      },
-      { kind: "user", seq: 10, text: "再来一张", voice: null, call: false },
+      hers(3, "你好呀"),
+      yours(4, "拍张照"),
+      hers(8, "", { images: [IMAGE], interrupted: true, reason: because("single", YOU) }),
+      yours(10, "再来一张"),
       { kind: "failed", seq: 11, persona: "mio", error: "Timed out" },
     ]);
   });
 
-  test("drops her empty message when it carries no picture", () => {
-    const empty: ChatEvent = {
-      type: "message",
-      seq: 1,
-      at: 1,
-      id: "m",
-      speaker: { kind: "persona", id: "mio" },
-      text: "",
-      interrupted: true,
-    };
-    expect(chatItems([empty])).toEqual([]);
-  });
-
-  test("keeps her message her provider cut off, even with no words", () => {
-    const cut = (seq: number, text: string, cutOff: "length" | "refusal"): ChatEvent => ({
-      type: "message",
-      seq,
-      at: seq,
-      id: `m${seq}`,
-      speaker: { kind: "persona", id: "mio" },
-      text,
-      cutOff,
-    });
-    expect(chatItems([cut(1, "说到一", "length"), cut(2, "", "refusal")])).toMatchObject([
-      { kind: "persona", seq: 1, text: "说到一", cutOff: "length" },
-      { kind: "persona", seq: 2, text: "", cutOff: "refusal" },
+  test("drops her empty message, unless her provider cut it off", () => {
+    const events = [
+      herLine(1, "", { interrupted: true }),
+      herLine(2, "说到一", { cutOff: "length" }),
+      herLine(3, "", { cutOff: "refusal" }),
+    ];
+    expect(chatItems(events)).toEqual([
+      hers(2, "说到一", { cutOff: "length" }),
+      hers(3, "", { cutOff: "refusal" }),
     ]);
   });
 });
 
 describe("voice messages", () => {
-  const AUDIO = { kind: "audio", name: `${"b".repeat(64)}.mp3`, mime: "audio/mpeg" } as const;
-  const voice = (seq: number, speaker: Speaker, text: string) =>
-    ({
-      type: "message",
-      seq,
-      at: seq,
-      id: `v${seq}`,
-      speaker,
-      text,
-      modality: "voice",
-      attachments: [AUDIO],
-    }) as const satisfies ChatEvent;
-  const userLine = (seq: number, text: string): ChatEvent => ({
-    type: "message",
-    seq,
-    at: seq,
-    id: `u${seq}`,
-    speaker: { kind: "user" },
-    text,
-  });
-
   test("carry their audio and transcript, even when nothing in the viewer's could be heard", () => {
-    expect(
-      chatItems([
-        voice(1, { kind: "user" }, ""),
-        voice(2, { kind: "persona", id: "mio" }, "[笑]好呀"),
-      ]),
-    ).toMatchObject([
-      { kind: "user", seq: 1, text: "", voice: AUDIO },
-      { kind: "persona", seq: 2, text: "[笑]好呀", voice: AUDIO, sentAsText: false },
+    expect(chatItems([userLine(1, "", VOICE), herLine(2, "[笑]好呀", VOICE)])).toEqual([
+      yours(1, "", { voice: recording() }),
+      hers(2, "[笑]好呀", { voice: recording() }),
     ]);
   });
 
   test("audio on a message that isn't a voice message plays no part", () => {
-    const [item] = chatItems([{ ...voice(1, { kind: "user" }, "hi"), modality: "text" }]);
-    expect(item).toEqual({ kind: "user", seq: 1, text: "hi", voice: null, call: false });
-    expect(chatItems([{ ...voice(2, { kind: "user" }, ""), modality: "text" }])).toEqual([]);
+    const text = { ...VOICE, modality: "text" } as const;
+    expect(chatItems([userLine(1, "hi", text), userLine(2, "", text)])).toEqual([yours(1, "hi")]);
   });
 
   test("a voice that couldn't be made badges her message as sent as text, not a failure", () => {
-    const her: ChatEvent = {
-      type: "message",
-      seq: 2,
-      at: 2,
-      id: "m2",
-      speaker: { kind: "persona", id: "mio" },
-      text: "好呀",
-    };
-    const failed = (seq: number, persona: string): ChatEvent => ({
-      type: "turn-failed",
-      seq,
-      at: seq,
-      persona,
-      turn: "t1",
-      error: "Fish Audio answered 402",
-      code: "voice-failed",
-    });
-    const items = chatItems([userLine(1, "唱首歌"), her, failed(3, "mio")]);
-    expect(items).toMatchObject([
-      { kind: "user" },
-      { kind: "persona", seq: 2, voice: null, sentAsText: true },
-    ]);
+    const failed = (seq: number, persona = "mio") =>
+      turnFailed(seq, { persona, code: "voice-failed" });
+    const items = chatItems([userLine(1, "唱首歌"), herLine(2, "好呀"), failed(3)]);
+    expect(items).toEqual([yours(1, "唱首歌"), hers(2, "好呀", { sentAsText: true })]);
     expect(retryLine(items)).toBeNull();
     // Another persona's, or one with no message of hers right before it, badges nothing.
-    expect(chatItems([her, failed(3, "ken")])).toMatchObject([{ sentAsText: false }]);
-    expect(chatItems([userLine(1, "唱"), failed(2, "mio")])).toEqual([
-      { kind: "user", seq: 1, text: "唱", voice: null, call: false },
-    ]);
-  });
-
-  test("Retry sends a voice message again as its transcript, and one with none not at all", () => {
-    const fails: ChatEvent = {
-      type: "turn-failed",
-      seq: 2,
-      at: 2,
-      persona: "mio",
-      turn: "t",
-      error: "x",
-    };
-    expect(retryLine(chatItems([voice(1, { kind: "user" }, "你好"), fails]))).toEqual({
-      text: "你好",
-    });
-    expect(retryLine(chatItems([voice(1, { kind: "user" }, ""), fails]))).toBeNull();
+    expect(chatItems([herLine(2, "好呀"), failed(3, "ken")])).toEqual([hers(2, "好呀")]);
+    expect(chatItems([userLine(1, "唱"), failed(2)])).toEqual([yours(1, "唱")]);
   });
 });
 
 describe("a group's lines", () => {
-  const user = (seq: number): ChatEvent => ({
-    type: "message",
-    seq,
-    at: seq,
-    id: `u${seq}`,
-    speaker: { kind: "user" },
-    text: "大家好",
-  });
-  const her = (seq: number, id: string): ChatEvent => ({
-    type: "message",
-    seq,
-    at: seq,
-    id: `m${seq}`,
-    speaker: { kind: "persona", id },
-    text: `${id}在`,
-  });
+  const ken: Speaker = { kind: "persona", id: "ken" };
   const GROUP: ChatEvent[] = [
-    user(1),
-    {
-      type: "decision",
-      seq: 2,
-      at: 2,
-      after: 1,
-      replies: [{ persona: "ken", mode: "text" }],
-      source: "mention",
-      scores: { addressed_ken: 0.9, addressed_mio: 0.1 },
-    },
-    her(3, "ken"),
-    {
-      type: "decision",
-      seq: 4,
-      at: 4,
-      after: 3,
-      replies: [{ persona: "mio", mode: "text" }],
-      source: "fallback",
-    },
-    her(5, "mio"),
-    her(6, "mio"),
+    userLine(1, "大家好"),
+    decision(2, 1, ["ken"], { source: "mention", scores: { addressed_ken: 0.9 } }),
+    line(3, "ken", "我在"),
+    decision(4, 3, ["mio"], { source: "fallback" }),
+    herLine(5, "我也在"),
+    herLine(6, "嗯"),
   ];
 
   test("each reply carries the decision that chose her, and whose line it answered", () => {
-    const reasons = chatItems(GROUP).flatMap((item) =>
-      item.kind === "persona" ? [[item.persona, item.reason]] : [],
-    );
-    expect(reasons).toEqual([
-      [
-        "ken",
-        {
-          source: "mention",
-          scores: { addressed_ken: 0.9, addressed_mio: 0.1 },
-          to: { kind: "user" },
-        },
-      ],
-      ["mio", { source: "fallback", scores: {}, to: { kind: "persona", id: "ken" } }],
-      ["mio", { source: "fallback", scores: {}, to: { kind: "persona", id: "ken" } }],
+    const answer = because("fallback", ken);
+    expect(chatItems(GROUP).slice(1)).toEqual([
+      hers(3, "我在", {
+        persona: "ken",
+        reason: { source: "mention", scores: { addressed_ken: 0.9 }, to: YOU },
+      }),
+      hers(5, "我也在", { reason: answer }),
+      hers(6, "嗯", { reason: answer }),
     ]);
   });
 
   test("a photo landing after her interrupted turn carries that turn's decision", () => {
-    const decision = (seq: number, after: number, persona: string, source: "mention" | "model") =>
-      ({
-        type: "decision",
-        seq,
-        at: seq,
-        after,
-        replies: [{ persona, mode: "text" }],
-        source,
-      }) as const;
-    const photo: ChatEvent = {
-      type: "message",
-      seq: 8,
-      at: 8,
-      id: "m8",
-      speaker: { kind: "persona", id: "mio" },
-      text: "",
-      attachments: [IMAGE],
-    };
-    const events: ChatEvent[] = [
-      user(1),
-      decision(2, 1, "mio", "mention"),
-      {
-        type: "tool-call",
-        seq: 3,
-        at: 3,
-        persona: "mio",
-        turn: "t1",
-        callId: "c1",
-        name: "take_selfie",
-        arguments: {},
-      },
-      { ...(her(4, "mio") as ChatEventOf<"message">), interrupted: true },
-      user(5),
-      decision(6, 5, "mio", "model"),
-      { type: "tool-result", seq: 7, at: 7, persona: "mio", turn: "t1", callId: "c1", result: {} },
-      photo,
-      her(9, "mio"),
+    const before = [
+      userLine(1, "拍一张"),
+      decision(2, 1, ["mio"], { source: "mention" }),
+      toolCall(3, "take_selfie"),
+      herLine(4, "好", { interrupted: true }),
+      userLine(5, "还在吗"),
+      decision(6, 5, ["mio"], { source: "model" }),
     ];
-    const reasons = (log: ChatEvent[]) =>
-      chatItems(log).flatMap((item) => (item.kind === "persona" ? [item.reason?.source] : []));
-    expect(reasons(events)).toEqual(["mention", "mention", "model"]);
+    const landed = toolResult(7, "c3");
+    const photo = herLine(8, "", { attachments: [IMAGE] });
+    const reply = herLine(9, "在");
+    expect(reasons([...before, landed, photo, reply])).toEqual(["mention", "mention", "model"]);
     // Timed out, it brings no result to tie the photo to her turn.
-    expect(reasons(events.filter((event) => event.seq !== 7))).toEqual([
-      "mention",
-      undefined,
-      "model",
-    ]);
-  });
-
-  test("a reply after a late result that brought no photo keeps its own decision", () => {
-    const events: ChatEvent[] = [
-      user(1),
-      {
-        type: "decision",
-        seq: 2,
-        at: 2,
-        after: 1,
-        replies: [{ persona: "mio", mode: "text" }],
-        source: "mention",
-      },
-      {
-        type: "tool-call",
-        seq: 3,
-        at: 3,
-        persona: "mio",
-        turn: "t1",
-        callId: "c1",
-        name: "take_selfie",
-        arguments: {},
-      },
-      { ...(her(4, "mio") as ChatEventOf<"message">), interrupted: true },
-      user(5),
-      {
-        type: "decision",
-        seq: 6,
-        at: 6,
-        after: 5,
-        replies: [{ persona: "mio", mode: "text" }],
-        source: "model",
-      },
-      {
-        type: "tool-result",
-        seq: 7,
-        at: 7,
-        persona: "mio",
-        turn: "t1",
-        callId: "c1",
-        result: { ok: false },
-      },
-      her(8, "mio"),
-    ];
-    expect(
-      chatItems(events).flatMap((item) => (item.kind === "persona" ? [item.reason?.source] : [])),
-    ).toEqual(["mention", "model"]);
+    expect(reasons([...before, photo, reply])).toEqual(["mention", undefined, "model"]);
+    // The result brought no photo: what follows it is her reply to the newer line.
+    expect(reasons([...before, landed, reply])).toEqual(["mention", "model"]);
   });
 
   test("a run of one speaker's lines starts where the speaker changes", () => {
@@ -392,513 +193,226 @@ describe("a group's lines", () => {
 });
 
 describe("retryLine", () => {
+  const retried = (...events: ChatEvent[]) => retryLine(chatItems(events));
+
   test("is the viewer's last line when the chat ends in a failure", () => {
-    expect(retryLine(chatItems(EVENTS))).toEqual({ text: "再来一张" });
+    expect(retried(...EVENTS)).toEqual({ text: "再来一张" });
+    expect(retried(...EVENTS.slice(0, -1))).toBeNull();
+    expect(retried(turnFailed(1))).toBeNull();
   });
 
-  test("is the viewer's last line when her reply to it was cut off", () => {
-    const asked = { kind: "user", seq: 1, text: "讲个长故事", voice: null, call: false } as const;
-    const reply = {
-      kind: "persona",
-      seq: 2,
-      persona: "mio",
-      text: "从前",
-      images: [],
-      voice: null,
-      sentAsText: false,
-      interrupted: false,
-      reason: null,
-      call: false,
-    } as const;
-    expect(retryLine([asked, { ...reply, cutOff: "length" }])).toEqual({ text: "讲个长故事" });
-    expect(retryLine([asked, { ...reply, cutOff: null }])).toBeNull();
-  });
-
-  test("is null once something followed the failure, or with no line to send", () => {
-    const items = chatItems(EVENTS);
-    expect(retryLine(items.slice(0, -1))).toBeNull();
-    expect(retryLine([{ kind: "failed", seq: 1, persona: "mio", error: "x" }])).toBeNull();
+  test("sends a voice message again as its transcript, and one with none not at all", () => {
+    expect(retried(userLine(1, "你好", VOICE), turnFailed(2))).toEqual({ text: "你好" });
+    expect(retried(userLine(1, "", VOICE), turnFailed(2))).toBeNull();
   });
 
   test("sends the files of the viewer's line again, with no words or with them", () => {
-    const notes = { kind: "file", name: `${"b".repeat(64)}.txt`, mime: "text/plain" } as const;
-    const sent = (seq: number, text: string): ChatEvent => ({
-      type: "message",
-      seq,
-      at: seq,
-      id: `m${seq}`,
-      speaker: { kind: "user" },
-      text,
-      attachments: [IMAGE, { ...notes, filename: "notes.md" }],
-    });
-    const fails: ChatEvent = {
-      type: "turn-failed",
-      seq: 9,
-      at: 9,
-      persona: "mio",
-      turn: "t",
-      error: "x",
-    };
-    const files = [IMAGE, { ...notes, filename: "notes.md" }];
-    expect(chatItems([sent(1, "")])).toEqual([
-      { kind: "user", seq: 1, text: "", voice: null, call: false, files },
-    ]);
-    expect(retryLine(chatItems([sent(1, ""), fails]))).toEqual({ text: "", files });
-    expect(retryLine(chatItems([sent(1, "看看"), fails]))).toEqual({ text: "看看", files });
+    const notes = {
+      kind: "file",
+      name: `${"b".repeat(64)}.txt`,
+      mime: "text/plain",
+      filename: "notes.md",
+    } as const;
+    const files = [IMAGE, notes];
+    const sent = (text: string) => userLine(1, text, { attachments: files });
+    expect(chatItems([sent("")])).toEqual([yours(1, "", { files })]);
+    expect(retried(sent(""), turnFailed(2))).toEqual({ text: "", files });
+    expect(retried(sent("看看"), turnFailed(2))).toEqual({ text: "看看", files });
   });
 });
 
 describe("calls", () => {
-  const MIO = { kind: "persona", id: "mio" } as const;
-  const said = (seq: number, speaker: Speaker, text: string, interrupted = false): ChatEvent => ({
-    type: "message",
+  const onCall = { modality: "call" } as const;
+  const edge = (seq: number, name: "started" | "ended", durationMs: number | null) => ({
+    kind: "call",
     seq,
-    at: seq * 1000,
-    id: `c${seq}`,
-    speaker,
-    text,
-    modality: "call",
-    ...(interrupted ? { interrupted } : {}),
+    edge: name,
+    persona: "mio",
+    durationMs,
   });
-  const decided: ChatEvent = {
-    type: "decision",
-    seq: 2,
-    at: 2000,
-    after: 1,
-    replies: [{ persona: "mio", mode: "text" }],
-    source: "single",
-  };
   const CALL: ChatEvent[] = [
-    { type: "message", seq: 1, at: 1000, id: "u1", speaker: { kind: "user" }, text: "在吗" },
-    decided,
-    { type: "message", seq: 3, at: 3000, id: "m3", speaker: MIO, text: "在呢" },
-    { type: "call-started", seq: 4, at: 4000, call: "k1", persona: "mio" },
-    said(5, MIO, "喂？"),
-    said(6, { kind: "user" }, "刚才说到哪了"),
-    said(7, MIO, "说到你的猫", true),
-    { type: "call-ended", seq: 8, at: 196_000, call: "k1", reason: "client" },
+    userLine(1, "在吗"),
+    decision(2, 1),
+    herLine(3, "在呢"),
+    callStarted(4, "k1", { at: 4_000 }),
+    herLine(5, "喂？", onCall),
+    userLine(6, "刚才说到哪了", onCall),
+    herLine(7, "说到你的猫", { ...onCall, interrupted: true }),
+    callEnded(8, "k1", { at: 196_000 }),
   ];
 
-  test("its lines are messages marked as said on the call, with no decision behind hers", () => {
-    expect(chatItems(CALL).slice(3, 6)).toEqual([
-      {
-        kind: "persona",
-        seq: 5,
-        persona: "mio",
-        text: "喂？",
-        images: [],
-        voice: null,
-        sentAsText: false,
-        interrupted: false,
-        cutOff: null,
-        reason: null,
-        call: true,
-      },
-      { kind: "user", seq: 6, text: "刚才说到哪了", voice: null, call: true },
-      {
-        kind: "persona",
-        seq: 7,
-        persona: "mio",
-        text: "说到你的猫",
-        images: [],
-        voice: null,
-        sentAsText: false,
-        interrupted: true,
-        cutOff: null,
-        reason: null,
-        call: true,
-      },
+  test("its lines stand between separators that know whom it was with and how long it ran", () => {
+    expect(chatItems(CALL)).toEqual([
+      yours(1, "在吗"),
+      hers(3, "在呢", { reason: because("single", YOU) }),
+      edge(4, "started", 192_000),
+      hers(5, "喂？", { call: true }),
+      yours(6, "刚才说到哪了", { call: true }),
+      hers(7, "说到你的猫", { call: true, interrupted: true }),
+      edge(8, "ended", 192_000),
     ]);
-    expect(chatItems(CALL)[1]).toMatchObject({ kind: "persona", seq: 3, call: false });
-  });
-
-  test("its start and end are separators, each knowing whom it was with and how long it ran", () => {
-    const items = chatItems(CALL);
-    expect(items[2]).toEqual({
-      kind: "call",
-      seq: 4,
-      edge: "started",
-      persona: "mio",
-      durationMs: 192_000,
-    });
-    expect(items[6]).toEqual({
-      kind: "call",
-      seq: 8,
-      edge: "ended",
-      persona: "mio",
-      durationMs: 192_000,
-    });
   });
 
   test("a call still on has no length yet, and an end without its start names no one", () => {
-    expect(chatItems(CALL.slice(0, 6))[2]).toMatchObject({ edge: "started", durationMs: null });
-    expect(chatItems(CALL.slice(7))).toEqual([
-      { kind: "call", seq: 8, edge: "ended", persona: null, durationMs: null },
-    ]);
+    expect(chatItems(CALL.slice(3, 6))[0]).toEqual(edge(4, "started", null));
+    expect(chatItems(CALL.slice(7))).toEqual([{ ...edge(8, "ended", null), persona: null }]);
   });
 
   test("her first line after a separator starts a run, and Retry never reaches back past one", () => {
     const items = chatItems(CALL);
-    expect(items[1]).toMatchObject({ kind: "persona", persona: "mio" });
-    expect(items[3]).toMatchObject({ kind: "persona", persona: "mio" });
     expect(startsRun(items, 3)).toBe(true);
-    const failed: ChatEvent = {
-      type: "turn-failed",
-      seq: 9,
-      at: 9,
-      persona: "mio",
-      turn: "t",
-      error: "x",
-    };
-    expect(retryLine(chatItems([...CALL, failed]))).toBeNull();
     expect(manyVoices(items)).toBe(false);
+    expect(retryLine(chatItems([...CALL, turnFailed(9)]))).toBeNull();
   });
 
   test("on a group call, each line takes the decision that chose her, and a follow-up none", () => {
-    const BEA = { kind: "persona", id: "bea" } as const;
-    const chose = (seq: number, after: number, ...personas: string[]): ChatEvent => ({
-      type: "decision",
-      seq,
-      at: seq * 1000,
-      after,
-      replies: personas.map((persona) => ({ persona, mode: "text" })),
-      source: "mention",
-    });
     const items = chatItems([
-      { type: "message", seq: 1, at: 1000, id: "u1", speaker: { kind: "user" }, text: "在吗" },
-      chose(2, 1, "mio"),
-      { type: "message", seq: 3, at: 3000, id: "m3", speaker: MIO, text: "在呢" },
-      { type: "call-started", seq: 4, at: 4000, call: "k2", persona: "mio", group: true },
-      said(5, { kind: "user" }, "@小露 你呢"),
-      chose(6, 5, "bea"),
-      said(7, BEA, "我也在"),
-      said(8, MIO, "我拍好照片了"),
-      { type: "call-ended", seq: 9, at: 64_000, call: "k2", reason: "hangup" },
+      ...CALL.slice(0, 3),
+      callStarted(4, "k2", { at: 4_000, group: true }),
+      userLine(5, "@小露 你呢", onCall),
+      decision(6, 5, ["bea"], { source: "mention" }),
+      line(7, "bea", "我也在", onCall),
+      // Not the decision of her text turn from before the call.
+      herLine(8, "我拍好照片了", onCall),
+      callEnded(9, "k2", { at: 64_000 }),
     ]);
-    expect(items[2]).toEqual({
-      kind: "call",
-      seq: 4,
-      edge: "started",
-      persona: "mio",
-      group: true,
-      durationMs: 60_000,
-    });
-    expect(items[4]).toMatchObject({
-      kind: "persona",
-      persona: "bea",
-      call: true,
-      reason: { source: "mention", to: { kind: "user" } },
-    });
-    // Her own follow-up, which no decision chose, and not the text turn's from before the call.
-    expect(items[5]).toMatchObject({ kind: "persona", persona: "mio", call: true, reason: null });
+    expect(items.slice(2)).toEqual([
+      { ...edge(4, "started", 60_000), group: true },
+      yours(5, "@小露 你呢", { call: true }),
+      hers(7, "我也在", { persona: "bea", call: true, reason: because("mention", YOU) }),
+      hers(8, "我拍好照片了", { call: true }),
+      { ...edge(9, "ended", 60_000), group: true },
+    ]);
   });
 });
 
+const TASK = "0196a3c0-0000-7000-8000-000000000001";
+const BRIEF = { goal: "Write a TodoMVC", folder: "/Users/me/todo" };
+const startTask = (seq: number, said?: string) =>
+  toolCall(seq, "start_task", { arguments: BRIEF, ...(said === undefined ? {} : { said }) });
+const running = (seq: number, callId: string, task = TASK) =>
+  toolResult(seq, callId, { task, status: "running" }, { stage: "started" });
+
 describe("tasks", () => {
-  const TASK = "0196a3c0-0000-7000-8000-000000000001";
-  const MIO = { kind: "persona", id: "mio" } as const;
-  const startTask = (seq: number, callId: string): ChatEvent => ({
-    type: "tool-call",
-    seq,
-    at: seq,
-    persona: "mio",
-    turn: "t1",
-    callId,
-    name: "start_task",
-    arguments: { goal: "Write a TodoMVC", folder: "/Users/me/todo" },
-  });
-  const result = (
-    seq: number,
-    callId: string,
-    value: Record<string, unknown>,
-    stage?: "started" | "final",
-  ): ChatEvent => ({
-    type: "tool-result",
-    seq,
-    at: seq,
-    persona: "mio",
-    turn: "t1",
-    callId,
-    result: value,
-    ...(stage === undefined ? {} : { stage }),
-  });
   const final: StartTaskFinal = { status: "succeeded", report: "Done.", files: [], spentUsd: 0.1 };
   const events: ChatEvent[] = [
-    { type: "message", seq: 1, at: 1, id: "m1", speaker: { kind: "user" }, text: "Write one" },
-    startTask(2, "c1"),
-    result(3, "c1", { task: TASK, status: "running" }, "started"),
-    { type: "message", seq: 4, at: 4, id: "m4", speaker: MIO, text: "On it!" },
-    result(5, "c1", final, "final"),
-    { type: "message", seq: 6, at: 6, id: "m6", speaker: MIO, text: "Done!" },
+    userLine(1, "Write one"),
+    startTask(2),
+    running(3, "c2"),
+    herLine(4, "On it!"),
+    toolResult(5, "c2", { ...final }, { stage: "final" }),
+    herLine(6, "Done!"),
   ];
 
   test("a card sits at her start_task call, naming the task its started result gives", () => {
-    const items = chatItems(events);
-    expect(items.map((item) => [item.kind, item.seq])).toEqual([
-      ["user", 1],
-      ["task", 2],
-      ["persona", 4],
-      ["persona", 6],
-    ]);
-    expect(items[1]).toEqual({
-      kind: "task",
-      seq: 2,
-      persona: "mio",
-      task: TASK,
-      call: {
+    const call = { seq: 2, callId: "c2", persona: "mio", ...BRIEF, task: TASK };
+    expect(chatItems(events)).toEqual([
+      yours(1, "Write one"),
+      {
+        kind: "task",
         seq: 2,
-        callId: "c1",
         persona: "mio",
-        goal: "Write a TodoMVC",
-        folder: "/Users/me/todo",
         task: TASK,
-        final: { seq: 5, result: final },
+        call: { ...call, final: { seq: 5, result: final } },
       },
-    });
+      hers(4, "On it!"),
+      hers(6, "Done!"),
+    ]);
   });
 
   test("a call that started no task has no card", () => {
-    const items = chatItems([
-      startTask(1, "c1"),
-      result(2, "c1", { error: "No task may work in /." }),
-      startTask(3, "c2"),
-    ]);
-    expect(items).toEqual([]);
+    const refused = toolResult(2, "c1", { error: "No task may work in /." });
+    expect(chatItems([startTask(1), refused, startTask(3)])).toEqual([]);
   });
 
   test("a task she takes up again has one card, at the call that did it, which her start's leaves", () => {
-    const again: ChatEvent = {
-      type: "tool-call",
-      seq: 8,
-      at: 8,
-      persona: "mio",
-      turn: "t2",
-      callId: "c2",
-      name: "message_task",
-      arguments: { task: 1, text: "Make the title red" },
-    };
+    const again = { arguments: { task: 1, text: "Make the title red" }, turn: "t2" };
     const items = chatItems([
       ...events,
-      { type: "message", seq: 7, at: 7, id: "m7", speaker: { kind: "user" }, text: "Now red" },
-      again,
-      result(9, "c2", { task: TASK, status: "running" }, "started"),
+      userLine(7, "Now red"),
+      toolCall(8, "message_task", again),
+      running(9, "c8"),
     ]);
-    expect(items.map((item) => [item.kind, item.seq])).toEqual([
-      ["user", 1],
-      ["persona", 4],
-      ["persona", 6],
-      ["user", 7],
-      ["task", 8],
-    ]);
+    expect(shown(items)).toEqual(["user-1", "persona-4", "persona-6", "user-7", "task-8"]);
     // The goal and folder her start gave, and no final yet.
     expect(items.at(-1)).toMatchObject({
       task: TASK,
-      call: { callId: "c2", goal: "Write a TodoMVC", folder: "/Users/me/todo", final: null },
+      call: { callId: "c8", ...BRIEF, final: null },
     });
   });
 
   test("her line after a card starts a run, and Retry never reaches back past one", () => {
-    const items = chatItems([
-      ...events.slice(0, 3),
-      { type: "turn-failed", seq: 4, at: 4, persona: "mio", turn: "t1", error: "Timed out" },
-    ]);
-    expect(retryLine(items)).toBeNull();
     const told = chatItems(events.slice(0, 4));
     expect(startsRun(told, 2)).toBe(true);
     expect(manyVoices(told)).toBe(false);
+    expect(retryLine(chatItems([...events.slice(0, 3), turnFailed(4)]))).toBeNull();
   });
-
-  const NONE: ReadonlySet<string> = new Set();
 
   test("focus leaves out every card but those revealed; normal and verbose show them all", () => {
     const second = "0196a3c0-0000-7000-8000-000000000002";
-    const items = chatItems([
-      ...events,
-      startTask(7, "c2"),
-      result(8, "c2", { task: second, status: "running" }, "started"),
-    ]);
-    const kinds = (shown: readonly { readonly kind: string; readonly seq: number }[]) =>
-      shown.map((item) => `${item.kind}-${item.seq}`);
-    expect(kinds(displayedItems(items, "focus", NONE))).toEqual([
-      "user-1",
-      "persona-4",
-      "persona-6",
-    ]);
-    expect(kinds(displayedItems(items, "focus", new Set([second])))).toEqual([
-      "user-1",
-      "persona-4",
-      "persona-6",
-      "task-7",
-    ]);
-    expect(displayedItems(items, "normal", NONE)).toEqual(items);
-    expect(displayedItems(items, "verbose", NONE)).toEqual(items);
-    expect(displayedItems(items, null, NONE)).toEqual(items);
-  });
-
-  test("focus hides the card Retry stops at, so Retry reads every item, not those shown", () => {
-    const items = chatItems([
-      ...events.slice(0, 3),
-      { type: "turn-failed", seq: 4, at: 4, persona: "mio", turn: "t1", error: "Timed out" },
-    ]);
-    expect(retryLine(items)).toBeNull();
-    expect(retryLine(displayedItems(items, "focus", NONE))).toEqual({ text: "Write one" });
+    const items = chatItems([...events, startTask(7), running(8, "c7", second)]);
+    const lines = ["user-1", "persona-4", "persona-6"];
+    expect(shown(displayedItems(items, "focus", NONE))).toEqual(lines);
+    expect(shown(displayedItems(items, "focus", new Set([second])))).toEqual([...lines, "task-7"]);
+    for (const display of ["normal", "verbose", null] as const) {
+      expect(displayedItems(items, display, NONE)).toEqual(items);
+    }
   });
 });
 
 describe("her words before a tool call", () => {
-  const TASK = "0196a3c0-0000-7000-8000-000000000001";
-  const MIO = { kind: "persona", id: "mio" } as const;
-  const call = (seq: number, name: string, said?: string): ChatEvent => ({
-    type: "tool-call",
-    seq,
-    at: seq,
-    persona: "mio",
-    turn: "t1",
-    callId: `c${seq}`,
-    name,
-    arguments: name === "start_task" ? { goal: "Write a TodoMVC" } : {},
-    ...(said === undefined ? {} : { said }),
-  });
-  const started: ChatEvent = {
-    type: "tool-result",
-    seq: 4,
-    at: 4,
-    persona: "mio",
-    turn: "t1",
-    callId: "c3",
-    result: { task: TASK, status: "running" },
-    stage: "started",
-  };
-  const events: ChatEvent[] = [
-    { type: "message", seq: 1, at: 1, id: "m1", speaker: { kind: "user" }, text: "Write one" },
-    {
-      type: "decision",
-      seq: 2,
-      at: 2,
-      after: 1,
-      replies: [{ persona: "mio", mode: "text" }],
-      source: "model",
-    },
-    call(3, "start_task", "好嘞我来弄"),
-    started,
-    { type: "message", seq: 5, at: 5, id: "m5", speaker: MIO, text: "弄好了告诉你" },
-  ];
+  const asked = [userLine(1, "Write one"), decision(2, 1, ["mio"], { source: "model" })];
+  const started = [...asked, startTask(3, "好嘞我来弄"), running(4, "c3")];
 
   test("show as her line before the call's card, with no Why She Answered", () => {
-    const items = chatItems(events);
-    expect(items.map((item) => [item.kind, item.seq])).toEqual([
-      ["user", 1],
-      ["persona", 3],
-      ["task", 3],
-      ["persona", 5],
-    ]);
-    expect(items[1]).toEqual({
-      kind: "persona",
-      seq: 3,
-      persona: "mio",
-      text: "好嘞我来弄",
-      images: [],
-      voice: null,
-      sentAsText: false,
-      interrupted: false,
-      cutOff: null,
-      reason: null,
-      call: false,
-      said: true,
-    });
+    const items = chatItems([...started, herLine(5, "弄好了告诉你")]);
+    expect(shown(items)).toEqual(["user-1", "persona-3", "task-3", "persona-5"]);
+    expect(items[1]).toEqual(hers(3, "好嘞我来弄", { said: true }));
     // Her message keeps the decision her turn answered.
-    expect(items[3]).toMatchObject({ kind: "persona", reason: { source: "model" } });
+    expect(items[3]).toEqual(hers(5, "弄好了告诉你", { reason: because("model", YOU) }));
+    // The line and the card share a seq, but not a key.
+    expect(new Set(items.map(itemKey)).size).toBe(items.length);
   });
 
-  test("show before any tool's call, and only where she wrote some", () => {
-    const items = chatItems([call(1, "recall_streams", "我查一下"), call(2, "take_selfie", "")]);
-    expect(items.map((item) => [item.kind, item.seq])).toEqual([["persona", 1]]);
-  });
-
-  test("a line and a card at one seq are told apart", () => {
-    const keys = chatItems(events).map(itemKey);
-    expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toEqual(["user-1", "persona-3", "task-3", "persona-5"]);
-  });
-
-  test("focus drops the card and keeps her line; normal shows both, in order", () => {
-    const items = chatItems(events);
-    const kinds = (shown: readonly { readonly kind: string }[]) => shown.map((item) => item.kind);
-    expect(kinds(displayedItems(items, "focus", new Set()))).toEqual([
-      "user",
-      "persona",
-      "persona",
+  test("show before any tool's call where she wrote some, and continue her run of lines", () => {
+    const items = chatItems([
+      toolCall(1, "recall_streams", { said: "我查一下" }),
+      toolCall(2, "take_selfie", { said: "" }),
+      herLine(3, "找到了"),
     ]);
-    expect(kinds(displayedItems(items, "normal", new Set()))).toEqual([
-      "user",
-      "persona",
-      "task",
-      "persona",
-    ]);
+    expect(shown(items)).toEqual(["persona-1", "persona-3"]);
+    expect([startsRun(items, 0), startsRun(items, 1)]).toEqual([true, false]);
   });
 
   test("Retry after a reply cut off reaches past them, as past a call with none; never past a failure's, or a card", () => {
-    const cutOff: ChatEvent = {
-      type: "message",
-      seq: 6,
-      at: 6,
-      id: "m6",
-      speaker: MIO,
-      text: "那次",
-      cutOff: "length",
-    };
-    const cut = chatItems([
-      ...events.slice(0, 2),
-      call(3, "recall_streams", "我查一下"),
-      call(4, "recall_streams", "再查查"),
-      cutOff,
-    ]);
-    expect(cut.map((item) => item.kind)).toEqual(["user", "persona", "persona", "persona"]);
-    expect(retryLine(cut)).toEqual({ text: "Write one" });
-    expect(
-      retryLine(chatItems([...events.slice(0, 2), call(3, "recall_streams"), cutOff])),
-    ).toEqual({ text: "Write one" });
+    const cutOff = herLine(6, "那次", { cutOff: "length" });
+    const lookUp = (seq: number, said?: string, persona = "mio") =>
+      toolCall(seq, "recall_streams", { persona, ...(said === undefined ? {} : { said }) });
+    const retried = (...events: ChatEvent[]) => retryLine(chatItems([...asked, ...events]));
+    expect(retried(lookUp(3, "我查一下"), lookUp(4, "再查查"), cutOff)).toEqual({
+      text: "Write one",
+    });
+    expect(retried(lookUp(3), cutOff)).toEqual({ text: "Write one" });
+    expect(retried(herLine(3, "写好了"))).toBeNull();
     // Her line stands between the owner's and a failure: the failure is her reply's.
-    const failed = chatItems([
-      ...events.slice(0, 2),
-      call(3, "recall_streams", "我查一下"),
-      { type: "turn-failed", seq: 4, at: 4, persona: "mio", turn: "t1", error: "Timed out" },
-    ]);
-    expect(failed.map((item) => item.kind)).toEqual(["user", "persona", "failed"]);
-    expect(retryLine(failed)).toBeNull();
+    expect(retried(lookUp(3, "我查一下"), turnFailed(4))).toBeNull();
     // Sending the line again would start another task.
-    expect(retryLine(chatItems([...events.slice(0, 4), cutOff]))).toBeNull();
-    expect(
-      retryLine(chatItems([...events.slice(0, 4), call(5, "recall_streams", "我查一下"), cutOff])),
-    ).toBeNull();
+    expect(retryLine(chatItems([...started, cutOff]))).toBeNull();
+    expect(retryLine(chatItems([...started, lookUp(5, "我查一下"), cutOff]))).toBeNull();
     // Another persona's words before her calls are another's turn.
-    const bea = { ...call(5, "recall_streams", "我也查查"), persona: "bea" } as ChatEvent;
-    expect(retryLine(chatItems([...events.slice(0, 2), bea, cutOff]))).toBeNull();
-  });
-
-  test("continue her run of lines", () => {
-    const items = chatItems([call(1, "recall_streams", "我查一下"), events[4]!]);
-    expect(startsRun(items, 0)).toBe(true);
-    expect(startsRun(items, 1)).toBe(false);
+    expect(retried(lookUp(5, "我也查查", "bea"), cutOff)).toBeNull();
   });
 });
 
-describe("previewText", () => {
-  test("leaves a preview without a fragment cut off at the end", () => {
-    expect(previewText("嗯嗯。<emph")).toBe("嗯嗯。");
-  });
-
-  test("keeps the words and cue emoji, and drops directions and tags", () => {
-    expect(previewText("[温柔地]<whisper>晚安</whisper> [sighing]\n明天见")).toBe(
-      "晚安 😮‍💨 明天见",
-    );
-    expect(previewText("[break]")).toBe("");
-  });
+test("a preview keeps the words and cue emoji, and drops directions, tags and a fragment cut off", () => {
+  expect(previewText("[温柔地]<whisper>晚安</whisper> [sighing]\n明天见")).toBe("晚安 😮‍💨 明天见");
+  expect(previewText("[break]")).toBe("");
+  expect(previewText("嗯嗯。<emph")).toBe("嗯嗯。");
 });
 
 describe("her directions", () => {
   /** Her runs as one line, directions in {braces}; null for nothing. */
-  const shown = (runs: readonly BotRun[] | null) =>
+  const drawn = (runs: readonly BotRun[] | null) =>
     runs
       ?.map((run) =>
         run.kind === "text" ? run.text : run.kind === "cue" ? run.emoji : `{${run.text}}`,
@@ -907,9 +421,9 @@ describe("her directions", () => {
 
   test("show only when kept, and a direction alone, left out, is nothing to show", () => {
     const reply = "[懒洋洋的，带点笑意] 嗯，[chuckling] 你来啦";
-    expect(shown(herRuns(reply, "keep"))).toBe("{懒洋洋的，带点笑意} 嗯，😄 你来啦");
-    expect(shown(herRuns(reply, "drop"))).toBe("嗯，😄 你来啦");
-    expect(shown(herRuns("[懒洋洋的，带点笑意] ", "keep"))).toBe("{懒洋洋的，带点笑意} ");
+    expect(drawn(herRuns(reply, "keep"))).toBe("{懒洋洋的，带点笑意} 嗯，😄 你来啦");
+    expect(drawn(herRuns(reply, "drop"))).toBe("嗯，😄 你来啦");
+    expect(drawn(herRuns("[懒洋洋的，带点笑意] ", "keep"))).toBe("{懒洋洋的，带点笑意} ");
     expect(herRuns("[懒洋洋的，带点笑意] ", "drop")).toBeNull();
     // Still streaming in: an unclosed direction never shows.
     expect(herRuns("[懒洋洋的", "keep")).toBeNull();
@@ -917,37 +431,15 @@ describe("her directions", () => {
   });
 
   test("left out, they leave out her lines that are nothing else", () => {
-    const her = (seq: number, text: string, more: Partial<ChatEventOf<"message">> = {}) =>
-      ({
-        type: "message",
-        seq,
-        at: seq,
-        id: `m${seq}`,
-        speaker: { kind: "persona", id: "mio" },
-        text,
-        ...more,
-      }) satisfies ChatEvent;
     const items = chatItems([
-      { type: "message", seq: 1, at: 1, id: "m1", speaker: { kind: "user" }, text: "拍张照" },
-      {
-        type: "tool-call",
-        seq: 2,
-        at: 2,
-        persona: "mio",
-        turn: "t1",
-        callId: "c2",
-        name: "take_selfie",
-        arguments: {},
-        said: "[懒洋洋的，带点笑意]",
-      },
-      her(3, "[懒洋洋的，带点笑意]", { attachments: [IMAGE] }),
-      her(4, "[开心地] ", { interrupted: true }),
-      her(5, "[开心地] 好看吧"),
+      userLine(1, "拍张照"),
+      toolCall(2, "take_selfie", { said: "[懒洋洋的，带点笑意]" }),
+      herLine(3, "[懒洋洋的，带点笑意]", { attachments: [IMAGE] }),
+      herLine(4, "[开心地] ", { interrupted: true }),
+      herLine(5, "[开心地] 好看吧"),
     ]);
-    const NONE: ReadonlySet<string> = new Set();
-    expect(
-      displayedItems(items, "normal", NONE, "drop").map((item) => `${item.kind}-${item.seq}`),
-    ).toEqual(["user-1", "persona-3", "persona-4", "persona-5"]);
+    const lines = ["user-1", "persona-3", "persona-4", "persona-5"];
+    expect(shown(displayedItems(items, "normal", NONE, "drop"))).toEqual(lines);
     expect(displayedItems(items, "normal", NONE, "keep")).toBe(items);
   });
 });

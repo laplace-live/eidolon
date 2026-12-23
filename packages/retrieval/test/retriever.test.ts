@@ -1,25 +1,22 @@
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
-  closeAllReadTables,
   type HybridSearchOptions,
   ingestHint,
   openPersonaFactsRetriever,
   openStreamArchiveRetriever,
   PERSONA_FACTS,
-  personaFactsSchema,
   type SearchRow,
-  writeTable,
   ZvecRetriever,
   type ZvecRetrieverOptions,
   type ZvecTable,
 } from "../src/index.ts";
-import { captureLogs, FACT_ROWS, isolateEnv, messages } from "./helpers.ts";
+import { buildOnce, captureLogs, isolateEnv, messages, writeFacts } from "./helpers.ts";
 
 const records = captureLogs();
 isolateEnv();
+const facts = buildOnce(writeFacts);
 
 const TABLE = { countRows: async () => 42 } as unknown as ZvecTable;
 const HIT: SearchRow = { id: "f0", source: "a.txt", date: "2026-05-09", _relevance_score: 0.016 };
@@ -228,147 +225,63 @@ describe("ZvecRetriever", () => {
     expect(records).toEqual([]);
   });
 
-  test("a live re-ingest on disk updates CURRENT and the next search reopens the new build", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "retrieval-reopen-"));
-    try {
-      const schema = personaFactsSchema(4);
-      await writeTable(
-        dir,
-        "persona_facts",
-        FACT_ROWS,
-        schema,
-        Float32Array.from(FACT_ROWS.flatMap((r) => r.vector)),
-      );
-      const retriever = await ZvecRetriever.open({
-        dbPath: dir,
-        tableName: "persona_facts",
-        dateColumn: "date",
-        label: "Persona facts",
-        embed: async () => [[1, 0, 0, 0]],
-      });
-      expect(await retriever.rowCount()).toBe(5);
-      records.length = 0;
-
-      const subset = FACT_ROWS.slice(0, 2);
-      await writeTable(
-        dir,
-        "persona_facts",
-        subset,
-        schema,
-        Float32Array.from(subset.flatMap((r) => r.vector)),
-      );
-      records.length = 0;
-
-      const rows = await retriever.search("坚果体重", { candidates: 5, topK: 3 });
-      expect(rows.map((r) => r.id)).toEqual(["f0", "f1"]);
-      expect(await retriever.rowCount()).toBe(2);
-      expect(messages(records, "WARNING")[0]).toStartWith("Persona facts hit stale table");
-      expect(messages(records, "INFO")).toContain("Persona facts re-opened table (2 rows)");
-    } finally {
-      closeAllReadTables();
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   test("keeps serving the previous build while rsync --delay-updates stages a new CURRENT, and rotates sibling retrievers", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "retrieval-rsync-"));
-    const stagedSrc = mkdtempSync(join(tmpdir(), "retrieval-rsync-src-"));
-    try {
-      const schema = personaFactsSchema(4);
-      await writeTable(
-        dir,
-        "persona_facts",
-        FACT_ROWS,
-        schema,
-        Float32Array.from(FACT_ROWS.flatMap((r) => r.vector)),
-      );
-      const primary = await ZvecRetriever.open({
+    const dir = facts.copy();
+    const open = () =>
+      ZvecRetriever.open({
         dbPath: dir,
         tableName: "persona_facts",
         dateColumn: "date",
         label: "Persona facts",
         embed: async () => [[1, 0, 0, 0]],
       });
-      const sibling = await ZvecRetriever.open({
-        dbPath: dir,
-        tableName: "persona_facts",
-        dateColumn: "date",
-        label: "Persona facts",
-        embed: async () => [[1, 0, 0, 0]],
-      });
+    const primary = await open();
+    const sibling = await open();
+    const previous = primary.table as ZvecTable;
 
-      // Simulate rsync renaming CURRENT before moving `<newBuildId>/.~tmp~/*`.
-      const tableRoot = join(dir, "persona_facts.zvec");
-      const stagingPath = join(tableRoot, "staging-build");
-      mkdirSync(stagingPath);
-      writeFileSync(join(tableRoot, "CURRENT"), "staging-build\n");
-      records.length = 0;
+    // Simulate rsync renaming CURRENT before moving `<newBuildId>/.~tmp~/*`.
+    const tableRoot = join(dir, "persona_facts.zvec");
+    const stagingPath = join(tableRoot, "staging-build");
+    mkdirSync(stagingPath);
+    writeFileSync(join(tableRoot, "CURRENT"), "staging-build\n");
 
-      // A pre-aborted signal rejects before attempting to reopen CURRENT.
-      const preAborted = new AbortController();
-      const abortReason = new Error("caller-cancelled");
-      preAborted.abort(abortReason);
-      await expect(
-        primary.search("坚果体重", { candidates: 5, topK: 3, signal: preAborted.signal }),
-      ).rejects.toBe(abortReason);
-      expect(records).toEqual([]);
+    // A pre-aborted signal rejects before attempting to reopen CURRENT.
+    const preAborted = new AbortController();
+    const abortReason = new Error("caller-cancelled");
+    preAborted.abort(abortReason);
+    await expect(
+      primary.search("坚果体重", { candidates: 5, topK: 3, signal: preAborted.signal }),
+    ).rejects.toBe(abortReason);
+    expect(records).toEqual([]);
 
-      const duringStage = await primary.search("坚果体重", { candidates: 5, topK: 3 });
-      expect(duringStage.length).toBe(3);
-      expect(primary.hasTable).toBe(true);
+    const duringStage = await primary.search("坚果体重", { candidates: 5, topK: 3 });
+    expect(duringStage.length).toBe(3);
+    expect(primary.table).toBe(previous);
 
-      // Build the 2-row index in a separate directory and populate `staging-build` directly so
-      // `writeTable` never touches `dir`'s in-process handles and CURRENT stays `staging-build`.
-      const subset = FACT_ROWS.slice(0, 2);
-      await writeTable(
-        stagedSrc,
-        "persona_facts",
-        subset,
-        schema,
-        Float32Array.from(subset.flatMap((r) => r.vector)),
-      );
-      const srcRoot = join(stagedSrc, "persona_facts.zvec");
-      const srcBuild = readdirSync(srcRoot).find((entry) => entry !== "CURRENT") as string;
-      for (const entry of readdirSync(join(srcRoot, srcBuild))) {
-        cpSync(join(srcRoot, srcBuild, entry), join(stagingPath, entry), { recursive: true });
-      }
-      expect(
-        (await primary.search("坚果体重", { candidates: 5, topK: 3 })).map((r) => r.id),
-      ).toEqual(["f0", "f1"]);
-      expect(await sibling.rowCount()).toBe(2);
-      expect(
-        (await sibling.search("坚果体重", { candidates: 5, topK: 3 })).map((r) => r.id),
-      ).toEqual(["f0", "f1"]);
-    } finally {
-      closeAllReadTables();
-      rmSync(dir, { recursive: true, force: true });
-      rmSync(stagedSrc, { recursive: true, force: true });
-    }
+    cpSync(previous.buildPath, stagingPath, { recursive: true });
+    records.length = 0;
+    const rows = await primary.search("坚果体重", { candidates: 5, topK: 3 });
+    expect(rows.map((r) => r.id)).toEqual(["f0", "f1", "f3"]);
+    expect(primary.table?.buildId).toBe("staging-build");
+    expect(messages(records, "WARNING")).toEqual([
+      "Persona facts hit stale table (likely re-ingested while bot was running); re-opening and retrying once.",
+    ]);
+    expect(messages(records, "INFO")).toContain("Persona facts re-opened table (5 rows)");
+    expect(await sibling.rowCount()).toBe(5);
+    expect(sibling.table).toBe(primary.table);
+    expect(previous.isClosed).toBe(true);
   });
 });
 
 describe("factories", () => {
   test("open the presets over a real directory, or warn with the ingest hint", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "retrieval-zvec-factories-"));
-    try {
-      await writeTable(
-        dir,
-        "persona_facts",
-        FACT_ROWS,
-        personaFactsSchema(4),
-        Float32Array.from(FACT_ROWS.flatMap((r) => r.vector)),
-      );
-      records.length = 0;
-      expect((await openPersonaFactsRetriever(dir)).hasTable).toBe(true);
-      expect((await openPersonaFactsRetriever(dir, { tableName: "nope" })).hasTable).toBe(false);
-      expect((await openStreamArchiveRetriever(dir)).hasTable).toBe(false);
-      expect(messages(records, "WARNING")).toEqual([
-        `Persona facts: no Zvec table at ${dir}/nope.zvec — retrieval will be a no-op. Run \`pnpm laplace-ingest-facts --persona milky-green\` to build it.`,
-        `Archive: no Zvec table at ${dir}/stream_chunks.zvec — retrieval will be a no-op. Run \`pnpm laplace-ingest-streams --persona milky-green\` to build it.`,
-      ]);
-    } finally {
-      closeAllReadTables();
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const { dir } = facts;
+    expect((await openPersonaFactsRetriever(dir)).hasTable).toBe(true);
+    expect((await openPersonaFactsRetriever(dir, { tableName: "nope" })).hasTable).toBe(false);
+    expect((await openStreamArchiveRetriever(dir)).hasTable).toBe(false);
+    expect(messages(records, "WARNING")).toEqual([
+      `Persona facts: no Zvec table at ${dir}/nope.zvec — retrieval will be a no-op. Run \`pnpm laplace-ingest-facts --persona milky-green\` to build it.`,
+      `Archive: no Zvec table at ${dir}/stream_chunks.zvec — retrieval will be a no-op. Run \`pnpm laplace-ingest-streams --persona milky-green\` to build it.`,
+    ]);
   });
 });

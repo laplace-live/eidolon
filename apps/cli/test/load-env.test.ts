@@ -27,10 +27,6 @@ beforeAll(() => {
     );
   }
   writeFileSync(
-    join(app, "src", "probe.ts"),
-    'import "./load-env.ts";\nconsole.log("probe=" + (process.env.EIDOLON_DOTENV_PROBE ?? "unset"));\n',
-  );
-  writeFileSync(
     join(app, "src", "settings.ts"),
     [
       'import "./load-env.ts";',
@@ -47,7 +43,7 @@ beforeAll(() => {
   );
   writeFileSync(
     join(app, ".env"),
-    "EIDOLON_DOTENV_PROBE=from-dotenv\nFISH_VOICE_ID=dotenv-voice\nFISH_VOICE_ID_GENTLE=dotenv-gentle\n",
+    "FISH_VOICE_ID=dotenv-voice\nFISH_VOICE_ID_GENTLE=dotenv-gentle\n",
   );
   symlinkSync(join(import.meta.dirname, "..", "node_modules"), join(app, "node_modules"));
 });
@@ -58,55 +54,30 @@ afterAll(() => {
   rmSync(app, { recursive: true, force: true });
 });
 
-async function run(
-  script: string,
-  args: readonly string[],
-  env: Record<string, string>,
-): Promise<{ out: string; err: string }> {
-  expect(findDotenv(join(app, "src"))).toBe(join(app, ".env"));
-  const child = spawnProcess([process.execPath, join(app, "src", script), ...args], {
-    cwd: app,
-    env: { ...jsRuntime().env, PATH: process.env.PATH ?? "", EIDOLON_HOME: dataHome(), ...env },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [out, err, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  expect(code).toBe(0);
-  return { out, err };
-}
-
-async function probe(env: Record<string, string>): Promise<string | undefined> {
-  return /^probe=(.*)$/m.exec((await run("probe.ts", [], env)).out)?.[1];
-}
-
 /** What the bot would read, from stdout alone, which holds nothing else; and the log. */
 async function settingsOf(
   args: readonly string[],
   env: Record<string, string>,
 ): Promise<{ settings: unknown; log: string }> {
-  const { out, err } = await run("settings.ts", args, env);
+  expect(findDotenv(join(app, "src"))).toBe(join(app, ".env"));
+  const child = spawnProcess([process.execPath, join(app, "src", "settings.ts"), ...args], {
+    cwd: app,
+    env: { ...jsRuntime().env, PATH: process.env.PATH ?? "", EIDOLON_HOME: dataHome(), ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [out, log, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  expect(code, log).toBe(0);
   expect(out).toStartWith("settings=");
   expect(out.trimEnd().split("\n")).toHaveLength(1);
-  return { settings: JSON.parse(out.slice("settings=".length)), log: err };
+  return { settings: JSON.parse(out.slice("settings=".length)), log };
 }
 
-test("load-env.ts applies the .env it finds above it, over the environment", async () => {
-  expect(await probe({})).toBe("from-dotenv");
-  expect(await probe({ EIDOLON_DOTENV_PROBE: "from-env" })).toBe("from-dotenv");
-});
-
-test("EIDOLON_NO_DOTENV=1 skips the .env: the process environment is all there is", async () => {
-  expect(await probe({ EIDOLON_NO_DOTENV: "1" })).toBe("unset");
-  expect(await probe({ EIDOLON_NO_DOTENV: "1", EIDOLON_DOTENV_PROBE: "from-env" })).toBe(
-    "from-env",
-  );
-});
-
-test("--persona installs her settings: her own file over the .env and the environment", async () => {
+test("--persona installs her settings: her own file, over the .env unless EIDOLON_NO_DOTENV=1, over the environment", async () => {
   const personas = join(dataHome(), "personas");
   mkdirSync(join(personas, "alice"), { recursive: true });
   mkdirSync(join(personas, "bob"), { recursive: true });
@@ -115,8 +86,12 @@ test("--persona installs her settings: her own file over the .env and the enviro
     "voice:\n  voiceId: alice-voice\nrefine:\n  model: alice/refiner\n",
   );
   try {
-    const env = { REFINE_MODEL: "env/refiner" };
-    const alice = await settingsOf(["--persona", "alice"], env);
+    const env = { REFINE_MODEL: "env/refiner", FISH_VOICE_ID: "env-voice" };
+    const [alice, bob, bare] = await Promise.all([
+      settingsOf(["--persona", "alice"], env),
+      settingsOf(["--persona=bob"], env),
+      settingsOf(["--persona=bob"], { ...env, EIDOLON_NO_DOTENV: "1" }),
+    ]);
     expect(alice.settings).toEqual({
       voice: "alice-voice",
       gentle: null,
@@ -127,7 +102,6 @@ test("--persona installs her settings: her own file over the .env and the enviro
       "FISH_VOICE_ID from the environment is ignored: persona alice sets voice.voiceId",
     );
     expect(alice.log).not.toContain("dotenv-voice");
-    const bob = await settingsOf(["--persona=bob"], env);
     expect(bob.settings).toEqual({
       voice: "dotenv-voice",
       gentle: "dotenv-gentle",
@@ -135,6 +109,13 @@ test("--persona installs her settings: her own file over the .env and the enviro
       refine: "env/refiner",
     });
     expect(bob.log).not.toContain("is ignored");
+    // EIDOLON_NO_DOTENV=1 skips the .env: the environment is all there is.
+    expect(bare.settings).toEqual({
+      voice: "env-voice",
+      gentle: null,
+      scanned: null,
+      refine: "env/refiner",
+    });
   } finally {
     rmSync(join(personas, "alice"), { recursive: true, force: true });
     rmSync(join(personas, "bob"), { recursive: true, force: true });

@@ -1,6 +1,5 @@
-import { join } from "node:path";
-import { describe, expect, test } from "vitest";
-import { OpenAIClient, type OpenAIClientOptions, spawnProcess } from "../src/index.ts";
+import { describe, expect, test, vi } from "vitest";
+import { OpenAIClient, type OpenAIClientOptions } from "../src/index.ts";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -117,7 +116,7 @@ describe("OpenAIClient", () => {
 
   test("without a signal, the default retry wait still sleeps its full delay", async () => {
     const replies = [
-      new Response("{}", { status: 503, headers: { "retry-after-ms": "60" } }),
+      new Response("{}", { status: 503, headers: { "retry-after-ms": "20" } }),
       json({ ok: true }),
     ];
     const http = new OpenAIClient(
@@ -126,35 +125,24 @@ describe("OpenAIClient", () => {
     );
     const started = performance.now();
     expect(await http.post("chat/completions", {})).toEqual({ ok: true });
-    expect(performance.now() - started).toBeGreaterThanOrEqual(55);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(15);
   });
 
-  test("a cancel during the default retry wait clears its timer, so the process exits at once", async () => {
-    const module = join(import.meta.dirname, "../src/openai-http.ts");
-    const child = spawnProcess(
-      [
-        process.execPath,
-        "-e",
-        `const { OpenAIClient } = await import(${JSON.stringify(module)});
-         const controller = new AbortController();
-         const http = new OpenAIClient({ baseUrl: "https://example.test/v1", apiKey: "k" }, {
-           signal: controller.signal,
-           fetch: async () => {
-             setTimeout(() => controller.abort(new Error("cancelled")), 20);
-             return new Response("{}", { status: 503, headers: { "retry-after": "30" } });
-           },
-         });
-         await http.post("chat/completions", {}).catch((error) => console.log(error.message));`,
-      ],
-      { stdout: "pipe", stderr: "inherit" },
-    );
+  test("a cancel during the default retry wait leaves no timer to keep the process alive", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const started = performance.now();
-      expect(await child.exited).toBe(0);
-      expect(performance.now() - started).toBeLessThan(5_000);
-      expect(await new Response(child.stdout).text()).toBe("cancelled\n");
+      const controller = new AbortController();
+      const { http } = client(() => json({}, 503), {
+        signal: controller.signal,
+        sleep: undefined,
+      });
+      const cancelled = expect(http.post("chat/completions", {})).rejects.toThrow("cancelled");
+      while (vi.getTimerCount() === 0) await new Promise((resolve) => setImmediate(resolve));
+      controller.abort(new Error("cancelled"));
+      await cancelled;
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
-      child.kill("SIGKILL");
+      vi.useRealTimers();
     }
-  }, 40_000);
+  });
 });

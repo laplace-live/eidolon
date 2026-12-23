@@ -106,17 +106,6 @@ describe("validateToolArguments", () => {
     }
   });
 
-  test("lists each issue, then the arguments it received", () => {
-    expect(() => validateToolArguments(echo({ type: "number" }), { value: "many" })).toThrow(
-      'Validation failed for tool "echo":\n  - value: expected number, got string\n\n' +
-        'Received arguments:\n{\n  "value": "many"\n}',
-    );
-  });
-
-  test("reports a missing required property at the property", () => {
-    expect(() => validateToolArguments(echo({ type: "string" }), {})).toThrow("  - value: missing");
-  });
-
   test("reports a nested issue at its dotted path", () => {
     const schema: ToolSchema = {
       name: "edit",

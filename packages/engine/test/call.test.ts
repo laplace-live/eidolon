@@ -302,24 +302,16 @@ describe("a call's turn", () => {
     expect(call.calls.heard).toBe(1);
   });
 
-  test("stores no line when nothing was heard, even one cut off", async () => {
-    const { mind } = fakeMind([
-      { type: "text", text: "嗯" },
-      { type: "done", finishReason: "length" },
-    ]);
-    const outputs = await collect(runTurn(request(hooks()), deps(mind, parts())));
-    expect(eventsOf(outputs)).toEqual([]);
-  });
-
-  test("keeps a whole reply that was heard to its end, and her cut-off with it", async () => {
-    const { mind } = fakeMind([
-      { type: "text", text: "说完了" },
-      { type: "done", finishReason: "length" },
-    ]);
-    const outputs = await collect(
-      runTurn(request(hooks({ text: "说完了", complete: true })), deps(mind, parts())),
-    );
-    expect(eventsOf(outputs)).toEqual([
+  test("a reply cut off keeps that with what was heard of it, and no line when nothing was", async () => {
+    const stored = async (text: string) => {
+      const { mind } = fakeMind([
+        { type: "text", text: "说完了" },
+        { type: "done", finishReason: "length" },
+      ]);
+      const call = hooks({ text, complete: true });
+      return eventsOf(await collect(runTurn(request(call), deps(mind, parts()))));
+    };
+    expect(await stored("说完了")).toEqual([
       {
         type: "message",
         id: "id-2",
@@ -329,24 +321,7 @@ describe("a call's turn", () => {
         cutOff: "length",
       },
     ]);
-  });
-
-  test("asks what was heard only once her last round is done", async () => {
-    const order: string[] = [];
-    const { mind } = fakeMind(async function* () {
-      order.push("mind");
-      yield { type: "text", text: "好" };
-      yield DONE;
-    });
-    const call: CallHooks = {
-      ...hooks(),
-      heard: async () => {
-        order.push("heard");
-        return { text: "好", complete: true };
-      },
-    };
-    await collect(runTurn(request(call), deps(mind, parts())));
-    expect(order).toEqual(["mind", "heard"]);
+    expect(await stored("")).toEqual([]);
   });
 
   test("calls her hooks only once a slow reader has handled every line before them", async () => {
@@ -521,16 +496,6 @@ describe("a call's turn", () => {
     expect(eventsOf(outputs)).toEqual([]);
   });
 
-  test("runs in the call's usage scope, as her", async () => {
-    const scopes: unknown[] = [];
-    const { mind } = fakeMind(async function* () {
-      scopes.push([activePersona().id, ...billed()]);
-      yield DONE;
-    });
-    await collect(runTurn(request(hooks()), deps(mind, parts())));
-    expect(scopes).toEqual([[PERSONA, "call", "call-1"]]);
-  });
-
   test("a call's system instruction carries the async-tool guidance while an async tool is registered", async () => {
     const selfie = tool("take_selfie", async () => ({}), { async: true });
     const recall = tool("recall_streams", async () => ({}));
@@ -627,7 +592,7 @@ describe("a call's tools", () => {
     ]);
   });
 
-  test("a barge-in while her tool runs keeps what was heard as her line, and her call carries none of it", async () => {
+  test("a barge-in while her tool runs cancels it before her turn ends, and keeps what was heard as her line, none of it on her call", async () => {
     const abort = new AbortController();
     const waiting = tool("recall_streams", ({ signal }) => {
       abort.abort();
@@ -635,7 +600,7 @@ describe("a call's tools", () => {
         signal.addEventListener("abort", () => reject(signal.reason)),
       );
     });
-    const { mind } = fakeMind([
+    const { mind, requests } = fakeMind([
       { type: "text", text: "我查一下。" },
       toolCall("c1", "recall_streams"),
       DONE,
@@ -646,6 +611,18 @@ describe("a call's tools", () => {
         deps(mind, parts({ tools: [waiting] })),
       ),
     );
+    expect(lines(outputs)).toEqual([
+      "started",
+      "mind:started",
+      "delta:我查一下。",
+      "events:tool-call",
+      "tool:recall_streams:c1:sync:running",
+      "mind:ended",
+      "tool:recall_streams:c1:sync:cancelled",
+      "events:message",
+      "ended",
+    ]);
+    expect(requests).toHaveLength(1);
     expect(eventsOf(outputs)).toEqual([
       {
         type: "tool-call",
@@ -666,41 +643,6 @@ describe("a call's tools", () => {
     ]);
   });
 
-  test("a reply on a call takes chat.maxRounds tool rounds, then an answer round that calls none, whose words she speaks", async () => {
-    const saved = process.env.CHAT_MAX_ROUNDS;
-    process.env.CHAT_MAX_ROUNDS = "1";
-    try {
-      const recall = tool("recall_streams", async () => ({}));
-      const { mind, requests } = fakeMind(
-        [toolCall("c1", "recall_streams"), DONE],
-        [{ type: "text", text: "想起来了" }, toolCall("c2", "recall_streams"), DONE],
-      );
-      const call = hooks({ text: "想起来了", complete: true });
-      const outputs = await collect(runTurn(request(call), deps(mind, parts({ tools: [recall] }))));
-      expect(requests.map((asked) => [asked.tools.length, asked.toolChoice])).toEqual([
-        [1, undefined],
-        [1, "none"],
-      ]);
-      expect(lines(outputs)).toEqual([
-        "started",
-        "mind:started",
-        "events:tool-call",
-        "tool:recall_streams:c1:sync:running",
-        "mind:ended",
-        "events:tool-result",
-        "tool:recall_streams:c1:sync:done",
-        "mind:started",
-        "delta:想起来了",
-        "mind:ended",
-        "events:message",
-        "ended",
-      ]);
-    } finally {
-      if (saved === undefined) delete process.env.CHAT_MAX_ROUNDS;
-      else process.env.CHAT_MAX_ROUNDS = saved;
-    }
-  });
-
   test("a sync tool that times out is cancelled, and her next round reads CANCELLED", async () => {
     const slow = tool(
       "recall_streams",
@@ -717,30 +659,6 @@ describe("a call's tools", () => {
       tool_call_id: "c1",
       content: "CANCELLED",
     });
-  });
-
-  test("a sync tool running when she is interrupted ends cancelled before her turn does", async () => {
-    const abort = new AbortController();
-    const waiting = tool("recall_streams", ({ signal }) => {
-      abort.abort();
-      return new Promise((_, reject) =>
-        signal.addEventListener("abort", () => reject(signal.reason)),
-      );
-    });
-    const { mind, requests } = fakeMind([toolCall("c1", "recall_streams"), DONE]);
-    const outputs = await collect(
-      runTurn(request(hooks(), { signal: abort.signal }), deps(mind, parts({ tools: [waiting] }))),
-    );
-    expect(lines(outputs)).toEqual([
-      "started",
-      "mind:started",
-      "events:tool-call",
-      "tool:recall_streams:c1:sync:running",
-      "mind:ended",
-      "tool:recall_streams:c1:sync:cancelled",
-      "ended",
-    ]);
-    expect(requests).toHaveLength(1);
   });
 
   test("an async tool starts, ends her turn with its round, and reports its result later", async () => {

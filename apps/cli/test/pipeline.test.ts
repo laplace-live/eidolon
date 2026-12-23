@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { personaIds, resetSettings, type Subprocess, sourceFolder } from "@eidolon/config";
+import { personaIds, resetSettings, sourceFolder } from "@eidolon/config";
 import {
   acquireLock,
   download,
@@ -24,8 +24,8 @@ import {
   sourcesLockKey,
 } from "@eidolon/ingest";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { installFakeYtDlp } from "../../../packages/ingest/test/download_helpers.ts";
-import { fakeSoniox, sonioxError } from "../../../packages/ingest/test/fake_soniox.ts";
+import { fakeYtDlp } from "../../../packages/ingest/test/download_helpers.ts";
+import { fakeFfmpeg, fakeSoniox, sonioxError } from "../../../packages/ingest/test/fake_soniox.ts";
 import { makeFifo, whenReading } from "../../../packages/ingest/test/fifo.ts";
 import {
   fakeEmbeddings,
@@ -34,6 +34,7 @@ import {
   mainCase,
   maskDurations,
   pipelineGolden,
+  refinedChunk,
   routeFetch,
   sonioxJob,
   transcriptText,
@@ -51,6 +52,8 @@ import { blockNetwork, captureIo, captureLogs, setEnv, spawnCli } from "./helper
 
 blockNetwork();
 
+const ytDlp = fakeYtDlp();
+const { ffmpeg } = fakeFfmpeg();
 let work = "";
 let logs!: ReturnType<typeof captureLogs>;
 let restoreEnv = (): void => {};
@@ -152,7 +155,7 @@ async function scenario(
   const io = captureIo();
   const code = await pipelineMain([...argv, ...(options.extra ?? [])], {
     ...io.io,
-    ytDlp: { path: installFakeYtDlp(dir), source: "setting" },
+    ytDlp: { path: ytDlp, source: "setting" },
     sleep: async () => {},
     retryDelaysMs: [],
     ffprobe: null,
@@ -182,20 +185,6 @@ function expectOwnLogs(run: Run): void {
 const indexOf = (dir: string) => ["--db-path", join(dir, "index")];
 
 describe("argparse", () => {
-  test("-h is argparse's help for the port's flags", async () => {
-    const io = captureIo();
-    expect(await pipelineMain(["-h"], io.io)).toBe(0);
-    const expectedHelp = pipelineGolden.help[1]
-      .replace(
-        "End-to-end pipeline: bilibili URL list → ingested LanceDB rows.",
-        "End-to-end pipeline: bilibili URL list → ingested Zvec rows.",
-      )
-      .replace("LanceDB directory", "Zvec index directory")
-      .replace("$LANCEDB_PATH", "$INDEX_PATH");
-    expect(io.stdout()).toBe(expectedHelp);
-    expect(PIPELINE_PARSER.usage).toBe(pipelineGolden.help[0]);
-  });
-
   test("--stages reads each value as _parse_stages does", () => {
     for (const { raw, stages, error } of pipelineGolden.stages) {
       if (error === undefined) {
@@ -416,17 +405,24 @@ describe("main() scenarios", () => {
 
   test("catalog-fails: the catalog's failure is the ingest stage's", async () => {
     const run = await scenario("catalog-fails", {
-      // The table keeps a date as written; the catalog parses it.
+      // The ingest leaves karaoke out, so it has no table to build, and takes a date as written; the
+      // catalog parses it.
       setup: (dir) => {
         mkdirSync(join(dir, "streams"));
         const id = "2021-07-02-BV1aaaaaaaa1";
         writeFileSync(join(dir, "streams", `${id}.md`), transcriptText(id, "2021-7-2", 1));
+        const chunks = { [`${id}::000`]: refinedChunk("唱歌", "karaoke") };
+        writeFileSync(
+          join(dir, "streams", `${id}.refined.json`),
+          JSON.stringify({ schema_version: 2, stream_id: id, chunks }),
+        );
       },
       extra: indexOf(join(work, "main-catalog-fails")),
     });
     expect(run.code).toBe(1);
     expectOwnLogs(run);
     expect(run.stdout).toBe(run.golden.stdout);
+    expect(run.logs.at(-1)).toEqual(["ERROR", expect.stringContaining("2021-7-2")]);
   });
 
   test("empty-list: the download stage still runs, over no URL", async () => {
@@ -484,10 +480,6 @@ describe("slicing", () => {
   test("audio over Soniox's cap is sliced by default and fails with --no-auto-slice", async () => {
     const list = longAudio();
     const argv = [list, "--stages", "transcribe", "--vods-dir", join(work, "vods")];
-    const ffmpeg = join(work, "ffmpeg");
-    writeFileSync(ffmpeg, '#!/bin/sh\nfor a; do last="$a"; done\nprintf part > "$last"\n', {
-      mode: 0o755,
-    });
     const deps = { ...captureIo().io, sleep: async () => {}, ffprobe: null, ffmpeg };
     const refused = await pipelineMain(
       [...argv, "--no-auto-slice", "--streams-dir", join(work, "a")],
@@ -690,50 +682,42 @@ describe("--json and locks", () => {
     expect(existsSync(join(work, "elsewhere"))).toBe(false);
   });
 
-  test.each([
-    ["a real SIGTERM", (child: Subprocess) => child.kill("SIGTERM")],
-    // As the local app stops a job.
-    ["the stop message over IPC", (child: Subprocess) => child.send(STOP_MESSAGE)],
-  ])(
-    "%s while refine reads the transcripts: exit 143, the stage and the run cancelled",
-    async (_, stop) => {
-      const streams = join(work, "streams");
-      mkdirSync(streams);
-      const [first, blocked, last] = [
-        "2026-08-01-BV1aaaaaaaa1",
-        "2026-08-02-BV1bbbbbbbb1",
-        "2026-08-03-BV1cccccccc1",
-      ];
-      writeFileSync(join(streams, `${first}.md`), transcriptText(first, "2026-08-01", 1));
-      writeFileSync(join(streams, `${last}.md`), transcriptText(last, "2026-08-03", 1));
-      // Read second; the read blocks until the test writes it.
-      const fifo = join(streams, `${blocked}.md`);
-      makeFifo(fifo);
-      const child = spawnCli(
-        ["pipeline", "--dry-run", "--stages", "refine", "--streams-dir", streams],
-        { ipc: true },
-      );
-      try {
-        const release = await whenReading(fifo, child);
-        stop(child);
-        await delay(50);
-        release(transcriptText(blocked, "2026-08-02", 1));
-        const [code, stdout, stderr] = await Promise.all([
-          child.exited,
-          new Response(child.stdout).text(),
-          new Response(child.stderr).text(),
-        ]);
-        expect(code).toBe(143);
-        expect(stdout).toContain("\n  refine:     cancelled (");
-        expect(stdout).toContain("⚠  Pipeline cancelled — re-run the same command to resume.");
-        expect(stdout).not.toContain("Dry run — model:");
-        expect(stderr).toContain("Stopping; send SIGTERM again to quit now.\n");
-      } finally {
-        child.kill("SIGKILL");
-      }
-    },
-    20_000,
-  );
+  test("the local app's stop message while refine reads the transcripts: exit 143, the stage and the run cancelled", async () => {
+    const streams = join(work, "streams");
+    mkdirSync(streams);
+    const [first, blocked, last] = [
+      "2026-08-01-BV1aaaaaaaa1",
+      "2026-08-02-BV1bbbbbbbb1",
+      "2026-08-03-BV1cccccccc1",
+    ];
+    writeFileSync(join(streams, `${first}.md`), transcriptText(first, "2026-08-01", 1));
+    writeFileSync(join(streams, `${last}.md`), transcriptText(last, "2026-08-03", 1));
+    // Read second; the read blocks until the test writes it.
+    const fifo = join(streams, `${blocked}.md`);
+    makeFifo(fifo);
+    const child = spawnCli(
+      ["pipeline", "--dry-run", "--stages", "refine", "--streams-dir", streams],
+      { ipc: true },
+    );
+    try {
+      const release = await whenReading(fifo, child);
+      child.send(STOP_MESSAGE);
+      await delay(50);
+      release(transcriptText(blocked, "2026-08-02", 1));
+      const [code, stdout, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      expect(code).toBe(143);
+      expect(stdout).toContain("\n  refine:     cancelled (");
+      expect(stdout).toContain("⚠  Pipeline cancelled — re-run the same command to resume.");
+      expect(stdout).not.toContain("Dry run — model:");
+      expect(stderr).toContain("Stopping; send SIGTERM again to quit now.\n");
+    } finally {
+      child.kill("SIGKILL");
+    }
+  }, 20_000);
 
   test("another run for the persona: exit 1, or a locked setup stage under --json", async () => {
     const list = join(work, "urls.txt");

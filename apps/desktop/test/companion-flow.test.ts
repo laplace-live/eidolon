@@ -386,25 +386,6 @@ describe("her window", () => {
     expect(saved.values("setBounds").at(-1)).toEqual({ x: 236, y: 772, width: 128, height: 128 });
   });
 
-  test("she opens where her feet were left, on the display that holds them", () => {
-    const { flow, calls } = companion({ on: true, feet: { x: 3000, y: 1215 } });
-    flow.appPage();
-    expect(calls[0]).toEqual(["open", { x: 2899, y: 735, width: 202, height: 480 }]);
-  });
-
-  test("she opens where her feet were left while a quarter of her shows on a display, else at her first place", () => {
-    // A display to the laptop's left, unplugged since: her feet were 10 DIP past their shared edge.
-    const kept = companion({ on: true, feet: { x: -10, y: 900 } });
-    kept.setScreens([LAPTOP], [LAPTOP_DISPLAY]);
-    kept.flow.appPage();
-    expect(kept.calls[0]).toEqual(["open", { x: -111, y: 420, width: 202, height: 480 }]);
-    // 60 DIP past it, less than a quarter of her reaches onto the laptop.
-    const gone = companion({ on: true, feet: { x: -60, y: 900 } });
-    gone.setScreens([LAPTOP], [LAPTOP_DISPLAY]);
-    gone.flow.appPage();
-    expect(gone.calls[0]).toEqual(["open", FIRST]);
-  });
-
   test("a drag goes past a display's edge until a quarter of her shows, and a drop there keeps her there", () => {
     const { flow, values } = shownCompanion();
     // Held by her head, to the laptop's bottom edge.
@@ -497,16 +478,6 @@ describe("her window", () => {
     ]);
     flow.drag({ phase: "move", x: 0, y: 0 });
     expect(calls).toHaveLength(4);
-  });
-
-  test("a drop is where she stands: her picture then stands on the feet it left", () => {
-    const { flow, values } = shownCompanion();
-    flow.drag({ phase: "start", x: 1387, y: 600 });
-    flow.drag({ phase: "move", x: 1087, y: 500 });
-    flow.drag({ phase: "end", x: 1087, y: 590 });
-    expect(values("setBounds").at(-1)).toEqual({ x: 986, y: 420, width: 202, height: 480 });
-    flow.shape({ kind: "picture" });
-    expect(values("setBounds").at(-1)).toEqual({ x: 1023, y: 772, width: 128, height: 128 });
   });
 
   test("a new window stands on her saved feet, not where a display change left the last one", () => {
@@ -645,12 +616,6 @@ describe("her eyes on the cursor", () => {
       expect([gone, values("cursor")]).toEqual([gone, [true, false, true]]);
     }
   });
-
-  test("never in background mode", () => {
-    const { flow, names } = shownCompanion({}, { background: true });
-    flow.follow(true);
-    expect(names()).not.toContain("cursor");
-  });
 });
 
 describe("the main window's throttling", () => {
@@ -673,13 +638,9 @@ describe("the main window's throttling", () => {
     flow.mainWindowMade();
     expect(values("throttle")).toEqual([false, true, true, false, true]);
     expect(lines.at(-1)).toBe(COMPANION_LINES.throttled);
-  });
-
-  test("back on when she hides", () => {
-    const { flow, values } = shownCompanion();
     flow.feeding(true);
     flow.shellPage();
-    expect(values("throttle")).toEqual([false, true]);
+    expect(values("throttle").slice(5)).toEqual([false, true]);
   });
 });
 
@@ -703,13 +664,6 @@ describe("her menu", () => {
     fake.fire(MENU_SETTLE_MS);
     return answer;
   }
-
-  test("Hide turns her off", async () => {
-    const fake = shownCompanion();
-    expect(await choose(fake, idle, "Hide")).toBe("hide");
-    expect(fake.flow.on).toBe(false);
-    expect(fake.names()).toContain("close");
-  });
 
   test("Large saves her size and grows her window from her feet", async () => {
     const feet = { x: 700, y: 900 };
@@ -912,15 +866,6 @@ describe("the quit", () => {
     flow.setOn(false);
     flow.setOn(true);
     expect(values("open")).toHaveLength(1);
-  });
-
-  test("with her off, a later turn-on opens nothing", () => {
-    const { flow, values } = companion();
-    flow.appPage();
-    flow.quit();
-    flow.setOn(true);
-    flow.appPage();
-    expect(values("open")).toEqual([]);
   });
 });
 

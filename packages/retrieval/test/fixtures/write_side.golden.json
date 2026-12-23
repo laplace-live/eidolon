@@ -295,31 +295,6 @@
       }
     },
     {
-      "name": "facts-nocache",
-      "noun": "facts",
-      "texts": ["甲", "乙", "丙"],
-      "batch_size": 96,
-      "seeded": [],
-      "use_cache": false,
-      "usages": [[3, 3, 4.5e-7, "estimate"]],
-      "messages": ["Embedded 3/3 facts (3 tokens, $0.000000 est.)"],
-      "calls": [
-        {
-          "texts": ["甲", "乙", "丙"],
-          "model": "google/gemini-embedding-2-preview",
-          "dimensions": 4
-        }
-      ],
-      "vectors_f32_hex": [
-        "49928440abaa1ac19a9939400000003d",
-        "b76d2b410000c8c10000f040210d523c",
-        "9224c93fabaa6ac0cdcc8c3f2549923d"
-      ],
-      "total": [3, 3, 4.5e-7, "estimate"],
-      "cache_count": null,
-      "cache_blobs": {}
-    },
-    {
       "name": "all-cached",
       "noun": "facts",
       "texts": ["甲", "乙"],

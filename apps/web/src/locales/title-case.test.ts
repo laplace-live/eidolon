@@ -53,6 +53,8 @@ test("labels are found by where they are written, through conditionals and label
     ["<Button>", "Discard"],
     ["<Button>", "hang up"],
   ]);
+  const map = 'export const KIND_LABELS = { quick: msg({ message: "quick one" }) };';
+  expect(labelsIn("labels.ts", map, parsed).map((label) => label.text)).toEqual(["quick one"]);
 });
 
 test("every label is in Title Case", () => {

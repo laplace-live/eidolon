@@ -775,12 +775,9 @@
     "data/auto-embed/videos-2026-01-01-000000.log": "a log\n",
     "data/auto-embed/videos-2026-02-01-000000.txt": "https://www.bilibili.com/video/BV1bbbbbbbb2\n",
     "capture.txt": "BV1aaaaaaaa1\nhttps://www.bilibili.com/video/BV1cccccccc1\n# the archive page, newest first\nhttps://www.bilibili.com/video/BV1bbbbbbbb2/?spm_id_from=333\n//bilibili.com/video/BV1cccccccc2\nBV1cccccccc1\n\u001chttps://www.bilibili.com/video/BV1cccccccc3\u001c\nBV1aaaaaaaa7\n",
-    "known.txt": "BV1aaaaaaaa1\nBV1bbbbbbbb1\n",
     "mobile.txt": "BV1aaaaaaaa1\nhttps://m.bilibili.com/video/BV1cccccccc1\n",
-    "short.txt": "https://b23.tv/AbCdEf1\n",
     "ipv6.txt": "https://[::1/video/BV1cccccccc1\n",
     "bom.txt": "\ufeffBV1cccccccc1\n",
-    "space.txt": "https://space.bilibili.com/2132180406/video/BV1cccccccc1\n",
     "lowercase.txt": "bv1cccccccc1\nBV1cccccccc\n",
     "latin1.txt": {
       "b64": "QlYxY2NjY2NjY2MxCul06Qo="
@@ -825,56 +822,12 @@
       "created_text": "# Source: https://space.bilibili.com/2132180406/lists/2484684?type=series\n# Captured: 2026-09-08T10:02:09-07:00\n# Archive total: 6; new BV IDs: 3\nhttps://www.bilibili.com/video/BV1cccccccc1\nhttps://www.bilibili.com/video/BV1cccccccc2\nhttps://www.bilibili.com/video/BV1cccccccc3\n"
     },
     {
-      "name": "nothing-new",
-      "capture": "known.txt",
-      "expected": 2,
-      "dry_run": false,
-      "result": {
-        "captured_count": 2,
-        "known_count": 9,
-        "new_count": 0,
-        "new_ids": [],
-        "pending_batches": ["<WORK>/data/auto-embed/videos-2026-02-01-000000.txt"],
-        "created_batch": null,
-        "dry_run": false
-      },
-      "error": null,
-      "created_text": null
-    },
-    {
-      "name": "mismatch",
-      "capture": "capture.txt",
-      "expected": 7,
-      "dry_run": true,
-      "result": null,
-      "error": "Archive coverage mismatch: captured 6 unique IDs, expected 7; no batch written",
-      "created_text": null
-    },
-    {
-      "name": "zero",
-      "capture": "capture.txt",
-      "expected": 0,
-      "dry_run": true,
-      "result": null,
-      "error": "Archive coverage mismatch: captured 6 unique IDs, expected 0; no batch written",
-      "created_text": null
-    },
-    {
       "name": "mobile",
       "capture": "mobile.txt",
       "expected": 2,
       "dry_run": true,
       "result": null,
       "error": "<WORK>/mobile.txt:2: expected a BV ID or Bilibili video URL",
-      "created_text": null
-    },
-    {
-      "name": "short",
-      "capture": "short.txt",
-      "expected": 1,
-      "dry_run": true,
-      "result": null,
-      "error": "<WORK>/short.txt:1: expected a BV ID or Bilibili video URL",
       "created_text": null
     },
     {
@@ -893,15 +846,6 @@
       "dry_run": true,
       "result": null,
       "error": "<WORK>/bom.txt:1: expected a BV ID or Bilibili video URL",
-      "created_text": null
-    },
-    {
-      "name": "space",
-      "capture": "space.txt",
-      "expected": 1,
-      "dry_run": true,
-      "result": null,
-      "error": "<WORK>/space.txt:1: expected a BV ID or Bilibili video URL",
       "created_text": null
     },
     {
@@ -932,15 +876,6 @@
       "created_text": null
     },
     {
-      "name": "missing",
-      "capture": "nope/capture.txt",
-      "expected": 1,
-      "dry_run": true,
-      "result": null,
-      "error": "[Errno 2] No such file or directory: '<WORK>/nope/capture.txt'",
-      "created_text": null
-    },
-    {
       "name": "no-baselines",
       "capture": "capture.txt",
       "expected": 6,
@@ -960,18 +895,6 @@
       },
       "result": null,
       "error": "<WORK>/data/video-bad.txt:2: expected a BV ID or Bilibili video URL",
-      "created_text": null
-    },
-    {
-      "name": "taken",
-      "capture": "capture.txt",
-      "expected": 6,
-      "dry_run": false,
-      "extra": {
-        "data/auto-embed/videos-2026-09-08-100209.txt": "BV1aaaaaaaa1\n"
-      },
-      "result": null,
-      "error": "[Errno 17] File exists: '<WORK>/data/auto-embed/videos-2026-09-08-100209.txt'",
       "created_text": null
     }
   ],

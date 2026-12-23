@@ -255,7 +255,7 @@ export function lsofLibraries(text: string): string[] {
 }
 
 /** PowerShell's pipeline for the natives a process has loaded, by path. */
-export function modulesScript(pid: number): string {
+function modulesScript(pid: number): string {
   return `(Get-Process -Id ${pid}).Modules | Where-Object { $_.ModuleName -match '${NATIVE.source}' } | Select-Object FileName`;
 }
 
@@ -284,15 +284,12 @@ export function jsonList<T>(text: string): T[] {
 }
 
 /** The command that runs `script`, one pipeline, with its output as JSON, sent encoded. */
-export function powershellCommand(
-  script: string,
-  env: NodeJS.ProcessEnv = process.env,
-): readonly [string, readonly string[]] {
+export function powershellCommand(script: string): readonly [string, readonly string[]] {
   // Redirected, PowerShell writes progress records to stderr as CLIXML.
   const text = `$ProgressPreference = "SilentlyContinue"\n[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${script} | ConvertTo-Json -Compress -Depth 4`;
   const encoded = Buffer.from(text, "utf16le").toString("base64");
   return [
-    powershellExe(env),
+    powershellExe(),
     [
       "-NoProfile",
       "-NonInteractive",
@@ -418,17 +415,14 @@ export function changedFiles(
  * reparented. ps shows no environment of Apple's own binaries, such as /bin/sh, which this finds
  * only by their command lines. Elsewhere, none.
  */
-export async function processesNaming(
-  text: string,
-  platform: NodeJS.Platform = process.platform,
-): Promise<ProcessRow[]> {
-  if (platform !== "darwin") return [];
+export async function processesNaming(text: string): Promise<ProcessRow[]> {
+  if (process.platform !== "darwin") return [];
   const [stdout, plain] = await Promise.all([
     runCommandOutput("ps", ["-axwwE", "-o", "pid=,ppid=,command="], { timeoutMs: 15_000 }),
-    processTable(platform),
+    processTable(),
   ]);
   const naming = new Set(
-    parseTable(stdout, platform)
+    parseTable(stdout, process.platform)
       .filter((row) => row.command.includes(text))
       .map((row) => row.pid),
   );

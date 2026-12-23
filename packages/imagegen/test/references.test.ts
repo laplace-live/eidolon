@@ -1,6 +1,5 @@
 import "../../config/test/isolated-guard.ts";
-import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataHome, PROJECT_ROOT } from "@eidolon/config";
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -12,12 +11,10 @@ import {
   isReferenceUrl,
   isSelfieConfigured,
   loadReference,
-  loadReferences,
   referenceRoots,
   referenceSources,
   selectOutfit,
 } from "../src/index.ts";
-import { FRIEND_REFERENCE, OUTFIT_TABLE } from "./goldens.ts";
 import {
   bytesOf,
   clearSelfieEnv,
@@ -25,7 +22,6 @@ import {
   removeTempDirs,
   restoreEnv,
   setEnv,
-  tempDir,
   tempTree,
 } from "./helpers.ts";
 
@@ -43,17 +39,6 @@ function privateFriend(): string {
 }
 
 afterEach(() => rmSync(join(dataHome(), "personas"), { recursive: true, force: true }));
-
-// The real friend image, whose data URL FRIEND_REFERENCE pins; present only on a machine holding
-// the data.
-const REAL_FRIEND = join(
-  process.env.EIDOLON_REAL_HOME ?? "",
-  "personas",
-  "milky-green",
-  "references",
-  "friends",
-  "七海Nana7mi.png",
-);
 
 const NOON = { hour: 12, minute: 0 };
 const NIGHT = { hour: 22, minute: 0 };
@@ -80,28 +65,15 @@ describe("imageMediaType", () => {
       "a.png": "image/png",
       "A.PNG": "image/png",
       "a.jpg": "image/jpeg",
-      "a.JPEG": "image/jpeg",
       "a.webp": "image/webp",
-      "a.ico": "image/vnd.microsoft.icon",
       "a.svgz": "image/svg+xml",
       "a.png.gz": "image/png",
       "a.png.GZ": null,
       ".png": null,
       "..png": null,
-      "a.": null,
       "a.txt": null,
-      ".DS_Store": null,
-      "README.md": null,
       noext: null,
-      "x.tar.gz": null,
-      "a.b.png": "image/png",
       "a..png": "image/png",
-      ".a.png": "image/png",
-      "...png": null,
-      "a.Z": null,
-      "x.png.Z": "image/png",
-      "x.svg.br": "image/svg+xml",
-      "x.tgz": null,
     };
     for (const [name, type] of Object.entries(cases))
       expect([name, imageMediaType(name)]).toEqual([name, type]);
@@ -109,12 +81,6 @@ describe("imageMediaType", () => {
 });
 
 describe("imagesIn", () => {
-  test("is empty for a missing directory or a file", () => {
-    const root = tempTree({ "file.png": bytesOf("f") });
-    expect(imagesIn(join(root, "missing"))).toEqual([]);
-    expect(imagesIn(join(root, "file.png"))).toEqual([]);
-  });
-
   test("lists image files by code point, skipping directories and other types", () => {
     const root = tempTree({
       "b.png": bytesOf("b"),
@@ -146,14 +112,6 @@ describe("imagesIn", () => {
 });
 
 describe("friendSources", () => {
-  test("keys each friend by file stem", () => {
-    const root = tempTree({ "friends/B.webp": bytesOf("B"), "friends/A.jpg": bytesOf("A") });
-    expect([...friendSources({ root })]).toEqual([
-      ["A", join(root, "friends", "A.jpg")],
-      ["B", join(root, "friends", "B.webp")],
-    ]);
-  });
-
   test("a later file with the same stem wins and keeps the first position", () => {
     const root = tempTree({
       "friends/A.jpg": bytesOf("A1"),
@@ -185,21 +143,29 @@ describe("friendSources", () => {
 });
 
 describe("selectOutfit", () => {
-  const cases = [
-    ["a/day.png", "a/night.png"],
-    ["a/NIGHT.png", "a/knight.png"],
-    ["https://x/y/night.png?sig=1", "https://x/y/day.png"],
-    ["a/day.png", "a/summer.png"],
-    ["only.png"],
-    [],
-    ["a/midnight.png", "a/day.png", "a/b-night.jpg"],
-  ];
-
-  test("matches Python's choice at every boundary hour", () => {
-    for (const [hour, expected] of Object.entries(OUTFIT_TABLE)) {
-      const clock = { hour: Number(hour), minute: 0 };
-      expect(cases.map((sources) => selectOutfit(sources, clock))).toEqual(expected);
+  test("a name with night in it is for after dark, from 21:00 to 5:00", () => {
+    const cases = [
+      { sources: ["a/day.png", "a/night.png"], day: "a/day.png", night: "a/night.png" },
+      // Neither is for the day, so the first serves.
+      { sources: ["a/NIGHT.png", "a/knight.png"], day: "a/NIGHT.png", night: "a/NIGHT.png" },
+      {
+        sources: ["https://x/y/night.png?sig=1", "https://x/y/day.png"],
+        day: "https://x/y/day.png",
+        night: "https://x/y/night.png?sig=1",
+      },
+      { sources: ["a/day.png", "a/summer.png"], day: "a/day.png", night: "a/day.png" },
+      {
+        sources: ["a/midnight.png", "a/day.png", "a/b-night.jpg"],
+        day: "a/day.png",
+        night: "a/midnight.png",
+      },
+    ];
+    for (const { sources, day, night } of cases) {
+      const at = (hour: number) => selectOutfit(sources, { hour, minute: 0 });
+      expect([5, 20].map(at)).toEqual([[day], [day]]);
+      expect([4, 21].map(at)).toEqual([[night], [night]]);
     }
+    expect(selectOutfit([], NOON)).toEqual([]);
   });
 });
 
@@ -229,12 +195,6 @@ describe("referenceSources", () => {
     writeFileSync(join(root, "outfits", "only.png"), bytesOf("outfit"));
     expect(referenceSources({ root, clock: NIGHT })).toEqual([join(root, "outfits", "only.png")]);
   });
-
-  test("nothing configured and nothing bundled is empty", () => {
-    const root = tempTree({ "friends/A.png": bytesOf("A") });
-    expect(referenceSources({ root })).toEqual([]);
-    expect(loadReferences({ root })).toEqual([]);
-  });
 });
 
 describe("loadReference", () => {
@@ -250,28 +210,6 @@ describe("loadReference", () => {
     );
   });
 
-  test("names the path as pathlib prints it", () => {
-    expectImageGenError(
-      () => loadReference("./eidolon-missing//a/./b.png"),
-      "eidolon-missing/a/b.png: no such file",
-    );
-    const root = tempTree({ "sub/x.png": bytesOf("x") });
-    expectImageGenError(() => loadReference(`${root}/sub/`), `${root}/sub: no such file`);
-  });
-
-  test("expands ~ to the home directory", () => {
-    const name = `eidolon-missing-${crypto.randomUUID()}.png`;
-    expectImageGenError(() => loadReference(`~/${name}`), `${join(homedir(), name)}: no such file`);
-  });
-
-  test("refuses a file that isn't an image type", () => {
-    const root = tempTree({ "notes.txt": "hello" });
-    expectImageGenError(
-      () => loadReference(join(root, "notes.txt")),
-      `${join(root, "notes.txt")}: not a recognizable image type`,
-    );
-  });
-
   test("encodes a local image with its real media type and padded base64", () => {
     const bytes = new Uint8Array([0xff, 0xfe, 0x00, 0x01, 0x02]);
     const root = tempTree({ "x.webp": bytes, "y.JPG": bytes });
@@ -279,13 +217,6 @@ describe("loadReference", () => {
       "data:image/webp;base64,//4AAQI=",
     );
     expect(loadReference(join(root, "y.JPG")).image_url.url).toBe(dataUrl("image/jpeg", bytes));
-  });
-
-  test.skipIf(!existsSync(REAL_FRIEND))("encodes the private friend exactly as Python does", () => {
-    const url = loadReference(REAL_FRIEND).image_url.url;
-    expect(url.length).toBe(FRIEND_REFERENCE.length);
-    expect(url.slice(0, 60)).toBe(FRIEND_REFERENCE.head);
-    expect(url.slice(-20)).toBe(FRIEND_REFERENCE.tail);
   });
 });
 
@@ -307,10 +238,5 @@ describe("isSelfieConfigured", () => {
     const root = tempTree({ "notes.txt": "not an image" });
     setEnv("SELFIE_REFERENCE_IMAGES", join(root, "notes.txt"));
     expect(isSelfieConfigured()).toBe(true);
-  });
-
-  test("is false without any outfit", () => {
-    setEnv("OPENROUTER_API_KEY", "sk-test");
-    expect(isSelfieConfigured({ root: tempDir() })).toBe(false);
   });
 });

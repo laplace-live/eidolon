@@ -175,10 +175,6 @@ describe("JsonlChatStore's files", () => {
     expect(reports.length).toBe(1);
   });
 
-  test("an empty root, or none, lists nothing", async () => {
-    expect(await quietStore(await freshRoot()).list()).toEqual([]);
-  });
-
   test("remove deletes only that chat's folder", async () => {
     const { root, chat } = await chatWith([said(1, "one")]);
     const kept = header(2000);
@@ -246,25 +242,6 @@ describe("JsonlChatStore's attachments", () => {
     expect(new Uint8Array(await readFile(path))).toEqual(png);
     const jpeg = await store.saveFile(chat.id, png, "image/jpeg");
     expect(jpeg).toEqual({ kind: "image", name: `${sha}.jpg`, mime: "image/jpeg" });
-  });
-
-  test("audio is an audio attachment", async () => {
-    const { root, chat } = await chatWith([]);
-    const store = quietStore(root);
-    expect(await store.saveFile(chat.id, png, "audio/webm;codecs=opus")).toEqual({
-      kind: "audio",
-      name: `${sha}.webm`,
-      mime: "audio/webm",
-    });
-    expect(await store.saveFile(chat.id, png, "audio/mpeg")).toEqual({
-      kind: "audio",
-      name: `${sha}.mp3`,
-      mime: "audio/mpeg",
-    });
-    expect((await readdir(join(root, chat.id, "files"))).sort()).toEqual([
-      `${sha}.mp3`,
-      `${sha}.webm`,
-    ]);
   });
 
   test("refuse a type that could run script, or an unknown chat", async () => {

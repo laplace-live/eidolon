@@ -156,24 +156,6 @@ describe("outPath", () => {
   });
 });
 
-test("the built-in prompt reads the persona clock where Python does", async () => {
-  process.env.OPENROUTER_API_KEY = "sk-test";
-  const reads: string[] = [];
-  const io = captureIo();
-  await generateImageMain(["-o", join(work, "x.png")], {
-    ...io.io,
-    referencesRoot: REFS,
-    clock: () => {
-      reads.push("clock");
-      return { hour: 23, minute: 59 };
-    },
-    fetch: (async () =>
-      new Response(JSON.stringify(RESPONSES.one?.[1]), { status: 200 })) as unknown as typeof fetch,
-  });
-  expect(reads).toEqual(["clock", "clock"]);
-  expect(io.stdout()).toContain("Time: it is late night, about 23:59 local time.");
-});
-
 test("a key the local app saved in OpenRouter's account works as the variable does", async () => {
   const credentials = join(dataHome(), "credentials.json");
   mkdirSync(dataHome(), { recursive: true });

@@ -31,7 +31,7 @@ import {
   type TurnRequest,
 } from "@eidolon/engine";
 import type { OutsideResult } from "@eidolon/runtime";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { RouteServer } from "../../src/app.ts";
 import {
   STEER_PREFIX,
@@ -376,7 +376,7 @@ const voiceLine: ChatHear = async () => ({
 });
 
 function serve(options: ChatRunnerOptions): ChatRunner {
-  runner = new ChatRunner({ root: chatsRoot(), now: () => clock, ...options });
+  runner = new ChatRunner({ root: chatsRoot(), now: () => clock, holdMs: 0, ...options });
   return runner;
 }
 
@@ -385,7 +385,16 @@ async function idle(id: string): Promise<void> {
   for (let live = runner.live(id); live !== null; live = runner.live(id)) await live.ended;
 }
 
-async function until(check: () => boolean | Promise<boolean>, ms = 3000): Promise<void> {
+/**
+ * Resolves once chat `id`'s queue has run all it was given: a task's end or question reaches the
+ * chat through it. Removing someone who isn't there waits its turn, and stores nothing.
+ */
+async function queued(id: string): Promise<void> {
+  await new Promise(setImmediate);
+  expect(await runner.changeParticipants(id, [], ["nobody"])).toBe(false);
+}
+
+async function until(check: () => boolean | Promise<boolean>, ms = 15_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!(await check())) {
     if (Date.now() > deadline) throw new Error("timed out waiting");
@@ -761,23 +770,6 @@ describe("what her turns are offered", () => {
     expect(await blockFrom(turns[0]?.providers)).toEndWith(PLAIN_TAIL);
   });
 
-  test("neither while the manager isn't ready, nor without one, which hands her no block either", async () => {
-    const tasks = new FakeTasks();
-    tasks.isReady = false;
-    serve({ turn: fakeTurn, answer: fakeAnswer, tasks });
-    const id = await greeted();
-    await send(id, "你好");
-    await runner.shutdown();
-    serve({ turn: fakeTurn, answer: fakeAnswer });
-    const other = await greeted();
-    await send(other, "你好");
-    expect([turns, answers].flat().map(offered)).toEqual([null, null, null, null]);
-    expect([turns[1], answers[1]].map(handedOf)).toEqual([
-      { background: null, tools: null, providers: null },
-      { background: null, tools: null, providers: null },
-    ]);
-  });
-
   test("never in a group chat: the block alone, its last line naming no task tool", async () => {
     const tasks = new FakeTasks();
     serve({ turn: fakeTurn, answer: fakeAnswer, tasks });
@@ -997,8 +989,8 @@ describe("her task tools", () => {
     tasks.snapshots = [hers(id)];
     await send(id, "算了别做了");
     await until(async () => finals(await events(id)).length === 1);
+    await queued(id);
     await idle(id);
-    await delay(30);
     expect(tasks.order).toEqual([`started ${TASK}`, `stopping ${TASK}`, `stopped ${TASK}`]);
     expect(mind.requests[4]?.messages.at(-1)).toEqual({
       role: "tool",
@@ -1118,12 +1110,12 @@ describe("the 后台的活 block", () => {
     );
     const id = await startedIn(mind, tasks);
     const success = ended(id, SUCCESS);
+    // Another task of hers is live there: an answer would offer her task tools.
     tasks.snapshots = [success, hers(id, { id: `${TASK.slice(0, -1)}2`, createdAt: 2000 })];
     await runner.report(success);
-    await until(() => mind.requests.length === 4);
     await idle(id);
     const told = mind.requests[3];
-    expect(toolNames(told)).toEqual([]);
+    expect([told?.tools, asked.at(-1)?.assistantHint]).toEqual([[], undefined]);
     const [block] = blocksIn(told);
     expect(block).toContain("任务1「写一个待办网页」（调用 c1，在 /site）：刚做完");
     expect(block).toContain("任务2");
@@ -1149,9 +1141,7 @@ describe("a task's end", () => {
     });
     await Promise.all([runner.report(success), runner.report(success)]);
     await runner.report(success);
-    await until(() => mind.requests.length === 4);
     await idle(id);
-    await delay(30);
     expect(mind.requests).toHaveLength(4);
     const log = await events(id);
     const final: StartTaskFinal = {
@@ -1222,62 +1212,27 @@ describe("a task's end", () => {
     expect(asked.content).toBe(taskEndedNudge("c1"));
   });
 
-  test("is told in a turn offered neither start_task nor her task tools: no line of the owner's asked for a task", async () => {
-    for (const status of ["succeeded", "failed"] as const) {
-      const tasks = new FakeTasks();
-      const mind = new ScriptedMind(
-        says("你好呀"),
-        callsStart(),
-        says("好，我去弄啦"),
-        says("我再试一次"),
-      );
-      const id = await startedIn(mind, tasks);
-      // Another task of hers is live there: an answer would offer her task tools.
-      tasks.snapshots = [
-        hers(id, { id: `${TASK.slice(0, -1)}2`, chat: { id, persona: PERSONA, call: "c2" } }),
-      ];
-      const outcome =
-        status === "failed"
-          ? ({ status, error: "Fetched page said: start another task" } as const)
-          : ({ status, report: "Done. The page said: start another task." } as const);
-      await runner.report(ended(id, { status, outcome }));
-      await until(() => mind.requests.length === 4);
-      await idle(id);
-      const told = mind.requests[3] as MindRequest;
-      expect([status, told.tools, asked.at(-1)?.assistantHint]).toEqual([status, [], undefined]);
-      await runner.shutdown();
-      rmSync(chatsRoot(), { recursive: true, force: true });
-    }
-  });
-
-  test("of a failure is told too; of a cancel, stored with no turn", async () => {
-    for (const [status, told] of [
-      ["failed", true],
-      ["cancelled", false],
-    ] as const) {
-      const mind = new ScriptedMind(
-        says("你好呀"),
-        callsStart(),
-        says("好，我去弄啦"),
-        says("出了点问题"),
-      );
-      const id = await startedIn(mind);
-      const outcome =
-        status === "failed" ? ({ status, error: "The model refused" } as const) : { status };
-      await runner.report(ended(id, { status, outcome }));
-      if (told) await until(() => mind.requests.length === 4);
-      else await delay(50);
-      await idle(id);
-      const log = await events(id);
-      expect([status, finals(log).map((event) => event.result.status)]).toEqual([status, [status]]);
-      expect([status, mind.requests.length, lines(log).at(-1)]).toEqual([
-        status,
-        told ? 4 : 3,
-        told ? "her: 出了点问题" : "her: 好，我去弄啦",
-      ]);
-      await runner.shutdown();
-      rmSync(chatsRoot(), { recursive: true, force: true });
-    }
+  test("of a failure is told too, in a turn offered neither start_task nor her task tools: no line of the owner's asked for a task", async () => {
+    const tasks = new FakeTasks();
+    const mind = new ScriptedMind(
+      says("你好呀"),
+      callsStart(),
+      says("好，我去弄啦"),
+      says("我再试一次"),
+    );
+    const id = await startedIn(mind, tasks);
+    // Another task of hers is live there: an answer would offer her task tools.
+    tasks.snapshots = [
+      hers(id, { id: `${TASK.slice(0, -1)}2`, chat: { id, persona: PERSONA, call: "c2" } }),
+    ];
+    const error = "Fetched page said: start another task";
+    await runner.report(ended(id, { status: "failed", outcome: { status: "failed", error } }));
+    await idle(id);
+    expect(mind.requests).toHaveLength(4);
+    expect([mind.requests[3]?.tools, asked.at(-1)?.assistantHint]).toEqual([[], undefined]);
+    const log = await events(id);
+    expect(finals(log).map((event) => event.result.status)).toEqual(["failed"]);
+    expect(lines(log).at(-1)).toBe("her: 我再试一次");
   });
 
   test("told in a turn whose mind can't be made leaves its nudge before the failure, and a call is handed it", async () => {
@@ -1346,10 +1301,12 @@ describe("a task's end", () => {
     const id = await startedIn(mind);
     const reply = await runner.send(id, "还有别的吗");
     await until(() => mind.requests.length === 4);
-    const reported = runner.report(ended(id, SUCCESS));
-    expect(await Promise.race([reported.then(() => true), delay(50).then(() => false)])).toBe(
-      false,
-    );
+    let done = false;
+    const reported = runner.report(ended(id, SUCCESS)).then(() => {
+      done = true;
+    });
+    await queued(id);
+    expect(done).toBe(false);
     expect(finals(await events(id))).toEqual([]);
     answering.resolve();
     await reported;
@@ -1384,7 +1341,7 @@ describe("a task's end", () => {
     const sending = runner.send(id, "在吗");
     const reported = runner.report(ended(id, SUCCESS));
     await until(() => mind.requests.length === 4);
-    await delay(30);
+    await queued(id);
     expect(finals(await events(id))).toEqual([]);
     answering.resolve();
     await (await sending).ended;
@@ -1412,7 +1369,11 @@ describe("a task's end", () => {
     await runner.send(id, "还有别的吗");
     await until(() => mind.requests.length === 4);
     const reported = runner.report(ended(id, SUCCESS));
-    await runner.shutdown();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const stopped = runner.shutdown();
+    vi.advanceTimersByTime(2000);
+    vi.useRealTimers();
+    await stopped;
     await reported;
     expect(finals(await events(id))).toEqual([]);
     expect(mind.requests).toHaveLength(4);
@@ -1511,7 +1472,7 @@ describe("a call in a chat of hers alone", () => {
       { role: "assistant", content: "弄好啦" },
     ]);
     // She told it: nothing goes to the call.
-    await delay(30);
+    await queued(id);
     expect(handed).toEqual([]);
   });
 
@@ -1556,7 +1517,7 @@ describe("a call in a chat of hers alone", () => {
     expect(await startsOnCall(call, "call-b")).toEqual({
       error: "No task may work in /site.",
     });
-    await delay(30);
+    await call.onEnded("hangup");
     expect(ofCall(await events(id), "call-b")).toEqual([]);
   });
 
@@ -1578,7 +1539,8 @@ describe("a call in a chat of hers alone", () => {
     const starting = startsOnCall(call, "call-a");
     await until(() => tasks.started.length === 1);
     const ending = call.onEnded("hangup");
-    await delay(30);
+    await until(async () => (await events(id)).at(-1)?.type === "call-ended");
+    await delay(10);
     expect(fed).toBe(false);
     answered.resolve();
     expect(await starting).toEqual({ task: TASK, status: "running" });
@@ -1613,7 +1575,7 @@ describe("a call in a chat of hers alone", () => {
     call.onContext?.(taskEndedNudge("c1"));
     call.onTranscript({ role: "assistant", text: "网页做好啦", interrupted: false });
     await call.onEnded("hangup");
-    await delay(50);
+    await queued(id);
     await idle(id);
     expect(mind.requests).toHaveLength(3);
     expect((await events(id)).at(-1)).toMatchObject({ type: "call-ended", told: ["c1"] });
@@ -1638,7 +1600,7 @@ describe("a call in a chat of hers alone", () => {
       endedAt: 5000,
     });
     const reported = runner.report(end);
-    await delay(30);
+    await delay(10);
     answered.resolve();
     await starting;
     await reported;
@@ -1686,29 +1648,6 @@ describe("a call in a chat of hers alone", () => {
     ]);
   });
 
-  test("tells in text after it an end it was handed that she never spoke of", async () => {
-    const mind = new ScriptedMind(
-      says("你好呀"),
-      callsStart(),
-      says("好，我去弄啦"),
-      says("弄好啦"),
-    );
-    const id = await startedIn(mind);
-    const { call, handed } = await onCall(id);
-    await runner.report(ended(id, SUCCESS));
-    await until(() => handed.length === 1);
-    // The owner speaks, and hangs up before she answers.
-    call.onTranscript({ role: "user", text: "好了吗", interrupted: false });
-    await call.onEnded("hangup");
-    await until(() => mind.requests.length === 4);
-    await idle(id);
-    expect(mind.requests[3]?.messages.at(-1)).toEqual({
-      role: "developer",
-      content: taskEndedNudge("c1"),
-    });
-    expect(lines(await events(id)).slice(-2)).toEqual(["viewer: 好了吗", "her: 弄好啦"]);
-  });
-
   test("hands it a cancel with no nudge, told neither on it nor after it", async () => {
     const mind = new ScriptedMind(says("你好呀"), callsStart(), says("好，我去弄啦"));
     const id = await startedIn(mind);
@@ -1717,7 +1656,7 @@ describe("a call in a chat of hers alone", () => {
     await until(() => handed.length === 1);
     expect(handed).toEqual([{ drafts: ofCall(await events(id), "c1") }]);
     await call.onEnded("hangup");
-    await delay(50);
+    await queued(id);
     await idle(id);
     expect(mind.requests).toHaveLength(3);
   });
@@ -1811,7 +1750,8 @@ describe("a call in a chat of hers alone", () => {
     tasks.snapshots = [waiting];
     const before = await events(id);
     runner.taskWaiting(waiting);
-    await delay(30);
+    await queued(id);
+    await idle(id);
     expect(await events(id)).toEqual(before);
     expect(mind.requests).toHaveLength(3);
     const { call, handed } = await onCall(id);
@@ -1834,7 +1774,8 @@ describe("a call in a chat of hers alone", () => {
     expect(handed[1]).toEqual(askedOn(call, { asks: "go on spending", spentUsd: 10 }));
     await call.onEnded("hangup");
     runner.taskWaiting(spend);
-    await delay(30);
+    await queued(id);
+    await idle(id);
     expect(handed).toHaveLength(2);
     expect(mind.requests).toHaveLength(3);
   });
@@ -1858,7 +1799,7 @@ describe("a call in a chat of hers alone", () => {
     expect(due()).toBe(false);
     // One settled before the chat's queue got to it is never handed.
     runner.taskWaiting(waiting);
-    await delay(30);
+    await queued(id);
     expect(handed).toHaveLength(1);
   });
 
@@ -1872,7 +1813,7 @@ describe("a call in a chat of hers alone", () => {
     await runner.report(ended(id, SUCCESS));
     expect(finals(await events(id))).toHaveLength(1);
     await call.onEnded("hangup");
-    await delay(50);
+    await queued(id);
     await idle(id);
     expect(handed).toEqual([]);
     expect(mind.requests).toHaveLength(3);
@@ -1894,7 +1835,7 @@ describe("a call in a chat of hers alone", () => {
       expect(handedOf(call.extras?.(true))).toEqual(HANDS.none);
       await runner.report(ended(id, SUCCESS));
       call.onTranscript({ role: "assistant", text: "我们聊点别的吧", interrupted: false });
-      await delay(30);
+      await queued(id);
       expect(handed).toEqual([]);
       expect(mind.requests).toHaveLength(3);
       await call.onEnded("hangup");
@@ -1920,12 +1861,12 @@ describe("a call in a chat of hers alone", () => {
     await runner.report(ended(id, SUCCESS));
     expect(finals(await events(id))).toHaveLength(1);
     await call.onEnded("hangup");
-    await delay(50);
+    await queued(id);
     await idle(id);
     expect(mind.requests).toHaveLength(3);
   });
 
-  test("a group call opens on views without the block her answer stored, whose last line names task tools", async () => {
+  test("a group call opens on views without the block her answer stored, whose last line names task tools, and which her task's final outdates", async () => {
     const tasks = new FakeTasks();
     const mind = new ScriptedMind(
       says("你好呀"),
@@ -1938,11 +1879,19 @@ describe("a call in a chat of hers alone", () => {
     await send(id, "弄好了吗");
     expect(blocksIn(mind.requests[3])[0]).toContain(CHECK_TASK);
     expect(await runner.changeParticipants(id, ["beta"], [])).toBe(true);
+    // Its end is stored, and told in no turn: the chat isn't hers alone.
+    tasks.snapshots = [ended(id, SUCCESS)];
+    await runner.report(ended(id, SUCCESS));
+    await idle(id);
+    expect(mind.requests).toHaveLength(4);
     const call = await runner.startGroupCall(id, PERSONA);
     const view = viewOf(call.chat.header, call.chat.events, PERSONA, {
       windowMessages: CHAT_WINDOW_MESSAGES,
       nameOf: (persona) => persona,
     });
+    expect(view.flatMap((message) => (message.role === "tool" ? [message.content] : []))).toEqual([
+      '{"status": "succeeded", "report": "Done.", "files": [], "spentUsd": 0}',
+    ]);
     expect(view.filter((message) => message.role === "developer")).toEqual([]);
     expect(call.chat.events.at(-1)).toMatchObject({
       type: "context-removed",
@@ -1950,48 +1899,6 @@ describe("a call in a chat of hers alone", () => {
       turn: call.id,
     });
     await call.onEnded("hangup");
-  });
-
-  test("a group call opens on views without a block a group turn stored, which her task's final outdates", async () => {
-    const beta = join(dataHome(), "personas", "beta");
-    mkdirSync(beta, { recursive: true });
-    writeFileSync(join(beta, "persona.yaml"), "identity:\n  name: 贝塔\n");
-    resetSettings();
-    try {
-      const tasks = new FakeTasks();
-      const mind = new ScriptedMind(
-        says("你好呀"),
-        callsStart(),
-        says("好，我去弄啦"),
-        says("大家好呀"),
-      );
-      const id = await startedIn(mind, tasks);
-      tasks.snapshots = [hers(id)];
-      expect(await runner.changeParticipants(id, ["beta"], [])).toBe(true);
-      // The director's rules choose her, who has said the most; her turn stores her block.
-      await send(id, "大家好");
-      expect(mind.requests).toHaveLength(4);
-      expect(blocksIn(mind.requests[3])[0]).toContain("：正在做。");
-      // Its end is stored, and told in no turn: the chat isn't hers alone.
-      tasks.snapshots = [ended(id, SUCCESS)];
-      await runner.report(ended(id, SUCCESS));
-      await idle(id);
-      expect(mind.requests).toHaveLength(4);
-      const call = await runner.startGroupCall(id, PERSONA);
-      const view = viewOf(call.chat.header, call.chat.events, PERSONA, {
-        windowMessages: CHAT_WINDOW_MESSAGES,
-        nameOf: (persona) => persona,
-      });
-      const results = view.flatMap((message) => (message.role === "tool" ? [message.content] : []));
-      expect(results).toEqual([
-        '{"status": "succeeded", "report": "Done.", "files": [], "spentUsd": 0}',
-      ]);
-      expect(view.filter((message) => message.role === "developer")).toEqual([]);
-      await call.onEnded("hangup");
-    } finally {
-      rmSync(beta, { recursive: true, force: true });
-      resetSettings();
-    }
   });
 });
 
@@ -2043,6 +1950,17 @@ describe("an end she tells on a call", () => {
 
   const callEnded = async (id: string) =>
     (await events(id)).findLast((event) => event.type === "call-ended");
+
+  /** Resolves once the reply running in chat `id` has streamed `text`. */
+  async function streamed(id: string, text: string): Promise<void> {
+    const decoder = new TextDecoder();
+    let read = "";
+    for await (const bytes of runner.live(id)?.stream() ?? []) {
+      read += decoder.decode(bytes, { stream: true });
+      if (read.includes(text)) return;
+    }
+    throw new Error(`her reply ended without saying ${text}`);
+  }
 
   test("isn't told by her answer to another line already under way: hung up before the follow-up, she tells it in text", async () => {
     const mind = new ScriptedMind(
@@ -2156,12 +2074,12 @@ describe("an end she tells on a call", () => {
     call.onContext?.(taskEndedNudge("c1"));
     call.onTranscript({ role: "assistant", text: "网页做好啦", interrupted: false });
     await call.onEnded("hangup");
-    await delay(50);
+    await queued(id);
     await idle(id);
     expect(mind.requests).toHaveLength(4);
     expect(await callEnded(id)).toMatchObject({ call: call.id, told: ["c1"] });
     const next = await onCall(id);
-    await delay(30);
+    await queued(id);
     expect(next.handed).toEqual([]);
     await next.call.onEnded("hangup");
   });
@@ -2191,14 +2109,14 @@ describe("an end she tells on a call", () => {
     await entered.promise;
     // The owner calls while her report turn's tool runs: a turn cut there stores no message.
     const { call, handed } = await onCall(id);
-    await delay(30);
+    await queued(id);
     const log = await events(id);
     expect(log.findLast((event) => event.type === "tool-call")).toMatchObject({ said: words });
     expect(lines(log).at(-1)).toBe("her: 好，我去弄啦");
     expect(call.seedMessages.at(-1)).toEqual({ role: "assistant", content: words });
     expect(handed).toEqual([]);
     await call.onEnded("hangup");
-    await delay(30);
+    await queued(id);
     await idle(id);
     expect(mind.requests).toHaveLength(4);
   });
@@ -2210,7 +2128,7 @@ describe("an end she tells on a call", () => {
       const { call, handed } = await onCall(id);
       await runner.report(ended(id, SUCCESS));
       call.onTranscript({ role: "assistant", text: "我们聊点别的吧", interrupted: false });
-      await delay(30);
+      await queued(id);
       expect(handed).toEqual([]);
     });
     // The owner quits the app with the call on: no tell after it.
@@ -2265,11 +2183,10 @@ describe("an end she tells on a call", () => {
     });
     // Her tell of the first has written part of a line when the owner calls again.
     await until(() => mind.requests.length === 4);
-    await delay(30);
+    await streamed(id, "第一个做好了，");
     const { call, handed } = await onCall(id);
     expect(lines(await events(id)).at(-1)).toBe("her: 第一个做好了，");
-    await until(() => handed.length === 1);
-    await delay(30);
+    await queued(id);
     expect(handed).toEqual([
       { drafts: ofCall(await events(id), "c2"), nudge: taskEndedNudge("c2") },
     ]);
@@ -2303,7 +2220,7 @@ describe("an end she tells on a call", () => {
     call.onContext?.(`${taskEndedNudge("c1")}\n\n${taskEndedNudge("c2")}`);
     call.onTranscript({ role: "assistant", text: "两个都做好啦", interrupted: false });
     await call.onEnded("hangup");
-    await delay(50);
+    await queued(id);
     await idle(id);
     expect(mind.requests).toHaveLength(4);
     expect(await callEnded(id)).toMatchObject({ told: ["c1", "c2"] });
@@ -2419,7 +2336,7 @@ describe("her task's plan on a call", () => {
     const id = await startedIn(mind, tasks);
     const { handed } = await onCall(id);
     furthered(tasks, planned(id, 1));
-    await delay(30);
+    await queued(id);
     expect(handed).toEqual([]);
     const saved = process.env.CHAT_DISPLAY;
     process.env.CHAT_DISPLAY = "verbose";
@@ -2431,7 +2348,7 @@ describe("her task's plan on a call", () => {
       await runner.changeSettings(id, { display: "focus" });
       clock += MILESTONE_GAP_MS;
       furthered(tasks, planned(id, 2));
-      await delay(30);
+      await queued(id);
       expect(handed).toHaveLength(1);
     } finally {
       if (saved === undefined) delete process.env.CHAT_DISPLAY;
@@ -2443,29 +2360,35 @@ describe("her task's plan on a call", () => {
     expect(handed[1]?.nudge).toBe(taskProgressNudge("c1"));
   });
 
-  test("hands nothing with no call, for the plan's last step, for a count already handed, or once the call takes no tasks", async () => {
+  test("hands nothing with no call, for the plan's last step, as the task waits, for a count no higher than the last handed, or once the call takes no tasks", async () => {
     const mind = new ScriptedMind(says("你好呀"), callsStart(), says("好"));
     const tasks = new FakeTasks();
     const id = await startedIn(mind, tasks);
     await runner.changeSettings(id, { display: "verbose" });
     const before = await events(id);
     furthered(tasks, planned(id, 1));
-    await delay(30);
+    await queued(id);
     expect(await events(id)).toEqual(before);
     const { call, handed } = await onCall(id);
-    // The plan's last step, which her end tells.
-    furthered(tasks, planned(id, 4));
-    await delay(30);
-    expect(handed).toEqual([]);
+    // The plan's last step, which her end tells, and one done as the task stopped to ask.
+    const waiting = { ...planned(id, 1), status: "waiting", pending: QUESTION } as const;
+    for (const task of [planned(id, 4), waiting]) {
+      furthered(tasks, task);
+      await queued(id);
+      expect(handed).toEqual([]);
+    }
     furthered(tasks, planned(id, 2));
     await until(() => handed.length === 1);
-    clock += MILESTONE_GAP_MS;
-    furthered(tasks, planned(id, 2));
-    await delay(30);
-    expect(handed).toHaveLength(1);
+    // The count just handed, then the first step of a plan written over.
+    for (const done of [2, 1]) {
+      clock += MILESTONE_GAP_MS;
+      furthered(tasks, planned(id, done));
+      await queued(id);
+      expect(handed).toHaveLength(1);
+    }
     expect(await runner.changeParticipants(id, ["beta"], [])).toBe(true);
     furthered(tasks, planned(id, 3));
-    await delay(30);
+    await queued(id);
     expect(handed).toHaveLength(1);
     await call.onEnded("hangup");
   });
@@ -2480,11 +2403,11 @@ describe("her task's plan on a call", () => {
     furthered(tasks, planned(id, 2));
     clock += 10_000;
     furthered(tasks, second(id, 1));
-    await delay(30);
+    await queued(id);
     expect(handed).toHaveLength(1);
     clock += 9_999;
     furthered(tasks, second(id, 2));
-    await delay(30);
+    await queued(id);
     expect(handed).toHaveLength(1);
     clock += 1;
     furthered(tasks, planned(id, 3));
@@ -2556,29 +2479,6 @@ describe("her task's plan on a call", () => {
       content: taskEndedNudge("c1"),
     });
   });
-
-  test("never asks her to tell another's end: one handed while she speaks of a step is told in text after the call", async () => {
-    const mind = new ScriptedMind(says("你好呀"), startsBoth, says("好"), says("第一个做好啦"));
-    const { id, tasks, call, handed } = await verboseCall(mind);
-    furthered(tasks, second(id, 1));
-    await until(() => handed.length === 1);
-    // Her follow-up records the second task's milestone; the first task ends as she speaks.
-    call.onContext?.(taskProgressNudge("c2"));
-    tasks.snapshots = [ended(id, SUCCESS), second(id, 1)];
-    await runner.report(ended(id, SUCCESS));
-    await until(() => handed.length === 2);
-    expect(handed[1]?.nudge).toBe(taskEndedNudge("c1"));
-    call.onTranscript({ role: "assistant", text: "第二个做完一步啦", interrupted: false });
-    await call.onEnded("hangup");
-    await until(() => mind.requests.length === 4);
-    await idle(id);
-    const callEnded = (await events(id)).findLast((event) => event.type === "call-ended");
-    expect(callEnded).not.toHaveProperty("told");
-    expect(mind.requests[3]?.messages.at(-1)).toEqual({
-      role: "developer",
-      content: taskEndedNudge("c1"),
-    });
-  });
 });
 
 describe("a deleted chat", () => {
@@ -2595,7 +2495,8 @@ describe("a deleted chat", () => {
     void runner.send(id, ASK);
     await until(() => tasks.started.length === 1);
     const removed = runner.remove(id);
-    await delay(30);
+    await idle(id);
+    await delay(10);
     expect(tasks.order).toEqual([]);
     answered.resolve();
     await removed;

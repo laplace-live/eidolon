@@ -1,13 +1,25 @@
 // laplace-discover's library against a fake Bilibili and a fake yt-dlp: channels from arguments
 // and batches, the three tiers, what her lists and transcripts already cover, and the batch.
 import "../../config/test/isolated-guard.ts";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { consoleSink, logger, setLogLevel } from "@eidolon/config";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { discover, download } from "../src/index.ts";
 import { fakeBilibili, type Route } from "./discover_helpers.ts";
+import { fakePrograms } from "./fake_programs.ts";
+
+/** Prints the listing beside the path it is run by, for a channel's /streams tab alone. */
+const YT_DLP = fakePrograms({
+  "yt-dlp": `#!/bin/sh
+for url; do :; done
+case $url in
+  */streams) cat "\${0%/*}/streams.jsonl" ;;
+  *) echo "ERROR: unexpected $url" >&2; exit 1 ;;
+esac
+`,
+})["yt-dlp"];
 
 let work = "";
 let lists = "";
@@ -164,9 +176,8 @@ const STREAMS: readonly Stream[] = [
 /** yt-dlp options whose yt-dlp lists `streams` as a channel's /streams tab, as --flat-playlist prints it. */
 function youtube(streams: readonly Stream[] = STREAMS): discover.DiscoverOptions["expand"] {
   const dir = mkdtempSync(join(work, "yt-dlp-"));
-  const listing = join(dir, "streams.jsonl");
   writeFileSync(
-    listing,
+    join(dir, "streams.jsonl"),
     streams
       .map(({ id, ...rest }) =>
         JSON.stringify({ webpage_url: `https://www.youtube.com/watch?v=${id}`, id, ...rest }),
@@ -174,17 +185,7 @@ function youtube(streams: readonly Stream[] = STREAMS): discover.DiscoverOptions
       .join("\n"),
   );
   const path = join(dir, "yt-dlp");
-  writeFileSync(
-    path,
-    `#!/bin/sh
-for arg in "$@"; do url=$arg; done
-case $url in
-  */streams) cat '${listing}' ;;
-  *) echo "ERROR: unexpected $url" >&2; exit 1 ;;
-esac
-`,
-  );
-  chmodSync(path, 0o755);
+  symlinkSync(YT_DLP, path);
   return { ytDlp: { path, source: "setting" }, cookiesFromBrowser: null, cookiesFile: null };
 }
 

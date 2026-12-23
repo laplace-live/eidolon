@@ -10,16 +10,6 @@ beforeEach(() => {
 afterEach(() => logs.restore());
 
 describe("@eidolon/runtime", () => {
-  test("exports exactly the surface apps/bot uses", () => {
-    expect(Object.keys(runtime).sort()).toEqual([
-      "BOT_ABOUT",
-      "SharedScreen",
-      "configureLogging",
-      "createSignallingServer",
-      "warmAudioModels",
-    ]);
-  });
-
   test("a signalling server answers malformed requests without touching ICE", async () => {
     let plans = 0;
     const signalling = runtime.createSignallingServer({
@@ -43,5 +33,14 @@ describe("@eidolon/runtime", () => {
   test("configureLogging sets the logger's level", () => {
     runtime.configureLogging({ level: "INFO" });
     expect([logger.isEnabledFor("DEBUG"), logger.isEnabledFor("INFO")]).toEqual([false, true]);
+  });
+
+  // The version itself is checked against apps/bot/package.json by apps/bot/test/version.test.ts.
+  test("BOT_ABOUT is the bot's identity, frozen", () => {
+    const { BOT_ABOUT } = runtime;
+    expect(Object.keys(BOT_ABOUT)).toEqual(["library", "library_version"]);
+    expect(BOT_ABOUT.library).toBe("laplace-eidolon");
+    expect(BOT_ABOUT.library_version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(Object.isFrozen(BOT_ABOUT)).toBe(true);
   });
 });

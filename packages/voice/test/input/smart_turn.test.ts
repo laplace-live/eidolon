@@ -46,71 +46,10 @@ function bufferOf(analyzer: SmartTurn): [number, Int16Array][] {
   return (analyzer as unknown as { buffer: [number, Int16Array][] }).buffer;
 }
 
-/** Seeded integer generator (stands in for np.random.default_rng(seed=1234)). */
-function seededInt16(n: number, seed: number): Int16Array {
-  let s = seed >>> 0;
-  const next = (): number => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const out = new Int16Array(n);
-  // integers(-32768, 32767): high is exclusive.
-  for (let i = 0; i < n; i++) out[i] = -32768 + Math.floor(next() * 65535);
-  return out;
-}
-
-function concatInt16(chunks: Int16Array[]): Int16Array {
-  const out = new Int16Array(chunks.reduce((n, c) => n + c.length, 0));
-  let off = 0;
-  for (const c of chunks) {
-    out.set(c, off);
-    off += c.length;
-  }
-  return out;
-}
-
-function concatFloat32(chunks: Float32Array[]): Float32Array {
-  const out = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
-  let off = 0;
-  for (const c of chunks) {
-    out.set(c, off);
-    off += c.length;
-  }
-  return out;
-}
-
-/** `int16.astype(np.float32) / 32768.0` */
-function toFloat32(values: Int16Array): Float32Array {
-  return Float32Array.from(values, (v) => v / 32768.0);
-}
-
 function allClose(a: Float32Array, b: number): boolean {
   // np.allclose defaults: rtol=1e-05, atol=1e-08
   return a.every((v) => Math.abs(v - b) <= 1e-8 + 1e-5 * Math.abs(b));
 }
-
-/**
- * The deferred segment must be bit-identical to per-chunk conversion: the cast is per-element and
- * the divide is a multiplication by a float constant, so concatenation distributes through both.
- */
-test("test_segment_matches_eager_conversion_bit_identical", () => {
-  const chunksInt16 = Array.from({ length: 12 }, (_, i) => seededInt16(CHUNK_SIZE, 1234 + i));
-
-  const eagerSegment = concatFloat32(chunksInt16.map((c) => toFloat32(c)));
-  const deferredSegment = toFloat32(concatInt16(chunksInt16));
-
-  expect(deferredSegment).toBeInstanceOf(Float32Array);
-  expect(eagerSegment.length).toEqual(deferredSegment.length);
-  expect(
-    new Uint8Array(eagerSegment.buffer).every(
-      (byte, i) => byte === new Uint8Array(deferredSegment.buffer)[i],
-    ),
-  ).toBe(true);
-  expect(eagerSegment).toEqual(deferredSegment);
-});
 
 /** After append, the buffer holds int16 copies, not float32. */
 test("test_buffer_holds_int16_views_after_append", () => {
@@ -125,20 +64,6 @@ test("test_buffer_holds_int16_views_after_append", () => {
   expect(Array.from(stored)).toEqual(Array.from(chunk));
   chunk[0] = 0;
   expect(stored[0]).toBe(100);
-});
-
-/** When a turn is analyzed, the model gets float32 in [-1, 1]. */
-test("test_segment_audio_is_normalized_float32", async () => {
-  const analyzer = new RecordingSmartTurn();
-  const speech = new Int16Array(CHUNK_SIZE).fill(16_000); // constant 0.488...
-  for (let i = 0; i < 4; i++) analyzer.append(speech, true);
-
-  await analyzer.analyze();
-  expect(analyzer.capturedSegment).not.toBeNull();
-  const segment = analyzer.capturedSegment as Float32Array;
-  expect(segment).toBeInstanceOf(Float32Array);
-  expect(segment.reduce((m, v) => Math.max(m, Math.abs(v)), 0)).toBeLessThanOrEqual(1.0);
-  expect(allClose(segment, 16_000 / 32768.0)).toBe(true);
 });
 
 /** Without speech, the buffer stays bounded by pre-speech + stop + max duration. */

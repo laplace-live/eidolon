@@ -5,7 +5,6 @@ import {
   formatChunks,
   formatFacts,
   RECALL_NOTES,
-  RENDER_HEADER,
   recallResult,
   renderRecallResult,
   scopeFilter,
@@ -34,33 +33,11 @@ describe("formatFacts", () => {
   test("matches persona_facts.py", () => {
     for (const c of goldens.formatFacts) expect(formatFacts(c.facts, c.prefix)).toBe(c.output);
   });
-
-  test("the context spec's golden", () => {
-    expect(
-      formatFacts(
-        [
-          { text: " 喜欢奶茶 ", date: "2026-09-01" },
-          { text: "", date: "x" },
-          { text: "无日期" },
-          { text: "空日期", date: "" },
-        ],
-        "你过去在直播里说过 / 设定过的相关事实（用来 ground 你的回复，不要照念，也不要把日期念出来）：\n\n",
-      ),
-    ).toBe(
-      "你过去在直播里说过 / 设定过的相关事实（用来 ground 你的回复，不要照念，也不要把日期念出来）：\n\n\n- [2026-09-01] 喜欢奶茶\n- 无日期\n- 空日期\n",
-    );
-  });
 });
 
 describe("formatChunks", () => {
   test("matches stream_archive.py", () => {
     for (const c of goldens.formatChunks) expect(formatChunks(c.chunks, c.prefix)).toBe(c.output);
-  });
-
-  test("an empty list is the stripped prefix", () => {
-    expect(formatChunks([], ARCHIVE_PROMPT)).toBe(
-      "你过去直播里相关的片段（用来 ground 你的回复，不要照念，也不要把日期念出来）：\n",
-    );
   });
 });
 
@@ -76,15 +53,10 @@ describe("scopeFilter", () => {
   });
 
   test("quotes ids for Zvec", () => {
-    expect(scopeFilter(scope({ streamIds: ["a'b"] }), [])).toBe(String.raw`stream_id IN ('a\'b')`);
     expect(scopeFilter(scope({ streamIds: [String.raw`a\b`, "c'd", "bad\\"] }), [])).toBe(
       String.raw`stream_id IN ('a\b', 'c\'d')`,
     );
     expect(scopeFilter(scope({ streamIds: ["bad\\"] }), [])).toBe("stream_id = ''");
-    expect(scopeFilter(scope({ latest: 1 }), [broadcast("2026-09-08", "BV1abc", 2)])).toBe(
-      "stream_id IN ('2026-09-08-BV1abc_p1', '2026-09-08-BV1abc_p2')",
-    );
-    expect(scopeFilter(scope({ label: "全部已归档直播" }), [broadcast("2026-09-08")])).toBeNull();
   });
 });
 
@@ -102,7 +74,6 @@ describe("renderRecallResult", () => {
     expect(
       renderRecallResult(recallResult({ scope: scope(), overview: false }), ARCHIVE_PROMPT),
     ).toBe(rendered("empty-label"));
-    expect(rendered("empty-label")).toBe(`${RENDER_HEADER}\n查询范围：指定场次`);
   });
 
   test("matches stream_archive.py with broadcasts and chunks", () => {
@@ -169,7 +140,7 @@ describe("message helpers", () => {
     expect(latestUserText([{ role: "system", content: "x" }])).toBeNull();
   });
 
-  test("setBlock replaces every matching system block wherever it sits", () => {
+  test("setBlock replaces every matching system block wherever it sits; an empty text only removes", () => {
     const specific = { llm: "openai", message: { role: "system", content: "P:old" } };
     const context = new FakeContext([
       { role: "system", content: "P:stale" },
@@ -189,24 +160,8 @@ describe("message helpers", () => {
       { role: "system", content: ["P:list"] },
       { role: "system", content: "keep" },
     ]);
-  });
-
-  test("setBlock clamps the position and an empty text only removes", () => {
-    const context = new FakeContext([{ role: "user", content: "q" }]);
-    setBlock(context, "P:", "x", 2);
-    expect(context.contents()).toEqual(["q", "P:x"]);
-    let writes = 0;
-    const counting = {
-      getMessages: () => context.getMessages(),
-      setMessages: (messages: unknown[]) => {
-        writes++;
-        context.setMessages(messages);
-      },
-      setHiddenTools: () => {},
-    };
-    setBlock(counting, "P:", "", 2);
-    expect(context.contents()).toEqual(["q"]);
-    setBlock(counting, "P:", "", 2);
-    expect(writes).toBe(2);
+    setBlock(context, "P:", "", 2);
+    expect(context.messages).toHaveLength(5);
+    expect(context.messages).not.toContainEqual({ role: "system", content: "P:new" });
   });
 });

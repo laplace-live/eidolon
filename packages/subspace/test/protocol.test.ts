@@ -20,10 +20,12 @@ import {
   httpToWsUrl,
   importX25519PrivateKey,
   importX25519PublicKey,
+  isAllowedAuthUrl,
   isAllowedRelayUrl,
   isPairingExpired,
   isValidDirectHost,
   listShareableAddresses,
+  mintRelayJwt,
   parsePairingInput,
   pollDeviceToken,
   RelayEndpointSchema,
@@ -440,6 +442,39 @@ describe("Dual-DH X25519 + AES-256-GCM", () => {
     expect(signOutSignal).toBeInstanceOf(AbortSignal);
   });
 
+  test("discoverRelayAuthUrl asks a ws:// Relay over http://", async () => {
+    const fetched = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ auth: { issuer: "http://127.0.0.1:9999" } }));
+    expect(await discoverRelayAuthUrl("ws://127.0.0.1:8787")).toBe("http://127.0.0.1:9999");
+    expect(fetched.mock.calls[0]?.[0]).toBe("http://127.0.0.1:8787/healthz");
+  });
+
+  test("completeDeviceAuthorization uses a readable fallback instead of [object Object] on empty error_description", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({ error: "", error_description: "" }, { status: 400 }),
+    );
+    const result = await completeDeviceAuthorization({
+      authUrl: "http://127.0.0.1:9999",
+      deviceCode: "dev-code",
+      intervalSec: 0.01,
+      expiresAt: Date.now() + 5_000,
+    });
+    expect(result).toEqual({ status: "error", message: "Relay sign-in failed" });
+  });
+
+  test("a 403 page of Cloudflare's doesn't read as an expired sign-in", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response("<html><body>Just a moment...</body></html>", {
+        status: 403,
+        headers: { "content-type": "text/html; charset=utf-8", "cf-mitigated": "challenge" },
+      }),
+    );
+    await expect(mintRelayJwt("http://127.0.0.1:9999", "sess-1")).rejects.toThrow(
+      "Could not mint relay JWT (403)",
+    );
+  });
+
   test("subspaceRelayUrl, subspaceAuthUrl, and httpToWsUrl enforce https/wss or loopback http/ws", () => {
     expect(subspaceRelayUrl()).toBe("https://eidolon-relay.vrp.moe");
     expect(subspaceAuthUrl()).toBe("https://id.laplace.live");
@@ -454,6 +489,12 @@ describe("Dual-DH X25519 + AES-256-GCM", () => {
 
     vi.stubEnv("EIDOLON_SUBSPACE_AUTH_URL", "http://auth.example.com");
     expect(() => subspaceAuthUrl()).toThrow(/https or loopback http/);
+    vi.stubEnv("EIDOLON_SUBSPACE_AUTH_URL", "wss://id.example.com");
+    expect(() => subspaceAuthUrl()).toThrow(/https or loopback http/);
+    expect(isAllowedAuthUrl("https://id.example.com")).toBe(true);
+    expect(isAllowedAuthUrl("http://127.0.0.1:8788")).toBe(true);
+    expect(isAllowedAuthUrl("wss://id.example.com")).toBe(false);
+    expect(isAllowedAuthUrl("ws://127.0.0.1:8788")).toBe(false);
 
     expect(() => httpToWsUrl("http://relay.example.com", "/v1/host/control")).toThrow(
       /https\/wss or loopback/,

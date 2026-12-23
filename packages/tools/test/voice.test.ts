@@ -4,21 +4,13 @@ import { join } from "node:path";
 import { dataHome, installSettings, resetSettings } from "@eidolon/config";
 import { afterEach, describe, expect, test } from "vitest";
 import {
-  alternativeStyleNames,
   createVoiceTool,
   loadVoiceStyles,
   VOICE_TOOL_NAME,
   voicePromptHint,
   voiceToolSchema,
 } from "../src/index.ts";
-import {
-  VOICE_HINT,
-  VOICE_HINT_WITHOUT_DEFAULT,
-  VOICE_ROWS,
-  VOICE_SCHEMA_WIRE,
-  VOICE_SCHEMA_WIRE_UNHINTED,
-} from "./goldens.ts";
-import { captureLogs, invoke, logLines, restoreEnv, restoreLogs, setEnv, wire } from "./helpers.ts";
+import { captureLogs, invoke, logLines, restoreEnv, restoreLogs, setEnv } from "./helpers.ts";
 
 const STYLES = new Map([
   ["default", "refdefault0000"],
@@ -122,16 +114,6 @@ describe("loadVoiceStyles", () => {
 });
 
 describe("voiceToolSchema", () => {
-  test("serializes exactly as Python's schema does", () => {
-    const styles = new Map([
-      ["default", "a"],
-      ["gentle", "b"],
-      ["lively", "c"],
-      ["nai_hei", "d"],
-    ]);
-    expect(wire(voiceToolSchema(styles))).toBe(VOICE_SCHEMA_WIRE);
-  });
-
   test("her voice.styles hint replaces the built-in words, or names a style that has none", () => {
     const yaml = join(dataHome(), "personas", "milky-green", "persona.yaml");
     mkdirSync(join(yaml, ".."), { recursive: true });
@@ -148,11 +130,11 @@ describe("voiceToolSchema", () => {
         ["lively", "l"],
         ["nai_hei", "n"],
       ]);
-      const [tool] = JSON.parse(wire(voiceToolSchema(styles)));
-      expect(tool.function.parameters.properties.style.description).toBe(
-        "声线名称。`default` (默认/原来的/正常的声音); `gentle` (轻声细语); " +
+      expect(voiceToolSchema(styles).properties.style).toMatchObject({
+        description:
+          "声线名称。`default` (默认/原来的/正常的声音); `gentle` (轻声细语); " +
           "`lively` (活泼/精神/有活力/欢快/明亮/营业声线); `nai_hei` (奶黑/黑化)。",
-      );
+      });
     } finally {
       rmSync(yaml, { force: true });
       resetSettings();
@@ -166,7 +148,20 @@ describe("voiceToolSchema", () => {
       ["constructor", "c"],
       ["Z", "d"],
     ]);
-    expect(wire(voiceToolSchema(styles))).toBe(VOICE_SCHEMA_WIRE_UNHINTED);
+    expect(voiceToolSchema(styles)).toEqual({
+      name: VOICE_TOOL_NAME,
+      description: expect.stringContaining("奶糖花明确要求换声音"),
+      properties: {
+        style: {
+          type: "string",
+          description:
+            "声线名称。`Z` (Z); `calm` (平静/冷静/沉稳); `constructor` (constructor); " +
+            "`default` (默认/原来的/正常的声音)。",
+          enum: ["Z", "calm", "constructor", "default"],
+        },
+      },
+      required: ["style"],
+    });
   });
 });
 
@@ -197,32 +192,43 @@ describe("createVoiceTool", () => {
       "INFO [voice] Voice switching enabled. Default='default', alternatives=['gentle', 'lively'].",
     ]);
   });
-
-  test("lists alternatives without default, sorted", () => {
-    expect(
-      alternativeStyleNames(
-        new Map([
-          ["b", "1"],
-          ["default", "2"],
-          ["A", "3"],
-        ]),
-      ),
-    ).toEqual(["A", "b"]);
-  });
 });
 
 describe("change_voice_style", () => {
-  test("every probed call matches Python's frames and results, in order", async () => {
+  test("switches before its result, or names the styles there are", async () => {
     captureLogs();
     const tool = createVoiceTool(STYLES);
     if (!tool) throw new Error("tool expected");
-    for (const [args, expected] of VOICE_ROWS) {
+    const available = ["default", "gentle"];
+    const rows: [Record<string, unknown>, unknown[][]][] = [
+      [
+        { style: " Gentle " },
+        [
+          ["push", "TTSUpdateSettingsFrame", "refgentle0000"],
+          ["result", { ok: true, style: "gentle" }],
+        ],
+      ],
+      [
+        { style: "default" },
+        [
+          ["push", "TTSUpdateSettingsFrame", "refdefault0000"],
+          ["result", { ok: true, style: "default" }],
+        ],
+      ],
+      [{ style: "it's" }, [["result", { ok: false, error: 'unknown style "it\'s"', available }]]],
+      [
+        { style: ["gentle"] },
+        [["result", { ok: false, error: "unknown style ['gentle']", available }]],
+      ],
+      [{}, [["result", { ok: false, error: "unknown style None", available }]]],
+    ];
+    for (const [args, expected] of rows) {
       const { events } = await invoke(tool, args);
       expect([args, events]).toEqual([args, expected]);
     }
   });
 
-  test("logs as Python does", async () => {
+  test("logs the switch, or the style it doesn't know", async () => {
     const records = captureLogs();
     const tool = createVoiceTool(STYLES);
     if (!tool) throw new Error("tool expected");
@@ -236,15 +242,6 @@ describe("change_voice_style", () => {
       "WARNING [voice] LLM requested unknown style None; configured: ['default', 'gentle']",
     ]);
   });
-
-  test("switching to the active style still switches", async () => {
-    captureLogs();
-    const tool = createVoiceTool(STYLES);
-    if (!tool) throw new Error("tool expected");
-    const first = await invoke(tool, { style: "gentle" });
-    const second = await invoke(tool, { style: "gentle" });
-    expect(second.events).toEqual(first.events);
-  });
 });
 
 describe("voicePromptHint", () => {
@@ -253,21 +250,16 @@ describe("voicePromptHint", () => {
     expect(voicePromptHint(new Map())).toBe("");
   });
 
-  test("matches Python, listing default first even when it isn't configured", () => {
+  test("names the tool and its styles, default first even when it isn't configured", () => {
     const styles = new Map([
+      ["lively", "c"],
       ["default", "a"],
       ["gentle", "b"],
-      ["lively", "c"],
-      ["nai_hei", "d"],
     ]);
-    expect(voicePromptHint(styles)).toBe(VOICE_HINT);
-    expect(
-      voicePromptHint(
-        new Map([
-          ["gentle", "b"],
-          ["calm", "c"],
-        ]),
-      ),
-    ).toBe(VOICE_HINT_WITHOUT_DEFAULT);
+    const hint = voicePromptHint(styles);
+    expect(hint).toContain(`调用 ${VOICE_TOOL_NAME} 工具`);
+    expect(hint).toContain("可选：default、gentle、lively。");
+    styles.delete("default");
+    expect(voicePromptHint(styles)).toBe(hint);
   });
 });

@@ -37,8 +37,6 @@ export interface IngestStreamsGolden {
   }[];
   readonly ingest: GoldenRun[];
   readonly catalog: GoldenRun[];
-  /** Each command's usage and help, as argparse lays them out. */
-  readonly help: Record<"ingest_streams" | "build_stream_catalog", [string, string]>;
 }
 
 export const GOLDEN = JSON.parse(

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { ELEVENLABS_URL, ElevenLabsSpeech } from "../../src/speech/stream/elevenlabs.ts";
+import { ElevenLabsSpeech } from "../../src/speech/stream/elevenlabs.ts";
 import {
   bytesOf,
   CLEAN_ENV,
@@ -78,10 +78,6 @@ function answer(peer: Peer, data: string | Uint8Array): void {
   );
   peer.socket.send(JSON.stringify({ contextId, isFinal: true }));
 }
-
-test("pipedog's URL for ElevenLabs' own account", () => {
-  expect(ELEVENLABS_URL).toBe("wss://api.elevenlabs.io");
-});
 
 test("a context per utterance: today's messages out, audio split at each segment's last word", async () => {
   fake = await serve(answer);

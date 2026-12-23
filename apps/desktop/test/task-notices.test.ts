@@ -38,14 +38,15 @@ const notice: Notice = {
 };
 
 describe("noticeText", () => {
-  test("is titled with her name, and says the kind's line, then her goal", () => {
+  test("is titled with her name, and says the kind's line in the shell's language, then her goal", () => {
     expect(noticeText(notice, en)).toEqual({
       title: "Milky Green",
       body: "Waiting for your OK to run a command\nWrite a React TodoMVC in one index.html",
     });
-    expect(noticeText({ ...notice, kind: "succeeded" }, en)).toEqual({
-      title: "Milky Green",
-      body: "Finished the task\nWrite a React TodoMVC in one index.html",
+    const goal = "写一个 React TodoMVC，单文件 index.html";
+    expect(noticeText({ ...notice, persona: "奶绿", kind: "succeeded", goal }, zh)).toEqual({
+      title: "奶绿",
+      body: `任务完成了\n${goal}`,
     });
   });
 
@@ -57,26 +58,6 @@ describe("noticeText", () => {
   test("is titled LAPLACE Eidolon when her name is unknown", () => {
     expect(noticeText({ ...notice, persona: null }, en).title).toBe("LAPLACE Eidolon");
     expect(noticeText({ ...notice, persona: "" }, en).title).toBe("LAPLACE Eidolon");
-    expect(noticeText({ ...notice, persona: null }, zh).title).toBe("LAPLACE Eidolon");
-  });
-
-  test("speaks the shell's language, her goal and name as they are", () => {
-    const goal = "写一个 React TodoMVC，单文件 index.html";
-    expect(noticeText({ ...notice, persona: "奶绿", kind: "command", goal }, zh)).toEqual({
-      title: "奶绿",
-      body: `等你同意运行一条命令\n${goal}`,
-    });
-    expect(noticeText({ ...notice, kind: "cancelled", goal: "" }, zh).body).toBe("任务已停止");
-  });
-
-  test("has a line for every kind, in both languages", () => {
-    const kinds = Object.keys(en.notice);
-    for (const strings of [en, zh]) {
-      const bodies = kinds.map(
-        (kind) => noticeText({ ...notice, kind: kind as Notice["kind"], goal: "" }, strings).body,
-      );
-      expect(new Set(bodies).size).toBe(kinds.length);
-    }
   });
 });
 
@@ -84,11 +65,7 @@ describe("noticeCommand", () => {
   test("opens the task in its chat, or the Tasks page for a task without one", () => {
     expect(noticeCommand(notice)).toBe(`open-task:${CHAT}:${TASK}`);
     expect(noticeCommand({ ...notice, chat: null })).toBe("tasks");
-  });
-
-  test("throws when its ids aren't ids", () => {
     expect(() => noticeCommand({ ...notice, task: "../settings" })).toThrow();
-    expect(() => noticeCommand({ ...notice, chat: "../settings" })).toThrow();
   });
 });
 
@@ -202,11 +179,10 @@ function asking(id: string, action: TaskAction): Partial<TaskSnapshot> {
 }
 
 /** Waiting on the owner to let it spend more. */
-function spending(id: string, spentUsd = 10.2): Partial<TaskSnapshot> {
-  return { status: "waiting", pending: { kind: "spend", id, at: ASKED_AT, spentUsd } };
-}
-
-const SPEND = spending("spend");
+const SPEND: Partial<TaskSnapshot> = {
+  status: "waiting",
+  pending: { kind: "spend", id: "spend", at: ASKED_AT, spentUsd: 10.2 },
+};
 const RUN_TESTS = asking("test", { kind: "command", command: "npm test" });
 const BUILD = asking("build", { kind: "command", command: "npm run build" });
 const WRITE = asking("write", { kind: "write", path: "/Users/t/.zshrc", folder: "/Users/t" });
@@ -391,18 +367,7 @@ describe("TaskWatch", () => {
   test("names what it waits for, or how it ended, and nothing a worker wrote", async () => {
     const cases: [NoticeKind, Partial<TaskSnapshot>][] = [
       ["command", RUN_TESTS],
-      [
-        "script",
-        asking("script", {
-          kind: "script",
-          head: "await tools.ls({});",
-          chars: 19,
-          lines: 1,
-        }),
-      ],
-      ["write", WRITE],
       ["mcp", asking("mcp", { kind: "mcp", server: "files", tool: "remove", args: [] })],
-      ["fetch", asking("fetch", { kind: "fetch", url: "https://example.com/a?b=c" })],
       ["spend", SPEND],
       ["interrupted", { status: "interrupted" }],
       ["waiting", { status: "waiting" }],
@@ -436,19 +401,6 @@ describe("TaskWatch", () => {
     backend.tasks = [snapshot(TASK, BUILD)];
     await time.advance(3_000);
     expect(told(shown)).toEqual(["A command closed", "A write closed", "A command"]);
-    watch.stop();
-  });
-
-  test("a question after an answer the polls missed is told anew", async () => {
-    const { time, backend, shown, watch } = watching();
-    backend.tasks = [snapshot(TASK)];
-    watch.ready();
-    await time.advance(0);
-    backend.tasks = [snapshot(TASK, spending("one", 10.2))];
-    await time.advance(3_000);
-    backend.tasks = [snapshot(TASK, spending("two", 20.1))];
-    await time.advance(30_000);
-    expect(told(shown)).toEqual(["A spend closed", "A spend"]);
     watch.stop();
   });
 

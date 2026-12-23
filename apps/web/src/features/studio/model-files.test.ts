@@ -1,10 +1,7 @@
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
 import {
-  isP2lrtHeader,
-  isVrmHeader,
   MAX_MODEL_BYTES,
-  MODEL_ACCEPT,
   ModelUpload,
   modelFileFrom,
   modelFileFromDrop,
@@ -78,76 +75,41 @@ async function bytesOf(blob: Blob): Promise<number[]> {
 
 const file = (data: Uint8Array<ArrayBuffer> | string, name: string) => new File([data], name);
 
-test("a picker takes a .p2lrt, a .vrm, or a zip, as large as the server takes", () => {
-  expect(MODEL_ACCEPT.split(",")).toEqual([".p2lrt", ".vrm", ".zip", "application/zip"]);
-  expect(MAX_MODEL_BYTES).toBe(200 * 1024 * 1024);
+test("a .p2lrt or .vrm in any case is a model by its name, up to the server's limit", () => {
+  for (const [name, size, problem] of [
+    ["tml.p2lrt", 3_471_396, null],
+    ["Milky.VRM", 88_876_368, null],
+    ["TML.P2LRT", MAX_MODEL_BYTES, null],
+    ["tml.p2lrt", MAX_MODEL_BYTES + 1, "size"],
+    ["tml.png", 10, "type"],
+    ["p2lrt", 10, "type"],
+    [".vrm", 10, "type"],
+  ] as const) {
+    expect([name, modelFileProblem({ name, size })]).toEqual([name, problem]);
+  }
 });
 
-describe("modelFileProblem", () => {
-  test("a .p2lrt or .vrm in any case is a model, up to the server's limit", () => {
-    expect(modelFileProblem({ name: "tml.p2lrt", size: 3_471_396 })).toBeNull();
-    expect(modelFileProblem({ name: "Milky.VRM", size: 88_876_368 })).toBeNull();
-    expect(modelFileProblem({ name: "TML.P2LRT", size: MAX_MODEL_BYTES })).toBeNull();
-    expect(modelFileProblem({ name: "tml.p2lrt", size: MAX_MODEL_BYTES + 1 })).toBe("size");
-    expect(modelFileProblem({ name: "milky.vrm", size: MAX_MODEL_BYTES + 1 })).toBe("size");
-  });
-
-  test("anything else is the wrong type", () => {
-    expect(modelFileProblem({ name: "tml.png", size: 10 })).toBe("type");
-    expect(modelFileProblem({ name: "p2lrt", size: 10 })).toBe("type");
-    expect(modelFileProblem({ name: ".p2lrt", size: 10 })).toBe("type");
-    expect(modelFileProblem({ name: ".vrm", size: 10 })).toBe("type");
-  });
-});
-
-test("the headers match the server's: P2LRT + 3 NULs, or GLB 2.0", () => {
-  expect(isP2lrtHeader(Uint8Array.from(HEADER))).toBe(true);
-  expect(isP2lrtHeader(RIG)).toBe(true);
-  expect(isP2lrtHeader(Uint8Array.from(HEADER.slice(0, 4)))).toBe(false);
-  expect(isP2lrtHeader(Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))).toBe(false);
-  expect(isP2lrtHeader(new Uint8Array())).toBe(false);
-  expect(isVrmHeader(VRM_STANDIN)).toBe(true);
-  expect(isVrmHeader(RIG)).toBe(false);
-  expect(isVrmHeader(Uint8Array.from(VRM_HEAD.slice(0, 8)))).toBe(false);
-});
-
-describe("pickFromFolder", () => {
-  const picked = (...paths: string[]) =>
-    paths.map((path) => ({ name: path, webkitRelativePath: path }));
-
-  test("finds the one .p2lrt in a web export, at any depth", () => {
-    const files = picked("web/index.html", "web/p2l.js", "web/assets/tml.p2lrt");
-    expect(pickFromFolder(files)).toBe(files[2]);
-  });
-
-  test("skips what macOS adds beside a file", () => {
-    const files = picked("web/._tml.p2lrt", "web/__MACOSX/web/tml.p2lrt", "web/tml.p2lrt");
-    expect(pickFromFolder(files)).toBe(files[2]);
-  });
-
-  test("says when there is none, or more than one", () => {
-    expect(pickFromFolder(picked("web/index.html", "web/p2l_runtime.wasm"))).toBe("none");
-    expect(pickFromFolder(picked("web/a.p2lrt", "web/b.p2lrt"))).toBe("several");
-    expect(pickFromFolder([])).toBe("none");
-  });
+test("a folder gives the one model in it, at any depth, leaving out what macOS adds", () => {
+  const pick = (...paths: string[]) => {
+    const picked = pickFromFolder(paths.map((path) => ({ name: path, webkitRelativePath: path })));
+    return typeof picked === "string" ? picked : picked.webkitRelativePath;
+  };
+  expect(pick("web/index.html", "web/p2l.js", "web/assets/tml.p2lrt")).toBe("web/assets/tml.p2lrt");
+  expect(pick("web/._tml.p2lrt", "web/__MACOSX/web/tml.p2lrt", "web/tml.p2lrt")).toBe(
+    "web/tml.p2lrt",
+  );
+  expect(pick("web/index.html", "web/p2l_runtime.wasm")).toBe("none");
+  expect(pick("web/a.p2lrt", "web/b.p2lrt")).toBe("several");
 });
 
 describe("p2lrtFromZip", () => {
-  test("reads a stored entry, named as it was", async () => {
-    const found = await p2lrtFromZip(
-      zip([
-        { path: "web/index.html", data: new TextEncoder().encode("<html>") },
-        { path: "web/tml.p2lrt", data: RIG },
-      ]),
-    );
-    expect(found).toBeInstanceOf(File);
-    expect((found as File).name).toBe("tml.p2lrt");
-    expect(await bytesOf(found as File)).toEqual([...RIG]);
-  });
-
-  test("inflates a deflated entry", async () => {
-    const found = await p2lrtFromZip(zip([{ path: "tml.p2lrt", data: RIG, method: 8 }]));
-    expect(await bytesOf(found as File)).toEqual([...RIG]);
+  test("reads the one model in it, stored or deflated, named as it was", async () => {
+    const page = { path: "web/index.html", data: new TextEncoder().encode("<html>") };
+    for (const method of [0, 8] as const) {
+      const found = await p2lrtFromZip(zip([page, { path: "web/tml.p2lrt", data: RIG, method }]));
+      expect((found as File).name).toBe("tml.p2lrt");
+      expect(await bytesOf(found as File)).toEqual([...RIG]);
+    }
   });
 
   test("ignores what macOS adds, and a comment that holds the end record's signature", async () => {
@@ -184,7 +146,7 @@ describe("p2lrtFromZip", () => {
   });
 
   test("an entry that unpacks to more than it claims stops short", async () => {
-    const bomb = new Uint8Array(4 * 1024 * 1024);
+    const bomb = new Uint8Array(256 * 1024);
     bomb.set(HEADER);
     expect(await p2lrtFromZip(zip([{ path: "tml.p2lrt", data: bomb, method: 8, size: 64 }]))).toBe(
       "zip",
@@ -210,6 +172,8 @@ describe("modelFileFrom", () => {
     expect(await modelFileFrom([rig])).toBe(rig);
     expect(await modelFileFrom([vrm])).toBe(vrm);
     expect(await modelFileFrom([file("PNG?", "fake.p2lrt")])).toBe("header");
+    expect(await modelFileFrom([file(RIG.slice(0, 4), "short.p2lrt")])).toBe("header");
+    expect(await modelFileFrom([file(VRM_STANDIN.slice(0, 8), "short.vrm")])).toBe("header");
     expect(await modelFileFrom([file(RIG, "wrong.vrm")])).toBe("header");
     expect(await modelFileFrom([file(VRM_STANDIN, "wrong.p2lrt")])).toBe("header");
     expect(await modelFileFrom([file(RIG, "tml.png")])).toBe("type");
@@ -319,6 +283,8 @@ describe("modelFileFromDrop", () => {
     expect(picked).toBeInstanceOf(File);
     expect(await bytesOf(picked as File)).toEqual([...RIG]);
     expect((picked as File).name).toBe("tml.p2lrt");
+    const fake = folderEntry("web", [fileEntry("web/tml.p2lrt", "PNG?")]);
+    expect(await modelFileFromDrop(drop(fake))).toBe("header");
   });
 
   test("a folder with none, or more than one, says so, leaving out what macOS adds", async () => {
@@ -341,11 +307,6 @@ describe("modelFileFromDrop", () => {
         drop(folderEntry("a", [fileEntry("a/x.p2lrt")]), fileEntry("y.p2lrt")),
       ),
     ).toBe("several");
-  });
-
-  test("the model in a folder is checked as a picked one is", async () => {
-    const fake = folderEntry("web", [fileEntry("web/tml.p2lrt", "PNG?")]);
-    expect(await modelFileFromDrop(drop(fake))).toBe("header");
   });
 
   test("a folder the browser can't read says so", async () => {

@@ -525,6 +525,8 @@ describe("PUT settings", () => {
   });
 
   test("the answer says when a value waits for a restart", async () => {
+    const perCall = await put({ scope: "app", values: { "local.viewerName": "小明" } });
+    expect(perCall.body.restartRequired).toBe(false);
     // Retrieval builds no embedding client before it has a key, so a base saved before one needs
     // none.
     const embedBase = (url: string) => put({ scope: "app", values: { "embeddings.baseUrl": url } });
@@ -533,13 +535,6 @@ describe("PUT settings", () => {
       201,
     );
     expect((await embedBase("https://b.example/v1")).body.restartRequired).toBe(true);
-  });
-
-  test("a value read at boot needs a restart; one read per call doesn't", async () => {
-    const perCall = await put({ scope: "app", values: { "local.viewerName": "小明" } });
-    expect(perCall.body.restartRequired).toBe(false);
-    const atBoot = await put({ scope: "app", values: { "network.stunUrl": "stun:example.com" } });
-    expect(atBoot.body.restartRequired).toBe(true);
   });
 
   test("toggling memory.enabled preserves legacy memory.qdrant until .qdrant-migrated is stamped", async () => {

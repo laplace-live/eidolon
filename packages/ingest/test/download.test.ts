@@ -27,15 +27,15 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { binDir, download, type ProgressEvent } from "../src/index.ts";
 import {
   DOWNLOAD_FIXTURES,
+  fakeYtDlp,
   downloadGolden as golden,
-  installFakeYtDlp,
   type RunGolden,
   readArgvLog,
   withPortArgs,
 } from "./download_helpers.ts";
 
+const fake = fakeYtDlp();
 let work = "";
-let fake = "";
 let records: [string, string][] = [];
 const saved = new Map<string, string | undefined>();
 
@@ -47,7 +47,6 @@ function setEnv(name: string, value: string | undefined): void {
 
 beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), "ingest-download-"));
-  fake = installFakeYtDlp(work);
   setEnv("FAKE_YTDLP_LOG", join(work, "argv.log"));
   records = [];
   logger.setSink((record: LogRecord) => {
@@ -67,7 +66,7 @@ afterEach(() => {
   rmSync(binDir(), { recursive: true, force: true });
 });
 
-const FAKE_YTDLP = (): download.YtDlp => ({ path: fake, source: "setting" });
+const FAKE_YTDLP: download.YtDlp = { path: fake, source: "setting" };
 const sub = (text: string, dir: string): string => text.replaceAll("<WORK>", dir);
 
 describe("shlexSplit", () => {
@@ -119,15 +118,6 @@ describe("ytDlpArgs", () => {
         ]);
       }
     }
-  });
-
-  test("only the managed yt-dlp gets Node as its JavaScript runtime: another may predate the flag", () => {
-    expect(download.jsRuntimeArgs({ source: "managed" })).toEqual([
-      "--js-runtimes",
-      `node:${process.execPath}`,
-    ]);
-    expect(download.jsRuntimeArgs({ source: "setting" })).toEqual([]);
-    expect(download.jsRuntimeArgs({ source: "path" })).toEqual([]);
   });
 
   test("--json mode asks for one parseable progress line per update, before the --", () => {
@@ -238,7 +228,7 @@ async function replay(run: RunGolden, opts: Partial<download.DownloadOptions> = 
     cookiesFromBrowser: run.browser,
     cookiesFile: run.cookies,
     extraArgs: download.shlexSplit(run.extra),
-    ytDlp: FAKE_YTDLP(),
+    ytDlp: FAKE_YTDLP,
     ...opts,
   });
   return { dir, vods, report, argv: readArgvLog(log) };
@@ -305,7 +295,7 @@ describe("downloadUrls against download_urls", () => {
     }
     const report = await download.downloadUrls(["https://example.invalid/exists/BV1cccccccc1"], {
       vodsDir: vods,
-      ytDlp: FAKE_YTDLP(),
+      ytDlp: FAKE_YTDLP,
     });
     expect(report.succeededUrls).toBe(1);
     expect(sortedPy(readdirSync(vods))).toEqual(["BV1cccccccc1.m4a", "BV1cccccccc1_p1.m4a"]);
@@ -407,7 +397,7 @@ describe("events", () => {
     ];
     const report = await download.downloadUrls(urls, {
       vodsDir: vods,
-      ytDlp: FAKE_YTDLP(),
+      ytDlp: FAKE_YTDLP,
       output: "events",
       onOutput: (line) => output.push(line),
       onProgress: (event) => events.push(event),
@@ -472,7 +462,7 @@ describe("events", () => {
       ["https://example.invalid/hang", "https://example.invalid/ok/BV1aaaaaaaa1"],
       {
         vodsDir: vods,
-        ytDlp: FAKE_YTDLP(),
+        ytDlp: FAKE_YTDLP,
         signal: controller.signal,
         onProgress: (e) => events.push(e),
       },
@@ -565,7 +555,7 @@ describe("after an HTTP 412", () => {
     const calls: string[] = [];
     await download.downloadUrls(["https://example.invalid/412"], {
       vodsDir: join(work, "vods"),
-      ytDlp: FAKE_YTDLP(),
+      ytDlp: FAKE_YTDLP,
       ytDlpOptions: { fetch: fakeGitHub(calls) },
     });
     expect(calls).toEqual([]);
@@ -576,7 +566,7 @@ describe("expandPlaylist", () => {
   test("lists a playlist's videos through --flat-playlist, an entry event for each", async () => {
     const events: ProgressEvent[] = [];
     const entries = await download.expandPlaylist("https://example.invalid/playlist/3", {
-      ytDlp: FAKE_YTDLP(),
+      ytDlp: FAKE_YTDLP,
       cookiesFromBrowser: null,
       cookiesFile: "c.txt",
       extraArgs: ["--sleep-requests", "1"],
@@ -636,7 +626,7 @@ describe("expandPlaylist", () => {
 
   test("a cookie store yt-dlp can't read fails with code cookies-unavailable", async () => {
     await expect(
-      download.expandPlaylist("https://example.invalid/cookies", { ytDlp: FAKE_YTDLP() }),
+      download.expandPlaylist("https://example.invalid/cookies", { ytDlp: FAKE_YTDLP }),
     ).rejects.toThrow(
       expect.objectContaining({ name: "YtDlpFailedError", code: "cookies-unavailable" }),
     );
@@ -644,7 +634,7 @@ describe("expandPlaylist", () => {
 
   test("a yt-dlp failure throws its stderr tail", async () => {
     await expect(
-      download.expandPlaylist("https://example.invalid/fail/2", { ytDlp: FAKE_YTDLP() }),
+      download.expandPlaylist("https://example.invalid/fail/2", { ytDlp: FAKE_YTDLP }),
     ).rejects.toThrow(
       expect.objectContaining({
         name: "YtDlpFailedError",

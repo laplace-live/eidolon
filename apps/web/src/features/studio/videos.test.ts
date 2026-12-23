@@ -2,7 +2,6 @@ import type { PlanVideo } from "@eidolon/ingest/progress";
 import { describe, expect, test } from "vitest";
 import {
   downloadBatches,
-  estimateAudioBytes,
   hasPaidWork,
   isFinished,
   knownIn,
@@ -69,26 +68,16 @@ describe("link checks", () => {
     { url: "https://b/BV3", id: "BV3", durationSec: 60 },
   ];
 
-  test("each video once, by id", () => {
-    expect(uniqueEntries(entries).map((entry) => entry.id)).toEqual(["BV1", "BV2", "BV3"]);
-  });
-
-  test("lengths add up, and the unknown ones are counted", () => {
-    expect(summarizeEntries(uniqueEntries(entries))).toEqual({
-      count: 3,
-      durationSec: 3660,
-      unknownDuration: 1,
-    });
+  test("each video counts once, by id, the lengths add up, and the unknown ones are counted", () => {
+    const unique = uniqueEntries(entries);
+    expect(unique.map((entry) => entry.id)).toEqual(["BV1", "BV2", "BV3"]);
+    expect(summarizeEntries(unique)).toEqual({ count: 3, durationSec: 3660, unknownDuration: 1 });
   });
 
   test("a video is known by its id, its parts or its URL", () => {
     const videos = [video("BV1_p1"), video("BV9", { url: "https://b/BV3" })];
     expect(entries.map(knownIn(videos))).toEqual([true, false, true, true]);
     expect(knownIn([video("BV1")])({ url: "https://b/BV10", id: "BV10" })).toBe(false);
-  });
-
-  test("an hour of audio is about 86 MB, rounding up the usual bitrates", () => {
-    expect(estimateAudioBytes(3600)).toBe(86_400_000);
   });
 });
 

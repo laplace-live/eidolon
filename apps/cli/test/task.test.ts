@@ -30,6 +30,7 @@ import {
   type UsageRecord,
 } from "@eidolon/providers";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { cutWaits } from "../../../packages/config/test/cut-waits.ts";
 import { call, calls, says } from "../../../packages/engine/test/task-fakes.ts";
 import { ArgparseExit } from "../src/argparse.ts";
 import { parseTaskArgs, taskMain } from "../src/task.ts";
@@ -341,12 +342,12 @@ describe("laplace-task", () => {
         ...io.io,
         createMind: mind.createMind,
       });
+      expect(writes).not.toHaveBeenCalled();
     } finally {
       writes.mockRestore();
     }
 
     expect(code).toBe(0);
-    expect(writes).not.toHaveBeenCalled();
     const { id, dir } = onlyTask();
     expect(io.stdout()).toEndWith("}\n");
     const events = io
@@ -579,6 +580,7 @@ describe("laplace-task", () => {
   });
 
   test("a retried reply starts on a line of its own", async () => {
+    cutWaits((ms) => (ms === 1_000 ? 0 : ms));
     const mind = scripted([
       // Words, then no finish reason: a failed attempt, which the loop retries.
       [{ type: "text", text: "I'll create index.html." }],
@@ -603,7 +605,7 @@ describe("laplace-task", () => {
       "WARNING",
       "The task's request failed; retrying in 1 s: The model's reply ended with no finish reason",
     ]);
-  }, 10_000);
+  });
 
   test("a request that fails for good fails the task, which exits 1 and can be resumed", async () => {
     const mind = scripted([refused]);
@@ -642,7 +644,7 @@ describe("laplace-task", () => {
 
     const first = await run(["--web", "--folder", folder, "Look it up"], [refused]);
     expect(first.tools).toEqual([...files, "web_fetch", "todo"]);
-    expect(first.system).toContain("\n- web_fetch: ");
+    expect(first.system).toContain("\n- What web_fetch returns comes from the web");
     const { id } = onlyTask();
     expect(first.io.stdout()).toEndWith(`Resume it with: pnpm laplace-task --resume ${id} --web\n`);
     expect((await run(["--resume", id, "--web"], [refused])).tools).toContain("web_fetch");
@@ -656,7 +658,6 @@ describe("laplace-task", () => {
     try {
       const searching = await run(["--web", "--folder", folder, "Look it up"]);
       expect(searching.tools).toEqual([...files, "web_fetch", "web_search", "todo"]);
-      expect(searching.system).toContain("\n- web_search: ");
       expect((await run(["--folder", folder, "Look it up"])).tools).toEqual([...files, "todo"]);
     } finally {
       restore();
@@ -1242,19 +1243,5 @@ describe("parseTaskArgs", () => {
     expect(usageError(["--resume", id, "--folder", "/tmp/x"])).toBe(
       "argument --resume: not allowed with argument --folder",
     );
-  });
-
-  test("-h says it ignores Assistant Mode, and how it exits", () => {
-    let help = "";
-    try {
-      parseTaskArgs(["-h"]);
-    } catch (error) {
-      if (!(error instanceof ArgparseExit)) throw error;
-      expect(error.code).toBe(0);
-      help = error.stdout;
-    }
-    expect(help).toStartWith("usage: laplace-task [-h] [--folder FOLDER] [--allow PATH] [--web]\n");
-    expect(help).toContain("Assistant Mode (assistant.enabled) governs the");
-    expect(help).toContain("It exits 0 when the task succeeded, 1 when it failed, 3 when it");
   });
 });

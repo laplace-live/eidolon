@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 describe("makeReranker", () => {
-  test.each(["false", "0", "no", "off", " OFF "])("RERANK_ENABLED=%p switches it off", (value) => {
+  test.each(["false", "0", "no", "off", " OFF "])("RERANK_ENABLED=%j switches it off", (value) => {
     process.env.RERANK_ENABLED = value;
     process.env.OPENROUTER_API_KEY = "k";
     expect(makeReranker()).toBeNull();
@@ -39,7 +39,7 @@ describe("makeReranker", () => {
     ]);
   });
 
-  test.each(["true", "", "maybe"])("RERANK_ENABLED=%p leaves it on", (value) => {
+  test.each(["true", "", "maybe"])("RERANK_ENABLED=%j leaves it on", (value) => {
     process.env.RERANK_ENABLED = value;
     process.env.OPENROUTER_API_KEY = "k";
     expect(makeReranker()?.provider).toBe("openrouter");

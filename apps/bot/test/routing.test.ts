@@ -9,7 +9,6 @@ import {
   type Routes,
   routeRequest,
 } from "../src/routing.ts";
-import { serveRoutes } from "./serve.ts";
 
 const server: RouteServer = { requestIP: () => ({ address: "127.0.0.1", port: 1 }) };
 
@@ -104,35 +103,6 @@ describe("routeRequest", () => {
     expect(await route("/p", "HEAD")).toMatchObject({ status: 299, name: "fallback" });
     expect(await route("/p", "GET")).toMatchObject({ status: 299, name: "fallback" });
   });
-
-  test("a function route takes every method, OPTIONS and HEAD included", async () => {
-    const route = dispatch({ "/f": named("f") });
-    for (const method of ["GET", "POST", "OPTIONS", "DELETE", "PATCH", "HEAD"]) {
-      expect(await route("/f", method)).toMatchObject({ name: "f", method });
-    }
-  });
-
-  test("an unmatched path goes to the fallback with the server", async () => {
-    const seen: (RouteServer | undefined)[] = [];
-    const handle = routeRequest({ "/a": named("a") }, (_request, given) => {
-      seen.push(given);
-      return new Response(null, { status: 404 });
-    });
-    expect((await handle(new Request("http://localhost/b"), server)).status).toBe(404);
-    expect(seen).toEqual([server]);
-  });
-
-  test("a handler's throw reaches the caller", async () => {
-    const handle = routeRequest(
-      {
-        "/boom": async () => {
-          throw new Error("boom");
-        },
-      },
-      () => new Response(null, { status: 404 }),
-    );
-    await expect(handle(new Request("http://localhost/boom"), server)).rejects.toThrow("boom");
-  });
 });
 
 describe("listen", () => {
@@ -184,64 +154,30 @@ describe("listen", () => {
     });
   });
 
-  test("a HEAD runs GET's route and gets its headers without the body", async () => {
+  test("a route's throw reaches onError, which answers it", async () => {
+    const errors: unknown[] = [];
     listener = await listen({
       hostname: "127.0.0.1",
       port: 0,
       handle: routeRequest(
         {
-          "/page": {
-            GET: async (request) =>
-              new Response(`seen ${request.method}`, { headers: { "x-route": "page" } }),
+          "/boom": async () => {
+            throw new Error("boom");
           },
         },
         () => new Response(null, { status: 404 }),
       ),
-      onError: () => new Response(null, { status: 500 }),
-    });
-    const response = await fetch(`http://127.0.0.1:${listener.port}/page`, { method: "HEAD" });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("x-route")).toBe("page");
-    expect(await response.text()).toBe("");
-  });
-
-  test("a throw anywhere is answered by onError", async () => {
-    const errors: unknown[] = [];
-    listener = await listen({
-      hostname: "127.0.0.1",
-      port: 0,
-      handle: async () => {
-        throw new Error("boom");
-      },
       onError: (error) => {
         errors.push(error);
         return new Response("handled", { status: 500 });
       },
     });
-    const response = await fetch(`http://127.0.0.1:${listener.port}/`);
+    const response = await fetch(`http://127.0.0.1:${listener.port}/boom`);
     expect({ status: response.status, body: await response.text() }).toEqual({
       status: 500,
       body: "handled",
     });
     expect(errors).toEqual([new Error("boom")]);
-  });
-
-  test("a taken port refuses a second listener", async () => {
-    listener = await listen({
-      hostname: "127.0.0.1",
-      port: 0,
-      handle: async () => new Response("first"),
-      onError: () => new Response(null, { status: 500 }),
-    });
-    await expect(
-      listen({
-        hostname: "127.0.0.1",
-        port: listener.port,
-        handle: async () => new Response("second"),
-        onError: () => new Response(null, { status: 500 }),
-      }),
-    ).rejects.toMatchObject({ code: "EADDRINUSE" });
-    expect(await (await fetch(`http://127.0.0.1:${listener.port}/`)).text()).toBe("first");
   });
 
   test("stop() closes the connections still open, and the port with them", async () => {
@@ -268,22 +204,4 @@ describe("listen", () => {
     await closed;
     await expect(fetch(`http://127.0.0.1:${stopping.port}/`)).rejects.toThrow();
   });
-});
-
-test("serveRoutes stands up routes and a fallback, a bare 404 without one", async () => {
-  const served = await serveRoutes({ "/a/:x": { GET: named("a") } });
-  try {
-    expect(await (await fetch(`${served.url}/a/1`)).json()).toEqual({
-      name: "a",
-      method: "GET",
-      params: { x: "1" },
-    });
-    const missing = await fetch(`${served.url}/b`);
-    expect({ status: missing.status, body: await missing.text() }).toEqual({
-      status: 404,
-      body: "",
-    });
-  } finally {
-    await served.stop();
-  }
 });

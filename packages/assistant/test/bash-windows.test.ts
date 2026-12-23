@@ -20,11 +20,15 @@ afterEach(async () => {
   await removeTempFolders();
 });
 
-async function onWindows(code: string, signal?: AbortSignal): Promise<unknown> {
+async function onWindows(
+  code: string,
+  signal?: AbortSignal,
+  onData: () => void = () => {},
+): Promise<unknown> {
   const folder = await tempFolder();
   Object.defineProperty(process, "platform", { ...platform, value: "win32" });
   return createLocalBashOperations().exec(code, folder, {
-    onData: () => {},
+    onData,
     env: { ...jsRuntime().env, PATH: process.env.PATH ?? "" },
     ...(signal === undefined ? {} : { signal }),
   });
@@ -37,9 +41,10 @@ test("on Windows a shell that has exited is never killed: its pid may be another
 
 test("on Windows a stop while the shell runs kills its tree", async () => {
   const controller = new AbortController();
-  const running = onWindows("setInterval(() => {}, 1000)", controller.signal);
-  // Past the folder check, into the spawn.
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  const up = Promise.withResolvers<void>();
+  const shell = "console.log('up'); setInterval(() => {}, 1000)";
+  const running = onWindows(shell, controller.signal, up.resolve);
+  await Promise.race([up.promise, running]);
   controller.abort();
   await expect(running).rejects.toThrow("aborted");
   expect(killProcessTree).toHaveBeenCalledTimes(1);

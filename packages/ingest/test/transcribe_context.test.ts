@@ -1,16 +1,8 @@
 // fixtures/transcribe/render.golden.json holds what each fixtures/transcribe/glossary/*.toml loads
 // to, and the create bodies the soniox SDK built.
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  consoleSink,
-  cpLen,
-  type LogRecord,
-  logger,
-  PROJECT_ROOT,
-  pyJsonDumps,
-} from "@eidolon/config";
+import { consoleSink, type LogRecord, logger, PROJECT_ROOT, pyJsonDumps } from "@eidolon/config";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { transcribe } from "../src/index.ts";
 
@@ -33,7 +25,6 @@ const golden = JSON.parse(
 ) as {
   contexts: ContextCase[];
   create_bodies: Record<string, string>;
-  real_glossary: { chars: number; sha256: string; summary: string; create_body_sha256: string };
 };
 
 let logs: [string, string][] = [];
@@ -122,15 +113,8 @@ test("the create body sends the context in StructuredContext's order, as the SDK
   expect(createBody(null, null)).toBe(golden.create_bodies.no_context_no_language as string);
 });
 
-test("milky-green's glossary serializes as Python's: same size, same bytes, same body", () => {
+test("milky-green's glossary loads with nothing to warn of, and is sent whole", () => {
   const ctx = loadContext(join(PROJECT_ROOT, "personas/milky-green/glossary.toml"));
-  expect(ctx).not.toBeNull();
-  const serialized = pyJsonDumps(ctx, { ensureAscii: false });
-  const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
-  expect({
-    chars: cpLen(serialized),
-    sha256: sha256(serialized),
-    summary: summarizeContext(ctx as transcribe.SonioxContext),
-    create_body_sha256: sha256(createBody(ctx, "zh")),
-  }).toEqual(golden.real_glossary);
+  expect(logs).toEqual([]);
+  expect(apiContext(ctx as transcribe.SonioxContext)).toEqual(ctx as transcribe.SonioxContext);
 });

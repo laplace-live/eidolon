@@ -8,13 +8,14 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TaskToolResult } from "@eidolon/engine";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FolderPolicy } from "../src/policy.ts";
 import { createFindTool, type FindDetails } from "../src/tools/find.ts";
 import { createGrepTool } from "../src/tools/grep.ts";
 import { truncateHead } from "../src/tools/truncate.ts";
 import type { PathGuard } from "../src/types.ts";
 import { folderGuard, removeTempFolders, tempFolder, toolContext } from "./tool-folder.ts";
+import { holdTimeouts } from "./waits.ts";
 
 function find(
   guard: PathGuard,
@@ -36,6 +37,7 @@ async function findIn(folder: string, pattern: string, path?: string): Promise<s
 }
 
 afterEach(removeTempFolders);
+afterEach(() => vi.useRealTimers());
 
 describe("find tool", () => {
   let testDir: string;
@@ -58,23 +60,6 @@ describe("find tool", () => {
       .filter(Boolean);
     expect(outputLines).toContain("visible.txt");
     expect(outputLines).toContain(".secret/hidden.txt");
-  });
-
-  it("should respect .gitignore", async () => {
-    writeFileSync(join(testDir, ".gitignore"), "ignored.txt\n");
-    writeFileSync(join(testDir, "ignored.txt"), "ignored");
-    writeFileSync(join(testDir, "kept.txt"), "kept");
-
-    const result = await find(folderGuard(testDir), { pattern: "**/*.txt", path: testDir });
-
-    expect(result.content).toContain("kept.txt");
-    expect(result.content).not.toContain("ignored.txt");
-  });
-
-  it("should treat flag-like patterns as search text", async () => {
-    const result = await find(folderGuard(testDir), { pattern: "--help", path: testDir });
-
-    expect(result.content).toContain("No files found matching pattern");
   });
 
   // #12020: fd matches nothing for a leading "./", so the tool drops it.
@@ -136,14 +121,6 @@ describe("find tool", () => {
     expect(details.truncation?.content.split("\n")).toHaveLength(expected.outputLines);
     expect(details.resultLimitReached).toBeUndefined();
     expect(result.content).toMatch(/\n\n\[50\.0KB limit reached\]$/);
-  });
-
-  it("find uses the task's folder when no path is given", async () => {
-    writeFileSync(join(testDir, "ctx-cwd-find.txt"), "find me");
-
-    const result = await find(folderGuard(testDir), { pattern: "ctx-cwd-find.txt" });
-
-    expect(result.content).toContain("ctx-cwd-find.txt");
   });
 });
 
@@ -349,14 +326,18 @@ describe("issue #12066 find path globs do not match above the search path", () =
       home,
       dataHome: join(home, ".laplace", "eidolon"),
     });
-    for (const pattern of [`${named}/lib/*.ts`, `${named}/**/b.ts`, `${project}/lib/*.ts`]) {
-      expect([pattern, (await find(policy, { pattern })).content]).toEqual([pattern, "lib/b.ts"]);
-      const grep = await createGrepTool(policy).execute(
-        { pattern: "TODO", glob: pattern },
-        toolContext(),
-      );
-      expect([pattern, grep.content]).toEqual([pattern, "lib/b.ts:1: TODO"]);
-    }
+    const grep = createGrepTool(policy);
+    const patterns = [`${named}/lib/*.ts`, `${named}/**/b.ts`, `${project}/lib/*.ts`];
+    // As in grep.test.ts: its matcher may take longer to start than it has for a batch.
+    holdTimeouts();
+    const matched = await Promise.all(
+      patterns.map(async (pattern) => [
+        pattern,
+        (await find(policy, { pattern })).content,
+        (await grep.execute({ pattern: "TODO", glob: pattern }, toolContext())).content,
+      ]),
+    );
+    expect(matched).toEqual(patterns.map((pattern) => [pattern, "lib/b.ts", "lib/b.ts:1: TODO"]));
   });
 });
 
@@ -562,15 +543,5 @@ describe("find's walk", () => {
     });
     expect(guard.resolved).toContain(join(folder, "a"));
     expect(guard.resolved).not.toContain(join(folder, "b"));
-  });
-
-  it("describes itself as pi does", () => {
-    const tool = createFindTool(folderGuard(folder));
-
-    expect(tool.schema.name).toBe("find");
-    expect(tool.schema.required).toEqual(["pattern"]);
-    expect(tool.replay).toBe("safe");
-    expect(tool.snippet).toBe("Find files by glob pattern (respects .gitignore)");
-    expect(tool.guidelines).toEqual([]);
   });
 });

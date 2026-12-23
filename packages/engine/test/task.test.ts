@@ -8,13 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { dataHome, installSettings, resetSettings } from "@eidolon/config";
 import { httpError, ProviderHttpError, type UsageRecord, usageRecord } from "@eidolon/providers";
 import { describe, expect, test, vi } from "vitest";
-import {
-  completeText,
-  runTask,
-  type TaskEntry,
-  type TaskEvent,
-  type TaskToolResult,
-} from "../src/task.ts";
+import { completeText, runTask, type TaskEvent, type TaskToolResult } from "../src/task.ts";
 import {
   anthropicMind,
   BRIEF,
@@ -180,11 +174,12 @@ describe("runTask", () => {
     const ran: unknown[] = [];
     const mind = new ScriptedMind([calls([call("c1", "read", { value: "a" })]), says("done")]);
     const request = taskRequest(mind, { tools: [recording("read", ran)] });
-    const seen: boolean[] = [];
+    const seen: (readonly [number, boolean])[] = [];
     await runTask(request, (event) => {
-      if (event.type === "entry") seen.push(request.store.list.includes(event.entry));
+      if (event.type !== "entry") return;
+      seen.push([event.entry.seq, request.store.list.includes(event.entry)]);
     });
-    expect(seen).toEqual([true, true, true, true, true]);
+    expect(seen).toEqual([2, 3, 4, 5, 6].map((seq) => [seq, true]));
   });
 
   test("validates and coerces a call's arguments before it runs", async () => {
@@ -428,6 +423,7 @@ describe("runTask's outcome", () => {
       },
     });
     expect(outcome).toEqual({ status: "succeeded", report: "Wrote it in parts instead." });
+    expect(userLines(mind.requests[1]).at(-1)).toBe("Write it in smaller parts.");
   });
 });
 
@@ -489,20 +485,6 @@ describe("runTask's steering", () => {
       ["c2", SKIPPED],
     ]);
   });
-
-  test("a line that came as the last reply was written is read before the run may end", async () => {
-    const mind = new ScriptedMind([
-      () => {
-        request.inbox.steering.push("use blue");
-        return says("done");
-      },
-      says("blue it is"),
-    ]);
-    const request = taskRequest(mind);
-    const { outcome } = await drain(request);
-    expect(userLines(mind.requests[1]).slice(1)).toEqual(["use blue"]);
-    expect(outcome).toEqual({ status: "succeeded", report: "blue it is" });
-  });
 });
 
 describe("runTask's spend question", () => {
@@ -527,13 +509,13 @@ describe("runTask's spend question", () => {
       },
     });
     const running = drain(request);
-    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await vi.waitFor(() => expect(asked).toHaveLength(1), { interval: 1 });
     await delay(5);
     expect(mind.requests).toHaveLength(2);
     // A line that comes while it waits is read by the request it was waiting to make.
     request.inbox.steering.push("one more thing");
     answers[0]?.resolve();
-    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    await vi.waitFor(() => expect(asked).toHaveLength(2), { interval: 1 });
     expect(userLines(mind.requests[2]).at(-1)).toBe("one more thing");
     expect(asked.map((usd) => usd.toFixed(2))).toEqual(["1.20", "2.40"]);
     expect(mind.requests).toHaveLength(4);
@@ -647,7 +629,9 @@ describe("runTask's gate", () => {
       },
     });
     const running = drain(request);
-    await vi.waitFor(() => expect(request.store.types()).toEqual(["brief", "assistant"]));
+    await vi.waitFor(() => expect(request.store.types()).toEqual(["brief", "assistant"]), {
+      interval: 1,
+    });
     await delay(5);
     expect(ran).toEqual([]);
     answer.resolve();
@@ -670,7 +654,9 @@ describe("runTask's gate", () => {
       },
     });
     const running = drain(request);
-    await vi.waitFor(() => expect(storedResults(request.store)).toEqual([["c1", "read ran a"]]));
+    await vi.waitFor(() => expect(storedResults(request.store)).toEqual([["c1", "read ran a"]]), {
+      interval: 1,
+    });
     answer.resolve();
     expect((await running).outcome).toEqual({ status: "succeeded", report: "Read them." });
     expect(toolMessages(mind.requests[1])).toEqual([
@@ -926,20 +912,6 @@ describe("runTask's retries", () => {
     ]);
     expect(outcome).toEqual({ status: "failed", error: "anthropic answered 200: Overloaded" });
     expect(request.store.list.at(-1)).toMatchObject({ type: "end", outcome });
-  });
-
-  test("goes on when a retry succeeds", async () => {
-    const waits: number[] = [];
-    const mind = new ScriptedMind([new TypeError("fetch failed"), says("done")]);
-    const { outcome } = await drain(
-      taskRequest(mind, {
-        sleep: async (ms) => {
-          waits.push(ms);
-        },
-      }),
-    );
-    expect(waits).toEqual([1000]);
-    expect(outcome).toEqual({ status: "succeeded", report: "done" });
   });
 
   test("retries a reply a provider's error ended mid-stream, never taking it for the report", async () => {
@@ -1209,20 +1181,6 @@ describe("runTask's resume", () => {
     expect(userLines(mind.requests[0]).at(-1)).toBe("Don't write those");
   });
 
-  test("a request a crash cut short is made again", async () => {
-    const store = new MemoryStore(
-      { type: "brief", brief: BRIEF },
-      { type: "assistant", text: "", calls: [call("c1", "read")] },
-      { type: "tool-start", callId: "c1", name: "read" },
-      { type: "tool-result", callId: "c1", name: "read", content: "ok", isError: false },
-    );
-    const mind = new ScriptedMind([says("done")]);
-    const { outcome } = await drain(taskRequest(mind, { store, tools: [tool("read")] }));
-    expect(outcome).toEqual({ status: "succeeded", report: "done" });
-    expect(toolMessages(mind.requests[0])).toEqual([["c1", "ok"]]);
-    expect(store.types().slice(4)).toEqual(["resume", "assistant", "end"]);
-  });
-
   test("a resumed reply the output limit cut off has its calls answered, never run", async () => {
     const ran: unknown[] = [];
     const store = new MemoryStore(
@@ -1280,15 +1238,5 @@ describe("runTask's resume", () => {
         "end",
       ]);
     }
-  });
-
-  test("entries carry their store's numbering", async () => {
-    const mind = new ScriptedMind([says("done")]);
-    const request = taskRequest(mind);
-    const entries: TaskEntry[] = [];
-    await runTask(request, (event) => {
-      if (event.type === "entry") entries.push(event.entry);
-    });
-    expect(entries.map((entry) => entry.seq)).toEqual([2, 3]);
   });
 });

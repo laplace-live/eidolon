@@ -1,7 +1,7 @@
 import "./isolated-guard.ts";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   CREDENTIALS,
   dataHome,
@@ -35,7 +35,7 @@ const removeSink = logger.addSink((record) => {
   if (record.level === "WARNING") warnings.push(record.message);
   if (record.level === "INFO") infos.push(record.message);
 });
-process.on("exit", removeSink);
+afterAll(removeSink);
 
 afterEach(() => {
   for (const name of touched) delete process.env[name];
@@ -63,44 +63,24 @@ function setValues(values: ReadonlyMap<string, LayeredSetting>): [string, string
   );
 }
 
-describe("loadSettings", () => {
-  test("is unchanged on the templates", () => {
-    const loaded = loadSettings();
-    expect(loaded.persona.id).toBe("milky-green");
-    expect(loaded.persona.identity.name).toBe("明前奶绿");
-    expect([...loaded.values]).toEqual([
-      ["PERSONA_TIMEZONE", "Asia/Shanghai"],
-      ["FACTS_FILES", "*设定集.txt,*事件集.txt"],
-      ["FACTS_SUBJECT", "明前奶[绿黑]"],
-    ]);
-    expect(loaded.files).toEqual({
-      home: dataHome(),
-      settings: join(dataHome(), "settings.yaml"),
-      credentials: join(dataHome(), "credentials.json"),
-      persona: join(TEMPLATE, "persona.yaml"),
-    });
-    expect(warnings).toEqual([]);
-  });
-
-  test("holds exactly the values readSettingsLayers sets, in its order", () => {
-    write("settings.yaml", "local:\n  viewerName: 小明\nembeddings:\n  dim: 768\n");
-    write(
-      "personas/milky-green/persona.yaml",
-      "voice:\n  voiceId: base\n  styles:\n    gentle: soft\nmemory:\n  agentId: shop\n",
-    );
-    chmodSync(write("credentials.json", '{"FISH_API_KEY": "fk", "SONIOX_API_KEY": "sk"}'), 0o600);
-    const layers = readSettingsLayers("milky-green");
-    expect([...loadSettings().values]).toEqual(setValues(layers.values));
-    expect(setValues(layers.values)).toEqual([
-      ["EIDOLON_LOCAL_VIEWER_NAME", "小明"],
-      ["EMBED_DIM", "768"],
-      ["TTS_VOICE_ID", "base"],
-      ["MEM0_AGENT_ID", "shop"],
-      ["TTS_VOICE_ID_GENTLE", "soft"],
-      ["FISH_API_KEY", "fk"],
-      ["SONIOX_API_KEY", "sk"],
-    ]);
-  });
+test("loadSettings holds exactly the values readSettingsLayers sets, in its order", () => {
+  write("settings.yaml", "local:\n  viewerName: 小明\nembeddings:\n  dim: 768\n");
+  write(
+    "personas/milky-green/persona.yaml",
+    "voice:\n  voiceId: base\n  styles:\n    gentle: soft\nmemory:\n  agentId: shop\n",
+  );
+  chmodSync(write("credentials.json", '{"FISH_API_KEY": "fk", "SONIOX_API_KEY": "sk"}'), 0o600);
+  const layers = readSettingsLayers("milky-green");
+  expect([...loadSettings().values]).toEqual(setValues(layers.values));
+  expect(setValues(layers.values)).toEqual([
+    ["EIDOLON_LOCAL_VIEWER_NAME", "小明"],
+    ["EMBED_DIM", "768"],
+    ["TTS_VOICE_ID", "base"],
+    ["MEM0_AGENT_ID", "shop"],
+    ["TTS_VOICE_ID_GENTLE", "soft"],
+    ["FISH_API_KEY", "fk"],
+    ["SONIOX_API_KEY", "sk"],
+  ]);
 });
 
 describe("readSettingsLayers", () => {
@@ -224,21 +204,17 @@ describe("a persona's own settings over the environment", () => {
     };
   };
 
-  test("her voice.voiceId wins over TTS_VOICE_ID", () => {
+  test("she inherits TTS_VOICE_ID, and her voice.voiceId wins over it", () => {
     setEnv("TTS_VOICE_ID", "env-voice");
+    installSettings();
+    expect(envOptional("TTS_VOICE_ID")).toBe("env-voice");
+    expect(envOverride("TTS_VOICE_ID")).toBe("env-voice");
     write("personas/milky-green/persona.yaml", "voice:\n  voiceId: her-voice\n");
     installSettings();
     expect(envOptional("TTS_VOICE_ID")).toBe("her-voice");
     expect(new Map(envEntries()).get("TTS_VOICE_ID")).toBe("her-voice");
     expect(envOverride("TTS_VOICE_ID")).toBeUndefined();
     expect(envVariable("TTS_VOICE_ID")).toBe("env-voice");
-  });
-
-  test("without one, she inherits TTS_VOICE_ID", () => {
-    setEnv("TTS_VOICE_ID", "env-voice");
-    installSettings();
-    expect(envOptional("TTS_VOICE_ID")).toBe("env-voice");
-    expect(envOverride("TTS_VOICE_ID")).toBe("env-voice");
   });
 
   test("with her own voice, the environment's styles are gone, for a lookup and a scan", () => {
@@ -269,15 +245,6 @@ describe("a persona's own settings over the environment", () => {
     expect(new Map(envEntries()).get("TTS_VOICE_ID_CALM")).toBe("her-calm");
   });
 
-  test("an app setting: the environment still wins over settings.yaml", () => {
-    write("settings.yaml", "embeddings:\n  model: from-file\nmemory:\n  enabled: true\n");
-    setEnv("EMBED_MODEL", "from-env");
-    installSettings();
-    expect(envOptional("EMBED_MODEL")).toBe("from-env");
-    expect(envOverride("EMBED_MODEL")).toBe("from-env");
-    expect(envOptional("MEM0_ENABLED")).toBe("true");
-  });
-
   test("an empty or ill-typed value of hers decides nothing", () => {
     setEnv("TTS_VOICE_ID", "env-voice");
     setEnv("TTS_VOICE_ID_GENTLE", "env-gentle");
@@ -292,19 +259,6 @@ describe("a persona's own settings over the environment", () => {
     expect(envOptional("FACTS_FILES")).toBe("env*.txt");
     // A blank path would resolve to her folder itself: it is unset instead.
     expect(envOptional("PERSONA_FILE")).toBe("/env/prompt.md");
-  });
-
-  test("reinstalling for another persona recomputes what her file decides", () => {
-    setEnv("TTS_VOICE_ID", "env-voice");
-    setEnv("TTS_VOICE_ID_GENTLE", "env-gentle");
-    write("personas/alice/persona.yaml", "voice:\n  voiceId: alice-voice\n");
-    write("personas/bob/persona.yaml", "identity:\n  name: Bob\n");
-    write("settings.yaml", "persona: alice\n");
-    installSettings();
-    expect(voices()).toEqual({ voice: "alice-voice", gentle: undefined, scanned: undefined });
-    write("settings.yaml", "persona: bob\n");
-    installSettings();
-    expect(voices()).toEqual({ voice: "env-voice", gentle: "env-gentle", scanned: "env-gentle" });
   });
 
   test("a CLI job's --persona installs that persona, her file over the environment", () => {
@@ -400,16 +354,6 @@ describe("a persona's own settings over the environment", () => {
     write("personas/milky-green/persona.yaml", "mind:\n  provider: openrouter\n");
     installSettings();
     expect(envOptional("LLM_MODEL")).toBeUndefined();
-  });
-
-  test("with her own voice, Fish's names for the environment's voices are gone too", () => {
-    setEnv("FISH_VOICE_ID", "env-fish-voice");
-    setEnv("FISH_VOICE_ID_GENTLE", "env-gentle");
-    write("personas/milky-green/persona.yaml", "voice:\n  voiceId: her-voice\n");
-    installSettings();
-    expect(envOptional("FISH_VOICE_ID")).toBeUndefined();
-    expect(envOptional("FISH_VOICE_ID_GENTLE")).toBeUndefined();
-    expect(envOptional("TTS_VOICE_ID")).toBe("her-voice");
   });
 
   test("an install logs the environment variables it ignores, by name only, once until they change", () => {

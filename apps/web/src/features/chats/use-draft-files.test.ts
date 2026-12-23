@@ -1,10 +1,6 @@
 import { type Attachment, lineFilesOf } from "@eidolon/chat";
-import { expect, test, vi } from "vitest";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-const { lineAttachments, pickedFiles } = await import("./use-draft-files");
+import { expect, test } from "vitest";
+import { lineAttachments, pickedFiles } from "./use-draft-files";
 
 const shot: Attachment = { kind: "image", name: `${"a".repeat(64)}.png`, mime: "image/png" };
 const notes: Attachment = {

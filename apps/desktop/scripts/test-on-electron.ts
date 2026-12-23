@@ -1,5 +1,5 @@
 // `node apps/desktop/scripts/test-on-electron.ts [paths] [vitest flags]`: the backend's tests, the
-// `node` project, on the Node inside apps/desktop's Electron, which runs the desktop app's backend
+// `node` projects, on the Node inside apps/desktop's Electron, which runs the desktop app's backend
 // and its jobs. Each Electron bump moves that Node and its V8, so the suite runs on it again.
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -16,7 +16,7 @@ const vitest = spawnSync(
     join(ROOT, "node_modules", "vitest", "vitest.mjs"),
     "run",
     "--project",
-    "node",
+    "node*",
     ...process.argv.slice(2),
   ],
   { cwd: ROOT, stdio: "inherit", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } },

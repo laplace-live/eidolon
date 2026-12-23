@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { select, setUsageSink, type UsageRecord } from "../../src/index.ts";
 import { openHttpWhisperStt } from "../../src/stt/http.ts";
 import { STT_STREAMS } from "../../src/stt/index.ts";
@@ -149,15 +149,15 @@ test("openai-compatible uses Realtime WebSocket when sttProtocol is realtime", a
 });
 
 test("HTTP Whisper STT closes events on signal abort and times out stalled requests", async () => {
-  let count = 0;
+  // The first request's limit runs out once the server has it, and the next one's stays far off.
+  const limit = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(limit.signal);
   const server = await serveWs({
     open() {},
-    async fetch() {
-      count += 1;
-      if (count === 1) {
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
-      return Response.json({ text: "恢复了" });
+    fetch() {
+      if (limit.signal.aborted) return Response.json({ text: "恢复了" });
+      limit.abort();
+      return new Promise<Response>(() => {});
     },
   });
   stopServer = () => server.stop();
@@ -167,7 +167,7 @@ test("HTTP Whisper STT closes events on signal abort and times out stalled reque
     compatibleSelection(`http://127.0.0.1:${server.port}/v1`),
     null,
     controller.signal,
-    { timeoutMs: 40 },
+    { timeoutMs: 5000 },
   );
   const events = watch(stream);
 
@@ -176,9 +176,11 @@ test("HTTP Whisper STT closes events on signal abort and times out stalled reque
   stream.finalize();
   await events.until((e) => e.type === "finalized");
   expect(events.seen).toEqual([
-    { type: "error", message: "OpenAI-compatible STT timed out after 0.04 s", fatal: false },
+    { type: "error", message: "OpenAI-compatible STT timed out after 5 s", fatal: false },
     { type: "finalized" },
   ]);
+  expect(timeout.mock.calls).toEqual([[5000]]);
+  timeout.mockRestore();
 
   stream.speechStarted?.();
   stream.send(new Int16Array(3200));

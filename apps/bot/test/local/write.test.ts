@@ -2,7 +2,6 @@
 // secret private from its first byte. The templates' bytes are pinned across this whole file.
 import "../../../../packages/config/test/isolated-guard.ts";
 import { createHash } from "node:crypto";
-import * as fs from "node:fs";
 import {
   existsSync,
   mkdirSync,
@@ -17,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dataHome, personaHomeDir, personaTemplateDir, templatesDir } from "@eidolon/config";
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import {
   checkFileName,
   fileIn,
@@ -29,12 +28,7 @@ import {
   WriteRefused,
   writeDataFile,
 } from "../../src/local/write.ts";
-
-// An ES module's exports can't be spied on in place: every importer gets this openSync instead.
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  return { ...actual, openSync: vi.fn(actual.openSync) };
-});
+import { spyOnFs } from "../spy-fs.ts";
 
 function hashTree(root: string): Map<string, string> {
   const hashes = new Map<string, string>();
@@ -74,8 +68,7 @@ describe("writeDataFile", () => {
   });
 
   test("creates a secret mode 0600 from its first byte", () => {
-    const opened = vi.mocked(fs.openSync);
-    opened.mockClear();
+    const opened = spyOnFs("openSync");
     writeDataFile(join(dataHome(), "credentials.json"), "{}", { secret: true });
     writeDataFile(join(dataHome(), "settings.yaml"), "{}");
     expect(opened.mock.calls.map((call) => [call[1], call[2]])).toEqual([
@@ -101,7 +94,7 @@ describe("writeDataFile", () => {
   test("a symlink inside the data home can't carry a write, or a folder, outside it", () => {
     const outside = mkdtempSync(join(tmpdir(), "eidolon-outside-"));
     try {
-      fs.mkdirSync(join(dataHome(), "personas"), { recursive: true });
+      mkdirSync(join(dataHome(), "personas"), { recursive: true });
       symlinkSync(outside, join(dataHome(), "personas", "evil"));
       expect(() => writeDataFile(join(dataHome(), "personas", "evil", "a", "b.md"), "x")).toThrow(
         WriteRefused,

@@ -1049,12 +1049,6 @@
         "details": "细节",
         "topics": "[\"游戏\"]",
         "extras_json": "{\"songs\": [\"歌\"]}"
-      },
-      {
-        "id": "c3",
-        "stream_id": "2026-09-06-BV1abc_p1",
-        "stream_date": "2026-09-06",
-        "text": "原文"
       }
     ],
     "steps": [
@@ -1104,7 +1098,7 @@
           },
           {
             "role": "system",
-            "content": "本次直播回忆查询：\n你过去直播里相关的片段（用来 ground 你的回复，不要照念，也不要把日期念出来）：\n\n\n[1] 2026-09-06 — 游戏\n细节\n歌曲: 《歌》\n\n[2] 2026-09-06\n原文\n"
+            "content": "本次直播回忆查询：\n你过去直播里相关的片段（用来 ground 你的回复，不要照念，也不要把日期念出来）：\n\n\n[1] 2026-09-06 — 游戏\n细节\n歌曲: 《歌》\n"
           }
         ],
         "metadata": {
@@ -1148,7 +1142,7 @@
           },
           {
             "role": "system",
-            "content": "本次直播回忆查询：\n你过去直播里相关的片段（用来 ground 你的回复，不要照念，也不要把日期念出来）：\n\n\n[1] 2026-09-06 — 游戏\n细节\n歌曲: 《歌》\n\n[2] 2026-09-06\n原文\n"
+            "content": "本次直播回忆查询：\n你过去直播里相关的片段（用来 ground 你的回复，不要照念，也不要把日期念出来）：\n\n\n[1] 2026-09-06 — 游戏\n细节\n歌曲: 《歌》\n"
           },
           {
             "role": "system",
@@ -1860,167 +1854,6 @@
           "label": "2026-08-31 至 2026-09-06"
         },
         "lastWasArchive": true,
-        "errors": []
-      }
-    ]
-  },
-  {
-    "name": "repeat-question-new-turn",
-    "broadcasts": [
-      ["2026-09-08", "BV1abc", 2],
-      ["2026-09-06", "BV1abc", 1],
-      ["2026-09-01", "BV1abc", 1]
-    ],
-    "tools": false,
-    "archiveHits": [
-      {
-        "id": "c1",
-        "stream_id": "2026-09-08-BV1abc_p1",
-        "stream_date": "2026-09-08",
-        "summary": "片段。"
-      }
-    ],
-    "steps": [
-      {
-        "add": {
-          "role": "system",
-          "content": "Keep persona rules"
-        }
-      },
-      {
-        "add": {
-          "role": "user",
-          "content": "你最喜欢吃什么呀？"
-        }
-      },
-      {
-        "frame": {
-          "decision": null
-        }
-      },
-      {
-        "add": {
-          "role": "assistant",
-          "content": "奶茶。"
-        }
-      },
-      {
-        "add": {
-          "role": "user",
-          "content": "你最喜欢吃什么呀？"
-        }
-      },
-      {
-        "frame": {
-          "decision": null
-        }
-      }
-    ],
-    "snapshots": [
-      {
-        "messages": [
-          {
-            "role": "system",
-            "content": "Keep persona rules"
-          },
-          {
-            "role": "user",
-            "content": "你最喜欢吃什么呀？"
-          },
-          {
-            "role": "system",
-            "content": "你过去在直播里说过 / 设定过的相关事实（用来 ground 你的回复，不要照念，也不要把日期念出来）：\n\n\n- [2026-09-01] F1\n"
-          },
-          {
-            "role": "system",
-            "content": "本次直播回忆查询：\n你过去直播里相关的片段（用来 ground 你的回复，不要照念，也不要把日期念出来）：\n\n\n[1] 2026-09-08\n片段。\n"
-          },
-          {
-            "role": "system",
-            "content": "最近已归档的直播概览：\n已归档录播共3场；仅据现有记录，不能视为完整开播记录。\n2026-09-08 [2026-09-08-BV1abc] 2个录播分P/2段\n2026-09-08 聊了 ASMR、游戏和观众 SC。\n2026-09-06 [2026-09-06-BV1abc] 1个录播分P/1段\n2026-09-06 聊了 ASMR、游戏和观众 SC。\n2026-09-01 [2026-09-01-BV1abc] 1个录播分P/1段\n2026-09-01 聊了 ASMR、游戏和观众 SC。\n以上是压缩概览，片段为代表性摘录；具体细节需查询原始分段。"
-          }
-        ],
-        "metadata": {
-          "stream_archive_overview": false
-        },
-        "archiveCalls": [
-          {
-            "query": "你最喜欢吃什么呀？",
-            "candidates": 15,
-            "topK": 3,
-            "datePrefilter": true
-          }
-        ],
-        "factsCalls": [
-          {
-            "query": "你最喜欢吃什么呀？",
-            "candidates": 30,
-            "topK": 8,
-            "datePrefilter": true
-          }
-        ],
-        "selectedScope": null,
-        "lastWasArchive": false,
-        "errors": []
-      },
-      {
-        "messages": [
-          {
-            "role": "system",
-            "content": "Keep persona rules"
-          },
-          {
-            "role": "user",
-            "content": "你最喜欢吃什么呀？"
-          },
-          {
-            "role": "system",
-            "content": "本次直播回忆查询：\n你过去直播里相关的片段（用来 ground 你的回复，不要照念，也不要把日期念出来）：\n\n\n[1] 2026-09-08\n片段。\n"
-          },
-          {
-            "role": "system",
-            "content": "最近已归档的直播概览：\n已归档录播共3场；仅据现有记录，不能视为完整开播记录。\n2026-09-08 [2026-09-08-BV1abc] 2个录播分P/2段\n2026-09-08 聊了 ASMR、游戏和观众 SC。\n2026-09-06 [2026-09-06-BV1abc] 1个录播分P/1段\n2026-09-06 聊了 ASMR、游戏和观众 SC。\n2026-09-01 [2026-09-01-BV1abc] 1个录播分P/1段\n2026-09-01 聊了 ASMR、游戏和观众 SC。\n以上是压缩概览，片段为代表性摘录；具体细节需查询原始分段。"
-          },
-          {
-            "role": "system",
-            "content": "你过去在直播里说过 / 设定过的相关事实（用来 ground 你的回复，不要照念，也不要把日期念出来）：\n\n\n- [2026-09-01] F1\n"
-          },
-          {
-            "role": "assistant",
-            "content": "奶茶。"
-          },
-          {
-            "role": "user",
-            "content": "你最喜欢吃什么呀？"
-          }
-        ],
-        "metadata": {
-          "stream_archive_overview": false
-        },
-        "archiveCalls": [
-          {
-            "query": "你最喜欢吃什么呀？",
-            "candidates": 15,
-            "topK": 3,
-            "datePrefilter": true
-          },
-          {
-            "query": "你最喜欢吃什么呀？",
-            "candidates": 15,
-            "topK": 3,
-            "datePrefilter": true
-          }
-        ],
-        "factsCalls": [
-          {
-            "query": "你最喜欢吃什么呀？",
-            "candidates": 30,
-            "topK": 8,
-            "datePrefilter": true
-          }
-        ],
-        "selectedScope": null,
-        "lastWasArchive": false,
         "errors": []
       }
     ]

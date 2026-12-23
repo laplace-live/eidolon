@@ -156,11 +156,6 @@ async function bound(
 }
 
 describe("bindChatCall", () => {
-  test("an offer with no chat isn't a chat's call", async () => {
-    expect(await bindChatCall(admissionWith(null), options())).toBeNull();
-    expect(await bindChatCall(admissionWith({ persona: MILKY }), options())).toBeNull();
-  });
-
   test("runs as her, on her view of what verifies, less tool calls, a clip heard as nothing as （听不清）", async () => {
     const chat = { header: HEADER, events: await window() };
     const { admission, binding } = await bound({ chat, persona: MILKY, loginSyncToken: "t" });
@@ -171,6 +166,8 @@ describe("bindChatCall", () => {
       { role: "assistant", content: "想起来了，你说过它很胖" },
       { role: "user", content: "（听不清）" },
     ]);
+    expect(binding).not.toHaveProperty("extras");
+    expect(binding).not.toHaveProperty("outside");
     // The session logs requestData; the window stays out of it.
     expect(admission.requestData).toEqual({ persona: MILKY, loginSyncToken: "t" });
     expect(admission.body).toEqual({
@@ -192,13 +189,6 @@ describe("bindChatCall", () => {
       { role: "user", content: `${VIEWER.uname}：大家好` },
       { role: "user", content: `${readPersonaIdentity(MILKY).name}：你好呀` },
     ]);
-  });
-
-  test("adds nothing to her replies, and nothing reaches the call from outside it", async () => {
-    const chat = { header: HEADER, events: await window() };
-    const { binding } = await bound({ chat, persona: MILKY });
-    expect(binding).not.toHaveProperty("extras");
-    expect(binding).not.toHaveProperty("outside");
   });
 
   test("each line goes to the browser numbered on from the window, hers signed, in the order said", async () => {
@@ -414,18 +404,9 @@ describe("the offer route", () => {
     expect(logs.lines().filter((line) => line.includes("[chat]"))).toEqual([]);
   });
 
-  test("with a secret too short to sign, offers are unbound, and it is reported once", async () => {
-    await boot("short");
-    expect((await offer({ chat: { header: HEADER, events: [] }, persona: MILKY })).status).toBe(
-      200,
-    );
-    expect(fakes.offers.map(({ binding }) => binding)).toEqual([undefined]);
-    expect(logs.lines().filter((line) => line.includes("EIDOLON_CHAT_SECRET"))).toHaveLength(1);
-  });
-
   test("with the secret set, an offer with no chat is today's", async () => {
     await boot(SECRET);
-    const requestData = { audioQuality: "high" };
+    const requestData = { audioQuality: "high", persona: MILKY };
     expect((await offer(requestData)).status).toBe(200);
     expect((await offer()).status).toBe(200);
     expect(fakes.offers.map(({ binding }) => binding)).toEqual([undefined, undefined]);

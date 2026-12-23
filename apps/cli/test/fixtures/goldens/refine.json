@@ -893,32 +893,6 @@
         "2026-01-06-BV1eeeeeeeee.md",
         "2026-01-07-BV1fffffffff.md"
       ]
-    },
-    {
-      "name": "dry-run-unpriced",
-      "responses": null,
-      "argv": ["--dry-run", "--streams-dir", "<DIR>"],
-      "exit_code": 0,
-      "stdout": "\nDry run — model: ~google/gemini-pro-latest  (two-pass: extract → synthesize)\n(estimates based on char count; actual cost is usually a bit lower)\n\n  2026-01-02-BV1aaaaaaaaa.md: 3 chunks × 2 passes, ~5,157 in / ~4,200 out → ~$0.0000\n  2026-01-03-BV1bbbbbbbbb_p1.md: 2 chunks × 2 passes, ~3,426 in / ~2,800 out → ~$0.0000\n  2026-01-04-BV1ccccccccc.md: 0 new chunks\n  2026-01-05-BV1ddddddddd.md: 2 chunks × 2 passes, ~3,419 in / ~2,800 out → ~$0.0000\n  2026-01-06-BV1eeeeeeeee.md: 5 chunks × 2 passes, ~8,537 in / ~7,000 out → ~$0.0000\n  2026-01-07-BV1fffffffff.md: 0 new chunks\n\nEstimated total: 12 chunks (2 passes each), ~20,539 in / ~16,800 out → ~$0.0000\n(model '~google/gemini-pro-latest' not in local price table; estimate is $0)\n\n",
-      "logs": [],
-      "requests": [],
-      "unused_responses": 0,
-      "sidecars": {
-        "2026-01-03-BV1bbbbbbbbb_p1.refined.json": "{\n  \"schema_version\": 1,\n  \"stream_id\": \"2026-01-03-BV1bbbbbbbbb_p1\",\n  \"chunks\": {\n    \"2026-01-03-BV1bbbbbbbbb_p1::000\": {\n      \"heading\": \"开播\",\n      \"summary\": \"旧的摘要。\",\n      \"topics\": [\"开播\"]\n    }\n  },\n  \"model\": \"old/model\",\n  \"refined_at\": \"2025-12-31T00:00:00+00:00\",\n  \"stats\": {\n    \"chunks_total\": 2,\n    \"chunks_refined\": 1,\n    \"tokens_in\": 10,\n    \"tokens_out\": 20,\n    \"cost_usd\": 0.5,\n    \"cost_source\": \"openrouter\",\n    \"model\": \"old/model\",\n    \"duration_sec\": 1.0\n  }\n}\n",
-        "2026-01-04-BV1ccccccccc.refined.json": "{\n  \"schema_version\": 2,\n  \"stream_id\": \"2026-01-04-BV1ccccccccc\",\n  \"chunks\": {\n    \"2026-01-04-BV1ccccccccc::000\": {\n      \"heading\": \"旧标题\",\n      \"summary\": \"旧摘要。\",\n      \"details\": \"旧细节。\",\n      \"chunk_type\": \"commentary\",\n      \"topics\": [\"旧\"],\n      \"mentions\": [],\n      \"key_quotes\": [],\n      \"sc_events\": [],\n      \"songs\": [],\n      \"events\": [],\n      \"promises\": []\n    },\n    \"2026-01-04-BV1ccccccccc::007\": {\n      \"heading\": \"孤儿记录\",\n      \"summary\": \"旧摘要。\",\n      \"details\": \"旧细节。\",\n      \"chunk_type\": \"commentary\",\n      \"topics\": [\"旧\"],\n      \"mentions\": [],\n      \"key_quotes\": [],\n      \"sc_events\": [],\n      \"songs\": [],\n      \"events\": [],\n      \"promises\": []\n    }\n  },\n  \"model\": \"~google/gemini-flash-latest\",\n  \"refined_at\": \"2025-12-30T00:00:00+00:00\",\n  \"stats\": {\n    \"chunks_total\": 1,\n    \"chunks_refined\": 2,\n    \"tokens_in\": 100,\n    \"tokens_out\": 50,\n    \"cost_usd\": 0.0001,\n    \"cost_source\": \"openrouter\",\n    \"model\": \"~google/gemini-flash-latest\",\n    \"duration_sec\": 2.5\n  }\n}\n",
-        "2026-01-05-BV1ddddddddd.refined.json": "{not json"
-      },
-      "files": [
-        "2026-01-02-BV1aaaaaaaaa.md",
-        "2026-01-03-BV1bbbbbbbbb_p1.md",
-        "2026-01-03-BV1bbbbbbbbb_p1.refined.json",
-        "2026-01-04-BV1ccccccccc.md",
-        "2026-01-04-BV1ccccccccc.refined.json",
-        "2026-01-05-BV1ddddddddd.md",
-        "2026-01-05-BV1ddddddddd.refined.json",
-        "2026-01-06-BV1eeeeeeeee.md",
-        "2026-01-07-BV1fffffffff.md"
-      ]
     }
   ]
 }

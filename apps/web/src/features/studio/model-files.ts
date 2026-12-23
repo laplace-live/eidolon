@@ -4,8 +4,6 @@
 import { isPsd2liveHeader as isP2lrtHeader, isVrmHeader } from "@laplace.live/eidolon-sdk/avatar";
 import type { MAX_MODEL_BYTES as LIMIT } from "@/lib/api";
 
-export { isP2lrtHeader, isVrmHeader };
-
 /** The server refuses larger models. */
 export const MAX_MODEL_BYTES: typeof LIMIT = 209_715_200;
 

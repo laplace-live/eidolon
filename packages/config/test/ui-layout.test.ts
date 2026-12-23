@@ -28,23 +28,6 @@ const LAYOUT: LayoutFile = {
 };
 
 describe("the places", () => {
-  test("the sidebar holds New Chat, the pages in their order, the chats and Settings", () => {
-    expect(UI_SIDEBAR.map((place) => place.name)).toEqual([
-      "new-chat",
-      ...UI_PAGES.map((page) => page.name),
-      "chats",
-      "settings",
-    ]);
-    expect(UI_PAGES.map((page) => page.name)).toEqual([
-      "home",
-      "call",
-      "studio",
-      "tasks",
-      "jobs",
-      "usage",
-    ]);
-  });
-
   test("the app opens on Home, any page, the chats or Settings", () => {
     expect(UI_STARTS[0]).toBe("home");
     expect([...UI_STARTS].sort()).toEqual(
@@ -67,11 +50,8 @@ describe("the places", () => {
 });
 
 describe("the readers", () => {
-  test.each(UI_STARTS)("start takes %s", (name) => {
-    expect(readStart(name)).toEqual({ start: name });
-  });
-
-  test("start names a page", () => {
+  test("start names a place the app opens on", () => {
+    expect(UI_STARTS.map((name) => readStart(name))).toEqual(UI_STARTS.map((start) => ({ start })));
     expect(readStart("new-chat")).toEqual({
       problem:
         'start: "new-chat" is not a page the app opens on: write home, call, chats, studio, ' +

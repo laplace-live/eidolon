@@ -164,15 +164,12 @@ describe("summaries and outcomes", () => {
     expect(runSummary(reduce(summary("ingest-facts", false)), "ingest-facts")?.ok).toBe(false);
   });
 
-  test("a failed run crashed when it wrote no summary, as the snapshot says", () => {
-    expect(jobOutcome({ status: "failed", summarySeen: false })).toBe("crashed");
-    expect(jobOutcome({ status: "failed", summarySeen: true })).toBe("failed");
-  });
-
-  test("every other status is the job's own, summary or not", () => {
-    for (const status of ["running", "succeeded", "cancelled", "interrupted"] as const) {
+  test("a failed run that wrote no summary crashed; every other status is the job's own", () => {
+    for (const status of ["running", "succeeded", "failed", "cancelled", "interrupted"] as const) {
       expect(jobOutcome({ status, summarySeen: true })).toBe(status);
-      expect(jobOutcome({ status, summarySeen: false })).toBe(status);
+      expect(jobOutcome({ status, summarySeen: false })).toBe(
+        status === "failed" ? "crashed" : status,
+      );
     }
   });
 
@@ -215,14 +212,9 @@ describe("entries, plans and the log", () => {
     expect(view.log.map((line) => line.event.type)).toEqual(["summary"]);
   });
 
-  test("log lines keep the time each was written", () => {
-    const view = reduce({ v: 1, t: 42, type: "stage", stage: "refine", status: "start" });
-    expect(view.log[0]?.t).toBe(42);
-    expect(reduce({ type: "stage", stage: "refine", status: "start" }).log[0]?.t).toBeNull();
-  });
-
-  test("the log keeps the newest LOG_LIMIT lines and counts the rest", () => {
+  test("the log keeps the newest LOG_LIMIT lines, with the time each was written, and counts the rest", () => {
     const events: JobEvent[] = Array.from({ length: LOG_LIMIT + 7 }, (_, i) => ({
+      ...(i === 7 ? { t: 42 } : {}),
       type: "item",
       stage: "download",
       item: `https://example.com/${i}`,
@@ -231,7 +223,8 @@ describe("entries, plans and the log", () => {
     const view = reduce(...events);
     expect(view.log).toHaveLength(LOG_LIMIT);
     expect(view.logDropped).toBe(7);
-    expect(view.log[0]?.event).toMatchObject({ item: "https://example.com/7" });
+    expect(view.log[0]).toMatchObject({ t: 42, event: { item: "https://example.com/7" } });
+    expect(view.log[1]?.t).toBeNull();
     expect(view.items).toHaveLength(LOG_LIMIT + 7);
   });
 
@@ -242,30 +235,22 @@ describe("entries, plans and the log", () => {
   });
 });
 
-describe("reduceJob", () => {
+test("events give the same view in batches as one at a time, and leave the view before as it was", () => {
   const events: JobEvent[] = [
     { type: "stage", stage: "refine", status: "start", total: 1 },
     { type: "item", stage: "refine", item: "s1", video: "BV1_p1", status: "start" },
     { type: "progress", stage: "refine", item: "s1", done: 3, total: 9, unit: "chunks" },
     { type: "item", stage: "refine", item: "s1", status: "done", costUsd: 0.01 },
   ];
-
-  test("leaves the view it was given as it was", () => {
-    const first = reduce(...events.slice(0, 2));
-    const snapshot = structuredClone(first);
-    reduceJob(first, events.slice(2));
-    expect(first).toEqual(snapshot);
-  });
-
-  test("no events give back the same view", () => {
-    const view = reduce(...events);
-    expect(reduceJob(view, [])).toBe(view);
-  });
-
-  test("one batch or one event at a time, the view is the same", () => {
-    const stepwise = events.reduce((view, event) => reduceJob(view, [event]), EMPTY_JOB_VIEW);
-    expect(stepwise).toEqual(reduce(...events));
-  });
+  let view = EMPTY_JOB_VIEW;
+  for (const event of events) {
+    const before = structuredClone(view);
+    const next = reduceJob(view, [event]);
+    expect(view).toEqual(before);
+    view = next;
+  }
+  expect(view).toEqual(reduce(...events));
+  expect(reduceJob(view, [])).toBe(view);
 });
 
 test("videoActivity finds each video's latest item, downloads by URL and by what they made", () => {

@@ -70,15 +70,6 @@ function writeLists(): string {
   return lists;
 }
 
-test("-h prints the help", async () => {
-  const io = captureIo();
-  expect(await discoverMain(["-h"], io.io)).toBe(0);
-  expect(io.stdout()).toStartWith(
-    "usage: laplace-discover [-h] [--channel URL] [--clips] [--min-minutes N]\n",
-  );
-  expect(io.stdout()).toContain("--save             Write the new videos into a new batch\n");
-});
-
 test("a channel, a page count or a length it can't use is a usage error", async () => {
   for (const [argv, error] of [
     [

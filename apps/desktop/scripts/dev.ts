@@ -40,7 +40,7 @@ async function watch(config: InlineConfig): Promise<Rolldown.RolldownWatcher> {
   return watcher;
 }
 
-for (const native of [buildMacNotify(), buildSkydiveHands()]) {
+for (const native of await Promise.all([buildMacNotify(), buildSkydiveHands()])) {
   if (native !== null) console.log(`built ${native}`);
 }
 

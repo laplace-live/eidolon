@@ -170,7 +170,7 @@ if (net.isIP(host) !== 0 && !isLanAddress(host)) {
 }
 `;
 
-export function permissionIdsForPlatform(platform: NodeJS.Platform): readonly PermissionId[] {
+function permissionIdsForPlatform(platform: NodeJS.Platform): readonly PermissionId[] {
   if (platform === "darwin") return DARWIN_PERMISSIONS;
   if (platform === "win32") return WIN32_PERMISSIONS;
   return [];

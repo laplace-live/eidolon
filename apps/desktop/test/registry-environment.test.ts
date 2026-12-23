@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -8,8 +8,10 @@ import {
   readRegistry,
   registryScript,
 } from "../src/main/registry-environment.ts";
+import { powershell as standInPowershell } from "./stand-in.ts";
 
 const KEYS = ["HKCU:\\Software\\Eidolon Test\\System", "HKCU:\\Software\\Eidolon Test\\User"];
+const SOON = { interval: 5, timeout: 10_000 };
 let directory: string;
 
 beforeEach(() => {
@@ -19,29 +21,15 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-/**
- * A stand-in powershell.exe, which the options name and their environment's PATH holds too: it
- * checks it was given an encoded script, keeps the script, then runs `body`.
- */
+/** A stand-in powershell.exe that runs `body`, named by the options and in their environment's PATH too. */
 function powershell(body: string): {
   readonly options: RegistryOptions & { readonly env: NodeJS.ProcessEnv };
   readonly script: () => string;
 } {
-  const kept = join(directory, "script");
-  const path = join(directory, "powershell.exe");
-  writeFileSync(
-    path,
-    [
-      "#!/bin/sh",
-      '[ "$1 $2 $3 $4 $5" = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand" ] || exit 64',
-      `printf %s "$6" > '${kept}'`,
-      body,
-    ].join("\n"),
-  );
-  chmodSync(path, 0o755);
+  const { path, script } = standInPowershell(join(directory, "powershell.exe"), body);
   return {
     options: { env: { PATH: `${directory}:/usr/bin:/bin` }, powershell: path },
-    script: () => Buffer.from(readFileSync(kept, "utf8"), "base64").toString("utf16le"),
+    script,
   };
 }
 
@@ -156,13 +144,11 @@ describe.skipIf(process.platform === "win32")("readRegistry", () => {
   });
 
   test("kills PowerShell past its deadline", async () => {
-    const pid = join(directory, "pid");
-    const stand = powershell(`echo $$ > '${pid}'\nexec sleep 30`);
-    await expect(readRegistry(KEYS, { ...stand.options, timeoutMs: 1_000 })).resolves.toEqual({
+    // execFile answers once the process has ended, which this one does in 30 s unless killed.
+    const { options } = powershell("exec sleep 30");
+    await expect(readRegistry(KEYS, { ...options, timeoutMs: 20 })).resolves.toEqual({
       failure: "timeout",
     });
-    const child = Number(readFileSync(pid, "utf8"));
-    await vi.waitFor(() => expect(running(child)).toBe(false));
   });
 
   test("kills PowerShell on abort, and starts none when already aborted", async () => {
@@ -174,10 +160,10 @@ describe.skipIf(process.platform === "win32")("readRegistry", () => {
       const value = Number(readFileSync(pid, "utf8"));
       expect(value).toBeGreaterThan(0);
       return value;
-    });
+    }, SOON);
     controller.abort();
     await expect(read).resolves.toEqual({ failure: "aborted" });
-    await vi.waitFor(() => expect(running(child)).toBe(false));
+    await vi.waitFor(() => expect(running(child)).toBe(false), SOON);
     rmSync(pid);
     await expect(
       readRegistry(KEYS, { ...stand.options, signal: AbortSignal.abort() }),

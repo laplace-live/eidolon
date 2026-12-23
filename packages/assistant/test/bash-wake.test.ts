@@ -1,6 +1,8 @@
 // A task's run around its commands, on the real loop and real processes: a worker that ends its
 // reply while a command runs is woken by how it ended, and a server stopping during that wait
 // leaves the end for the run that resumes.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { abortableSleep } from "@eidolon/config";
 import {
   type Mind,
@@ -77,7 +79,12 @@ async function newTask(): Promise<Task> {
   return { dir, folder };
 }
 
-function request(task: Task, mind: Mind, jobs: BashJobs, leave?: AbortSignal): TaskRequest {
+function request(
+  task: Task,
+  mind: Mind,
+  jobs: BashJobs,
+  { leave, onWait }: { leave?: AbortSignal; onWait?: () => void } = {},
+): TaskRequest {
   return {
     id: "task-1",
     mind,
@@ -99,30 +106,32 @@ function request(task: Task, mind: Mind, jobs: BashJobs, leave?: AbortSignal): T
     background: leave === undefined ? jobs : jobs.forRun(leave),
     signal: new AbortController().signal,
     leave,
-    sleep: (_ms, signal) => abortableSleep(50, signal),
+    sleep: (_ms, signal) => {
+      onWait?.();
+      return abortableSleep(5, signal);
+    },
   };
 }
 
 describe.skipIf(!bashOffered())("a task's run around its commands", () => {
   test("waits for a command in the background, then goes on with how it ended", async () => {
     const task = await newTask();
-    const jobs = await BashJobs.open(task.dir, { yieldMs: 200 });
+    const jobs = await BashJobs.open(task.dir, { yieldMs: 50 });
+    const command =
+      "echo started; until [ -e go ] || ((SECONDS > 20)); do sleep 0.01; done; echo finished";
     const mind = new ScriptedMind([
-      calls({
-        id: "c1",
-        name: "bash",
-        arguments: { command: "echo started; sleep 0.6; echo finished" },
-      }),
+      calls({ id: "c1", name: "bash", arguments: { command } }),
       says("Waiting for the build."),
       calls({ id: "c2", name: "bash_output", arguments: { id: 1 } }),
       says("It built."),
     ]);
-    expect(await runTask(request(task, mind, jobs))).toEqual({
+    const onWait = () => writeFileSync(join(task.folder, "go"), "");
+    expect(await runTask(request(task, mind, jobs, { onWait }))).toEqual({
       status: "succeeded",
       report: "It built.",
     });
     expect(toolMessages(mind.requests[1])[0]).toStartWith(
-      "Command 1 is still running after 0.2 s, so it moved to the background.",
+      "Command 1 is still running after 0.1 s, so it moved to the background.",
     );
     const notice = userLines(mind.requests[2]).at(-1);
     expect(notice).toMatch(
@@ -147,23 +156,26 @@ describe.skipIf(!bashOffered())("a task's run around its commands", () => {
 
   test("a stop during the wait stores nothing, and the resumed run hears the command was stopped", async () => {
     const task = await newTask();
-    const jobs = await BashJobs.open(task.dir, { yieldMs: 200 });
+    const jobs = await BashJobs.open(task.dir, { yieldMs: 50 });
     const leave = new AbortController();
     const mind = new ScriptedMind([
       calls({ id: "c1", name: "bash", arguments: { command: "sleep 30" } }),
       says("Waiting for the server."),
     ]);
-    const left = runTask(request(task, mind, jobs, leave.signal));
+    const left = runTask(request(task, mind, jobs, { leave: leave.signal }));
     const stored = async () => (await openTaskStore(task.dir).entries()).map((entry) => entry.type);
     const waiting = ["brief", "assistant", "tool-start", "tool-result", "assistant"];
-    await vi.waitFor(async () => expect(await stored()).toEqual(waiting));
+    await vi.waitFor(async () => expect(await stored()).toEqual(waiting), {
+      interval: 5,
+      timeout: 5000,
+    });
     leave.abort();
     await jobs.killAll("shutdown");
     expect(await left).toBeNull();
     expect(await stored()).toEqual(waiting);
 
     const resumed = new ScriptedMind([says("The server stopped with Eidolon; I'll leave it.")]);
-    const next = await BashJobs.open(task.dir, { yieldMs: 200 });
+    const next = await BashJobs.open(task.dir);
     expect(await runTask(request(task, resumed, next))).toEqual({
       status: "succeeded",
       report: "The server stopped with Eidolon; I'll leave it.",

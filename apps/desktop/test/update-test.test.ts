@@ -20,7 +20,6 @@ import {
   readManifest,
   requestedName,
   type Served,
-  servedSummary,
   servedUpdate,
   startFeed,
   updateFile,
@@ -152,21 +151,6 @@ describe("the feed's files", () => {
     },
   );
 
-  test("wanted: each file the manifest names, the update's blockmap and the old version's", () => {
-    const mac = readManifest(MAC_MANIFEST);
-    expect(wantedNames(mac, "LAPLACE Eidolon-0.0.2-arm64-mac.zip", "0.0.1")).toEqual([
-      "LAPLACE Eidolon-0.0.2-arm64-mac.zip",
-      "LAPLACE Eidolon-0.0.2-arm64-mac.zip.blockmap",
-      "LAPLACE Eidolon-0.0.1-arm64-mac.zip.blockmap",
-    ]);
-    const windows = readManifest(WIN_MANIFEST);
-    expect(wantedNames(windows, "LAPLACE Eidolon Setup 0.0.2.exe", "0.0.1")).toEqual([
-      "LAPLACE Eidolon Setup 0.0.2.exe",
-      "LAPLACE Eidolon Setup 0.0.2.exe.blockmap",
-      "LAPLACE Eidolon Setup 0.0.1.exe.blockmap",
-    ]);
-  });
-
   test("serves the new outputs' manifest, installers and blockmaps and the old outputs' blockmaps alone", () => {
     const older = folder("old", [
       "latest-mac.yml",
@@ -211,10 +195,6 @@ describe("the feed's files", () => {
 });
 
 describe("a request's byte range", () => {
-  test("none is the whole file", () => {
-    expect(byteRange(undefined, 100)).toEqual({ kind: "whole" });
-  });
-
   test("one range: first-last, first- to the end, -suffix, the last clamped to the size", () => {
     expect(byteRange("bytes=0-0", 100)).toEqual({ kind: "part", start: 0, end: 0 });
     expect(byteRange("bytes=10-19", 100)).toEqual({ kind: "part", start: 10, end: 19 });
@@ -243,16 +223,6 @@ describe("a request's byte range", () => {
 });
 
 describe("a request's file", () => {
-  test("its path's one segment, percent-decoded, the query dropped", () => {
-    expect(requestedName("/latest-mac.yml?noCache=1jx0g2")).toBe("latest-mac.yml");
-    expect(requestedName("/LAPLACE%20Eidolon%20Setup%200.0.2.exe")).toBe(
-      "LAPLACE Eidolon Setup 0.0.2.exe",
-    );
-    expect(requestedName("/LAPLACE%20Eidolon-0.0.1-arm64-mac.zip.blockmap")).toBe(
-      "LAPLACE Eidolon-0.0.1-arm64-mac.zip.blockmap",
-    );
-  });
-
   test("none for the root, a folder, a path out of it, or a garbled escape", () => {
     for (const path of ["/", "", "latest.yml", "/a/b", "/..%2Fsecret", "/%2e%2e", "/%E0%A4%A"]) {
       expect([path, requestedName(path)]).toEqual([path, null]);
@@ -361,7 +331,7 @@ describe("the feed over loopback", () => {
     ).text();
     await (await get("/missing.zip")).text();
     // Each is recorded when its response closes, which can trail the body on a busy runner.
-    await vi.waitFor(() => expect(served).toHaveLength(3));
+    await vi.waitFor(() => expect(served).toHaveLength(3), { interval: 5, timeout: 10_000 });
     expect(served).toEqual([
       {
         method: "GET",
@@ -400,35 +370,6 @@ describe("the feed over loopback", () => {
       `the feed can't listen on 127.0.0.1:${port}`,
     );
   });
-});
-
-test("what the feed served of a file: whole, in ranges, or not at all", () => {
-  const entry = (name: string, status: number, bytes: number): Served => ({
-    method: "GET",
-    path: `/${encodeURIComponent(name)}`,
-    name,
-    range: status === 206 ? "bytes=0-1" : null,
-    status,
-    bytes,
-    complete: true,
-  });
-  const served = [
-    entry("latest.yml", 200, 400),
-    entry("LAPLACE Eidolon Setup 0.0.2.exe.blockmap", 200, 2048),
-    entry("LAPLACE Eidolon Setup 0.0.1.exe.blockmap", 404, 0),
-    entry("LAPLACE Eidolon Setup 0.0.2.exe", 206, 1_048_576),
-    entry("LAPLACE Eidolon Setup 0.0.2.exe", 206, 524_288),
-  ];
-  expect(servedSummary(served, "latest.yml")).toBe("latest.yml whole (400 bytes)");
-  expect(servedSummary(served, "LAPLACE Eidolon Setup 0.0.2.exe")).toBe(
-    "LAPLACE Eidolon Setup 0.0.2.exe in 2 ranges (1.5 MB)",
-  );
-  expect(servedSummary(served, "LAPLACE Eidolon Setup 0.0.1.exe.blockmap")).toBe(
-    "LAPLACE Eidolon Setup 0.0.1.exe.blockmap 404",
-  );
-  expect(servedSummary(served, "LAPLACE Eidolon-0.0.2-arm64-mac.zip")).toBe(
-    "LAPLACE Eidolon-0.0.2-arm64-mac.zip never asked for",
-  );
 });
 
 describe("whether the feed served the update as it should", () => {

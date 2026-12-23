@@ -3,8 +3,8 @@
 //
 // Ported from pi-mono packages/mcp/test/client.test.ts@ac78a60
 //
-// pi's client cases over two in-memory transports; the progress case runs on real timers.
-import { describe, expect, it, vi } from "vitest";
+// pi's client cases over two in-memory transports.
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { McpClient } from "../src/mcp/client.ts";
 import {
   type JsonRpcMessage,
@@ -15,6 +15,7 @@ import {
 } from "../src/mcp/protocol/jsonrpc.ts";
 import { LATEST_PROTOCOL_VERSION } from "../src/mcp/protocol/types.ts";
 import { createInMemoryTransportPair, type InMemoryTransport } from "./mcp-in-memory.ts";
+import { holdTimeouts, releaseTimeouts } from "./waits.ts";
 
 interface TestServer {
   transport: InMemoryTransport;
@@ -73,6 +74,8 @@ async function connect(): Promise<{ client: McpClient; server: TestServer }> {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+afterEach(releaseTimeouts);
 
 describe("McpClient", () => {
   it("initializes the connection before exposing server information", async () => {
@@ -216,7 +219,11 @@ describe("McpClient", () => {
       return { content: [{ type: "text", text: "done" }] };
     });
     const progress = vi.fn();
-    const result = await client.callTool("slow", {}, { timeoutMs: 150, onProgress: progress });
+    holdTimeouts();
+    const [result] = await Promise.all([
+      client.callTool("slow", {}, { timeoutMs: 150, onProgress: progress }),
+      vi.advanceTimersByTimeAsync(300),
+    ]);
     expect(result).toEqual({ content: [{ type: "text", text: "done" }] });
     expect(progress).toHaveBeenCalledWith({ progressToken: 2, progress: 1, total: 2 });
     await client.close();

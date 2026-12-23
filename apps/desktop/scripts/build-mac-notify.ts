@@ -10,9 +10,11 @@ export function macNotifyOutput(): string {
   return OUTPUT;
 }
 
-export function buildMacNotify(platform: NodeJS.Platform = process.platform): string | null {
+export async function buildMacNotify(
+  platform: NodeJS.Platform = process.platform,
+): Promise<string | null> {
   if (platform !== "darwin") return null;
-  clang(SOURCE, OUTPUT, [
+  await clang(SOURCE, OUTPUT, [
     "-bundle",
     "-undefined",
     "dynamic_lookup",
@@ -27,6 +29,6 @@ export function buildMacNotify(platform: NodeJS.Platform = process.platform): st
 }
 
 if (import.meta.main) {
-  const built = buildMacNotify();
+  const built = await buildMacNotify();
   console.log(built === null ? "mac-notify skipped off macOS" : `built ${built}`);
 }

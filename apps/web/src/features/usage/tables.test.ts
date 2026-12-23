@@ -1,11 +1,7 @@
 // The Usage page's line of what was used, with the macros stubbed.
-import { expect, test, vi } from "vitest";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-const { unitsText } = await import("./tables");
-const { totalsOf } = await import("./summary");
+import { expect, test } from "vitest";
+import { totalsOf } from "./summary";
+import { unitsText } from "./tables";
 
 test("a line's web searches read as a count beside its tokens, one or many", () => {
   const none = totalsOf([]);

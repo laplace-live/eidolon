@@ -41,7 +41,12 @@ beforeEach(() => {
   watchdog = new Watchdog((state) => changes.push(state), scheduler);
 });
 
-const last = () => changes.at(-1) ?? { thinking: false, stuck: false };
+/** The last state it reported, which `state` reads as well. */
+const last = () => {
+  const reported = changes.at(-1) ?? { thinking: false, stuck: false };
+  expect(watchdog.state).toEqual(reported);
+  return reported;
+};
 
 describe("Watchdog", () => {
   test("thinking shows 600 ms after the turn, and stuck 8 s after it", () => {
@@ -82,6 +87,12 @@ describe("Watchdog", () => {
     expect(last()).toEqual({ thinking: false, stuck: false });
     expect(scheduler.timers.size).toBe(0);
     scheduler.advance(60_000);
+    expect(last()).toEqual({ thinking: false, stuck: false });
+
+    watchdog.arm();
+    scheduler.advance(STUCK_DELAY_MS);
+    expect(last()).toEqual({ thinking: true, stuck: true });
+    watchdog.clear();
     expect(last()).toEqual({ thinking: false, stuck: false });
   });
 

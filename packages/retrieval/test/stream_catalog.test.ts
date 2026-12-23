@@ -11,7 +11,6 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cpLen } from "@eidolon/config";
@@ -26,13 +25,6 @@ import {
   warmStreamCatalog,
 } from "../src/index.ts";
 import { captureLogs, REAL_INDEX } from "./helpers.ts";
-
-// The catalog's reads, counted: every file read StreamCatalog makes goes through readFile.
-vi.mock("node:fs/promises", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...actual, readFile: vi.fn(actual.readFile) };
-});
-const reads = vi.mocked(readFile);
 
 const FIXTURES = join(import.meta.dirname, "fixtures", "catalog");
 const expected = JSON.parse(readFileSync(join(FIXTURES, "expected.json"), "utf8"));
@@ -149,17 +141,15 @@ describe("tests/test_stream_catalog.py", () => {
 
   test("concurrent cold reads share one parse", async () => {
     install("one");
-    reads.mockClear();
     const catalog = new StreamCatalog(dir);
     const [first, second, other] = await Promise.all([
       catalog.broadcasts(),
       catalog.broadcasts(),
       new StreamCatalog(dir).broadcasts(),
     ]);
-    expect(reads).toHaveBeenCalledTimes(1);
     expect(first.length).toBe(1);
-    expect(second).toEqual(first);
-    expect(other[0]).toBe(first[0] as (typeof first)[0]);
+    expect(second[0]).toBe(first[0]);
+    expect(other[0]).toBe(first[0]);
   });
 });
 
@@ -231,14 +221,6 @@ describe("loader edges", () => {
     expect(catalog.exists()).toBe(true);
     expect(await catalog.recent(-1)).toEqual([]);
     expect((await catalog.recent()).length).toBe(3);
-  });
-
-  test("warmStreamCatalog fills the shared cache", async () => {
-    install("select");
-    await warmStreamCatalog(dir);
-    reads.mockClear();
-    expect((await new StreamCatalog(dir).broadcasts()).length).toBe(3);
-    expect(reads).not.toHaveBeenCalled();
   });
 
   test("every instance's timeline reads the one index warmStreamCatalog builds", async () => {

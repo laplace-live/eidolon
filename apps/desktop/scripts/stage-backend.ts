@@ -5,7 +5,8 @@
 // .stage/darwin-arm64/mac-sign.json lists the Mach-O and bundle paths to codesign; on Windows the
 // natives get the VC++ runtime beside them, and .stage/win32-x64/unsigned-pe.json lists the PE
 // files the release signs.
-import { type SpawnSyncOptionsWithStringEncoding, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   copyFileSync,
   existsSync,
@@ -22,6 +23,7 @@ import {
   type Bundled,
   inlinedPackages,
   licenseText,
+  packageManifest,
   spdxText,
   stage,
 } from "../../eidolon/scripts/build.ts";
@@ -93,27 +95,46 @@ function files(dir: string): string[] {
 }
 
 /**
- * npm, with its output captured or shown. On Windows it is a .cmd, which starts only through
- * cmd.exe, so the line is one string: none of these arguments needs quoting.
+ * How spawn starts npm. On Windows it is a .cmd, which starts only through cmd.exe, so the line is
+ * one string: none of these arguments needs quoting.
  */
-function npm(args: readonly string[], cwd: string, capture = false) {
-  const options: SpawnSyncOptionsWithStringEncoding = {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-    stdio: ["ignore", capture ? "pipe" : "inherit", capture ? "pipe" : "inherit"],
-  };
-  const run =
-    process.platform === "win32"
-      ? spawnSync(["npm", ...args].join(" "), { ...options, shell: true })
-      : spawnSync("npm", args, options);
-  if (run.error) throw run.error;
-  return { status: run.status ?? 1, stdout: run.stdout ?? "", stderr: run.stderr ?? "" };
+function npm(args: readonly string[]) {
+  return process.platform === "win32"
+    ? { file: ["npm", ...args].join(" "), args: [], shell: true }
+    : { file: "npm", args, shell: false };
+}
+
+/** Installs what the package.json at `payload` names, for `os` and `cpu`. */
+async function npmInstall(payload: string, { os, cpu }: { os: string; cpu: string }) {
+  const install = [
+    "install",
+    "--omit=dev",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+    "--no-package-lock",
+    `--os=${os}`,
+    `--cpu=${cpu}`,
+  ];
+  console.log(`npm ${install.join(" ")}`);
+  const { file, args, shell } = npm(install);
+  const [code] = await once(
+    spawn(file, args, { cwd: payload, shell, stdio: ["ignore", "inherit", "inherit"] }),
+    "close",
+  );
+  if (code !== 0) throw new Error("npm install failed");
 }
 
 /** `npm ls --all --json` of the install at `payload`, which exits 1 for the problems it lists. */
 export function npmLs(payload: string): LsNode {
-  const { stdout, stderr } = npm(["ls", "--all", "--json"], payload, true);
+  const { file, args, shell } = npm(["ls", "--all", "--json"]);
+  const { error, stdout, stderr } = spawnSync(file, args, {
+    cwd: payload,
+    shell,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (error) throw error;
   try {
     return JSON.parse(stdout) as LsNode;
   } catch {
@@ -572,26 +593,19 @@ export async function stageBackend(
   const { os, cpu } = TARGETS[target];
   try {
     rmSync(stageDir(target), { recursive: true, force: true });
-    const manifest = await stage(payload);
+    const manifest = packageManifest();
     const lock = readPnpmLock(join(ROOT, "pnpm-lock.yaml"));
     const roots = { ...manifest.dependencies, ...manifest.optionalDependencies };
     const overrides = pinOverrides(lockedTree(lock, roots).values());
-    writeFileSync(
-      join(payload, "package.json"),
-      `${JSON.stringify({ ...manifest, overrides }, null, 2)}\n`,
-    );
-    const install = [
-      "install",
-      "--omit=dev",
-      "--ignore-scripts",
-      "--no-audit",
-      "--no-fund",
-      "--no-package-lock",
-      `--os=${os}`,
-      `--cpu=${cpu}`,
-    ];
-    console.log(`npm ${install.join(" ")}`);
-    if (npm(install, payload).status !== 0) throw new Error("npm install failed");
+    // Side by side: stage() has emptied the payload and written its package.json before it first
+    // waits, and leaves node_modules alone after that.
+    const parts = await Promise.allSettled([
+      stage(payload, { ...manifest, overrides }),
+      npmInstall(payload, { os, cpu }),
+      // Only its download: the signing lists read it further down.
+      electronZip(target),
+    ]);
+    for (const part of parts) if (part.status === "rejected") throw part.reason;
     const drift = lockDrift(npmLs(payload), lock, roots, { os, cpu });
     if (drift.length > 0) {
       throw new Error(`npm installed what pnpm-lock.yaml doesn't:\n${drift.join("\n")}`);

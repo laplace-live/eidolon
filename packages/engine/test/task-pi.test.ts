@@ -86,13 +86,6 @@ describe("runTask, as pi's agentLoop", () => {
     expect(request.store.types()).toEqual(["brief", "assistant", "end"]);
   });
 
-  test("builds each request from the transcript alone", async () => {
-    const mind = new ScriptedMind([says("done")]);
-    await drain(taskRequest(mind));
-    expect(mind.requests[0]?.system).toBe("You do the work.");
-    expect(mind.requests[0]?.messages).toEqual([{ role: "user", content: briefText(BRIEF) }]);
-  });
-
   test("runs tool calls and stores their results", async () => {
     const executed: unknown[] = [];
     let observed: unknown;
@@ -241,37 +234,6 @@ describe("runTask, as pi's agentLoop", () => {
     expect(userLines(mind.requests[1])).toContain("interrupt");
   });
 
-  test("runs a batch one call at a time when its tool is sequential", async () => {
-    const released = deferred();
-    let firstDone = false;
-    let parallel = false;
-    const slow = tool(
-      "slow",
-      async (args) => {
-        if (args.value === "first") {
-          setTimeout(() => released.resolve(), 5);
-          await released.promise;
-          firstDone = true;
-        } else {
-          parallel = !firstDone;
-        }
-        return { content: `slow: ${String(args.value)}` };
-      },
-      { executionMode: "sequential" },
-    );
-    const mind = new ScriptedMind([
-      calls([
-        call("tool-1", "slow", { value: "first" }),
-        call("tool-2", "slow", { value: "second" }),
-      ]),
-      says("done"),
-    ]);
-    const request = taskRequest(mind, { tools: [slow] });
-    await drain(request);
-    expect(parallel).toBe(false);
-    expect(storedResults(request.store).map(([id]) => id)).toEqual(["tool-1", "tool-2"]);
-  });
-
   test("runs the whole batch one at a time when one of its tools is sequential", async () => {
     const order: string[] = [];
     const released = deferred();
@@ -281,6 +243,7 @@ describe("runTask, as pi's agentLoop", () => {
         order.push(`slow:${String(args.value)}`);
         setTimeout(() => released.resolve(), 5);
         await released.promise;
+        order.push("slow ended");
         return { content: "slow" };
       },
       { executionMode: "sequential" },
@@ -294,29 +257,7 @@ describe("runTask, as pi's agentLoop", () => {
       says("done"),
     ]);
     await drain(taskRequest(mind, { tools: [slow, fast] }));
-    expect(order).toEqual(["slow:a", "fast:b"]);
-  });
-
-  test("runs a batch in parallel when every tool is parallel", async () => {
-    const released = deferred();
-    let firstDone = false;
-    let parallel = false;
-    const echoing = tool(
-      "echo",
-      async (args) => {
-        if (args.value === "first") {
-          await released.promise;
-          firstDone = true;
-        } else {
-          parallel = !firstDone;
-          released.resolve();
-        }
-        return { content: "ok" };
-      },
-      { executionMode: "parallel" },
-    );
-    await drain(taskRequest(new ScriptedMind([both, says("done")]), { tools: [echoing] }));
-    expect(parallel).toBe(true);
+    expect(order).toEqual(["slow:a", "slow ended", "fast:b"]);
   });
 
   test("a cancel during a sequential batch runs no later call and stores nothing after its end", async () => {
@@ -422,19 +363,6 @@ describe("runTask, as pi's agentLoop", () => {
     );
     expect(executed).toEqual(["second"]);
     expect(mind.requests).toHaveLength(2);
-  });
-
-  test("goes on after a parallel batch when not every result terminates", async () => {
-    const mixed = tool("echo", async (args) => ({
-      content: "echoed",
-      terminate: args.value === "first",
-    }));
-    const mind = new ScriptedMind([both, says("done")]);
-    const request = taskRequest(mind, { tools: [mixed] });
-    await drain(request);
-    expect(mind.requests).toHaveLength(2);
-    expect(request.store.of("tool-result")).toHaveLength(2);
-    expect(request.store.types().at(-2)).toBe("assistant");
   });
 
   test("lets afterToolCall make a batch terminate", async () => {

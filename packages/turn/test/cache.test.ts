@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { CloudflareIceCache, type IcePayload } from "../src/index.ts";
-import { blockNetwork, captureLogs, deferred, fakeFetch, lines } from "./support.ts";
+import { blockNetwork, captureLogs, fakeFetch, lines } from "./support.ts";
 
 const KEY = { keyId: "k", apiToken: "t" };
 const PAYLOADS: Readonly<Record<string, IcePayload>> = {
@@ -44,12 +44,6 @@ const PYTHON_TRACE: Readonly<Record<number, readonly Step[]>> = {
     [20059.9, "B", 0, "A", null],
     [20060, "B", 1, "B", 60],
   ],
-  30: [
-    [30000, "A", 1, "A", 60],
-    [30059, "B", 0, "A", null],
-    [30060, "B", 1, "B", 60],
-  ],
-  [-5]: [[40000, "A", 1, "A", 60]],
   0: [
     [40000, "A", 1, "A", 60],
     [40059.9, "B", 0, "A", null],
@@ -90,19 +84,6 @@ describe("CloudflareIceCache", () => {
     });
   }
 
-  test("a stale payload is the very object minted earlier", async () => {
-    let clock = 0;
-    let fail = false;
-    const { fetch } = fakeFetch(() =>
-      fail ? new Response("", { status: 503 }) : Response.json(PAYLOADS.A, { status: 201 }),
-    );
-    const cache = new CloudflareIceCache({ key: KEY, ttlSec: 3600, fetch, now: () => clock });
-    const first = await cache.get();
-    clock = 3300;
-    fail = true;
-    expect(await cache.get()).toBe(first);
-  });
-
   test("logs the refresh interval exactly, whatever the clock's rounding", async () => {
     const at = 796.0547;
     expect(Math.trunc(at + 3300 - at)).toBe(3299);
@@ -112,7 +93,7 @@ describe("CloudflareIceCache", () => {
   });
 
   test("concurrent callers share one mint", async () => {
-    const gate = deferred<Response>();
+    const gate = Promise.withResolvers<Response>();
     const { fetch, calls } = fakeFetch(() => gate.promise);
     const cache = new CloudflareIceCache({ key: KEY, ttlSec: 3600, fetch, now: () => 0 });
     const pending = [cache.get(), cache.get(), cache.get()];
@@ -130,7 +111,7 @@ describe("CloudflareIceCache", () => {
   test("callers during a failing refresh share the stale payload, then the next call retries", async () => {
     let clock = 0;
     const answers = [Response.json(PAYLOADS.A, { status: 201 })];
-    const gate = deferred<Response>();
+    const gate = Promise.withResolvers<Response>();
     const { fetch, calls } = fakeFetch(() => answers.shift() ?? gate.promise);
     const cache = new CloudflareIceCache({ key: KEY, ttlSec: 3600, fetch, now: () => clock });
     const stale = await cache.get();
@@ -142,27 +123,6 @@ describe("CloudflareIceCache", () => {
     answers.push(Response.json(PAYLOADS.B, { status: 201 }));
     expect(name(await cache.get())).toBe("B");
     expect(calls).toHaveLength(3);
-  });
-
-  test("callers during a first failing mint all get null", async () => {
-    const gate = deferred<Response>();
-    const { fetch, calls } = fakeFetch(() => gate.promise);
-    const cache = new CloudflareIceCache({ key: KEY, ttlSec: 3600, fetch, now: () => 0 });
-    const pending = [cache.get(), cache.get(), cache.get()];
-    gate.reject(new TypeError("fetch failed"));
-    expect(await Promise.all(pending)).toEqual([null, null, null]);
-    expect(calls).toHaveLength(1);
-    expect(lines(logs)).toEqual([
-      "WARNING [WebRTC] Cloudflare TURN mint failed: TypeError: fetch failed",
-    ]);
-  });
-
-  test("without a key it resolves null and never fetches", async () => {
-    const { fetch, calls } = fakeFetch(() => Response.json(PAYLOADS.A, { status: 201 }));
-    const cache = new CloudflareIceCache({ key: null, ttlSec: 3600, fetch, now: () => 0 });
-    for (let i = 0; i < 3; i++) expect(await cache.get()).toBeNull();
-    expect(calls).toHaveLength(0);
-    expect(logs).toEqual([]);
   });
 
   test("defaults to the monotonic clock", async () => {

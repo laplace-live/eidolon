@@ -42,7 +42,7 @@ async function spawnPeerServer(remoteHome: string, distDir: string) {
   const child = spawnProcess(
     [process.execPath, join(import.meta.dirname, "subspace-peer-child.ts"), distDir],
     {
-      env: { ...process.env, EIDOLON_HOME: remoteHome, OPENROUTER_API_KEY: "sk-or-test" },
+      env: { ...process.env, EIDOLON_HOME: remoteHome },
       detached: true,
       stdin: "pipe",
       stdout: "pipe",
@@ -126,11 +126,13 @@ async function spawnPeerServer(remoteHome: string, distDir: string) {
 
 describe("Local server Subspace proxy & host switching", () => {
   test("pairs over Direct, proxies API routes, honors X-Eidolon-Target: local, marks remote restart, and restores local", async () => {
-    const prevKey = process.env.OPENROUTER_API_KEY;
-    process.env.OPENROUTER_API_KEY = "sk-or-test";
+    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-test");
+    // Each new chat has her greet, here and on the peer, which inherits these: her turn would ask
+    // OpenRouter itself, and open the memory index first.
+    vi.stubEnv("OPENROUTER_API_BASE", "http://127.0.0.1:1/v1");
+    vi.stubEnv("MEM0_ENABLED", "false");
     cleanups.push(() => {
-      if (prevKey === undefined) delete process.env.OPENROUTER_API_KEY;
-      else process.env.OPENROUTER_API_KEY = prevKey;
+      vi.unstubAllEnvs();
     });
     const remoteHome = mkdtempSync(join(tmpdir(), "eidolon-subspace-peer-"));
     const remoteDist = fixtureDist();
@@ -357,12 +359,15 @@ describe("Local server Subspace proxy & host switching", () => {
       }),
     );
     await expect
-      .poll(async () => {
-        const res = await fetch(`${local.base}/api/local/status`, {
-          headers: { ...local.session, "x-eidolon-target": "local" },
-        });
-        return ((await res.json()) as { activeCalls: number }).activeCalls;
-      })
+      .poll(
+        async () => {
+          const res = await fetch(`${local.base}/api/local/status`, {
+            headers: { ...local.session, "x-eidolon-target": "local" },
+          });
+          return ((await res.json()) as { activeCalls: number }).activeCalls;
+        },
+        { interval: 5 },
+      )
       .toBe(0);
 
     // 5. Switching activeHostId back to null returns local chats and x-eidolon-subspace-host: local,

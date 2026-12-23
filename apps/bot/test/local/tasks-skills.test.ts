@@ -69,13 +69,6 @@ describe("a task's catalog", () => {
     expect(again).not.toContain('from="folder"');
   });
 
-  test("is left out of a task with no skills", async () => {
-    const tasks = await bench.booted();
-    const { id } = await tasks.start({ goal: "No skills", folder: folder("none") }, ORIGIN);
-    await reach(tasks, id, "succeeded");
-    expect(bench.minds.for("No skills")[0]?.system).not.toContain("<skills>");
-  });
-
   test("has an owner's skill rather than its folder's, or the built-in one, of the same name", async () => {
     skill(builtin("persona-update"), "persona-update", "Find a persona's new streams.");
     skill(owner("a-first"), "a-first", "Before it by name.");

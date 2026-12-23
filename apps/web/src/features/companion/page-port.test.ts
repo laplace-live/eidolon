@@ -1,35 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { PagePort, type PortLike } from "./page-port";
+import { fakePort } from "@/test/port";
+import { PagePort } from "./page-port";
 import type { ToCompanion } from "./protocol";
-
-/** One end of a port: what this side posted, and the other side's messages and close by hand. */
-function fakePort() {
-  const posted: unknown[] = [];
-  const closers: (() => void)[] = [];
-  let closed = false;
-  const port: PortLike = {
-    onmessage: null,
-    postMessage: (message) => posted.push(message),
-    close: () => {
-      closed = true;
-    },
-    addEventListener: (type, listener) => {
-      if (type === "close") closers.push(listener);
-    },
-  };
-  return {
-    port,
-    posted,
-    get closed() {
-      return closed;
-    },
-    deliver: (data: unknown) => port.onmessage?.({ data } as MessageEvent),
-    /** The other end went. */
-    end: () => {
-      for (const listener of closers) listener();
-    },
-  };
-}
 
 function pagePort() {
   const messages: ToCompanion[] = [];

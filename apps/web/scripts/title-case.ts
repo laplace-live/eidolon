@@ -354,15 +354,18 @@ export function labelsIn(
   const labels: Label[] = [];
   const macros = new Set(["t", "msg"]);
   const ast = parse(source, file.endsWith(".tsx")) as Node;
-  const walk = (node: Node, path: Node[]) => {
-    const here = [...path, node];
+  /** From the root to the node the walk is at. */
+  const path: Node[] = [];
+  const walk = (node: Node) => {
+    path.push(node);
     const text = macroText(node, macros);
     if (text !== null) {
-      const slot = slotOf(here);
+      const slot = slotOf(path);
       if (slot !== null) labels.push({ file, line: node.loc.start.line, slot, text });
     }
-    for (const child of children(node)) walk(child, here);
+    for (const child of children(node)) walk(child);
+    path.pop();
   };
-  walk(ast, []);
+  walk(ast);
   return labels;
 }

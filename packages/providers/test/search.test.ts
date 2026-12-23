@@ -18,6 +18,8 @@ interface Seen {
 
 /** What the server answers next: a status and a JSON body, or never. */
 let answer: { status: number; body: unknown } | "hang" = { status: 200, body: {} };
+/** Called as a request the server never answers comes in. */
+let hung = () => {};
 let seen: Seen[] = [];
 let server: ServedFetch;
 
@@ -30,7 +32,10 @@ beforeAll(async () => {
       body: (await request.json()) as Record<string, unknown>,
       headers: request.headers,
     });
-    if (answer === "hang") return new Promise<Response>(() => {});
+    if (answer === "hang") {
+      hung();
+      return new Promise<Response>(() => {});
+    }
     return Response.json(answer.body, { status: answer.status });
   });
 });
@@ -252,12 +257,11 @@ describe("openRouterSearcher", () => {
   test("stops at its signal", async () => {
     answer = "hang";
     const controller = new AbortController();
+    const reason = new Error("stopped");
+    hung = () => controller.abort(reason);
     const search = openRouterSearcher(selection());
-    const started = Date.now();
-    setTimeout(() => controller.abort(), 50);
-    await expect(
-      search({ query: "a", count: 5, domains: [] }, controller.signal),
-    ).rejects.toThrow();
-    expect(Date.now() - started).toBeLessThan(2000);
+    await expect(search({ query: "a", count: 5, domains: [] }, controller.signal)).rejects.toBe(
+      reason,
+    );
   });
 });

@@ -9,13 +9,7 @@ import { consoleSink, type LogRecord, logger } from "@eidolon/config";
 import { setUsageSink, type UsageRecord } from "@eidolon/providers";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { type ProgressEvent, transcribe } from "../src/index.ts";
-import {
-  type FakeJob,
-  fakeBinaries,
-  fakeSoniox,
-  type Recorded,
-  sonioxError,
-} from "./fake_soniox.ts";
+import { type FakeJob, fakeFfmpeg, fakeSoniox, type Recorded, sonioxError } from "./fake_soniox.ts";
 
 const { transcribeAudio, transcriptState, audioStatus, listAudioFiles, TranscribeError } =
   transcribe;
@@ -41,6 +35,7 @@ const golden = JSON.parse(await readFile(join(FIXTURES, "run.golden.json"), "utf
 const scenario = (name: string): Scenario =>
   golden.scenarios.find((s) => s.name === name) as Scenario;
 
+const { ffprobe, ffmpeg } = fakeFfmpeg();
 let work = "";
 let logs: [string, string][] = [];
 beforeEach(() => {
@@ -71,10 +66,11 @@ function optionsFor(args: readonly string[]): Partial<transcribe.TranscribeOptio
   return options;
 }
 
-function setup(audioName: string, durationSec: number | null) {
+function setup(audioName: string, durationSec: number) {
   const audio = join(work, audioName);
   writeFileSync(audio, Buffer.alloc(2048));
-  return { audio, outDir: join(work, "streams"), ...fakeBinaries(work, durationSec) };
+  writeFileSync(join(work, "duration"), String(durationSec));
+  return { audio, outDir: join(work, "streams") };
 }
 
 /**
@@ -104,7 +100,7 @@ const strip = (requests: readonly Recorded[]): Recorded[] =>
 describe("against Python's run", () => {
   for (const s of golden.scenarios) {
     test(`${s.name}: Soniox gets Python's requests, and the files are Python's byte for byte`, async () => {
-      const { audio, outDir, ffprobe, ffmpeg } = setup(s.audio, s.duration);
+      const { audio, outDir } = setup(s.audio, s.duration);
       const soniox = fakeSoniox(s.jobs);
       const events: ProgressEvent[] = [];
       const result = await transcribeAudio({
@@ -145,7 +141,7 @@ describe("against Python's run", () => {
 
   test("a sliced run cuts each part with Python's ffmpeg argv", async () => {
     const s = scenario("sliced");
-    const { audio, outDir, ffprobe, ffmpeg, ffmpegLog } = setup(s.audio, s.duration);
+    const { audio, outDir } = setup(s.audio, s.duration);
     await transcribeAudio({
       audioPath: audio,
       date: s.date,
@@ -157,7 +153,8 @@ describe("against Python's run", () => {
       ffprobe,
       ffmpeg,
     });
-    const runs = readFileSync(ffmpegLog, "utf8").split("---\n").filter(Boolean);
+    const log = readFileSync(join(work, "ffmpeg.log"), "utf8");
+    const runs = log.split("---\n").filter(Boolean);
     const argv = (start: string, duration: string, part: string) => {
       const args = [
         ...["-nostdin", "-loglevel", "error", "-y", "-ss", start, "-t", duration, "-i", audio],
@@ -192,7 +189,7 @@ async function run(
   jobs: FakeJob[],
   options: Partial<transcribe.TranscribeOptions> & { override?: Parameters<typeof fakeSoniox>[1] },
 ) {
-  const { audio, outDir, ffprobe, ffmpeg } = setup("a.m4a", 60);
+  const { audio, outDir } = setup("a.m4a", 60);
   const soniox = fakeSoniox(jobs, options.override);
   const events: ProgressEvent[] = [];
   const promise = transcribeAudio({
@@ -234,7 +231,7 @@ describe("no speech", () => {
   });
 
   test("a forced run that now hears nothing removes the old transcript", async () => {
-    const { audio, outDir, ffprobe } = setup("a.m4a", 60);
+    const { audio, outDir } = setup("a.m4a", 60);
     mkdirSync(outDir, { recursive: true });
     writeFileSync(join(outDir, "2026-01-02-a.md"), "old");
     await transcribeAudio({
@@ -302,30 +299,23 @@ describe("Soniox failures", () => {
     ]);
   });
 
-  test("a transcript that can't be saved stays on Soniox", async () => {
+  test("a transcript that can't be saved stays on Soniox, and goes into the usage ledger", async () => {
     const outDir = join(work, "streams");
     // A folder where the payload goes, so its rename fails as a full disk's write would.
     mkdirSync(join(outDir, "2026-01-02-a.soniox.json", "x"), { recursive: true });
+    const records: UsageRecord[] = [];
+    setUsageSink((record) => records.push(record));
     const { promise, soniox } = await run([job("t1", SPEECH)], {});
-    await expect(promise).rejects.toThrow();
+    try {
+      await expect(promise).rejects.toThrow();
+    } finally {
+      setUsageSink(null);
+    }
     expect(paths(soniox.requests).filter((p) => p.startsWith("DELETE"))).toEqual([]);
     expect(logs).toContainEqual([
       "WARNING",
       "Kept Soniox transcription t1: its transcript couldn't be saved",
     ]);
-  });
-
-  test("a transcript that can't be saved still goes into the usage ledger", async () => {
-    const outDir = join(work, "streams");
-    mkdirSync(join(outDir, "2026-01-02-a.soniox.json", "x"), { recursive: true });
-    const records: UsageRecord[] = [];
-    setUsageSink((record) => records.push(record));
-    try {
-      const { promise } = await run([job("t1", SPEECH)], {});
-      await expect(promise).rejects.toThrow();
-    } finally {
-      setUsageSink(null);
-    }
     expect(records.map(({ role, provider }) => [role, provider])).toEqual([
       ["transcription", "soniox"],
     ]);
@@ -397,6 +387,8 @@ describe("cancelling", () => {
     });
     await expect(promise).rejects.toThrow("Interrupted by SIGTERM");
     expect(paths(soniox.requests)).toEqual(["POST /files"]);
+    // Nor does it say it will retry.
+    expect(logs.filter(([level]) => level === "WARNING")).toEqual([]);
   });
 
   test("the wait between polls gets the run's signal, so a cancel clears its timer", async () => {
@@ -442,7 +434,7 @@ describe("before anything is uploaded", () => {
   };
 
   test("audio over 300 minutes needs --auto-slice", async () => {
-    const { audio, outDir, ffprobe } = setup("long.m4a", 18_001);
+    const { audio, outDir } = setup("long.m4a", 18_001);
     const soniox = fakeSoniox([]);
     await expect(
       transcribeAudio({
@@ -463,7 +455,7 @@ describe("before anything is uploaded", () => {
   });
 
   test("slicing needs ffmpeg", async () => {
-    const { audio, outDir, ffprobe } = setup("long.m4a", 18_001);
+    const { audio, outDir } = setup("long.m4a", 18_001);
     await expect(
       transcribeAudio({
         audioPath: audio,
@@ -478,7 +470,7 @@ describe("before anything is uploaded", () => {
   });
 
   test("without ffprobe the duration comes from the .info.json", async () => {
-    const { audio, outDir } = setup("long.m4a", null);
+    const { audio, outDir } = setup("long.m4a", 60);
     writeFileSync(join(work, "long.info.json"), JSON.stringify({ duration: 18_675.3 }));
     await expect(
       transcribeAudio({
@@ -498,7 +490,7 @@ describe("before anything is uploaded", () => {
   });
 
   test("--slice-max-min must be in (0, 300]", async () => {
-    const { audio, outDir, ffprobe, ffmpeg } = setup("long.m4a", 18_001);
+    const { audio, outDir } = setup("long.m4a", 18_001);
     for (const sliceMaxMin of [0, 301]) {
       await expect(
         transcribeAudio({

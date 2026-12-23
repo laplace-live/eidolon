@@ -1,6 +1,6 @@
 import React, { act, Suspense, startTransition, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeAll, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   BotAlreadyStartedError,
   callErrorStatus,
@@ -53,15 +53,76 @@ import {
 } from "../src/react/index.ts";
 import { runLiveMicSwap } from "../src/react/mic-devices.ts";
 
-beforeAll(() => {
+beforeEach(() => {
   // @pipecat-ai/client-js reads `window?.navigator?.userAgent` with an unguarded `window` identifier.
-  if (typeof globalThis.window === "undefined") {
-    Object.defineProperty(globalThis, "window", {
-      value: globalThis,
-      configurable: true,
-    });
-  }
+  vi.stubGlobal("window", globalThis);
 });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** What `promise` settles as, or "hung" if it takes 5 s. */
+async function orHung<T>(promise: Promise<T>): Promise<T | "hung"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const hung = new Promise<"hung">((resolve) => {
+    timer = setTimeout(() => resolve("hung"), 5000);
+  });
+  return Promise.race([promise, hung]).finally(() => clearTimeout(timer));
+}
+
+function micDevice(deviceId: string, label: string, groupId: string): MediaDeviceInfo {
+  return { deviceId, kind: "audioinput", label, groupId, toJSON: () => ({}) };
+}
+
+/** Connects the transport to a bot that says it's ready as soon as it's spoken to. */
+function openChannel({ rawTransport }: EidolonClient): void {
+  Reflect.set(rawTransport, "dc", {
+    readyState: "open",
+    send: () => {
+      Reflect.set(rawTransport, "state", "ready");
+      const onMessage = Reflect.get(rawTransport, "_onMessage") as (message: unknown) => void;
+      onMessage({ label: "rtvi-ai", id: "1", type: "bot-ready", data: { version: "1.0.0" } });
+    },
+    close: () => {},
+  });
+  Reflect.set(rawTransport, "state", "connected");
+}
+
+function closeChannel({ rawTransport }: EidolonClient): void {
+  Reflect.set(rawTransport, "dc", null);
+  Reflect.set(rawTransport, "state", "disconnected");
+}
+
+/** An element to render into, on just the DOM that React needs; `onCreate` sees each one made. */
+function reactContainer(onCreate: (element: EventTarget, tag: string) => void = () => {}): Element {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("HTMLIFrameElement", class {});
+  const doc = Object.assign(new EventTarget(), {
+    activeElement: null,
+    defaultView: globalThis,
+    createElement(tag: string): EventTarget {
+      const element = Object.assign(new EventTarget(), {
+        nodeType: 1,
+        nodeName: tag.toUpperCase(),
+        tagName: tag.toUpperCase(),
+        namespaceURI: "http://www.w3.org/1999/xhtml",
+        childNodes: [],
+        firstChild: null,
+        ownerDocument: doc,
+        style: {},
+        setAttribute() {},
+        removeAttribute() {},
+        removeChild() {},
+        appendChild() {},
+        insertBefore() {},
+      });
+      onCreate(element, tag);
+      return element;
+    },
+  });
+  return doc.createElement("div") as unknown as Element;
+}
 
 function fakeMicTrack(id: string, onStop?: () => void): MediaStreamTrack {
   return {
@@ -354,29 +415,11 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
     expect(toLiveMicId("usb-mic")).toBe("usb-mic");
 
     const fakeDevices = [
-      {
-        deviceId: "default",
-        kind: "audioinput",
-        label: "Default",
-        groupId: "g1",
-        toJSON: () => ({}),
-      },
-      {
-        deviceId: "communications",
-        kind: "audioinput",
-        label: "Comms",
-        groupId: "g1",
-        toJSON: () => ({}),
-      },
-      {
-        deviceId: "usb-1",
-        kind: "audioinput",
-        label: "USB Mic",
-        groupId: "g2",
-        toJSON: () => ({}),
-      },
-      { deviceId: "cam-1", kind: "videoinput", label: "Cam", groupId: "g3", toJSON: () => ({}) },
-    ] as MediaDeviceInfo[];
+      micDevice("default", "Default", "g1"),
+      micDevice("communications", "Comms", "g1"),
+      micDevice("usb-1", "USB Mic", "g2"),
+      { ...micDevice("cam-1", "Cam", "g3"), kind: "videoinput" as const },
+    ];
     const mics = await enumerateAudioInputs({ enumerateDevices: async () => fakeDevices });
     expect(mics.map((m) => m.deviceId)).toEqual(["default", "usb-1"]);
     expect(resolveSelectedMicId(mics, "usb-1")).toBe("usb-1");
@@ -847,13 +890,12 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
       Reflect.set(manager, "_wavRecorder", recorderStub);
       Reflect.set(manager, "_wavStreamPlayer", playerStub);
 
-      const outcome = await Promise.race([
+      const outcome = await orHung(
         client
           .connect({ endpoint: "https://bot.example/api/offer" })
           .then(() => "resolved" as const)
           .catch((err: unknown) => (err instanceof Error ? err.message : String(err))),
-        new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 50)),
-      ]);
+      );
 
       expect(outcome).toBe("Could not add audioWorklet module");
       expect(client.state).toBe("disconnected");
@@ -983,13 +1025,7 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
 
   test("connect() opens a mic picked while it was opening the previous pick", async () => {
     const client = new EidolonClient();
-    const mics = ["usb-1", "usb-2"].map((deviceId) => ({
-      deviceId,
-      kind: "audioinput" as const,
-      label: deviceId,
-      groupId: deviceId,
-      toJSON: () => ({}),
-    }));
+    const mics = ["usb-1", "usb-2"].map((id) => micDevice(id, id, id));
     let listings = 0;
     let releaseMics!: () => void;
     Reflect.set(client.rawClient, "getAllMics", () =>
@@ -1014,20 +1050,10 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
       recorder.deviceSelection = { deviceId: id, kind: "audioinput", label: id };
     });
     Reflect.set(client.rawTransport, "_connect", async () => {
-      Reflect.set(client.rawTransport, "dc", {
-        readyState: "open",
-        send: () => {
-          Reflect.set(client.rawTransport, "state", "ready");
-          const onMessage = Reflect.get(client.rawTransport, "_onMessage") as (m: unknown) => void;
-          onMessage({ label: "rtvi-ai", id: "1", type: "bot-ready", data: { version: "1.0.0" } });
-        },
-        close: () => {},
-      });
-      Reflect.set(client.rawTransport, "state", "connected");
+      openChannel(client);
     });
     Reflect.set(client.rawTransport, "_disconnect", async () => {
-      Reflect.set(client.rawTransport, "dc", null);
-      Reflect.set(client.rawTransport, "state", "disconnected");
+      closeChannel(client);
     });
 
     client.setPreferredMic("usb-1");
@@ -1303,12 +1329,11 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
     const pendingMidOffer = midOfferClient.connect({ endpoint: "https://bot.example/api/offer" });
     await offerEntered;
     await midOfferClient.disconnect();
-    const midOfferOutcome = await Promise.race([
+    const midOfferOutcome = await orHung(
       pendingMidOffer
         .then(() => "resolved" as const)
         .catch((err: unknown) => (err instanceof Error ? err.message : String(err))),
-      new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 50)),
-    ]);
+    );
     expect(midOfferOutcome).toBe("Connection cancelled");
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(midOfferClient.state).toBe("disconnected");
@@ -1320,13 +1345,7 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
       if (preferredMic !== null) {
         redialClient.setPreferredMic(preferredMic);
         Reflect.set(redialClient.rawClient, "getAllMics", async () => [
-          {
-            deviceId: "usb-2",
-            kind: "audioinput",
-            label: "USB Mic",
-            groupId: "g2",
-            toJSON: () => ({}),
-          },
+          micDevice("usb-2", "USB Mic", "g2"),
         ]);
       }
       const redialManager = Reflect.get(redialClient.rawTransport, "mediaManager") as {
@@ -1426,27 +1445,10 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
 
       Reflect.set(redialClient.rawTransport, "_connect", async () => {
         await redialManager.connect();
-        Reflect.set(redialClient.rawTransport, "dc", {
-          readyState: "open",
-          send: () => {
-            const onMessage = Reflect.get(redialClient.rawTransport, "_onMessage") as (
-              msg: unknown,
-            ) => void;
-            Reflect.set(redialClient.rawTransport, "state", "ready");
-            onMessage({
-              label: "rtvi-ai",
-              id: "1",
-              type: "bot-ready",
-              data: { version: "1.0.0" },
-            });
-          },
-          close: () => {},
-        });
-        Reflect.set(redialClient.rawTransport, "state", "connected");
+        openChannel(redialClient);
       });
       Reflect.set(redialClient.rawTransport, "_disconnect", async () => {
-        Reflect.set(redialClient.rawTransport, "dc", null);
-        Reflect.set(redialClient.rawTransport, "state", "disconnected");
+        closeChannel(redialClient);
         await redialManager.disconnect();
       });
 
@@ -1457,13 +1459,12 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
         await attemptABegin;
 
         // Hangup and awaited redial must complete without waiting on Attempt A's open permission prompt.
-        const redialOutcome = await Promise.race([
+        const redialOutcome = await orHung(
           (async () => {
             await redialClient.disconnect();
             return redialClient.connect({ endpoint: "https://bot.example/api/offer" });
           })(),
-          new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 100)),
-        ]);
+        );
         expect(redialOutcome).not.toBe("hung");
         if (redialOutcome === "hung")
           throw new Error("disconnect/redial hung on permission prompt");
@@ -1593,15 +1594,7 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
     });
     const pendingPrep = prepClient.applyMicPreference("usb-mic-9");
     await prepClient.disconnect();
-    resolvePrepMics([
-      {
-        deviceId: "usb-mic-9",
-        kind: "audioinput",
-        label: "USB Mic 9",
-        groupId: "g9",
-        toJSON: () => ({}),
-      },
-    ]);
+    resolvePrepMics([micDevice("usb-mic-9", "USB Mic 9", "g9")]);
     await pendingPrep;
     expect(prepUpdateCalls).toBe(0);
     expect(prepInitCalls).toBe(0);
@@ -1664,20 +1657,10 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
     Reflect.set(client.rawClient, "needsInit", () => false);
     Reflect.set(client.rawTransport, "_connect", async () => {
       await manager.connect();
-      Reflect.set(client.rawTransport, "dc", {
-        readyState: "open",
-        send: () => {
-          Reflect.set(client.rawTransport, "state", "ready");
-          const onMessage = Reflect.get(client.rawTransport, "_onMessage") as (m: unknown) => void;
-          onMessage({ label: "rtvi-ai", id: "1", type: "bot-ready", data: { version: "1.0.0" } });
-        },
-        close: () => {},
-      });
-      Reflect.set(client.rawTransport, "state", "connected");
+      openChannel(client);
     });
     Reflect.set(client.rawTransport, "_disconnect", async () => {
-      Reflect.set(client.rawTransport, "dc", null);
-      Reflect.set(client.rawTransport, "state", "disconnected");
+      closeChannel(client);
       await manager.disconnect();
     });
     let disconnects = 0;
@@ -1722,13 +1705,7 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
     const initManager = Reflect.get(initClient.rawTransport, "mediaManager") as object;
     const origRec = Reflect.get(initManager, "_wavRecorder") as Record<string, unknown>;
     const origPlay = Reflect.get(initManager, "_wavStreamPlayer") as Record<string, unknown>;
-    const builtInDevice = {
-      deviceId: "built-in",
-      kind: "audioinput",
-      label: "Built-in Mic",
-      groupId: "g1",
-      toJSON: () => ({}),
-    } as MediaDeviceInfo;
+    const builtInDevice = micDevice("built-in", "Built-in Mic", "g1");
 
     const openedDuringInit: string[] = [];
     const recordedDuringInit: string[] = [];
@@ -2065,16 +2042,7 @@ describe("signalling, memories, devices, stats, and EidolonClient", () => {
     concurrentBeginCount = 0;
     maxConcurrentBegin = 0;
     const baseListDevices = origRec.listDevices;
-    origRec.listDevices = async () => [
-      builtInDevice,
-      {
-        deviceId: "usb-3",
-        kind: "audioinput",
-        label: "USB 3",
-        groupId: "g3",
-        toJSON: () => ({}),
-      } as MediaDeviceInfo,
-    ];
+    origRec.listDevices = async () => [builtInDevice, micDevice("usb-3", "USB 3", "g3")];
     origRec.begin = async (deviceId?: string) => {
       concurrentBeginCount += 1;
       maxConcurrentBegin = Math.max(maxConcurrentBegin, concurrentBeginCount);
@@ -2571,26 +2539,7 @@ describe("stepConversation pure transcript reducer", () => {
   });
 
   test("suspended React transition to client B does not drop committed client A sends or mic swap errors", async () => {
-    const globals = globalThis as Record<string, unknown>;
-    const prevAct = globals.IS_REACT_ACT_ENVIRONMENT;
-    const win = globalThis.window as unknown as Record<string, unknown>;
-    const prevIframe = win.HTMLIFrameElement;
-    globals.IS_REACT_ACT_ENVIRONMENT = true;
-    win.HTMLIFrameElement = class {};
-
-    const doc = Object.assign(new EventTarget(), { activeElement: null, defaultView: win });
-    const container = Object.assign(new EventTarget(), {
-      nodeType: 1,
-      nodeName: "DIV",
-      tagName: "DIV",
-      namespaceURI: "http://www.w3.org/1999/xhtml",
-      childNodes: [],
-      firstChild: null,
-      ownerDocument: doc,
-      removeChild() {},
-      appendChild() {},
-      insertBefore() {},
-    });
+    const container = reactContainer();
 
     const clientA = new EidolonClient({ enableMic: false });
     const clientB = new EidolonClient({ enableMic: false });
@@ -2665,7 +2614,7 @@ describe("stepConversation pure transcript reducer", () => {
       );
     }
 
-    const root = createRoot(container as unknown as Element);
+    const root = createRoot(container);
     try {
       await act(async () => {
         root.render(React.createElement(App));
@@ -2715,21 +2664,11 @@ describe("stepConversation pure transcript reducer", () => {
       await act(async () => {
         root.unmount();
       });
-      globals.IS_REACT_ACT_ENVIRONMENT = prevAct;
-      win.HTMLIFrameElement = prevIframe;
     }
   });
 
   test("React bindings finalize text-only replies, close open messages on disconnect, update uncontrolled mic choice, and expose blocked audio retry", async () => {
     const globals = globalThis as Record<string, unknown>;
-    const prevAct = globals.IS_REACT_ACT_ENVIRONMENT;
-    const prevMediaStream = globals.MediaStream;
-    const prevNavigator = globals.navigator;
-    const win = globalThis.window as unknown as Record<string, unknown>;
-    const prevIframe = win.HTMLIFrameElement;
-    globals.IS_REACT_ACT_ENVIRONMENT = true;
-    win.HTMLIFrameElement = class {};
-
     class FakeMediaStream {
       readonly #tracks: MediaStreamTrack[];
       constructor(tracks: MediaStreamTrack[] = []) {
@@ -2742,85 +2681,46 @@ describe("stepConversation pure transcript reducer", () => {
         return [...this.#tracks];
       }
     }
-    globals.MediaStream = FakeMediaStream;
-    Object.defineProperty(globalThis, "navigator", {
-      value: {
-        mediaDevices: Object.assign(new EventTarget(), {
-          enumerateDevices: async () => [
-            { deviceId: "default", kind: "audioinput", label: "Default", groupId: "g1" },
-            { deviceId: "usb-2", kind: "audioinput", label: "USB Mic", groupId: "g2" },
-            { deviceId: "usb-3", kind: "audioinput", label: "Headset Mic", groupId: "g3" },
-          ],
-        }),
-      },
-      configurable: true,
+    vi.stubGlobal("MediaStream", FakeMediaStream);
+    vi.stubGlobal("navigator", {
+      mediaDevices: Object.assign(new EventTarget(), {
+        enumerateDevices: async () => [
+          micDevice("default", "Default", "g1"),
+          micDevice("usb-2", "USB Mic", "g2"),
+          micDevice("usb-3", "Headset Mic", "g3"),
+        ],
+      }),
     });
 
     let blockNextPlay = true;
     let pendingPlayGate: Promise<void> | null = null;
     let playAttempts = 0;
     const createdAudioElements: unknown[] = [];
-    const doc = Object.assign(new EventTarget(), {
-      activeElement: null,
-      defaultView: win,
-      createElement(tag: string) {
-        const el = Object.assign(new EventTarget(), {
-          nodeType: 1,
-          nodeName: tag.toUpperCase(),
-          tagName: tag.toUpperCase(),
-          namespaceURI: "http://www.w3.org/1999/xhtml",
-          childNodes: [],
-          firstChild: null,
-          ownerDocument: doc,
-          style: {},
-          autoplay: false,
-          srcObject: null as unknown,
-          setAttribute() {},
-          removeAttribute() {},
-          removeChild() {},
-          appendChild() {},
-          insertBefore() {},
-          play: async () => {
-            playAttempts += 1;
-            if (pendingPlayGate) {
-              await pendingPlayGate;
-            }
-            if (blockNextPlay) {
-              throw new DOMException("Autoplay blocked", "NotAllowedError");
-            }
-          },
-        });
-        if (tag.toLowerCase() === "audio") createdAudioElements.push(el);
-        return el;
-      },
+    const container = reactContainer((element, tag) => {
+      if (tag.toLowerCase() !== "audio") return;
+      createdAudioElements.push(element);
+      Object.assign(element, {
+        autoplay: false,
+        srcObject: null,
+        play: async () => {
+          playAttempts += 1;
+          if (pendingPlayGate) {
+            await pendingPlayGate;
+          }
+          if (blockNextPlay) {
+            throw new DOMException("Autoplay blocked", "NotAllowedError");
+          }
+        },
+      });
     });
-    const container = doc.createElement("div");
 
     const client = new EidolonClient({ enableMic: true });
     const updateMicCalls: string[] = [];
     const callOrder: string[] = [];
     Reflect.set(client.rawClient, "getAllMics", async () => [
-      {
-        deviceId: "default",
-        kind: "audioinput",
-        label: "Default",
-        groupId: "g1",
-        toJSON: () => ({}),
-      },
-      {
-        deviceId: "usb-2",
-        kind: "audioinput",
-        label: "USB Mic",
-        groupId: "g2",
-        toJSON: () => ({}),
-      },
-      {
-        deviceId: "usb-3",
-        kind: "audioinput",
-        label: "Headset Mic",
-        groupId: "g3",
-        toJSON: () => ({}),
-      },
+      micDevice("default", "Default", "g1"),
+      micDevice("usb-2", "USB Mic", "g2"),
+      micDevice("usb-3", "Headset Mic", "g3"),
     ]);
     Reflect.set(client.rawClient, "initDevices", async () => {
       callOrder.push("initDevices");
@@ -2839,23 +2739,11 @@ describe("stepConversation pure transcript reducer", () => {
       mockRecorder.deviceSelection = id ? { deviceId: id, kind: "audioinput", label: id } : null;
     });
     Reflect.set(client.rawTransport, "_connect", async () => {
-      Reflect.set(client.rawTransport, "dc", {
-        readyState: "open",
-        send: () => {
-          const onMessage = Reflect.get(client.rawTransport, "_onMessage") as (
-            msg: unknown,
-          ) => void;
-          Reflect.set(client.rawTransport, "state", "ready");
-          onMessage({ label: "rtvi-ai", id: "1", type: "bot-ready", data: { version: "1.0.0" } });
-        },
-        close: () => {},
-      });
-      Reflect.set(client.rawTransport, "state", "connected");
+      openChannel(client);
       raw.emit(RTVIEvent.Connected);
     });
     Reflect.set(client.rawTransport, "_disconnect", async () => {
-      Reflect.set(client.rawTransport, "dc", null);
-      Reflect.set(client.rawTransport, "state", "disconnected");
+      closeChannel(client);
     });
     const raw = client.rawClient as unknown as {
       emit: (event: string, ...args: unknown[]) => void;
@@ -2893,7 +2781,7 @@ describe("stepConversation pure transcript reducer", () => {
       origClearTimeout(id);
     }) as typeof clearTimeout;
 
-    const root = createRoot(container as unknown as Element);
+    const root = createRoot(container);
     try {
       await act(async () => {
         root.render(
@@ -3176,59 +3064,21 @@ describe("stepConversation pure transcript reducer", () => {
       await act(async () => {
         root.unmount();
       });
-      globals.IS_REACT_ACT_ENVIRONMENT = prevAct;
-      globals.MediaStream = prevMediaStream;
-      Object.defineProperty(globalThis, "navigator", {
-        value: prevNavigator,
-        configurable: true,
-      });
-      win.HTMLIFrameElement = prevIframe;
     }
   });
 
   test("muted calls apply saved mics, reused clients reset to default, and busy mic failures never record appliedMicId", async () => {
-    const globals = globalThis as Record<string, unknown>;
-    const prevAct = globals.IS_REACT_ACT_ENVIRONMENT;
-    const prevNavigator = globals.navigator;
-    const win = globalThis.window as unknown as Record<string, unknown>;
-    const prevIframe = win.HTMLIFrameElement;
-    globals.IS_REACT_ACT_ENVIRONMENT = true;
-    win.HTMLIFrameElement = class {};
-    Object.defineProperty(globalThis, "navigator", {
-      value: {
-        mediaDevices: Object.assign(new EventTarget(), {
-          // Safari/Firefox-style enumeration without a synthetic "default" hardware item.
-          enumerateDevices: async () => [
-            { deviceId: "built-in", kind: "audioinput", label: "Built-in Mic", groupId: "g1" },
-            { deviceId: "usb-2", kind: "audioinput", label: "USB Mic", groupId: "g2" },
-            { deviceId: "usb-busy", kind: "audioinput", label: "Busy Mic", groupId: "g3" },
-          ],
-        }),
-      },
-      configurable: true,
+    vi.stubGlobal("navigator", {
+      mediaDevices: Object.assign(new EventTarget(), {
+        // Safari/Firefox-style enumeration without a synthetic "default" hardware item.
+        enumerateDevices: async () => [
+          micDevice("built-in", "Built-in Mic", "g1"),
+          micDevice("usb-2", "USB Mic", "g2"),
+          micDevice("usb-busy", "Busy Mic", "g3"),
+        ],
+      }),
     });
-    const doc = Object.assign(new EventTarget(), {
-      activeElement: null,
-      defaultView: win,
-      createElement(tag: string) {
-        return Object.assign(new EventTarget(), {
-          nodeType: 1,
-          nodeName: tag.toUpperCase(),
-          tagName: tag.toUpperCase(),
-          namespaceURI: "http://www.w3.org/1999/xhtml",
-          childNodes: [],
-          firstChild: null,
-          ownerDocument: doc,
-          style: {},
-          setAttribute() {},
-          removeAttribute() {},
-          removeChild() {},
-          appendChild() {},
-          insertBefore() {},
-        });
-      },
-    });
-    const container = doc.createElement("div");
+    const container = reactContainer();
 
     const client = new EidolonClient({ enableMic: false });
     const manager = Reflect.get(client.rawTransport, "mediaManager") as object;
@@ -3271,30 +3121,11 @@ describe("stepConversation pure transcript reducer", () => {
       recording: false,
       processor: null,
       stream: null,
-      listDevices: async () =>
-        [
-          {
-            deviceId: "built-in",
-            kind: "audioinput",
-            label: "Built-in Mic",
-            groupId: "g1",
-            toJSON: () => ({}),
-          },
-          {
-            deviceId: "usb-2",
-            kind: "audioinput",
-            label: "USB Mic",
-            groupId: "g2",
-            toJSON: () => ({}),
-          },
-          {
-            deviceId: "usb-busy",
-            kind: "audioinput",
-            label: "Busy Mic",
-            groupId: "g3",
-            toJSON: () => ({}),
-          },
-        ] as MediaDeviceInfo[],
+      listDevices: async () => [
+        micDevice("built-in", "Built-in Mic", "g1"),
+        micDevice("usb-2", "USB Mic", "g2"),
+        micDevice("usb-busy", "Busy Mic", "g3"),
+      ],
       getStatus: () =>
         recorderStub.processor === null ? "ended" : recorderStub.recording ? "recording" : "paused",
       begin: async (deviceId?: string) => {
@@ -3415,23 +3246,11 @@ describe("stepConversation pure transcript reducer", () => {
     Reflect.set(client.rawTransport, "_connect", async () => {
       selectedAtTransportConnect = client.selectedMic.deviceId;
       await (manager as { connect: () => Promise<void> }).connect();
-      Reflect.set(client.rawTransport, "dc", {
-        readyState: "open",
-        send: () => {
-          const onMessage = Reflect.get(client.rawTransport, "_onMessage") as (
-            msg: unknown,
-          ) => void;
-          Reflect.set(client.rawTransport, "state", "ready");
-          onMessage({ label: "rtvi-ai", id: "1", type: "bot-ready", data: { version: "1.0.0" } });
-        },
-        close: () => {},
-      });
-      Reflect.set(client.rawTransport, "state", "connected");
+      openChannel(client);
       raw.emit(RTVIEvent.Connected);
     });
     Reflect.set(client.rawTransport, "_disconnect", async () => {
-      Reflect.set(client.rawTransport, "dc", null);
-      Reflect.set(client.rawTransport, "state", "disconnected");
+      closeChannel(client);
     });
 
     let setPersistedMic!: (id: string | null) => void;
@@ -3446,7 +3265,7 @@ describe("stepConversation pure transcript reducer", () => {
       return null;
     }
 
-    const root = createRoot(container as unknown as Element);
+    const root = createRoot(container);
     try {
       await act(async () => {
         root.render(
@@ -3511,15 +3330,7 @@ describe("stepConversation pure transcript reducer", () => {
       expect(client.appliedMicId).toBe("usb-2");
       expect(recorderStub.deviceSelection?.deviceId).toBe("usb-2");
       await act(async () => {
-        deviceChangeListener?.([
-          {
-            deviceId: "built-in",
-            kind: "audioinput",
-            label: "Built-in Mic",
-            groupId: "g1",
-            toJSON: () => ({}),
-          } as MediaDeviceInfo,
-        ]);
+        deviceChangeListener?.([micDevice("built-in", "Built-in Mic", "g1")]);
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
       expect(openedDevices).toEqual(["usb-2", "usb-2", "built-in"]);
@@ -3638,15 +3449,7 @@ describe("stepConversation pure transcript reducer", () => {
       };
       try {
         await act(async () => {
-          deviceChangeListener?.([
-            {
-              deviceId: "built-in",
-              kind: "audioinput",
-              label: "Built-in Mic",
-              groupId: "g1",
-              toJSON: () => ({}),
-            } as MediaDeviceInfo,
-          ]);
+          deviceChangeListener?.([micDevice("built-in", "Built-in Mic", "g1")]);
           await fallbackStarted;
           await new Promise((resolve) => setTimeout(resolve, 0));
         });
@@ -3666,15 +3469,7 @@ describe("stepConversation pure transcript reducer", () => {
       recorderStub.deviceSelection = { deviceId: "usb-2", kind: "audioinput", label: "usb-2" };
       const opensBeforeStaleCallback = openedDevices.length;
       await act(async () => {
-        staleDeviceChange?.([
-          {
-            deviceId: "built-in",
-            kind: "audioinput",
-            label: "Built-in Mic",
-            groupId: "g1",
-            toJSON: () => ({}),
-          } as MediaDeviceInfo,
-        ]);
+        staleDeviceChange?.([micDevice("built-in", "Built-in Mic", "g1")]);
         await new Promise((resolve) => setTimeout(resolve, 15));
       });
       expect(openedDevices).toHaveLength(opensBeforeStaleCallback);
@@ -3912,12 +3707,6 @@ describe("stepConversation pure transcript reducer", () => {
         await client.disconnect();
         root.unmount();
       });
-      globals.IS_REACT_ACT_ENVIRONMENT = prevAct;
-      Object.defineProperty(globalThis, "navigator", {
-        value: prevNavigator,
-        configurable: true,
-      });
-      win.HTMLIFrameElement = prevIframe;
     }
   });
 });
@@ -3928,26 +3717,7 @@ async function withMountedHooks(
   element: React.ReactElement,
   run: () => Promise<void>,
 ): Promise<void> {
-  const globals = globalThis as Record<string, unknown>;
-  const win = globalThis.window as unknown as Record<string, unknown>;
-  const prevAct = globals.IS_REACT_ACT_ENVIRONMENT;
-  const prevIframe = win.HTMLIFrameElement;
-  globals.IS_REACT_ACT_ENVIRONMENT = true;
-  win.HTMLIFrameElement = class {};
-  const doc = Object.assign(new EventTarget(), { activeElement: null, defaultView: win });
-  const container = Object.assign(new EventTarget(), {
-    nodeType: 1,
-    nodeName: "DIV",
-    tagName: "DIV",
-    namespaceURI: "http://www.w3.org/1999/xhtml",
-    childNodes: [],
-    firstChild: null,
-    ownerDocument: doc,
-    removeChild() {},
-    appendChild() {},
-    insertBefore() {},
-  });
-  const root = createRoot(container as unknown as Element);
+  const root = createRoot(reactContainer());
   try {
     await act(async () => {
       root.render(
@@ -3959,8 +3729,6 @@ async function withMountedHooks(
     await act(async () => {
       root.unmount();
     });
-    globals.IS_REACT_ACT_ENVIRONMENT = prevAct;
-    win.HTMLIFrameElement = prevIframe;
   }
 }
 

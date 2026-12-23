@@ -11,7 +11,7 @@ import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import { createTaskTools } from "../src/task-tools.ts";
 import { BashJobs } from "../src/tools/jobs.ts";
 import { createLocalPowerShellOperations } from "../src/tools/powershell.ts";
-import { getPowerShellConfig } from "../src/tools/shell.ts";
+import { getPowerShellConfig, shellEnv } from "../src/tools/shell.ts";
 import { folderGuard, removeTempFolders, tempFolder } from "./tool-folder.ts";
 
 const { shellOverride } = vi.hoisted(() => ({
@@ -80,6 +80,18 @@ function findPowerShell(fileName: "powershell.exe" | "pwsh.exe"): string | undef
   return candidates.find((candidate) => existsSync(candidate));
 }
 
+/** Runs `command` as the tool does, in a folder of its own. */
+async function exec(command: string, env?: Readonly<Record<string, string>>) {
+  let output = "";
+  const { exitCode } = await createLocalPowerShellOperations().exec(command, await tempFolder(), {
+    onData: (data) => {
+      output += data.toString();
+    },
+    ...(env === undefined ? {} : { env }),
+  });
+  return { exitCode, output };
+}
+
 describe.runIf(process.platform === "win32")("powershell on Windows", () => {
   test("prints UTF-8 through BashJobs, under a process-local Bypass", async () => {
     const jobs = await BashJobs.open(await tempFolder());
@@ -95,33 +107,24 @@ describe.runIf(process.platform === "win32")("powershell on Windows", () => {
 
   test("runs a command that starts with using statements, which must come first", async () => {
     const build = "[StringBuilder]::new('pi').Append('-ok').ToString()";
-    const results: [number | null, string][] = [];
-    for (const command of [
-      `using namespace System.Text\n${build}`,
-      `using namespace System.Text; ${build}`,
-      `# a comment may come first\nusing namespace System.Text\n${build}`,
-      // Its status is the command's own, not the prefix's.
-      "using namespace System.Text; Get-Item C:\\pi-missing-8842",
-    ]) {
-      let output = "";
-      const { exitCode } = await createLocalPowerShellOperations().exec(
-        command,
-        await tempFolder(),
-        {
-          onData: (data) => {
-            output += data.toString();
-          },
-        },
-      );
-      results.push([exitCode, output.includes("pi-ok") ? "pi-ok" : ""]);
-    }
-    expect(results).toEqual([
+    const results = await Promise.all(
+      [
+        `using namespace System.Text\n${build}`,
+        `using namespace System.Text; ${build}`,
+        `# a comment may come first\nusing namespace System.Text\n${build}`,
+        // Its status is the command's own, not the prefix's.
+        "using namespace System.Text; Get-Item C:\\pi-missing-8842",
+      ].map((command) => exec(command)),
+    );
+    expect(
+      results.map(({ exitCode, output }) => [exitCode, output.includes("pi-ok") ? "pi-ok" : ""]),
+    ).toEqual([
       [0, "pi-ok"],
       [0, "pi-ok"],
       [0, "pi-ok"],
       [1, ""],
     ]);
-  }, 120_000);
+  }, 60_000);
 
   // pi #8842: Windows PowerShell 5.1 turned redirected native stderr into a failed command although
   // the native command exited 0. Both shells must report the exit codes PowerShell 7 reports.
@@ -151,6 +154,10 @@ describe.runIf(process.platform === "win32")("powershell on Windows", () => {
   const unfinished = ["Write-Output done `", "Get-ChildItem |"].map(
     (statement) => `Write-Output ("pi-" + "ran"); ${statement}`,
   );
+  // GitHub's Windows image has PowerShell keep its module cache where this variable says, and a
+  // command's environment leaves the variable out. Without it 5.1 looks through every module of the
+  // image at each start, 5 s or more.
+  const moduleCache = process.env.PSModuleAnalysisCachePath;
 
   for (const fileName of ["powershell.exe", "pwsh.exe"] as const) {
     const shell = findPowerShell(fileName);
@@ -158,28 +165,23 @@ describe.runIf(process.platform === "win32")("powershell on Windows", () => {
       `reports PowerShell 7's exit codes with ${fileName}`,
       async () => {
         shellOverride.path = shell;
-        const folder = await tempFolder();
-        const operations = createLocalPowerShellOperations();
-        const results: [string, number | null][] = [];
-        for (const [command] of cases) {
-          const { exitCode } = await operations.exec(command, folder, { onData: () => {} });
-          results.push([command, exitCode]);
-        }
-        expect(results).toEqual(cases);
-        const unfinishedResults: [string, number | null, boolean][] = [];
-        for (const command of unfinished) {
-          let output = "";
-          const { exitCode } = await operations.exec(command, folder, {
-            onData: (data) => {
-              output += data.toString();
-            },
-          });
-          unfinishedResults.push([command, exitCode, output.includes("pi-ran")]);
-        }
-        expect(unfinishedResults).toEqual(unfinished.map((command) => [command, 1, false]));
+        const env = {
+          ...(await shellEnv()),
+          ...(moduleCache === undefined ? {} : { PSModuleAnalysisCachePath: moduleCache }),
+        };
+        const finished = await Promise.all(
+          cases.map(async ([command]) => [command, (await exec(command, env)).exitCode]),
+        );
+        expect(finished).toEqual(cases);
+        const refused = await Promise.all(
+          unfinished.map(async (command) => {
+            const { exitCode, output } = await exec(command, env);
+            return [command, exitCode, output.includes("pi-ran")];
+          }),
+        );
+        expect(refused).toEqual(unfinished.map((command) => [command, 1, false]));
       },
-      // Windows PowerShell 5.1 starts slowly on CI's runners: its 19 commands took over 120 s.
-      300_000,
+      60_000,
     );
   }
 

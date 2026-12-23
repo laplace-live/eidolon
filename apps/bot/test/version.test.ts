@@ -1,13 +1,13 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { tempDir } from "../../../packages/config/test/temp-dir.ts";
 import { botVersion, syncVersion, VERSION_SITES } from "../scripts/sync-version.ts";
 
 const ROOT = join(import.meta.dirname, "../../..");
 
 function copyOfSites(): string {
-  const dir = mkdtempSync(join(tmpdir(), "eidolon-version-"));
+  const dir = tempDir("eidolon-version-");
   for (const file of ["apps/bot/package.json", ...VERSION_SITES.map(([f]) => f)]) {
     mkdirSync(join(dir, dirname(file)), { recursive: true });
     cpSync(join(ROOT, file), join(dir, file));

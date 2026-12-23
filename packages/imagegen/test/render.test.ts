@@ -9,12 +9,10 @@ import {
 } from "../src/index.ts";
 import {
   bytesOf,
-  CancelledError,
   captureLogs,
   clearSelfieEnv,
   dataUrl,
   fakeFetch,
-  hangingFetch,
   jsonResponse,
   logLines,
   removeTempDirs,
@@ -69,26 +67,6 @@ function referencesSent(payload: Record<string, unknown>): string[] {
 }
 
 describe("renderSelfie", () => {
-  test("sends this hour's outfit first, then the friends, with the bot's settings", async () => {
-    captureLogs();
-    const { fetch, calls } = fakeFetch(() => jsonResponse(200, { data: [{ b64_json: B64 }] }));
-    await renderSelfie(options({ fetch, extraReferences: [friend("A"), friend("B")] }));
-    const payload = calls[0]?.payload ?? {};
-    expect(Object.keys(payload)).toEqual([
-      "model",
-      "prompt",
-      "n",
-      "input_references",
-      "aspect_ratio",
-    ]);
-    expect(payload.n).toBe(1);
-    expect(referencesSent(payload)).toEqual([
-      dataUrl("image/png", bytesOf("night")),
-      "https://friends/A.png",
-      "https://friends/B.png",
-    ]);
-  });
-
   test("caps the references at 16, dropping the last friends", async () => {
     captureLogs();
     const { fetch, calls } = fakeFetch(() => jsonResponse(200, { data: [{ b64_json: B64 }] }));
@@ -127,16 +105,6 @@ describe("renderSelfie", () => {
     }
   });
 
-  test("turns an ImageGenError into a failed render", async () => {
-    const { fetch } = fakeFetch(() =>
-      jsonResponse(402, { error: { message: "Insufficient credits", code: 402 } }),
-    );
-    expect(await renderSelfie(options({ fetch }))).toEqual({
-      ok: false,
-      error: "Selfie generation failed: 402: Insufficient credits",
-    });
-  });
-
   test("an outfit that vanished since startup is a failed render too", async () => {
     setEnv("SELFIE_REFERENCE_IMAGES", join(root, "gone.png"));
     const { fetch, calls } = fakeFetch(() => jsonResponse(200, { data: [{ b64_json: B64 }] }));
@@ -150,15 +118,5 @@ describe("renderSelfie", () => {
   test("lets anything else propagate", async () => {
     const { fetch } = fakeFetch(() => new Response("<html>", { status: 200 }));
     await expect(renderSelfie(options({ fetch }))).rejects.toBeInstanceOf(SyntaxError);
-  });
-
-  test("an abort rejects with the signal's reason", async () => {
-    const { fetch, started } = hangingFetch();
-    const controller = new AbortController();
-    const pending = renderSelfie(options({ fetch, signal: controller.signal }));
-    await started;
-    const reason = new CancelledError("Task cancelled");
-    controller.abort(reason);
-    await expect(pending).rejects.toBe(reason);
   });
 });

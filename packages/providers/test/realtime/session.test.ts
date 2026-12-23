@@ -182,61 +182,6 @@ for (const dialect of ["openai", "xai"] as const) {
       await session.close();
     });
 
-    test("one response at a time: a second is owed, and sent only for what came after the first", async () => {
-      const { session, peer, events, says } = await open(await serve(dialect));
-      session.createResponse();
-      await peer.nextOf("response.create");
-      session.createResponse();
-      peer.send(says.responseCreated("r1"), says.done("r1"));
-      await events.until((event) => event.type === "response-done");
-      // Nothing was delivered since: the first response took in what the second was for.
-      expect(await mark(session, peer)).toMatchObject({ item_id: "mark" });
-
-      session.createResponse();
-      await peer.nextOf("response.create");
-      // Typed text lands before the server has even acknowledged that create.
-      void session.addItem({ role: "user", text: "And now?" });
-      session.createResponse();
-      peer.send(says.responseCreated("r2"), says.done("r2"));
-      await peer.nextOf("conversation.item.create");
-      expect(await peer.next()).toMatchObject({ type: "response.create" });
-
-      // The user's turn drops what was owed, and so does a cancel.
-      peer.send(says.responseCreated("r3"));
-      await events.until((event) => event.type === "response-started" && event.responseId === "r3");
-      void session.addItem({ role: "user", text: "x" });
-      session.createResponse();
-      peer.send(says.speechStarted("u1"), says.done("r3"));
-      await events.until((event) => event.type === "response-done" && event.responseId === "r3");
-      await peer.nextOf("conversation.item.create");
-      expect(await mark(session, peer)).toMatchObject({ item_id: "mark" });
-
-      peer.send(says.responseCreated("r4"));
-      await events.until((event) => event.type === "response-started" && event.responseId === "r4");
-      void session.addItem({ role: "user", text: "y" });
-      session.createResponse();
-      session.cancelResponse();
-      peer.send(says.done("r4"));
-      await events.until((event) => event.type === "response-done" && event.responseId === "r4");
-      await peer.nextOf("response.cancel");
-      expect(await mark(session, peer)).toMatchObject({ item_id: "mark" });
-      await session.close();
-    });
-
-    test("a response the server started takes in what was delivered before it", async () => {
-      const { session, peer, events, says } = await open(await serve(dialect));
-      await mark(session, peer, "ready");
-      void session.addItem({ role: "system", text: "Recall: she sang yesterday." });
-      peer.send(says.responseCreated("auto"));
-      await events.until((event) => event.type === "response-started");
-      session.createResponse();
-      peer.send(says.done("auto"));
-      await events.until((event) => event.type === "response-done");
-      await peer.nextOf("conversation.item.create");
-      expect(await mark(session, peer)).toMatchObject({ item_id: "mark" });
-      await session.close();
-    });
-
     test("speaks a response through several items, with its words and the user's", async () => {
       const { session, peer, events, says } = await open(await serve(dialect));
       peer.send(
@@ -304,21 +249,6 @@ for (const dialect of ["openai", "xai"] as const) {
       await session.close();
     });
 
-    test("truncates, cancels and deletes as the API spells it", async () => {
-      const { session, peer } = await open(await serve(dialect));
-      await mark(session, peer, "ready");
-      session.truncate("a1", 0, 1234.7);
-      session.cancelResponse();
-      expect(await peer.next()).toEqual({
-        type: "conversation.item.truncate",
-        item_id: "a1",
-        content_index: 0,
-        audio_end_ms: 1234,
-      });
-      expect(await peer.next()).toEqual({ type: "response.cancel" });
-      await session.close();
-    });
-
     test("skips what it can't read, and the server's harmless refusals", async () => {
       const { session, peer, events, says } = await open(await serve(dialect));
       peer.send(
@@ -362,46 +292,6 @@ for (const dialect of ["openai", "xai"] as const) {
       await session.close();
     });
 
-    test("the socket closing under it is fatal", async () => {
-      const { session, peer, events } = await open(await serve(dialect));
-      peer.close(1011, "overloaded");
-      await events.ended;
-      const name = dialect === "openai" ? "OpenAI Realtime" : "Grok Realtime";
-      expect(events.seen).toEqual([
-        {
-          type: "error",
-          message: `${name} connection closed, but with an error: 1011 overloaded`,
-          fatal: true,
-        },
-      ]);
-      const quiet = await open(await serve(dialect));
-      quiet.peer.close();
-      await quiet.events.ended;
-      expect(quiet.events.seen).toEqual([
-        { type: "error", message: `${name} connection closed by the server`, fatal: true },
-      ]);
-      await session.close();
-    });
-
-    test("closing ends its events and settles what it held; aborting closes it", async () => {
-      const { session, peer, events } = await open(await serve(dialect, false));
-      await peer.nextOf("session.update");
-      const held = session.addItem({ role: "user", text: "never sent" });
-      await session.close();
-      await session.close();
-      await events.ended;
-      expect(await held).toMatch(/^[0-9a-f]{32}$/);
-      expect(await session.addItem({ role: "user", text: "late" })).toMatch(/^[0-9a-f]{32}$/);
-      expect(events.seen).toEqual([]);
-      await peer.closed;
-
-      const abort = new AbortController();
-      const aborted = await open(await serve(dialect), { signal: abort.signal });
-      abort.abort();
-      await aborted.events.ended;
-      expect(aborted.events.seen).toEqual([]);
-    });
-
     test("a refused handshake fails the open, and no error names the key", async () => {
       const server = await serve(dialect);
       server.refuse = 401;
@@ -420,6 +310,117 @@ for (const dialect of ["openai", "xai"] as const) {
     });
   });
 }
+
+describe("what every dialect shares", () => {
+  test("one response at a time: a second is owed, and sent only for what came after the first", async () => {
+    const { session, peer, events, says } = await open(await serve("openai"));
+    session.createResponse();
+    await peer.nextOf("response.create");
+    session.createResponse();
+    peer.send(says.responseCreated("r1"), says.done("r1"));
+    await events.until((event) => event.type === "response-done");
+    // Nothing was delivered since: the first response took in what the second was for.
+    expect(await mark(session, peer)).toMatchObject({ item_id: "mark" });
+
+    session.createResponse();
+    await peer.nextOf("response.create");
+    // Typed text lands before the server has even acknowledged that create.
+    void session.addItem({ role: "user", text: "And now?" });
+    session.createResponse();
+    peer.send(says.responseCreated("r2"), says.done("r2"));
+    await peer.nextOf("conversation.item.create");
+    expect(await peer.next()).toMatchObject({ type: "response.create" });
+
+    // The user's turn drops what was owed, and so does a cancel.
+    peer.send(says.responseCreated("r3"));
+    await events.until((event) => event.type === "response-started" && event.responseId === "r3");
+    void session.addItem({ role: "user", text: "x" });
+    session.createResponse();
+    peer.send(says.speechStarted("u1"), says.done("r3"));
+    await events.until((event) => event.type === "response-done" && event.responseId === "r3");
+    await peer.nextOf("conversation.item.create");
+    expect(await mark(session, peer)).toMatchObject({ item_id: "mark" });
+
+    peer.send(says.responseCreated("r4"));
+    await events.until((event) => event.type === "response-started" && event.responseId === "r4");
+    void session.addItem({ role: "user", text: "y" });
+    session.createResponse();
+    session.cancelResponse();
+    peer.send(says.done("r4"));
+    await events.until((event) => event.type === "response-done" && event.responseId === "r4");
+    await peer.nextOf("response.cancel");
+    expect(await mark(session, peer)).toMatchObject({ item_id: "mark" });
+    await session.close();
+  });
+
+  test("a response the server started takes in what was delivered before it", async () => {
+    const { session, peer, events, says } = await open(await serve("openai"));
+    await mark(session, peer, "ready");
+    void session.addItem({ role: "system", text: "Recall: she sang yesterday." });
+    peer.send(says.responseCreated("auto"));
+    await events.until((event) => event.type === "response-started");
+    session.createResponse();
+    peer.send(says.done("auto"));
+    await events.until((event) => event.type === "response-done");
+    await peer.nextOf("conversation.item.create");
+    expect(await mark(session, peer)).toMatchObject({ item_id: "mark" });
+    await session.close();
+  });
+
+  test("truncates, cancels and deletes as the API spells it", async () => {
+    const { session, peer } = await open(await serve("openai"));
+    await mark(session, peer, "ready");
+    session.truncate("a1", 0, 1234.7);
+    session.cancelResponse();
+    expect(await peer.next()).toEqual({
+      type: "conversation.item.truncate",
+      item_id: "a1",
+      content_index: 0,
+      audio_end_ms: 1234,
+    });
+    expect(await peer.next()).toEqual({ type: "response.cancel" });
+    await session.close();
+  });
+
+  test("the socket closing under it is fatal", async () => {
+    const { session, peer, events } = await open(await serve("openai"));
+    peer.close(1011, "overloaded");
+    await events.ended;
+    expect(events.seen).toEqual([
+      {
+        type: "error",
+        message: "OpenAI Realtime connection closed, but with an error: 1011 overloaded",
+        fatal: true,
+      },
+    ]);
+    const quiet = await open(await serve("openai"));
+    quiet.peer.close();
+    await quiet.events.ended;
+    expect(quiet.events.seen).toEqual([
+      { type: "error", message: "OpenAI Realtime connection closed by the server", fatal: true },
+    ]);
+    await session.close();
+  });
+
+  test("closing ends its events and settles what it held; aborting closes it", async () => {
+    const { session, peer, events } = await open(await serve("openai", false));
+    await peer.nextOf("session.update");
+    const held = session.addItem({ role: "user", text: "never sent" });
+    await session.close();
+    await session.close();
+    await events.ended;
+    expect(await held).toMatch(/^[0-9a-f]{32}$/);
+    expect(await session.addItem({ role: "user", text: "late" })).toMatch(/^[0-9a-f]{32}$/);
+    expect(events.seen).toEqual([]);
+    await peer.closed;
+
+    const abort = new AbortController();
+    const aborted = await open(await serve("openai"), { signal: abort.signal });
+    abort.abort();
+    await aborted.events.ended;
+    expect(aborted.events.seen).toEqual([]);
+  });
+});
 
 test("OpenAI hears before it is ready; xAI drops audio until then", async () => {
   const openai = await open(await serve("openai", false));

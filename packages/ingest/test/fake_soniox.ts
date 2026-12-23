@@ -1,7 +1,6 @@
 // A fake Soniox for the transcribe tests: an injected fetch that serves canned jobs (run.golden.json
 // lists them) and records every request. Fake ffprobe and ffmpeg too.
-import { chmodSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { fakePrograms } from "./fake_programs.ts";
 
 export interface FakeJob {
   readonly file: Record<string, unknown>;
@@ -95,27 +94,25 @@ export function sonioxError(status: number, errorType: string, message: string):
   );
 }
 
+const FFPROBE = `#!/bin/sh
+for audio; do :; done
+read -r seconds < "\${audio%/*}/duration"
+echo "$seconds"
+`;
+const FFMPEG = `#!/bin/sh
+for arg; do
+  [ "$last" = -i ] && audio=$arg
+  last=$arg
+done
+printf '%s\\n' "$@" --- >> "\${audio%/*}/ffmpeg.log"
+printf part > "$last"
+`;
+
 /**
- * Scripts standing in for ffprobe (printing `durationSec`, or failing for null) and ffmpeg (writing
- * the part it was asked for, and logging its argv a line each).
+ * ffprobe and ffmpeg for the calling file's tests. ffprobe prints the seconds in `duration` beside
+ * the audio; ffmpeg writes the part it was asked for, and its arguments to `ffmpeg.log` beside the
+ * audio, one a line.
  */
-export function fakeBinaries(
-  dir: string,
-  durationSec: number | null,
-): { ffprobe: string; ffmpeg: string; ffmpegLog: string } {
-  const ffprobe = join(dir, "ffprobe");
-  const ffmpeg = join(dir, "ffmpeg");
-  const ffmpegLog = join(dir, "ffmpeg.log");
-  writeFileSync(
-    ffprobe,
-    durationSec === null ? "#!/bin/sh\nexit 1\n" : `#!/bin/sh\necho ${durationSec}\n`,
-  );
-  writeFileSync(
-    ffmpeg,
-    `#!/bin/sh\nfor arg; do printf '%s\\n' "$arg" >> '${ffmpegLog}'; last="$arg"; done\n` +
-      `printf '%s\\n' --- >> '${ffmpegLog}'\nprintf part > "$last"\n`,
-  );
-  chmodSync(ffprobe, 0o755);
-  chmodSync(ffmpeg, 0o755);
-  return { ffprobe, ffmpeg, ffmpegLog };
+export function fakeFfmpeg(): { readonly ffprobe: string; readonly ffmpeg: string } {
+  return fakePrograms({ ffprobe: FFPROBE, ffmpeg: FFMPEG });
 }

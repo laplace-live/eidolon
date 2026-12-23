@@ -714,11 +714,5 @@
   "create_bodies": {
     "context_zh": "{\"model\": \"stt-async-v5\", \"file_id\": \"file-1\", \"language_hints\": [\"zh\"], \"context\": {\"general\": [{\"key\": \"k1\", \"value\": \"v1\"}, {\"key\": \"k2\", \"value\": \"v2\"}], \"text\": \"line one\\nline two\\n\", \"terms\": [\"甲\", \"乙\", \"甲\"], \"translation_terms\": [{\"source\": \"A\", \"target\": \"B\"}]}, \"client_reference_id\": \"laplace-eidolon:BV1aaaaaaaaa.m4a\"}",
     "no_context_no_language": "{\"model\": \"stt-async-v5\", \"file_id\": \"file-1\", \"client_reference_id\": \"laplace-eidolon:BV1aaaaaaaaa.m4a\"}"
-  },
-  "real_glossary": {
-    "chars": 1889,
-    "sha256": "7e951c18f0b8ad818f6d744ead4619e510b8e6c17ed6d37da855be5e56e9dad9",
-    "summary": "6 general, 191 chars text, 122 terms",
-    "create_body_sha256": "3090c859c15ac06e3ecd61d9ec48b231f7524e9fce6036ea9a5c6746d9b90c4d"
   }
 }

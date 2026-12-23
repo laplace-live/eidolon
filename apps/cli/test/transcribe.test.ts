@@ -10,7 +10,7 @@ import { acquireLock, sourcesLockKey, transcribe } from "@eidolon/ingest";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   type FakeJob,
-  fakeBinaries,
+  fakeFfmpeg,
   fakeSoniox,
   type Override,
 } from "../../../packages/ingest/test/fake_soniox.ts";
@@ -49,6 +49,7 @@ const single = runGolden.scenarios.find(
   (s) => s.name === "single",
 ) as (typeof runGolden.scenarios)[0];
 
+const { ffprobe, ffmpeg } = fakeFfmpeg();
 let work = "";
 let logs!: ReturnType<typeof captureLogs>;
 let restoreEnv: () => void = () => {};
@@ -82,11 +83,11 @@ test("a missing audio file's near misses are difflib's", () => {
   }
 });
 
-function setup(durationSec = 3_725.5) {
+function setup() {
   const audio = join(work, single.audio);
   writeFileSync(audio, Buffer.alloc(2048));
-  const outDir = join(work, "streams");
-  return { audio, outDir, ...fakeBinaries(work, durationSec) };
+  writeFileSync(join(work, "duration"), "3725.5");
+  return { audio, outDir: join(work, "streams") };
 }
 
 async function run(
@@ -95,7 +96,6 @@ async function run(
   override?: Override,
   signal?: AbortSignal,
 ) {
-  const { ffprobe, ffmpeg } = fakeBinaries(work, 3_725.5);
   const soniox = fakeSoniox(jobs, override);
   const io = captureIo();
   const code = await transcribeMain(argv, {

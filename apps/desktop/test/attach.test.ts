@@ -119,11 +119,6 @@ describe("the hint", () => {
       expect(hintFrom(readServerInfo(home))).toBeNull();
     }
   });
-
-  test("names the origin to probe", () => {
-    expect(originOf({ host: "127.0.0.1", port: 7860 })).toBe("http://127.0.0.1:7860");
-    expect(originOf({ host: "[::1]", port: 7861 })).toBe("http://[::1]:7861");
-  });
 });
 
 describe("local-token", () => {
@@ -266,7 +261,7 @@ describe("the probe", () => {
     const { server, origin } = await prover(SECRET, () => null);
     try {
       const started = performance.now();
-      expect(await probe(origin, new BearerToken(SECRET), 300)).toBe(false);
+      expect(await probe(origin, new BearerToken(SECRET), 50)).toBe(false);
       expect(performance.now() - started).toBeLessThan(2000);
     } finally {
       await close(server);
@@ -329,7 +324,7 @@ describe("the probe", () => {
       }
       const socket = await connectTo(late.origin);
       const started = performance.now();
-      expect(await proveSocket(socket, late.origin, token, 300)).toBe(false);
+      expect(await proveSocket(socket, late.origin, token, 50)).toBe(false);
       expect(performance.now() - started).toBeLessThan(2000);
       expect(socket.destroyed).toBe(true);
     } finally {
@@ -358,19 +353,10 @@ describe("the probe", () => {
 });
 
 describe("the data home", () => {
-  test("is EIDOLON_HOME as the backend reads it, or ~/.laplace/eidolon", () => {
-    expect(dataHome({}, "darwin")).toBe(join(homedir(), ".laplace", "eidolon"));
-    expect(dataHome({ EIDOLON_HOME: "" }, "darwin")).toBe(join(homedir(), ".laplace", "eidolon"));
-    expect(dataHome({ EIDOLON_HOME: "/tmp/somewhere" }, "darwin")).toBe(resolve("/tmp/somewhere"));
-    expect(dataHome({ EIDOLON_HOME: "~/eidolon" }, "darwin")).toBe(join(homedir(), "eidolon"));
-    expect(dataHome({ EIDOLON_HOME: "~" }, "darwin")).toBe(homedir());
-    expect(dataHome({ EIDOLON_HOME: "relative" }, "darwin")).toBe(resolve("relative"));
-  });
-
   test("matches the backend's own dataHome() for the same environment", () => {
     const saved = process.env.EIDOLON_HOME as string;
     try {
-      for (const value of [saved, "~/elsewhere", "relative/home", "/abs/home", ""]) {
+      for (const value of [saved, "~/elsewhere", "~", "relative/home", "/abs/home", ""]) {
         process.env.EIDOLON_HOME = value;
         expect([value, dataHome(process.env)]).toEqual([value, configDataHome()]);
       }

@@ -3,30 +3,33 @@
 // the app's pages. The templates' bytes are pinned across this whole file.
 import "../../../../packages/config/test/isolated-guard.ts";
 import { createHash } from "node:crypto";
-import * as fs from "node:fs";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { dataHome, envOptional, personaHomeDir, templatesDir } from "@eidolon/config";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { type CharacterModel, MAX_MODEL_BYTES } from "../../src/local/api.ts";
 import { modelSlug } from "../../src/local/appearance.ts";
 import { type CapturedLogs, captureLogs } from "../fakes.ts";
+import { spyOnFs } from "../spy-fs.ts";
 import { type Booted, bootFixture, cleanUpBoot, fakeModules, raw } from "./harness.ts";
 
-// An ES module's exports can't be spied on in place: every importer gets this renameSync instead.
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  return { ...actual, renameSync: vi.fn(actual.renameSync) };
-});
+/** How a model's bytes are compared: `toEqual` takes half a second over the rig's 3.4 MB. */
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 function hashTree(root: string): Map<string, string> {
   const hashes = new Map<string, string>();
   for (const name of readdirSync(root, { recursive: true }) as string[]) {
     const path = join(root, name);
-    if (statSync(path).isFile()) {
-      hashes.set(name, createHash("sha256").update(readFileSync(path)).digest("hex"));
-    }
+    if (statSync(path).isFile()) hashes.set(name, sha256(readFileSync(path)));
   }
   return hashes;
 }
@@ -115,12 +118,14 @@ async function call(method: string, path: string, body?: unknown, type?: string)
   return { status: response.status, body: parsed, headers: response.headers };
 }
 
-function upload(filename: string | null, bytes: Uint8Array | ReadableStream = RIG) {
+/** Her new model from `bytes`: the small file, where it needn't be a rig, which takes 80 ms to load. */
+function upload(filename: string | null, bytes: Uint8Array | ReadableStream = VRM) {
   const query = filename === null ? "" : `?filename=${encodeURIComponent(filename)}`;
   return call("POST", `/personas/${MILKY}/models${query}`, bytes, "application/octet-stream");
 }
 
 const folderOf = (model: string) => join(personaHomeDir(MILKY), "models", model);
+const rigHash = (model: string) => sha256(readFileSync(join(folderOf(model), "model.p2lrt")));
 const manifestOf = (model: string) =>
   JSON.parse(readFileSync(join(folderOf(model), "model.json"), "utf8"));
 const personaYaml = () => join(personaHomeDir(MILKY), "persona.yaml");
@@ -167,7 +172,7 @@ describe("model ids", () => {
 
 describe("importing", () => {
   test("keeps the file and what the runtime read in her folder, under an id of its own", async () => {
-    const first = await upload("Tml.p2lrt");
+    const first = await upload("Tml.p2lrt", RIG);
     expect(first.status).toBe(201);
     expect(first.body).toMatchObject({
       id: "tml",
@@ -186,12 +191,12 @@ describe("importing", () => {
     expect(first.body.updatedAt).toBe(first.body.importedAt);
     expect(first.body.inventory).toMatchObject({ generator: "psd2live 3.8.4", textures: 6 });
     expect(readdirSync(folderOf("tml")).sort()).toEqual(["model.json", "model.p2lrt"]);
-    expect(readFileSync(join(folderOf("tml"), "model.p2lrt"))).toEqual(RIG);
+    expect(rigHash("tml")).toBe(SHA256);
     const { id: _id, ...fields } = first.body as CharacterModel;
     expect(manifestOf("tml")).toEqual({ format: 1, file: "model.p2lrt", ...fields });
 
-    expect((await upload("tml.p2lrt")).body).toMatchObject({ id: "tml-2", name: "tml" });
-    expect((await upload("奶绿 (新).p2lrt")).body).toMatchObject({
+    expect((await upload("tml.vrm")).body).toMatchObject({ id: "tml-2", name: "tml" });
+    expect((await upload("奶绿 (新).vrm")).body).toMatchObject({
       id: "model",
       name: "奶绿 (新)",
     });
@@ -222,7 +227,7 @@ describe("importing", () => {
       "GET",
       `/personas/${MILKY}/models/summer-suit/file?sha256=${VRM_SHA256}`,
     );
-    expect(Buffer.from(await file.arrayBuffer())).toEqual(VRM);
+    expect(sha256(await file.bytes())).toBe(VRM_SHA256);
 
     // Frame the VRM, then replace its file with a .p2lrt: framing resets and model.vrm is removed.
     await call("PATCH", `/personas/${MILKY}/models/summer-suit`, {
@@ -245,14 +250,14 @@ describe("importing", () => {
   });
 
   test("numbers a name another of her models has, so the same file twice lists apart", async () => {
-    expect((await upload("tml.p2lrt")).body).toMatchObject({ id: "tml", name: "tml" });
-    expect((await upload("tml.p2lrt")).body).toMatchObject({ id: "tml-2", name: "tml 2" });
+    expect((await upload("tml.vrm")).body).toMatchObject({ id: "tml", name: "tml" });
+    expect((await upload("tml.vrm")).body).toMatchObject({ id: "tml-2", name: "tml 2" });
     // Names clash, not ids: renamed away, a name is free again.
     expect((await call("PATCH", `/personas/${MILKY}/models/tml`, { name: "Spring" })).status).toBe(
       200,
     );
-    expect((await upload("tml.p2lrt")).body).toMatchObject({ id: "tml-3", name: "tml" });
-    const long = `${"制".repeat(70)}.p2lrt`;
+    expect((await upload("tml.vrm")).body).toMatchObject({ id: "tml-3", name: "tml" });
+    const long = `${"制".repeat(70)}.vrm`;
     expect((await upload(long)).body.name).toBe("制".repeat(64));
     expect((await upload(long)).body.name).toBe(`${"制".repeat(62)} 2`);
   });
@@ -302,14 +307,14 @@ describe("importing", () => {
   }, 60_000);
 
   test("waits while a call is on, as a new file for a model does", async () => {
-    expect((await upload("tml.p2lrt")).status).toBe(201);
+    expect((await upload("tml.vrm")).status).toBe(201);
     calls = 1;
-    const busy = await upload("other.p2lrt");
+    const busy = await upload("other.vrm");
     expect([busy.status, busy.body.error.code]).toEqual([409, "call-active"]);
     const replace = await call(
       "PUT",
       `/personas/${MILKY}/models/tml/file`,
-      RIG,
+      VRM,
       "application/octet-stream",
     );
     expect([replace.status, replace.body.error.code]).toEqual([409, "call-active"]);
@@ -346,7 +351,7 @@ describe("importing", () => {
 
 describe("the active model", () => {
   test("is her appearance.model, only ever one of her models", async () => {
-    await upload("tml.p2lrt");
+    await upload("tml.vrm");
     for (const bad of ["../../etc", "nope", "Tml", "tml/../tml"]) {
       const refused = await setAppearance(bad);
       expect([bad, refused.status, refused.body.error.code]).toEqual([bad, 400, "invalid-setting"]);
@@ -359,7 +364,7 @@ describe("the active model", () => {
     expect(parseYaml(readFileSync(personaYaml(), "utf8")).appearance).toEqual({ model: "tml" });
     expect(envOptional("APPEARANCE_MODEL")).toBe("tml");
     const { sha256, updatedAt } = manifestOf("tml");
-    const active = { id: "tml", name: "tml", kind: "psd2live", sha256, updatedAt };
+    const active = { id: "tml", name: "tml", kind: "vrm", sha256, updatedAt };
     expect((await call("GET", `/personas/${MILKY}/models`)).body.active).toBe("tml");
     const personas = (await call("GET", "/personas")).body.personas;
     expect(personas.find((p: { id: string }) => p.id === MILKY).appearance).toEqual({
@@ -392,7 +397,7 @@ describe("editing", () => {
   };
 
   test("PATCH replaces each field it sends, checked against the model's file", async () => {
-    const imported = (await upload("tml.p2lrt")).body as CharacterModel;
+    const imported = (await upload("tml.p2lrt", RIG)).body as CharacterModel;
     const part = imported.inventory.parts[0]?.id as string;
     const patch = {
       name: "  奶绿的模型  ",
@@ -487,7 +492,7 @@ describe("editing", () => {
   });
 
   test("PUT file puts a new rig in place, keeping the settings that still name what it holds", async () => {
-    const imported = (await upload("tml.p2lrt")).body as CharacterModel;
+    const imported = (await upload("tml.p2lrt", RIG)).body as CharacterModel;
     const part = imported.inventory.parts[0]?.id as string;
     const framing = { call: { x: 1, y: 2, width: 3, height: 4 }, companion: null };
     // Settings a file once held: written by hand, as a model's earlier export would have left them.
@@ -535,7 +540,7 @@ describe("editing", () => {
       id: "tml",
       name: "tml",
       size: other.length,
-      sha256: createHash("sha256").update(other).digest("hex"),
+      sha256: sha256(other),
       importedAt: imported.importedAt,
       framing,
       look: 0.3,
@@ -554,7 +559,7 @@ describe("editing", () => {
       outfit: "party",
     });
     expect(replaced.body.inventory.generator).toBeNull();
-    expect(readFileSync(join(folderOf("tml"), "model.p2lrt"))).toEqual(Buffer.from(other));
+    expect(rigHash("tml")).toBe(sha256(other));
     const { id: _id, ...fields } = replaced.body as CharacterModel;
     expect(manifestOf("tml")).toEqual({ format: 1, file: "model.p2lrt", ...fields });
 
@@ -570,38 +575,32 @@ describe("editing", () => {
   });
 
   test("PUT file that can't save model.json puts the old file back", async () => {
-    await upload("tml.p2lrt");
+    await upload("tml.p2lrt", RIG);
     const manifest = readFileSync(join(folderOf("tml"), "model.json"));
-    const rename = vi.mocked(fs.renameSync);
-    const through = rename.getMockImplementation() as typeof fs.renameSync;
-    rename.mockImplementation((from, to) => {
+    const rename = renameSync;
+    spyOnFs("renameSync").mockImplementation((from, to) => {
       if (String(to).endsWith("model.json")) {
         throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
       }
-      through(from, to);
+      rename(from, to);
     });
-    let failed: Awaited<ReturnType<typeof call>>;
-    try {
-      failed = await call(
-        "PUT",
-        `/personas/${MILKY}/models/tml/file`,
-        withoutMeta(RIG),
-        "application/octet-stream",
-      );
-    } finally {
-      rename.mockImplementation(through);
-    }
+    const failed = await call(
+      "PUT",
+      `/personas/${MILKY}/models/tml/file`,
+      withoutMeta(RIG),
+      "application/octet-stream",
+    );
     expect([failed.status, failed.body.error.code]).toEqual([500, "internal"]);
     expect(readdirSync(folderOf("tml")).sort()).toEqual(["model.json", "model.p2lrt"]);
     expect(readFileSync(join(folderOf("tml"), "model.json"))).toEqual(manifest);
-    expect(readFileSync(join(folderOf("tml"), "model.p2lrt"))).toEqual(RIG);
+    expect(rigHash("tml")).toBe(SHA256);
     const file = await api("GET", `/personas/${MILKY}/models/tml/file?sha256=${SHA256}`);
-    expect(Buffer.from(await file.arrayBuffer())).toEqual(RIG);
+    expect(sha256(await file.bytes())).toBe(SHA256);
   });
 
   test("DELETE removes the model, and her appearance.model with it when it named it", async () => {
-    await upload("tml.p2lrt");
-    await upload("tml.p2lrt");
+    await upload("tml.vrm");
+    await upload("tml.vrm");
     expect((await setAppearance("tml")).status).toBe(200);
 
     expect((await call("DELETE", `/personas/${MILKY}/models/tml-2`)).body).toEqual({ ok: true });
@@ -617,7 +616,7 @@ describe("editing", () => {
   });
 
   test("DELETE leaves the environment's appearance.model, which isn't hers, alone", async () => {
-    await upload("tml.p2lrt");
+    await upload("tml.vrm");
     saved.set("APPEARANCE_MODEL", process.env.APPEARANCE_MODEL);
     process.env.APPEARANCE_MODEL = "tml";
     expect((await call("GET", `/personas/${MILKY}/models`)).body.active).toBe("tml");
@@ -629,7 +628,7 @@ describe("editing", () => {
 
 describe("the file", () => {
   test("is served under its sha256 to the app's pages alone, and kept for good", async () => {
-    await upload("tml.p2lrt");
+    await upload("tml.p2lrt", RIG);
     const path = `/personas/${MILKY}/models/tml/file`;
     const response = await api("GET", `${path}?sha256=${SHA256}`);
     expect(response.status).toBe(200);
@@ -645,7 +644,7 @@ describe("the file", () => {
       "cache-control": "private, max-age=31536000, immutable",
       "content-length": String(RIG.length),
     });
-    expect(Buffer.from(await response.arrayBuffer())).toEqual(RIG);
+    expect(sha256(await response.bytes())).toBe(SHA256);
 
     await upload("avatar.vrm", VRM);
     const vrmResponse = await api(
@@ -656,7 +655,7 @@ describe("the file", () => {
       200,
       "model/gltf-binary",
     ]);
-    expect(Buffer.from(await vrmResponse.arrayBuffer())).toEqual(VRM);
+    expect(sha256(await vrmResponse.bytes())).toBe(VRM_SHA256);
 
     // The cookie alone reads pictures, never a model.
     const cookie = await fetch(`${booted.base}/api/local${path}?sha256=${SHA256}`, {
@@ -681,7 +680,7 @@ describe("the file", () => {
 
 describe("model ids that try to leave their folder", () => {
   test("never read or change a file outside, by any spelling", async () => {
-    await upload("tml.p2lrt");
+    await upload("tml.vrm");
     const write = (rel: string, text: string) => {
       const path = join(dataHome(), rel);
       mkdirSync(join(path, ".."), { recursive: true });
@@ -707,7 +706,7 @@ describe("model ids that try to leave their folder", () => {
     ];
     const paths = [
       ...spellings.map((s) => `/api/local/personas/${MILKY}/models/${s}`),
-      ...spellings.map((s) => `/api/local/personas/${MILKY}/models/${s}/file?sha256=${SHA256}`),
+      ...spellings.map((s) => `/api/local/personas/${MILKY}/models/${s}/file?sha256=${VRM_SHA256}`),
       ...spellings.map((s) => `/api/local/personas/${s}/models`),
       `/api/local/personas/${MILKY}/models/../../secret.txt`,
     ];
@@ -741,9 +740,8 @@ describe("model ids that try to leave their folder", () => {
   });
 
   test("never by an id written into model.json: the folder's name is the id", async () => {
-    await upload("tml.p2lrt");
-    const other = withoutMeta(RIG);
-    await upload("other.p2lrt", other);
+    await upload("tml.p2lrt", RIG);
+    await upload("other.vrm");
     const sentinel = join(dataHome(), "keep.txt");
     writeFileSync(sentinel, "SENTINEL");
     const claim = (id: string) =>
@@ -757,7 +755,7 @@ describe("model ids that try to leave their folder", () => {
     expect(listed.map((model: CharacterModel) => model.id)).toEqual(["other", "tml"]);
     expect(listed[1]).not.toHaveProperty("extra");
     const file = await api("GET", `/personas/${MILKY}/models/tml/file?sha256=${SHA256}`);
-    expect(Buffer.from(await file.arrayBuffer())).toEqual(RIG);
+    expect(sha256(await file.bytes())).toBe(SHA256);
     const renamed = await call("PATCH", `/personas/${MILKY}/models/tml`, { name: "Renamed" });
     expect([renamed.body.id, manifestOf("tml").name, manifestOf("other").name]).toEqual([
       "tml",
@@ -781,7 +779,7 @@ describe("a model.json from before look and moodParameters", () => {
       look,
       moodParameters,
       ...fields
-    } = (await upload("tml.p2lrt")).body as CharacterModel;
+    } = (await upload("tml.p2lrt", RIG)).body as CharacterModel;
     expect([look, moodParameters]).toEqual([1, {}]);
     writeFileSync(
       join(folderOf("tml"), "model.json"),
@@ -797,11 +795,10 @@ describe("a model.json from before look and moodParameters", () => {
 
 describe("a model.json the app didn't write", () => {
   test("lists nothing, and no route reads its fields or changes the model", async () => {
-    const { id: _id, ...fields } = (await upload("tml.p2lrt")).body as CharacterModel;
+    const { id: _id, ...fields } = (await upload("tml.p2lrt", RIG)).body as CharacterModel;
     const { inventory } = fields;
     const outfit = { id: "plain", name: "Plain", poses: [], parameters: [], hiddenParts: [] };
     const manifest = join(folderOf("tml"), "model.json");
-    const other = withoutMeta(RIG);
     for (const broken of [
       { inventory: {} },
       { inventory: { ...inventory, clips: [{ id: NOD }] } },
@@ -824,7 +821,7 @@ describe("a model.json the app didn't write", () => {
       const replaced = await call(
         "PUT",
         `/personas/${MILKY}/models/tml/file`,
-        other,
+        VRM,
         "application/octet-stream",
       );
       expect([
@@ -834,7 +831,7 @@ describe("a model.json the app didn't write", () => {
         [replaced.status, replaced.body.error?.code],
       ]).toEqual([broken, [], [404, "unknown-model"], [404, "unknown-model"]]);
       expect(readFileSync(manifest, "utf8")).toBe(text);
-      expect(readFileSync(join(folderOf("tml"), "model.p2lrt"))).toEqual(RIG);
+      expect(rigHash("tml")).toBe(SHA256);
     }
   });
 });

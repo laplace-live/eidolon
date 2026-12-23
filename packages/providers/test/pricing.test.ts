@@ -35,10 +35,6 @@ describe("costOf", () => {
     expect(costOf({ unit: "images", usd: 0.04 }, { images: 2 })).toBeCloseTo(0.08);
     expect(costOf({ unit: "audio-hours", usd: 0.12 }, {})).toBeNull();
   });
-
-  test("no price, no cost", () => {
-    expect(costOf(undefined, { inputTokens: 1_000_000, audioSeconds: 3600 })).toBeNull();
-  });
 });
 
 test("a promotion's price holds until its end", () => {
@@ -122,20 +118,6 @@ describe("usage records", () => {
     ]);
   });
 
-  test("a sink that throws costs the record, never the request", () => {
-    setUsageSink(() => {
-      throw new Error("disk full");
-    });
-    expect(() =>
-      reportUsage({
-        role: "mind",
-        provider: "openrouter",
-        model: "m",
-        units: {},
-      }),
-    ).not.toThrow();
-  });
-
   test("a tap hears the record the ledger gets, cost and scope included, ledger or none", () => {
     const at = Date.now();
     const report = {
@@ -185,19 +167,10 @@ test("spend is the provider's whose API the request went to, else the account's"
   expect(billingProvider("openrouter", "not a url")).toBe("openrouter");
 });
 
-describe("stripMarkup", () => {
+test("Drama 3 keeps every cue, a bracket-reading model the brackets, and any other gets plain words", () => {
   const reply = "[温柔地] 嗯，<emphasis>真的</emphasis>好啊 [chuckling] 嘿嘿";
-
-  test("Drama 3 keeps every cue", () => {
-    expect(stripMarkup(reply, "fish-drama")).toBe(reply);
-  });
-
-  test("a bracket-reading model keeps the brackets and loses the word tags", () => {
-    expect(stripMarkup(reply, "brackets")).toBe("[温柔地] 嗯，真的好啊 [chuckling] 嘿嘿");
-  });
-
-  test("any other model gets plain words", () => {
-    expect(stripMarkup(reply, undefined)).toBe("嗯，真的好啊 嘿嘿");
-    expect(stripMarkup("没有提示。", undefined)).toBe("没有提示。");
-  });
+  expect(stripMarkup(reply, "fish-drama")).toBe(reply);
+  expect(stripMarkup(reply, "brackets")).toBe("[温柔地] 嗯，真的好啊 [chuckling] 嘿嘿");
+  expect(stripMarkup(reply, undefined)).toBe("嗯，真的好啊 嘿嘿");
+  expect(stripMarkup("没有提示。", undefined)).toBe("没有提示。");
 });

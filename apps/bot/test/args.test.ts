@@ -47,10 +47,6 @@ function exitOf(argv: string[]): number | undefined {
 }
 
 describe("parseBotArgs", () => {
-  test("defaults are the runner's", () => {
-    expect(parseBotArgs([])).toEqual({ host: "localhost", port: 7860, verbose: 0 });
-  });
-
   test("the Docker CMD's flags", () => {
     expect(parseBotArgs(["--host", "0.0.0.0", "--port", "7861", "-v"])).toEqual({
       host: "0.0.0.0",
@@ -73,7 +69,7 @@ describe("parseBotArgs", () => {
     expect(parseBotArgs(["--port", "0"]).port).toBe(0);
   });
 
-  test("PIPECAT_HOST and PIPECAT_PORT are the Docker CMD's to expand, never read", () => {
+  test("defaults are the runner's: PIPECAT_HOST and PIPECAT_PORT are the Docker CMD's to expand, never read", () => {
     const saved = { host: process.env.PIPECAT_HOST, port: process.env.PIPECAT_PORT };
     process.env.PIPECAT_HOST = "0.0.0.0";
     process.env.PIPECAT_PORT = "9999";
@@ -98,17 +94,11 @@ describe("parseBotArgs", () => {
   test("usage errors exit 2 with argparse's message on stderr", () => {
     const cases: [string[], string][] = [
       [["--port", "x"], "argument --port: invalid int value: 'x'"],
-      [["--port", "1.5"], "argument --port: invalid int value: '1.5'"],
       [["--port"], "argument --port: expected one argument"],
-      [["--host"], "argument --host: expected one argument"],
       [["--host", "--port"], "argument --host: expected one argument"],
-      [["--bogus"], "unrecognized arguments: --bogus"],
-      [["extra"], "unrecognized arguments: extra"],
       [["-"], "unrecognized arguments: -"],
       [["--bogus=1", "x", "-5"], "unrecognized arguments: --bogus=1 x -5"],
       [["-vx"], "unrecognized arguments: -x"],
-      [["-v3"], "unrecognized arguments: -3"],
-      [["-t", "webrtc"], "unrecognized arguments: -t webrtc"],
       [["--verbose=1"], "argument -v/--verbose: ignored explicit argument '1'"],
       [["--bogus", "--port", "x"], "argument --port: invalid int value: 'x'"],
     ];

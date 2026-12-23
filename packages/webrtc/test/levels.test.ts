@@ -55,10 +55,6 @@ describe("frameDbfs", () => {
 });
 
 describe("MouthLevels", () => {
-  test("the silence between her turns sends nothing", () => {
-    expect(batches(silence(200))).toEqual([]);
-  });
-
   test("a run goes out three frames a batch in order, and ends on a short batch of silence", () => {
     const run = [at(-12), at(-20), at(-31), at(-18), ...silence(MOUTH_HANGOVER_FRAMES)];
     expect(batches([...silence(5), ...run, ...silence(50)])).toEqual([

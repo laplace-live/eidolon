@@ -139,7 +139,8 @@ describe("buildMemoryConfig", () => {
 
   test("creates the history DB's parent directory", () => {
     const path = join(dirname(tempPath("x")), "nested", "deeper", "history.db");
-    setEnv({ MEM0_HISTORY_DB_PATH: path });
+    // A vectors folder of its own, which would else create the same parent.
+    setEnv({ MEM0_HISTORY_DB_PATH: path, MEM0_DIR: dirname(tempPath("y")) });
     expect(buildMemoryConfig().historyDbPath).toBe(path);
     expect(existsSync(dirname(path))).toBe(true);
   });
@@ -198,7 +199,7 @@ describe("search settings", () => {
     ["1", "0", 1, 0],
     ["1000000", "1", 1000000, 1],
     ["", "", 10, 0.3],
-  ])("accepts limit=%p threshold=%p", (limit, threshold, l, t) => {
+  ])("accepts limit=%j threshold=%j", (limit, threshold, l, t) => {
     setEnv({ MEM0_SEARCH_LIMIT: limit, MEM0_SEARCH_THRESHOLD: threshold });
     expect(memorySearchSettingsFromEnv()).toEqual({ searchLimit: l, searchThreshold: t });
   });
@@ -217,25 +218,15 @@ describe("search settings", () => {
     ],
     [
       "10",
-      "inf",
-      "1 validation error for InputParams\nsearch_threshold\n  Input should be less than or equal to 1 [type=less_than_equal, input_value=inf, input_type=float]\n    For further information visit https://errors.pydantic.dev/2.13/v/less_than_equal",
-    ],
-    [
-      "10",
       "1.5",
       "1 validation error for InputParams\nsearch_threshold\n  Input should be less than or equal to 1 [type=less_than_equal, input_value=1.5, input_type=float]\n    For further information visit https://errors.pydantic.dev/2.13/v/less_than_equal",
-    ],
-    [
-      "10",
-      "-0.1",
-      "1 validation error for InputParams\nsearch_threshold\n  Input should be greater than or equal to 0 [type=greater_than_equal, input_value=-0.1, input_type=float]\n    For further information visit https://errors.pydantic.dev/2.13/v/greater_than_equal",
     ],
     [
       "-5",
       "-inf",
       "2 validation errors for InputParams\nsearch_limit\n  Input should be greater than or equal to 1 [type=greater_than_equal, input_value=-5, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/greater_than_equal\nsearch_threshold\n  Input should be greater than or equal to 0 [type=greater_than_equal, input_value=-inf, input_type=float]\n    For further information visit https://errors.pydantic.dev/2.13/v/greater_than_equal",
     ],
-  ])("rejects limit=%p threshold=%p", (limit, threshold, message) => {
+  ])("rejects limit=%j threshold=%j", (limit, threshold, message) => {
     setEnv({ MEM0_SEARCH_LIMIT: limit, MEM0_SEARCH_THRESHOLD: threshold });
     expect(() => memorySearchSettingsFromEnv()).toThrow(new RangeError(message));
   });

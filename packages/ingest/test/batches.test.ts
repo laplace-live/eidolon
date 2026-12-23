@@ -1,6 +1,5 @@
 // batches.ts against the download golden's prepare cases (download_helpers.ts). The golden's data/
 // is the persona's lists/ here and data/auto-embed/ its lists/batches/.
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -14,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { jsRuntime } from "@eidolon/config";
+import { jsRuntime, spawnProcess } from "@eidolon/config";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { download } from "../src/index.ts";
 import { downloadGolden as golden, type PrepareGolden } from "./download_helpers.ts";
@@ -27,20 +26,24 @@ const NOW = new Date("2026-09-08T17:02:09Z");
  * localIsoSeconds(NOW) in a process that starts in time zone `tz`. Not by setting TZ here: under
  * Electron's Node a Date keeps its local hours when TZ changes from Los Angeles to Kolkata.
  */
-function localIsoSecondsIn(tz: string): string {
+async function localIsoSecondsIn(tz: string): Promise<string> {
   const batches = pathToFileURL(join(import.meta.dirname, "../src/download/batches.ts")).href;
-  const run = spawnSync(
-    process.execPath,
+  const child = spawnProcess(
     [
+      process.execPath,
       "--input-type=module",
       "-e",
       `const { localIsoSeconds } = await import(${JSON.stringify(batches)});
        process.stdout.write(localIsoSeconds(new Date(${NOW.getTime()})));`,
     ],
-    { env: { ...process.env, ...jsRuntime().env, TZ: tz }, encoding: "utf8" },
+    { env: { ...process.env, ...jsRuntime().env, TZ: tz }, stdout: "pipe", stderr: "pipe" },
   );
-  expect(run.stderr).toBe("");
-  return run.stdout;
+  const [stdout, stderr] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  expect(stderr).toBe("");
+  return stdout;
 }
 
 let tz: string | undefined;
@@ -206,11 +209,13 @@ describe("lists", () => {
     ]);
   });
 
-  test("local time with its offset, as datetime.astimezone() prints it", () => {
+  test("local time with its offset, as datetime.astimezone() prints it", async () => {
     expect(download.localIsoSeconds(NOW)).toBe("2026-09-08T10:02:09-07:00");
     expect(download.batchName(NOW)).toBe("videos-2026-09-08-100209.txt");
-    expect(localIsoSecondsIn("Asia/Kolkata")).toBe("2026-09-08T22:32:09+05:30");
-    expect(localIsoSecondsIn("UTC")).toBe("2026-09-08T17:02:09+00:00");
+    expect(await Promise.all(["Asia/Kolkata", "UTC"].map(localIsoSecondsIn))).toEqual([
+      "2026-09-08T22:32:09+05:30",
+      "2026-09-08T17:02:09+00:00",
+    ]);
     expect(existsSync(lists)).toBe(false);
   });
 });

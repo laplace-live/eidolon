@@ -2,14 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { consoleSink, type LogRecord, logger, pyJsonDumps } from "@eidolon/config";
-import type {
-  ConversationContext,
-  LlmTool,
-  ToolEffects,
-  ToolResult,
-  ToolSchema,
-} from "@eidolon/core";
+import { consoleSink, type LogRecord, logger } from "@eidolon/config";
+import type { ConversationContext, LlmTool, ToolEffects, ToolResult } from "@eidolon/core";
 
 const savedEnv = new Map<string, string | undefined>();
 
@@ -95,23 +89,6 @@ export function bytesOf(label: string): Uint8Array {
 
 export function dataUrl(mediaType: string, bytes: Uint8Array): string {
   return `data:${mediaType};base64,${Buffer.from(bytes).toString("base64")}`;
-}
-
-/** The OpenAI tool list as sent on the wire, serialized as `json.dumps(ensure_ascii=False)`. */
-export function wire(schema: ToolSchema): string {
-  return pyJsonDumps(
-    [
-      {
-        type: "function",
-        function: {
-          name: schema.name,
-          description: schema.description,
-          parameters: { type: "object", properties: schema.properties, required: schema.required },
-        },
-      },
-    ],
-    { ensureAscii: false },
-  );
 }
 
 export interface FetchCall {

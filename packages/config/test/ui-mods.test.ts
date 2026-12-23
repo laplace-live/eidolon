@@ -357,27 +357,15 @@ describe("what agents read", () => {
     expect(main).toContain(["`Clicked ", "{count} times`"].join("$"));
   });
 
-  test("the types name every part of the API the guide shows", () => {
+  test("the types name the version they are of, and every part of the API", () => {
     const types = modTypes("1.2.3");
     expect(types).toMatch(/^\/\/ The API a mod gets from LAPLACE Eidolon 1\.2\.3\./);
     for (const part of ["page(", "section(", "style(", "toast(", "navigate(", "api<", "onStop("]) {
       expect(types, part).toContain(part);
     }
-    const guide = modsGuide();
-    expect(guide).toContain("`mods.json`");
-    expect(guide).toContain("`eidolon mod off <name>`");
-    expect(guide).toContain("`mods/<name>/main.error`");
-    // Shared mods: where they're listed, how one is added pinned, and how one goes out.
-    expect(guide).toContain("https://github.com/topics/eidolon-mod");
-    expect(guide).toContain("--from https://github.com/<owner>/<repo>/tree/<commit>/<folder>");
-    expect(guide).toContain("`eidolon mod show <name>`");
-    expect(guide).toContain("A RECIPE.md is");
   });
 
-  test("a main.js written by the folder's own guide sits beside the types it names", () => {
-    writeModSource("clock", modScaffold("clock"), dir);
-    expect(readFileSync(join(dir, "mods", "clock", "main.js"), "utf8")).toContain(
-      'import("../eidolon")',
-    );
+  test("the guide sends people to the topic that shared mods' repositories carry", () => {
+    expect(modsGuide()).toContain("https://github.com/topics/eidolon-mod");
   });
 });

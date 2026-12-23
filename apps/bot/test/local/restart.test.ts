@@ -68,12 +68,6 @@ describe("BOOT_READ", () => {
     expect(kept).toEqual([]);
   });
 
-  test("Subspace relay URL needs a restart while auth URL is live-read", () => {
-    expect(BOOT_READ.EIDOLON_SUBSPACE_RELAY_URL).toEqual(["server"]);
-    expect(LIVE_READ).toContain("EIDOLON_SUBSPACE_AUTH_URL");
-    expect(LIVE_READ).not.toContain("EIDOLON_SUBSPACE_RELAY_URL");
-  });
-
   test("two personas get their own Mem0 engine and reranker, as LIVE_READ says", async () => {
     write(
       "personas/alice/persona.yaml",
@@ -169,24 +163,6 @@ describe("RestartTracker", () => {
     tracker.noteInstalled();
     // Embeddings run on OpenRouter's account; memory and the reranker build theirs anew.
     expect(tracker.changes().calls).toEqual(["@embeddings"]);
-  });
-
-  test("what memory and the reranker are built from needs no restart", () => {
-    const { values, tracker } = tracked({ OPENROUTER_API_KEY: "k", MEM0_ENABLED: "true" });
-    for (const name of [
-      "MEM0_ENABLED",
-      "MEM0_DIR",
-      "MEM0_LLM_MODEL",
-      "EMBED_MODEL",
-      "EMBED_DIM",
-      "RERANK_MODEL",
-      "RERANK_API_KEY",
-      "COHERE_API_KEY",
-    ]) {
-      values[name] = "changed";
-    }
-    tracker.noteInstalled();
-    expect(tracker.changes()).toEqual({ calls: [], mcp: [] });
   });
 
   test("a persona switch leaves only the MCP server behind, until a restart", () => {

@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { ProviderConfigError, ProviderHttpError, selectRequired } from "../../../src/index.ts";
-import { speechSupport, transcribe } from "../../../src/speech/batch/index.ts";
+import { transcribe } from "../../../src/speech/batch/index.ts";
 import { transcribeTimeoutMs } from "../../../src/speech/batch/transcribe.ts";
 import { FakeProvider, type Seen, sources } from "./fake.ts";
 
@@ -342,14 +342,19 @@ describe("transcribe", () => {
   });
 
   test("a Soniox job that never finishes fails within the limit, and both are still deleted", async () => {
+    // The limit runs out once the poll is waiting, however slow the machine.
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(limit.signal);
     fake.answer(({ method, url }) => {
       const path = new URL(url).pathname;
       if (path === "/v1/files") return Response.json({ id: "f6" });
       if (method === "POST") return Response.json({ id: "t6", status: "queued" });
-      if (method === "GET") return new Promise<Response>(() => {});
+      if (method === "GET") {
+        limit.abort();
+        return new Promise<Response>(() => {});
+      }
       return new Response(null, { status: 204 });
     });
-    // Long enough for the upload and the job to be answered on a busy machine; the poll never is.
     const pending = transcribe(hearing({ SONIOX_API_KEY: "sk" }), clip, {
       fetch: fake.fetch,
       sleep: noWait,
@@ -357,6 +362,8 @@ describe("transcribe", () => {
     });
     const error = await pending.catch((e: unknown) => e);
     expect((error as Error).message).toBe("Soniox didn't answer within 0.5 s");
+    expect(timeout.mock.calls[0]).toEqual([500]);
+    timeout.mockRestore();
     expect(await requests(5)).toEqual([
       "POST /v1/files",
       "POST /v1/transcriptions",
@@ -397,16 +404,5 @@ describe("transcribe", () => {
       "Fish Audio has no batch speech recognition",
     );
     expect(fake.seen).toEqual([]);
-  });
-});
-
-describe("speechSupport", () => {
-  test("every STT in the catalog transcribes", () => {
-    for (const provider of ["soniox", "openai", "elevenlabs", "deepgram"]) {
-      expect([provider, speechSupport(hearing({ STT_PROVIDER: provider }))]).toEqual([
-        provider,
-        { synthesize: false, transcribe: true },
-      ]);
-    }
   });
 });

@@ -1,17 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 import { accountsQuery, modelsQuery } from "@/lib/accounts";
-import type { SettingsResponse } from "@/lib/api";
 import { statusQuery } from "@/lib/query";
+import { settingsOf } from "@/test/settings";
 import { refreshSettings, settingsQuery } from "./queries";
-
-const rows = (persona: string): SettingsResponse => ({
-  persona,
-  settings: [],
-  voiceStyles: { own: [], environment: [], builtInHints: {} },
-  warnings: [],
-  restartRequired: false,
-});
 
 test("a save's answer becomes her rows, and every other persona's rows and the status reload", async () => {
   const client = new QueryClient();
@@ -20,13 +12,13 @@ test("a save's answer becomes her rows, and every other persona's rows and the s
     active: settingsQuery().queryKey,
     other: settingsQuery("bob").queryKey,
   };
-  for (const key of Object.values(keys)) client.setQueryData(key, rows("before"));
+  for (const key of Object.values(keys)) client.setQueryData(key, settingsOf("before"));
   client.setQueryData(statusQuery.queryKey, {} as never);
   client.setQueryData(accountsQuery.queryKey, { accounts: [] });
   const models = modelsQuery("openrouter", "llm").queryKey;
   client.setQueryData(models, { status: "ok", models: [] });
 
-  const answer = rows("alice");
+  const answer = settingsOf("alice");
   await refreshSettings(client, "alice", answer);
 
   expect(client.getQueryData(keys.saved)).toEqual(answer);

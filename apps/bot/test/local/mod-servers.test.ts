@@ -51,7 +51,7 @@ async function until<T>(read: () => T, done: (value: T) => boolean, ms = 8000): 
     const value = read();
     if (done(value)) return value;
     if (Date.now() > end) throw new Error(`Timed out; last ${JSON.stringify(value)}`);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 
@@ -59,6 +59,12 @@ const running = (name: string) =>
   until(
     () => servers.status(name).state,
     (s) => s === "running",
+  );
+
+const logged = (text: string) =>
+  until(
+    () => logs.lines().join("\n"),
+    (lines) => lines.includes(text),
   );
 
 const WEATHER = `
@@ -129,10 +135,7 @@ describe("a server.js", () => {
 
     // A page's set reaches the child, which logs what it heard.
     servers.setStore("weather", { open: true, color: "blue" });
-    await until(
-      () => logs.lines().join("\n"),
-      (text) => text.includes('[mod weather] heard {"open":true,"color":"blue"}'),
-    );
+    await logged('[mod weather] heard {"open":true,"color":"blue"}');
     const path = join(modsDir(uiDir()), "weather", "store.json");
     await until(
       () => (existsSync(path) ? readFileSync(path, "utf8") : ""),
@@ -270,10 +273,7 @@ export default function setup(mod) {
     ]);
     await running("noisy");
     await servers.action("noisy", "shout", null);
-    await until(
-      () => logs.lines().join("\n"),
-      (text) => text.includes(`[mod noisy] ${"x".repeat(1000)}`),
-    );
+    await logged(`[mod noisy] ${"x".repeat(1000)}`);
   });
 
   test("a store.json that isn't JSON starts empty, and is kept until the mod sets one", async () => {
@@ -284,38 +284,34 @@ export default function setup(mod) {
     expect(readFileSync(path, "utf8")).toBe("{");
     expect(changes).toBe(0);
     servers.setStore("weather", { open: true });
-    await until(
-      () => readFileSync(path, "utf8"),
-      (text) => text === '{"open":true}\n',
-    );
+    await servers.stop();
+    expect(readFileSync(path, "utf8")).toBe('{"open":true}\n');
   });
 
   test("a child's write made before a page's set reached it loses to the page's", async () => {
     servers.sync([
       mod(
         "race",
-        `export default function setup(mod) {
+        `import { existsSync } from "node:fs";
+export default function setup(mod) {
   mod.store.subscribe((value) => console.log("heard", JSON.stringify(value)));
-  mod.action("later", () => {
-    setTimeout(() => mod.store.set({ by: "child" }), 20);
-    return 1;
+  mod.action("write", () => {
+    console.log("busy");
+    while (!existsSync(new URL("go", import.meta.url)));
+    mod.store.set({ by: "child" });
   });
 }
 `,
       ),
     ]);
     await running("race");
-    await servers.action("race", "later", null);
-    // The child sets its write going while this process is busy, before the page's set reaches it.
-    const end = Date.now() + 300;
-    while (Date.now() < end) {
-      // Held: the child's message waits in the pipe.
-    }
+    const written = servers.action("race", "write", null);
+    // The page's set waits in the pipe while the child is busy, which then writes unaware of it.
+    await logged("[mod race] busy");
     servers.setStore("race", { by: "page" });
-    await until(
-      () => logs.lines().join("\n"),
-      (text) => text.includes('[mod race] heard {"by":"page"}'),
-    );
+    writeFileSync(join(modsDir(uiDir()), "race", "go"), "");
+    await written;
+    await logged('[mod race] heard {"by":"page"}');
     expect(servers.store("race")).toEqual({ by: "page" });
   });
 
@@ -352,16 +348,12 @@ export default function setup(mod) {
     servers.sync([
       mod(
         "sulky",
-        "export default (mod) => mod.store.subscribe(async () => { throw new Error('no thanks'); });\n",
+        "export default (mod) => { mod.store.subscribe(async () => { throw new Error('no thanks'); }); mod.action('ping', () => 'pong'); };\n",
       ),
     ]);
     await running("sulky");
     servers.setStore("sulky", { poke: 1 });
-    await until(
-      () => logs.lines().join("\n"),
-      (text) => text.includes("[mod sulky] A store listener threw: Error: no thanks"),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(servers.status("sulky").state).toBe("running");
+    await logged("[mod sulky] A store listener threw: Error: no thanks");
+    expect(await servers.action("sulky", "ping", null)).toBe("pong");
   });
 });

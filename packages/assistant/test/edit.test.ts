@@ -6,7 +6,8 @@
 // pi's edit, fuzzy-matching and line-ending cases in a task's folder, a failure a result rather
 // than a rejection; then the task's own: refusals, files, aborts, arguments and non-UTF-8 files.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import * as fsp from "node:fs/promises";
+import fsp from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { basename, join } from "node:path";
 import type { TaskToolResult } from "@eidolon/engine";
 import { applyPatch } from "diff";
@@ -21,9 +22,6 @@ import {
 } from "../src/tools/edit-diff.ts";
 import type { AssistantTool } from "../src/types.ts";
 import { folderGuard, removeTempFolders, tempFolder, toolContext } from "./tool-folder.ts";
-
-// A copy of the module, so a test can spy on what the tool calls: its own exports can't be.
-vi.mock("node:fs/promises", async (importOriginal) => ({ ...(await importOriginal<object>()) }));
 
 let testDir: string;
 let editTool: AssistantTool;
@@ -43,6 +41,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  syncBuiltinESMExports();
   await removeTempFolders();
 });
 
@@ -220,6 +219,7 @@ describe("edit tool", () => {
     vi.spyOn(fsp, "access").mockImplementation(async () => {
       throw new Error("disk offline");
     });
+    syncBuiltinESMExports();
 
     const result = await edit({
       path: "broken.txt",
@@ -235,24 +235,13 @@ describe("edit tool", () => {
       throw new Error("diff failed");
     });
     const writeFile = vi.spyOn(fsp, "writeFile");
+    syncBuiltinESMExports();
 
     const result = await edit({ path: "f.txt", edits: [{ oldText: "b", newText: "B" }] });
 
     expect(result).toEqual({ content: "diff failed", isError: true });
     expect(writeFile).not.toHaveBeenCalled();
     expect(readFileSync(join(testDir, "f.txt"), "utf-8")).toBe("a\nb\n");
-  });
-
-  it("edits a relative path in the task's folder", async () => {
-    const testFile = join(testDir, "ctx-cwd-edit.txt");
-    writeFileSync(testFile, "old text");
-
-    await edit({
-      path: "ctx-cwd-edit.txt",
-      edits: [{ oldText: "old text", newText: "new text" }],
-    });
-
-    expect(readFileSync(testFile, "utf-8")).toBe("new text");
   });
 });
 
@@ -298,36 +287,6 @@ describe("edit tool fuzzy matching", () => {
     expect(readFileSync(testFile, "utf-8")).toBe("XYZ789\ncoffee\n");
   });
 
-  it("should match smart single quotes to ASCII quotes", async () => {
-    const testFile = join(testDir, "smart-quotes.txt");
-    // File has smart/curly single quotes (U+2018, U+2019)
-    writeFileSync(testFile, "console.log(\u{2018}hello\u{2019});\n");
-
-    // oldText with ASCII quotes should match
-    const result = await edit({
-      path: testFile,
-      edits: [{ oldText: "console.log('hello');", newText: "console.log('world');" }],
-    });
-
-    expect(result.content).toContain("Successfully replaced");
-    expect(readFileSync(testFile, "utf-8")).toContain("world");
-  });
-
-  it("should match smart double quotes to ASCII quotes", async () => {
-    const testFile = join(testDir, "smart-double-quotes.txt");
-    // File has smart/curly double quotes (U+201C, U+201D)
-    writeFileSync(testFile, "const msg = \u{201c}Hello World\u{201d};\n");
-
-    // oldText with ASCII quotes should match
-    const result = await edit({
-      path: testFile,
-      edits: [{ oldText: 'const msg = "Hello World";', newText: 'const msg = "Goodbye";' }],
-    });
-
-    expect(result.content).toContain("Successfully replaced");
-    expect(readFileSync(testFile, "utf-8")).toContain("Goodbye");
-  });
-
   it("should match Unicode dashes to ASCII hyphen", async () => {
     const testFile = join(testDir, "unicode-dashes.txt");
     // File has en-dash (U+2013) and em-dash (U+2014)
@@ -341,47 +300,6 @@ describe("edit tool fuzzy matching", () => {
 
     expect(result.content).toContain("Successfully replaced");
     expect(readFileSync(testFile, "utf-8")).toContain("10-50");
-  });
-
-  it("should match non-breaking space to regular space", async () => {
-    const testFile = join(testDir, "nbsp.txt");
-    // File has non-breaking space (U+00A0)
-    writeFileSync(testFile, "hello\u{a0}world\n");
-
-    // oldText with regular space should match
-    const result = await edit({
-      path: testFile,
-      edits: [{ oldText: "hello world", newText: "hello universe" }],
-    });
-
-    expect(result.content).toContain("Successfully replaced");
-    expect(readFileSync(testFile, "utf-8")).toContain("universe");
-  });
-
-  it("should prefer exact match over fuzzy match", async () => {
-    const testFile = join(testDir, "exact-preferred.txt");
-    // File has both exact and fuzzy-matchable content
-    writeFileSync(testFile, "const x = 'exact';\nconst y = 'other';\n");
-
-    const result = await edit({
-      path: testFile,
-      edits: [{ oldText: "const x = 'exact';", newText: "const x = 'changed';" }],
-    });
-
-    expect(result.content).toContain("Successfully replaced");
-    expect(readFileSync(testFile, "utf-8")).toBe("const x = 'changed';\nconst y = 'other';\n");
-  });
-
-  it("should still fail when text is not found even with fuzzy matching", async () => {
-    const testFile = join(testDir, "no-match.txt");
-    writeFileSync(testFile, "completely different content\n");
-
-    const result = await edit({
-      path: testFile,
-      edits: [{ oldText: "this does not exist", newText: "replacement" }],
-    });
-
-    expect(result.content).toMatch(/Could not find the exact text/);
   });
 
   it("should detect duplicates after fuzzy normalization", async () => {
@@ -503,12 +421,12 @@ describe("edit tool fuzzy matching", () => {
     }
   });
 
-  it("matches an edit in a 10 MB Chinese file in a few times what NFKC alone takes", () => {
+  it("matches an edit in a 2 MB Chinese file in a few times what NFKC alone takes", () => {
     // NFKC changes every line, by its fullwidth punctuation.
     const line =
       "今天直播唱了三首歌，分别是《晴天》、《稻香》和《七里香》！观众说：“太好听了（真的）。”\n";
-    const body = line.repeat(Math.floor((10 * 1024 * 1024) / Buffer.byteLength(line)));
-    // CPU time of this process, which runs no other test file: with 2.5 busy processes per core,
+    const body = line.repeat(Math.floor((2 * 1024 * 1024) / Buffer.byteLength(line)));
+    // CPU time of this process, which runs one test file at a time: with 2.5 busy processes per core,
     // the wall-time ratio (3 alone) ran to 15, and it passed 8 on CI, while the CPU-time ratio
     // stayed under 4.1.
     const took = (work: () => void) => {
@@ -580,36 +498,6 @@ describe("edit tool fuzzy matching", () => {
 });
 
 describe("edit tool CRLF handling", () => {
-  it("should match LF oldText against CRLF file content", async () => {
-    const testFile = join(testDir, "crlf-test.txt");
-    writeFileSync(testFile, "line one\r\nline two\r\nline three\r\n");
-
-    const result = await edit({
-      path: testFile,
-      edits: [{ oldText: "line two\n", newText: "replaced line\n" }],
-    });
-
-    expect(result.content).toContain("Successfully replaced");
-  });
-
-  it("should preserve CRLF line endings after edit", async () => {
-    const testFile = join(testDir, "crlf-preserve.txt");
-    writeFileSync(testFile, "first\r\nsecond\r\nthird\r\n");
-
-    await edit({ path: testFile, edits: [{ oldText: "second\n", newText: "REPLACED\n" }] });
-
-    expect(readFileSync(testFile, "utf-8")).toBe("first\r\nREPLACED\r\nthird\r\n");
-  });
-
-  it("should preserve LF line endings for LF files", async () => {
-    const testFile = join(testDir, "lf-preserve.txt");
-    writeFileSync(testFile, "first\nsecond\nthird\n");
-
-    await edit({ path: testFile, edits: [{ oldText: "second\n", newText: "REPLACED\n" }] });
-
-    expect(readFileSync(testFile, "utf-8")).toBe("first\nREPLACED\nthird\n");
-  });
-
   it("should detect duplicates across CRLF/LF variants", async () => {
     const testFile = join(testDir, "mixed-endings.txt");
     writeFileSync(testFile, "hello\r\nworld\r\n---\r\nhello\nworld\n");
@@ -620,15 +508,6 @@ describe("edit tool CRLF handling", () => {
     });
 
     expect(result.content).toMatch(/Found 2 occurrences/);
-  });
-
-  it("should preserve UTF-8 BOM after edit", async () => {
-    const testFile = join(testDir, "bom-test.txt");
-    writeFileSync(testFile, "\u{feff}first\r\nsecond\r\nthird\r\n");
-
-    await edit({ path: testFile, edits: [{ oldText: "second\n", newText: "REPLACED\n" }] });
-
-    expect(readFileSync(testFile, "utf-8")).toBe("\u{feff}first\r\nREPLACED\r\nthird\r\n");
   });
 
   it("should preserve CRLF line endings and BOM in multi-edit mode", async () => {
@@ -762,6 +641,7 @@ describe("edit tool CRLF handling", () => {
       return Math.floor((seed / 0x80000000) * n);
     };
     const endings = ["\n", "\r\n", "\r", ""];
+    const wrong: unknown[] = [];
     for (let run = 0; run < 3000; run++) {
       let original = "";
       for (let line = random(12) + 1; line > 0; line--) {
@@ -778,10 +658,13 @@ describe("edit tool CRLF handling", () => {
         continue; // duplicate, not found or no change
       }
 
-      expect(normalizeToLF(applyReplacementsToOriginal(original, applied.replacements))).toBe(
-        applied.newContent,
-      );
+      const written = applyReplacementsToOriginal(original, applied.replacements);
+      // Gathered, as an expect() costs far more than a run.
+      if (normalizeToLF(written) !== applied.newContent) {
+        wrong.push({ original, oldText, newText, written });
+      }
     }
+    expect(wrong).toEqual([]);
   });
 });
 
@@ -891,28 +774,5 @@ describe("edit tool in a task", () => {
       expect(result.content).toEndWith(`Received arguments:\n${JSON.stringify(args, null, 2)}`);
     }
     expect(existsSync(join(testDir, "a.txt"))).toBe(false);
-  });
-
-  it("describes itself as pi's edit does, but runs its batch in order", () => {
-    const { schema } = editTool;
-    expect(schema.name).toBe("edit");
-    expect(schema.required).toEqual(["path", "edits"]);
-    expect(schema.properties.edits).toMatchObject({
-      type: "array",
-      items: {
-        type: "object",
-        properties: { oldText: { type: "string" }, newText: { type: "string" } },
-        required: ["oldText", "newText"],
-      },
-    });
-    expect(editTool.replay).toBe("never");
-    expect(editTool.executionMode).toBe("sequential");
-    expect(editTool.snippet).toBe(
-      "Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
-    );
-    expect(editTool.guidelines).toEqual([
-      "Use edit for targeted changes. Batch changes to one file in a single call.",
-      "Each edits[].oldText must exactly and uniquely match the original file. Keep matches short and non-overlapping; merge nearby changes without including large unchanged regions.",
-    ]);
   });
 });

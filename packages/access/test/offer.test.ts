@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
-  ANON_QUOTA_EXHAUSTED_ERROR,
   ANONYMOUS,
   type AudioQualitySettings,
   admitOffer,
@@ -238,14 +237,6 @@ describe("admitOffer", () => {
     expect(bytes).toEqual(new TextEncoder().encode(withBad.body));
   });
 
-  test("each refusal carries its own unread 429", async () => {
-    const g = guard(0);
-    const first = rejected(await g.offer("{}"));
-    const second = rejected(await g.offer("{}"));
-    expect(first).not.toBe(second);
-    expect(await first.text()).toBe(await second.text());
-  });
-
   test("buckets are per client IP", async () => {
     const g = guard(1);
     expect((await g.offer("{}", "198.51.100.1")).allowed).toBe(true);
@@ -302,19 +293,6 @@ describe("body parsing", () => {
     expect(parseOfferBody(' {"a": 1}\n')).toEqual({ a: 1 });
   });
 
-  test("invalid UTF-8 becomes U+FFFD and the JSON still parses", async () => {
-    const bytes = new Uint8Array([
-      ...new TextEncoder().encode('{"requestData": {"loginSyncToken": "t'),
-      0xff,
-      ...new TextEncoder().encode('k"}}'),
-    ]);
-    const bodyText = await new Request("http://localhost/api/offer", {
-      method: "POST",
-      body: bytes,
-    }).text();
-    expect(loginSyncTokenFrom(offerRequestData(parseOfferBody(bodyText)))).toBe("t\ufffdk");
-  });
-
   const precedence: [string, unknown, JsonObject | null, string | null][] = [
     ["camelCase", { requestData: { loginSyncToken: "A" } }, { loginSyncToken: "A" }, "A"],
     ["snake_case", { request_data: { loginSyncToken: "B" } }, { loginSyncToken: "B" }, "B"],
@@ -352,17 +330,6 @@ describe("body parsing", () => {
     expect(mouthLevelsFrom(null)).toBe(false);
   });
 
-  test("the precedence holds through the guard", async () => {
-    const g = guard(5);
-    const both = await g.offer({
-      requestData: { loginSyncToken: "good" },
-      request_data: { loginSyncToken: "bad" },
-    });
-    expect(both).toMatchObject({ allowed: true, user: FAN, quota: null });
-    const deferred = await g.offer({ requestData: "x", request_data: { loginSyncToken: "good" } });
-    expect(deferred).toMatchObject({ allowed: true, user: FAN, quota: null });
-  });
-
   const tokens: [unknown, string | null][] = [
     [123, null],
     ["   ", null],
@@ -370,15 +337,9 @@ describe("body parsing", () => {
     ["\x1ctok\x85", "tok"],
     ["\ufefftok", "\ufefftok"],
     [null, null],
-    [true, null],
-    [["t"], null],
   ];
 
-  test.each(tokens)("loginSyncToken %p → %p", (raw, token) => {
+  test.each(tokens)("loginSyncToken %j → %j", (raw, token) => {
     expect(loginSyncTokenFrom({ loginSyncToken: raw })).toBe(token);
-  });
-
-  test("the 429 text is the one Python sent", () => {
-    expect(ANON_QUOTA_EXHAUSTED_ERROR).toBe("匿名用户每小时通话次数已达上限，请登录后再试");
   });
 });

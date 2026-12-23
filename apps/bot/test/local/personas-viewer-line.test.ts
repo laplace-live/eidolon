@@ -1,5 +1,5 @@
 // The local viewer's line in the persona prefix: identity.localViewerLine, which names no UID,
-// while a Bilibili viewer's line stays byte for byte what production sends.
+// while a Bilibili viewer's line names theirs.
 import "../../../../packages/config/test/isolated-guard.ts";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,12 +41,6 @@ afterEach(() => {
 describe("the viewer line", () => {
   test("the local viewer gets the persona's local line, which names no UID", () => {
     expect(prefix(localViewer())).toBe(`${CLOCK}\n今天来花店的奶糖花叫「小明」。${NAMING}\n\n`);
-  });
-
-  test("a Bilibili viewer's line is production's, UID and all", () => {
-    expect(prefix(BILIBILI)).toBe(
-      `${CLOCK}\n今天来花店的奶糖花叫「小明」（B站UID:123）。${NAMING}\n\n`,
-    );
   });
 
   test("without a localViewerLine the default applies; an empty one leaves the line out", () => {

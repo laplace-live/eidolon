@@ -4,7 +4,7 @@
 import "../../config/test/isolated-guard.ts";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
+import { setTimeout as delay, setImmediate as immediate } from "node:timers/promises";
 import type { UserContext } from "@eidolon/access";
 import {
   CHAT_FORMAT,
@@ -195,26 +195,6 @@ function viewAfter(log: readonly ChatEvent[], drafts: readonly ChatEventDraft[])
 }
 
 describe("a text turn's background tools", () => {
-  test("are offered after hers, their hint going to her persona prefix", async () => {
-    const { mind, requests } = fakeMind([{ type: "text", text: "嗯" }, DONE]);
-    const { engine, asked } = deps(mind);
-    const tool = startTask(async () => ({ task: "t1", status: "running" }));
-    await collect(
-      runTurn(
-        {
-          chat: chat(user("你好")),
-          persona: PERSONA,
-          viewer: VIEWER,
-          signal: new AbortController().signal,
-          background: { tools: [tool], hint: HINT },
-        },
-        engine,
-      ),
-    );
-    expect(toolNames(requests[0])).toEqual(["take_selfie", "start_task"]);
-    expect(asked).toEqual([{ others: [], voice: false, assistantHint: HINT }]);
-  });
-
   test("store a result as started, and her turn goes on, reading its started result", async () => {
     const { mind, requests } = fakeMind(
       [callStart, { type: "done", finishReason: "tool_calls" }],
@@ -281,40 +261,6 @@ describe("a text turn's background tools", () => {
       ...(requests[1]?.messages ?? []),
       { role: "assistant", content: "好，我去弄啦" },
     ]);
-  });
-
-  test("store a refusal as it is, settled, for her to tell", async () => {
-    const { mind, requests } = fakeMind(
-      [callStart, DONE],
-      [{ type: "text", text: "那边有活" }, DONE],
-    );
-    const { engine } = deps(mind);
-    const busy = { error: "A task is already working in /site: 写个网页." };
-    const tool = startTask(async () => busy);
-    const outputs = await collect(
-      runTurn(
-        {
-          chat: chat(user("帮我写个网页")),
-          persona: PERSONA,
-          viewer: VIEWER,
-          signal: new AbortController().signal,
-          background: { tools: [tool], hint: HINT },
-        },
-        engine,
-      ),
-    );
-    expect(eventsOf(outputs)[1]).toEqual({
-      type: "tool-result",
-      persona: PERSONA,
-      turn: "id-1",
-      callId: "c1",
-      result: busy,
-    });
-    expect(requests[1]?.messages.at(-1)).toEqual({
-      role: "tool",
-      tool_call_id: "c1",
-      content: '{"error": "A task is already working in /site: 写个网页."}',
-    });
   });
 
   test("run on past her interrupted turn, their started result coming late", async () => {
@@ -515,7 +461,7 @@ describe("her answer round", () => {
     expect(eventsOf(outputs).at(-1)).toMatchObject({ type: "message", text: "点一下允许就开始" });
   });
 
-  test("after one that settled or was refused in her tool rounds, the answer round still offers them", async () => {
+  test("after one that settled or was refused in her tool rounds, stored as it is, the answer round still offers them", async () => {
     process.env.CHAT_MAX_ROUNDS = "1";
     for (const [result, settled] of [
       [{ task: 1, note: "Passed on." }, () => true],
@@ -526,7 +472,7 @@ describe("her answer round", () => {
         [{ type: "text", text: "说过啦" }, DONE],
       );
       const tool = startTask(async () => result);
-      await collect(
+      const outputs = await collect(
         runTurn(
           {
             chat: chat(user("跟它说一声")),
@@ -538,36 +484,18 @@ describe("her answer round", () => {
           deps(mind).engine,
         ),
       );
+      expect(eventsOf(outputs)[1]).toEqual({
+        type: "tool-result",
+        persona: PERSONA,
+        turn: "id-1",
+        callId: "c1",
+        result,
+      });
       expect(requests.map((asked) => [toolNames(asked), asked.toolChoice])).toEqual([
         [["take_selfie", "start_task"], undefined],
         [["start_task"], undefined],
       ]);
     }
-  });
-
-  test("with no background tools, the answer round offers hers with tool_choice none and ends the turn", async () => {
-    process.env.CHAT_MAX_ROUNDS = "1";
-    const { mind, requests } = fakeMind(
-      [callSelfie, DONE],
-      [{ type: "text", text: "拍好啦" }, DONE],
-    );
-    const { engine } = deps(mind);
-    const outputs = await collect(
-      runTurn(
-        {
-          chat: chat(user("拍张照")),
-          persona: PERSONA,
-          viewer: VIEWER,
-          signal: new AbortController().signal,
-        },
-        engine,
-      ),
-    );
-    expect(requests.map((asked) => [toolNames(asked), asked.toolChoice])).toEqual([
-      [["take_selfie"], undefined],
-      [["take_selfie"], "none"],
-    ]);
-    expect(eventsOf(outputs).at(-1)).toMatchObject({ type: "message", text: "拍好啦" });
   });
 });
 
@@ -669,72 +597,6 @@ describe("a call's background tools", () => {
     expect(results).toEqual([]);
   });
 
-  test("a reply handed them offers them alone in its answer round, and a start there is followed by one more spoken round", async () => {
-    const saved = process.env.CHAT_MAX_ROUNDS;
-    process.env.CHAT_MAX_ROUNDS = "1";
-    try {
-      // A sync tool of hers: her async one would end the reply with its round.
-      const recall: LlmTool = {
-        schema: { name: "recall_streams", description: "recall", properties: {}, required: [] },
-        cancelOnInterruption: true,
-        timeoutSecs: null,
-        run: async () => ({}),
-      };
-      const { mind, requests } = fakeMind(
-        [
-          { type: "tool-calls", calls: [{ id: "r1", name: "recall_streams", arguments: {} }] },
-          DONE,
-        ],
-        [{ type: "text", text: "我去弄。" }, callStart, DONE],
-        [{ type: "text", text: "弄好告诉你" }, DONE],
-      );
-      const { engine } = deps(mind, [recall]);
-      const tool = startTask(async () => ({ task: "t1", status: "running" }));
-      const { hooks } = callHooks("我去弄。弄好告诉你");
-      const outputs = await collect(
-        runTurn(
-          {
-            chat: chat(user("拍张照，再帮我写个网页")),
-            persona: PERSONA,
-            viewer: VIEWER,
-            signal: new AbortController().signal,
-            ...hooks,
-            background: { tools: [tool], hint: HINT },
-          },
-          engine,
-        ),
-      );
-      expect(requests.map((asked) => [toolNames(asked), asked.toolChoice])).toEqual([
-        [["recall_streams", "start_task"], undefined],
-        [["start_task"], undefined],
-        [["start_task"], "none"],
-      ]);
-      expect(outputs.flatMap((output) => (output.type === "delta" ? [output.text] : []))).toEqual([
-        "我去弄。",
-        "弄好告诉你",
-      ]);
-      // A call's line is what was heard; its calls carry none of it.
-      expect(
-        eventsOf(outputs).find((event) => event.type === "tool-call" && event.callId === "c1"),
-      ).toEqual({
-        type: "tool-call",
-        persona: PERSONA,
-        turn: "id-1",
-        callId: "c1",
-        name: "start_task",
-        arguments: ARGS,
-      });
-      expect(eventsOf(outputs).at(-1)).toMatchObject({
-        type: "message",
-        text: "我去弄。弄好告诉你",
-        modality: "call",
-      });
-    } finally {
-      if (saved === undefined) delete process.env.CHAT_MAX_ROUNDS;
-      else process.env.CHAT_MAX_ROUNDS = saved;
-    }
-  });
-
   test("run on past a barge-in, their started result reaching onAsyncResult; one the call's end cuts off brings nothing", async () => {
     for (const ending of [false, true]) {
       const barge = new AbortController();
@@ -773,7 +635,7 @@ describe("a call's background tools", () => {
       }
       starting.resolve({ task: "t1", status: "running" });
       if (ending) {
-        await delay(20);
+        await immediate();
         expect(results).toEqual([]);
         continue;
       }

@@ -3,9 +3,9 @@
 //
 // Ported from deepseek-harness scripts/primary-runtime/prepare.spec.ts@2e39e70496
 //
-// The shim the stage writes from the checkout's launchers, pnpm and @pnpm/exe.<os>-<cpu>, for each
-// target, its .cmd launchers where cross-spawn escapes their words for the cmd.exe that reads them
-// again. The staged payload's is stage.test.ts's.
+// The shim the stage writes from the checkout's launchers, pnpm and @pnpm/exe.<os>-<cpu>, for this
+// computer and for Windows, its .cmd launchers where cross-spawn escapes their words for the cmd.exe
+// that reads them again. The staged payload's is stage.test.ts's.
 import {
   mkdirSync,
   mkdtempSync,
@@ -19,7 +19,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   LAUNCHER_FILES,
   LAUNCHER_SOURCES,
@@ -37,44 +37,31 @@ const PNPM_VERSION: string = JSON.parse(
   readFileSync(join(LAUNCHER_SOURCES, "..", "package.json"), "utf8"),
 ).devDependencies.pnpm;
 
-const temps: string[] = [];
-function temp(): string {
-  const dir = mkdtempSync(join(tmpdir(), "eidolon-node-shim-stage-"));
-  temps.push(dir);
-  return dir;
-}
-afterEach(() => {
-  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
+// Staged once: each copies all of pnpm.
+let scratch = "";
+const HERE = { os: process.platform, cpu: process.arch };
+const WINDOWS = { os: "win32", cpu: "x64" };
+const payloadFor = ({ os, cpu }: typeof WINDOWS) => join(scratch, `${os}-${cpu}`);
+beforeAll(() => {
+  scratch = mkdtempSync(join(tmpdir(), "eidolon-node-shim-stage-"));
+  stageNodeShim(payloadFor(HERE), HERE);
+  if (payloadFor(HERE) === payloadFor(WINDOWS)) return;
+  // A stand-in for the @pnpm/exe.win32-x64 only an install there has.
+  const exe = join(scratch, "exe");
+  mkdirSync(exe);
+  const manifest = { name: "@pnpm/exe.win32-x64", version: PNPM_VERSION };
+  writeFileSync(join(exe, "package.json"), JSON.stringify(manifest));
+  writeFileSync(join(exe, "pnpm.exe"), "");
+  stageNodeShim(payloadFor(WINDOWS), WINDOWS, { exe });
 });
-
-/** A stand-in @pnpm/exe.<os>-<cpu> package when staging a target other than the host's. */
-function exeSource(os: string, cpu: string) {
-  if (os === process.platform && cpu === process.arch) return undefined;
-  const exe = join(temp(), "@pnpm", `exe.${os}-${cpu}`);
-  mkdirSync(exe, { recursive: true });
-  writeFileSync(
-    join(exe, "package.json"),
-    JSON.stringify({
-      name: `@pnpm/exe.${os}-${cpu}`,
-      version: PNPM_VERSION,
-      os: [os],
-      cpu: [cpu],
-    }),
-  );
-  writeFileSync(join(exe, "LICENSE"), "MIT\n");
-  writeFileSync(join(exe, os === "win32" ? "pnpm.exe" : "pnpm"), "");
-  return { exe };
-}
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 describe("the shim the stage writes", () => {
-  test.each([
-    ["darwin", "arm64", "pnpm"],
-    ["win32", "x64", "pnpm.exe"],
-  ] as const)(
-    "for %s/%s: the checkout's launchers in node_modules/.bin, sh's executable, pnpm at their ../node_modules/pnpm, and its @pnpm/exe.* binary beside it",
-    (os, cpu, binary) => {
-      const payload = temp();
-      stageNodeShim(payload, { os, cpu }, exeSource(os, cpu));
+  test.each([HERE, WINDOWS])(
+    "for $os/$cpu: the checkout's launchers in node_modules/.bin, sh's executable, pnpm at their ../node_modules/pnpm, and its @pnpm/exe.* binary beside it",
+    ({ os, cpu }) => {
+      const payload = payloadFor({ os, cpu });
+      const binary = os === "win32" ? "pnpm.exe" : "pnpm";
       expect(readdirSync(join(payload, NODE_SHIM)).sort()).toEqual(
         ["node_modules", ...SHIM_MODULES].sort(),
       );
@@ -128,9 +115,7 @@ describe("the shim the stage writes", () => {
   );
 
   test("holds each module npx.ts imports, so the staged one loads", async () => {
-    const payload = temp();
-    stageNodeShim(payload, { os: process.platform, cpu: process.arch });
-    const npx = await import(pathToFileURL(join(payload, NODE_SHIM, "npx.ts")).href);
+    const npx = await import(pathToFileURL(join(payloadFor(HERE), NODE_SHIM, "npx.ts")).href);
     expect(npx.plan).toBeTypeOf("function");
   });
 });
@@ -150,8 +135,6 @@ describe("cross-spawn, which starts an MCP server", () => {
 
   test("takes each .cmd launcher, in the checkout, staged, and in a packaged app on Windows, for a batch file", () => {
     const batch = isBatchFile();
-    const payload = temp();
-    stageNodeShim(payload, { os: "win32", cpu: "x64" }, exeSource("win32", "x64"));
     const packaged = appLayout(
       "C:\\Users\\me\\AppData\\Local\\Programs\\eidolon\\LAPLACE Eidolon.exe",
       "win32",
@@ -159,7 +142,7 @@ describe("cross-spawn, which starts an MCP server", () => {
     for (const name of POSIX_LAUNCHERS) {
       for (const file of [
         join(LAUNCHER_SOURCES, `${name}.cmd`),
-        join(shimLaunchers(payload), `${name}.cmd`),
+        join(shimLaunchers(payloadFor(WINDOWS)), `${name}.cmd`),
         `${packaged.nodeShim}\\${name}.cmd`,
       ]) {
         expect([file, batch.test(file)]).toEqual([file, true]);

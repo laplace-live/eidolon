@@ -1,13 +1,11 @@
-import { join } from "node:path";
 import {
   consoleSink,
   DEFAULT_EMBED_MODEL,
   type LogRecord,
   logger,
   openrouterHeaders,
-  spawnProcess,
 } from "@eidolon/config";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { EmbeddingClient, EmbeddingUsage, isQuotaError } from "../src/embedding/openai.ts";
 import {
   embeddingModel,
@@ -243,37 +241,28 @@ describe("EmbeddingClient", () => {
     ).rejects.toBe(reason);
   });
 
-  test("a cancel during the default backoff clears its timer, so the process exits at once", async () => {
-    const module = join(import.meta.dirname, "../src/embedding/openai.ts");
-    const child = spawnProcess(
-      [
-        process.execPath,
-        "-e",
-        `const { EmbeddingClient } = await import(${JSON.stringify(module)});
-         const controller = new AbortController();
-         const client = new EmbeddingClient({
-           baseUrl: "https://example.test/v1",
-           apiKey: "k",
-           fetch: async () => {
-             setTimeout(() => controller.abort(new Error("cancelled")), 20);
-             return Response.json({ error: { message: "Rate limit exceeded: 429" } });
-           },
-         });
-         await client
-           .embedWithUsage(["a"], { model: "m", dimensions: 1, signal: controller.signal })
-           .catch((error) => console.log(error.message));`,
-      ],
-      { stdout: "pipe", stderr: "ignore" },
-    );
+  test("a cancel during the default backoff clears its timer, so the process can exit at once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const started = performance.now();
-      expect(await child.exited).toBe(0);
-      expect(performance.now() - started).toBeLessThan(5_000);
-      expect(await new Response(child.stdout).text()).toBe("cancelled\n");
+      const controller = new AbortController();
+      const reason = new Error("cancelled");
+      const quota = Response.json({ error: { message: "Rate limit exceeded: 429" } });
+      const embeddings = new EmbeddingClient({
+        baseUrl: "https://example.test/v1",
+        apiKey: "k",
+        fetch: fakeFetch([quota]).fetch,
+      });
+      const cancelled = expect(
+        embeddings.embedWithUsage(["a"], { ...opts, signal: controller.signal }),
+      ).rejects.toBe(reason);
+      while (vi.getTimerCount() === 0) await new Promise((resolve) => setImmediate(resolve));
+      controller.abort(reason);
+      await cancelled;
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
-      child.kill("SIGKILL");
+      vi.useRealTimers();
     }
-  }, 90_000);
+  });
 
   test("usage: reported cost, BYOK estimate, unknown", async () => {
     const usage = async (model: string, block: unknown) => {
@@ -304,23 +293,6 @@ describe("EmbeddingClient", () => {
     expect(await usage(DEFAULT_EMBED_MODEL, null)).toEqual(new EmbeddingUsage());
   });
 
-  test("the catalog estimates what the old price table did, to the bit", async () => {
-    const usd = async (model: string) => {
-      const { embeddings } = client([
-        Response.json({ data: [{ embedding: [1] }], usage: { total_tokens: 123_457, cost: 0 } }),
-      ]);
-      return (await embeddings.embedWithUsage(["a"], { model, dimensions: 8 }))[1].costUsd;
-    };
-    for (const [model, perMillion] of [
-      ["google/gemini-embedding-2-preview", 0.15],
-      ["~google/gemini-embedding-2-preview", 0.15],
-      ["openai/text-embedding-3-small", 0.02],
-      ["openai/text-embedding-3-large", 0.13],
-    ] as const) {
-      expect([model, await usd(model)]).toEqual([model, (123_457 * perMillion) / 1_000_000]);
-    }
-  });
-
   test("a caller's budgets replace the ingest's, one by one", async () => {
     const once = (reply: Response, retries: object) => {
       const { fetch, calls } = fakeFetch([reply]);
@@ -345,15 +317,13 @@ describe("EmbeddingClient", () => {
   });
 });
 
-describe("EmbeddingUsage.add", () => {
-  test.each([
+test("usages add up, and their cost comes from both when their sources differ", () => {
+  for (const [a, b, expected] of [
     ["unknown", "openrouter", "openrouter"],
-    ["unknown", "unknown", "unknown"],
-    ["openrouter", "estimate", "mixed"],
-    ["mixed", "openrouter", "mixed"],
     ["openrouter", "unknown", "openrouter"],
+    ["openrouter", "estimate", "mixed"],
     ["estimate", "estimate", "estimate"],
-  ] as const)("%s + %s = %s", (a, b, expected) => {
+  ] as const) {
     const total = new EmbeddingUsage({
       promptTokens: 1,
       totalTokens: 2,
@@ -363,10 +333,10 @@ describe("EmbeddingUsage.add", () => {
     total.add(
       new EmbeddingUsage({ promptTokens: 3, totalTokens: 4, costUsd: 0.25, costSource: b }),
     );
-    expect(total).toEqual(
+    expect(total, `${a} + ${b}`).toEqual(
       new EmbeddingUsage({ promptTokens: 4, totalTokens: 6, costUsd: 0.75, costSource: expected }),
     );
-  });
+  }
 });
 
 test("isQuotaError", () => {

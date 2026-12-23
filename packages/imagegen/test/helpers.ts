@@ -57,7 +57,7 @@ export function logLines(records: readonly LogRecord[]): string[] {
 
 const tempDirs: string[] = [];
 
-export function tempDir(): string {
+function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "eidolon-imagegen-"));
   tempDirs.push(dir);
   return dir;
@@ -110,30 +110,9 @@ export function fakeFetch(respond: (call: FetchCall) => Response | Promise<Respo
   return { fetch: impl as typeof fetch, calls };
 }
 
-/** A fetch that never answers and rejects with the signal's reason once aborted, as fetch does. */
-export function hangingFetch(): { fetch: typeof fetch; started: Promise<void> } {
-  let markStarted = () => {};
-  const started = new Promise<void>((resolve) => {
-    markStarted = resolve;
-  });
-  const impl = (_input: string | URL | Request, init: FetchInit = {}) =>
-    new Promise<Response>((_resolve, reject) => {
-      markStarted();
-      const signal = init.signal;
-      if (!signal) return;
-      if (signal.aborted) reject(signal.reason);
-      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-    });
-  return { fetch: impl as typeof fetch, started };
-}
-
 export function jsonResponse(status: number, body: unknown): Response {
   return new Response(typeof body === "string" ? body : JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json" },
   });
-}
-
-export class CancelledError extends Error {
-  override name = "CancelledError";
 }

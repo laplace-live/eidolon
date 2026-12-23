@@ -7,9 +7,9 @@ const DESKTOP = resolve(import.meta.dirname, "..");
 const SOURCE = join(DESKTOP, "native", "skydive-hands.m");
 const OUTPUT = join(DESKTOP, "dist", "native", "skydive-hands");
 
-export function buildSkydiveHands(source = SOURCE, output = OUTPUT): string | null {
+export async function buildSkydiveHands(source = SOURCE, output = OUTPUT): Promise<string | null> {
   if (process.platform !== "darwin") return null;
-  clang(source, output, [
+  await clang(source, output, [
     "-framework",
     "AppKit",
     "-framework",
@@ -21,6 +21,6 @@ export function buildSkydiveHands(source = SOURCE, output = OUTPUT): string | nu
 }
 
 if (import.meta.main) {
-  const built = buildSkydiveHands();
+  const built = await buildSkydiveHands();
   console.log(built === null ? "skydive-hands skipped off macOS" : `built ${built}`);
 }

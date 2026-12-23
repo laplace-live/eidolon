@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { SettingRow } from "@/lib/api";
+import { settingRows } from "@/test/settings";
 import {
   CUE_MODEL,
   cueClash,
@@ -61,18 +62,17 @@ test("images are PNG, JPEG or WebP, up to 20 MiB", () => {
 });
 
 test("a reference shows when the server would serve its type", () => {
-  expect(["day.png", "a.JPG", "b.jpeg", "c.webp"].map(previewable)).toEqual([
-    true,
-    true,
-    true,
-    true,
-  ]);
-  expect(["beach.gif", "photo.heic", "x.svg", "noext"].map(previewable)).toEqual([
-    false,
-    false,
-    false,
-    false,
-  ]);
+  const names = [
+    "day.png",
+    "a.JPG",
+    "b.jpeg",
+    "c.webp",
+    "beach.gif",
+    "photo.heic",
+    "x.svg",
+    "noext",
+  ];
+  expect(names.filter(previewable)).toEqual(["day.png", "a.JPG", "b.jpeg", "c.webp"]);
 });
 
 test("a picked image previews as an object URL of its type; any other file gets none", async () => {
@@ -107,26 +107,9 @@ test("a prompt that teaches delivery cues is told apart from one that doesn't", 
 
 describe("the voice model against the prompt's cues", () => {
   const cues = "用 `[温柔地安慰]` 这样的提示。";
-  const row = (path: string, env: string, fields: Partial<SettingRow>): SettingRow => ({
-    path,
-    env,
-    scope: "persona",
-    kind: "string",
-    title: path,
-    value: null,
-    source: "default",
-    envValue: null,
-    envName: null,
-    envOverride: false,
-    productionOnly: false,
-    readOnly: false,
-    ...fields,
-  });
   /** Her voice rows: the model's fields, and the provider's. */
-  const voice = (model: Partial<SettingRow>, provider: Partial<SettingRow> = {}): SettingRow[] => [
-    row("voice.provider", "TTS_PROVIDER", provider),
-    row("voice.model", "TTS_MODEL", model),
-  ];
+  const voice = (model: Partial<SettingRow>, provider: Partial<SettingRow> = {}) =>
+    settingRows({ "voice.model": model, "voice.provider": provider });
 
   test("persona.yaml's model, when it isn't the one that acts on cues", () => {
     expect(cueClash(voice({ value: "s2-pro" }), cues, [])).toEqual({

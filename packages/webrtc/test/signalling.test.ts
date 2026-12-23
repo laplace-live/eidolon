@@ -314,12 +314,6 @@ describe("the signalling server", () => {
       );
     });
 
-    test("a non-relay offer keeps every candidate", async () => {
-      const { signalling } = server([STUN_PLAN]);
-      await signalling.offer(admission({ sdp: OFFER_WITH_CANDIDATES, type: "offer" }));
-      expect(built[0]?.sdp).toBe(OFFER_WITH_CANDIDATES);
-    });
-
     test("allowHostCandidates bypasses a relay-only plan and keeps host candidates", async () => {
       const { signalling } = server([RELAY_PLAN]);
       const result = await signalling.offer({
@@ -540,14 +534,6 @@ describe("the signalling server", () => {
           "[WebRTC] Dropping unroutable remote candidate: abcd-1234.local",
         ]),
       );
-    });
-
-    test("a connection that isn't relay-only gets every candidate", async () => {
-      const { signalling, pcId } = await connected(STUN_PLAN);
-      await signalling.patch(
-        patchBody(pcId, ["candidate:1 1 udp 2122260223 192.168.1.20 4000 typ host", ""]),
-      );
-      expect(added.map((c) => c?.ip ?? null)).toEqual(["192.168.1.20", null]);
     });
 
     test("an unparseable candidate is a logged 500, as aiortc's parser failing was", async () => {

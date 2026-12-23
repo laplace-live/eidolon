@@ -6,6 +6,7 @@ import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { cutWaits } from "../../../packages/config/test/cut-waits.ts";
 import { isAlive } from "../src/main/attach.ts";
 import { BackendController, type BackendState, type ReadyState } from "../src/main/controller.ts";
 import { createForwarder, type Forwarder } from "../src/main/forwarder.ts";
@@ -19,6 +20,7 @@ import {
 
 const TOKEN_A = "A".repeat(43);
 const TOKEN_B = "B".repeat(43);
+const SOON = { interval: 5, timeout: 10_000 };
 
 let dir: string;
 let home: string;
@@ -34,6 +36,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -138,6 +141,8 @@ test("our own backend: listens, takes the Bearer, restarts on its port with the 
 });
 
 test("attached to a terminal's server: a restart started outside the app is a grace period, then the new server", async () => {
+  // The controller's wait between two probes.
+  cutWaits((ms) => (ms === 500 ? 10 : ms));
   const terminal = await terminalServer(0);
   const { port } = JSON.parse(readFileSync(join(home, "locks", "4273f434b594.info"), "utf8"));
   const controller = new BackendController({
@@ -171,11 +176,12 @@ test("attached to a terminal's server: a restart started outside the app is a gr
     headers: { authorization: `Bearer ${TOKEN_A}` },
   });
   expect(await exited).toBe(75);
-  await vi.waitFor(() => expect(phases).toContain("holding attached"), { timeout: 5000 });
+  await vi.waitFor(() => expect(phases).toContain("holding attached"), SOON);
   const replacement = await terminalServer(port);
-  await vi.waitFor(() => expect(controller.state).toMatchObject({ phase: "ready", owned: false }), {
-    timeout: 5000,
-  });
+  await vi.waitFor(
+    () => expect(controller.state).toMatchObject({ phase: "ready", owned: false }),
+    SOON,
+  );
   const after = await forwarder.handle(app("/api/local/status"));
   expect(await after.json()).toMatchObject({ pid: replacement.pid });
   expect(runs()).toHaveLength(2);
@@ -183,53 +189,6 @@ test("attached to a terminal's server: a restart started outside the app is a gr
   await controller.stop();
   expect(replacement.exitCode).toBeNull();
   expect(isAlive(replacement.pid as number)).toBe(true);
-});
-
-test("attached and idle with no connection open: a restart from outside on the same port is a new server, attached to before a request reaches it", async () => {
-  const terminal = await terminalServer(0, 200);
-  const { port } = JSON.parse(readFileSync(join(home, "locks", "4273f434b594.info"), "utf8"));
-  const controller = new BackendController({
-    home,
-    launch: { command: process.execPath, entry: script, appRoot: null },
-    environment,
-    log: { info: () => {}, warn: () => {}, error: () => {} },
-    port: 0,
-    cwd: dir,
-  });
-  cleanups.push(() => controller.stop());
-  const phases: string[] = [];
-  const readies: (number | null)[] = [];
-  controller.subscribe((state) => {
-    phases.push(`${state.phase}${"owned" in state && !state.owned ? " attached" : ""}`);
-    if (state.phase === "ready") readies.push(state.pid);
-  });
-  const forwarder = forwarderFor(controller);
-  controller.start();
-  await next(controller, (state) => state.phase === "ready");
-  expect(await (await forwarder.handle(app("/api/local/status"))).json()).toMatchObject({
-    pid: terminal.pid,
-  });
-  await vi.waitFor(
-    () => expect(phases).toEqual(["ready attached", "holding attached", "ready attached"]),
-    { timeout: 5000 },
-  );
-
-  // A browser tab restarts it, and the terminal's supervisor starts the next on the same port.
-  const exited = new Promise((done) => terminal.once("exit", done));
-  await fetch(`http://127.0.0.1:${port}/api/local/restart`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${TOKEN_A}` },
-  });
-  expect(await exited).toBe(75);
-  const replacement = await terminalServer(port);
-  expect(phases).toHaveLength(3);
-
-  // The page's next connection finds the hint naming another process: a grace period attaches to
-  // it, and only then does the request, sent again, reach it.
-  const status = await forwarder.handle(app("/api/local/status"));
-  expect(await status.json()).toMatchObject({ pid: replacement.pid });
-  expect(phases.slice(3)).toEqual(["holding attached", "ready attached"]);
-  expect(readies.slice(2)).toEqual([replacement.pid]);
 });
 
 test("attached and idle with no connection open: a restart from outside, and a relay on the old port, get no Bearer", async () => {
@@ -257,9 +216,7 @@ test("attached and idle with no connection open: a restart from outside, and a r
   // The server closes the idle connection: a grace period proves it again, leaving none open.
   await vi.waitFor(
     () => expect(phases).toEqual(["ready attached", "holding attached", "ready attached"]),
-    {
-      timeout: 5000,
-    },
+    SOON,
   );
 
   // Restarted from a browser tab: the next server starts elsewhere, and something else takes the

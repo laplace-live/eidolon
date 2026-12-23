@@ -34,6 +34,10 @@ let program: string;
 let desks = 0;
 const open: { readonly hands: MacHands; readonly last: string }[] = [];
 
+/** Waits for the last look a helper leaves at `last` as it exits. */
+const lastLook = (last: string) =>
+  vi.waitUntil(() => existsSync(last), { interval: 5, timeout: 5000 });
+
 /** A request of Skydive's under way on a desk, and its owner's hand beside it. */
 async function desk(...options: string[]) {
   const last = join(dir, `${++desks}.json`);
@@ -58,18 +62,17 @@ async function desk(...options: string[]) {
 }
 
 describe.skipIf(process.platform !== "darwin")("the Mac helper", () => {
-  beforeAll(() => {
+  beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "skydive-hands-"));
     program = join(dir, "skydive-hands");
-    buildSkydiveHands(join(import.meta.dirname, "skydive-hands.m"), program);
+    await buildSkydiveHands(join(import.meta.dirname, "skydive-hands.m"), program);
     // clang has taken 13 s on a busy CI runner, and a hook gets 10 by default.
   }, 60_000);
   afterEach(() => {
     for (const { hands } of open) hands.close();
   });
   afterAll(async () => {
-    // Each leaves its last look there as it exits.
-    for (const { last } of open) await vi.waitUntil(() => existsSync(last), 5000);
+    for (const { last } of open) await lastLook(last);
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -296,7 +299,7 @@ describe.skipIf(process.platform !== "darwin")("the Mac helper", () => {
     await hands.run(hold("shift"), VIEW, fresh());
     await hands.run(drag, VIEW, fresh());
     hands.close();
-    await vi.waitUntil(() => existsSync(last), 5000);
+    await lastLook(last);
     expect(JSON.parse(readFileSync(last, "utf8"))).toMatchObject({
       pointer: [100, 100],
       hidden: false,

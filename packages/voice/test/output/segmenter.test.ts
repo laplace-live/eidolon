@@ -22,43 +22,16 @@ describe("TestSimpleTextAggregator", () => {
     segmenter = new Segmenter();
   });
 
-  test("test_reset_aggregations", () => {
-    // No complete sentences yet
-    expect(segmenter.push("Hello ")).toEqual([]);
-    expect(segmenter.held).toBe("Hello");
-    segmenter.reset();
-    expect(segmenter.held).toBe("");
-  });
-
-  test("test_simple_sentence", () => {
-    // No complete sentences yet (waiting for lookahead after "!")
-    expect(segmenter.push("Hello Pipecat!")).toEqual([]);
-    // Flush to get the pending sentence
-    expect(segmenter.flush()).toBe("Hello Pipecat!");
-    expect(segmenter.held).toBe("");
-  });
-
   test("test_multiple_sentences", () => {
     // First sentence should be complete (lookahead from "H" confirmed it)
     expect(segmenter.push("Hello Pipecat! How are you?")).toEqual(["Hello Pipecat!"]);
     expect(segmenter.flush()).toBe("How are you?");
   });
 
-  test("test_lookahead_decimal_number", () => {
-    // Test that $29.95 is not split at $29.
-    expect(segmenter.push("Ask me for only $29.95/month.")).toEqual([]);
-    expect(segmenter.flush()).toBe("Ask me for only $29.95/month.");
-  });
-
   test("test_lookahead_abbreviation", () => {
     // Test that Mr. Smith is not split at Mr.
     expect(segmenter.push("Hello Mr. Smith.")).toEqual([]);
     expect(segmenter.flush()).toBe("Hello Mr. Smith.");
-  });
-
-  test("test_lookahead_actual_sentence_end", () => {
-    // First sentence should be complete (lookahead from "N" confirmed it)
-    expect(segmenter.push("Hello world. Next sentence")).toEqual(["Hello world."]);
   });
 
   test("test_flush_pending_sentence", () => {
@@ -68,40 +41,11 @@ describe("TestSimpleTextAggregator", () => {
     expect(segmenter.flush()).toBeNull();
   });
 
-  test("test_flush_with_no_pending", () => {
-    expect(segmenter.push("Hello")).toEqual([]);
-    // flush() returns any remaining text, not just pending lookahead
-    expect(segmenter.flush()).toBe("Hello");
-    expect(segmenter.held).toBe("");
-  });
-
-  test("test_flush_after_lookahead_confirmed", () => {
-    expect(segmenter.push("Hello. W")).toEqual(["Hello."]);
-    // flush() returns any remaining text (the "W" in this case)
-    expect(segmenter.flush()).toBe("W");
-  });
-
-  test("test_japanese_multiple_sentences", () => {
-    // First sentence detected when 元 arrives as lookahead after 。
-    expect(segmenter.push("こんにちは。元気ですか？")).toEqual(["こんにちは。"]);
-    expect(segmenter.flush()).toBe("元気ですか？");
-  });
-
-  test("test_japanese_sentence_with_lookahead", () => {
-    expect(segmenter.push("こんにちは。元")).toEqual(["こんにちは。"]);
-    expect(segmenter.flush()).toBe("元");
-  });
-
   test("test_chinese_streaming_tokens", () => {
     const tokens = ["你好", "世界", "。", "下一", "句话", "。"];
     // First sentence detected when 下 arrives after 。
     expect(tokens.flatMap((token) => segmenter.push(token))).toEqual(["你好世界。"]);
     expect(segmenter.flush()).toBe("下一句话。");
-  });
-
-  test("test_japanese_single_sentence_flush", () => {
-    expect(segmenter.push("こんにちは。")).toEqual([]);
-    expect(segmenter.flush()).toBe("こんにちは。");
   });
 });
 

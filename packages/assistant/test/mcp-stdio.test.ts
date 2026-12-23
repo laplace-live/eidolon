@@ -8,37 +8,43 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { jsRuntime } from "@eidolon/config";
-import { describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { McpClient } from "../src/mcp/client.ts";
 import { StdioTransport } from "../src/mcp/transports/stdio.ts";
+import { plainFixture } from "./mcp-fixtures.ts";
+import { removeTempFolders, tempFolder } from "./tool-folder.ts";
+import { alive, deadWithin, holdTimeouts, killAlive, releaseTimeouts, until } from "./waits.ts";
 
-const FIXTURES = join(import.meta.dirname, "fixtures");
-const fixture = join(FIXTURES, "mcp-stdio-server.ts");
-const stubborn = join(FIXTURES, "mcp-stubborn-server.ts");
-const exitingParent = join(FIXTURES, "mcp-exiting-parent-server.ts");
-const daemon = join(FIXTURES, "mcp-daemon-server.ts");
-const leftover = join(FIXTURES, "mcp-leftover-server.ts");
 const STDIO = join(import.meta.dirname, "../src/mcp/transports/stdio.ts");
 
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+/** Where the fixtures are written. */
+let folder: string;
+
+beforeAll(async () => {
+  folder = await tempFolder();
+});
+
+afterEach(releaseTimeouts);
+
+afterAll(removeTempFolders);
+
+/** A transport to the server fixtures/<name>.ts. */
+function transportTo(name: string): StdioTransport {
+  return new StdioTransport({
+    command: process.execPath,
+    env: jsRuntime().env,
+    args: [plainFixture(name, folder)],
+    closeTimeoutMs: 100,
+  });
 }
 
-async function waitFor(condition: () => boolean, timeoutMs = 2_000): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (!condition()) {
-    if (Date.now() > deadline) return false;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  return true;
+/** The pid that `transport`'s server prints after `word`. */
+async function pidOf(word: string, transport: StdioTransport): Promise<number> {
+  const printed = () => new RegExp(`^${word} (\\d+)\n`, "m").exec(transport.stderr)?.[1];
+  await until(() => printed() !== undefined);
+  return Number(printed());
 }
 
 /**
@@ -54,26 +60,20 @@ function pidsAfterExit(body: string): number[] {
       const pids = await (async () => { ${body} })();
       process.stdout.write(JSON.stringify(pids), () => process.exit(0));`,
     ],
-    { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" },
+    // While spawnSync waits, no test limit can fire.
+    { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8", timeout: 8_000 },
   );
   return JSON.parse(host.stdout) as number[];
 }
 
-function killAll(pids: readonly number[]): void {
-  for (const pid of pids) {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {}
-  }
+/** Whether every one of `pids` ends within two seconds. */
+async function gone(pids: readonly number[]): Promise<boolean> {
+  return (await Promise.all(pids.map((pid) => deadWithin(pid, 2_000)))).every(Boolean);
 }
 
 describe("StdioTransport", () => {
   it("connects to a newline-delimited MCP server and captures stderr", async () => {
-    const transport = new StdioTransport({
-      command: process.execPath,
-      env: jsRuntime().env,
-      args: [fixture],
-    });
+    const transport = transportTo("mcp-stdio-server");
     const client = new McpClient({ name: "stdio-test", version: "1.0.0" });
     await client.connect(transport);
     expect(await client.listTools()).toEqual([{ name: "echo", inputSchema: { type: "object" } }]);
@@ -81,122 +81,89 @@ describe("StdioTransport", () => {
       content: [{ type: "text", text: "hello" }],
     });
     expect(transport.pid).toBeTypeOf("number");
-    expect(await waitFor(() => transport.stderr.includes("stdio fixture ready"))).toBe(true);
+    await until(() => transport.stderr.includes("stdio fixture ready"));
     await client.close();
     expect(client.connectionState).toBe("closed");
   });
 
   it("kills a server that ignores shutdown, including its children", async () => {
-    const transport = new StdioTransport({
-      command: process.execPath,
-      env: jsRuntime().env,
-      args: [stubborn],
-      closeTimeoutMs: 100,
-    });
+    const transport = transportTo("mcp-stubborn-server");
     const client = new McpClient({ name: "stdio-test", version: "1.0.0" });
     await client.connect(transport);
-    let grandchild: number | undefined;
-    await waitFor(() => {
-      const match = /grandchild (\d+)/.exec(transport.stderr);
-      if (match) grandchild = Number(match[1]);
-      return grandchild !== undefined;
-    });
-    expect(grandchild).toBeTypeOf("number");
-
-    const startedAt = Date.now();
-    await client.close();
-    expect(Date.now() - startedAt).toBeLessThan(5_000);
-    expect(await waitFor(() => !isAlive(grandchild as number))).toBe(true);
-  }, 10_000);
+    const pids = [transport.pid as number, await pidOf("grandchild", transport)];
+    try {
+      holdTimeouts();
+      const closed = client.close();
+      // The SIGTERM it ignores, then the SIGKILL.
+      vi.advanceTimersByTime(200);
+      await closed;
+      expect(await gone(pids)).toBe(true);
+    } finally {
+      killAlive(pids);
+    }
+  });
 
   it("kills children still holding the pipes after the server process exited", async () => {
-    const transport = new StdioTransport({
-      command: process.execPath,
-      env: jsRuntime().env,
-      args: [exitingParent],
-      closeTimeoutMs: 100,
-    });
+    const transport = transportTo("mcp-exiting-parent-server");
     let closeEvents = 0;
     transport.onClose(() => closeEvents++);
     await transport.start();
-    const serverPid = transport.pid as number;
-    let helper: number | undefined;
-    await waitFor(() => {
-      const match = /helper (\d+)/.exec(transport.stderr);
-      if (match) helper = Number(match[1]);
-      return helper !== undefined;
-    });
-    expect(helper).toBeTypeOf("number");
-    expect(await waitFor(() => !isAlive(serverPid))).toBe(true);
+    const server = transport.pid as number;
+    const helper = await pidOf("helper", transport);
     try {
-      expect(isAlive(helper as number)).toBe(true);
-
-      await transport.close();
-      expect(await waitFor(() => !isAlive(helper as number))).toBe(true);
+      expect(await gone([server])).toBe(true);
+      expect(alive(helper)).toBe(true);
+      holdTimeouts();
+      const closed = transport.close();
+      vi.advanceTimersByTime(100);
+      await closed;
+      expect(await gone([helper])).toBe(true);
       expect(closeEvents).toBe(1);
     } finally {
-      try {
-        process.kill(helper as number, "SIGKILL");
-      } catch {}
+      killAlive([helper]);
     }
-  }, 10_000);
+  });
 
   it("lets go of the pipes a process outside the server's group holds, so close() still ends", async () => {
-    const transport = new StdioTransport({
-      command: process.execPath,
-      env: jsRuntime().env,
-      args: [daemon],
-      closeTimeoutMs: 100,
-    });
+    const transport = transportTo("mcp-daemon-server");
     const client = new McpClient({ name: "stdio-test", version: "1.0.0" });
     await client.connect(transport);
-    let helper: number | undefined;
-    await waitFor(() => {
-      const match = /helper (\d+)/.exec(transport.stderr);
-      if (match) helper = Number(match[1]);
-      return helper !== undefined;
-    });
+    const server = transport.pid as number;
+    const helper = await pidOf("helper", transport);
     try {
-      const closed = client.close().then(() => "closed");
-      expect(await Promise.race([closed, delay(4_000).then(() => "pending")])).toBe("closed");
+      holdTimeouts();
+      const closed = client.close();
+      expect(await gone([server])).toBe(true);
+      // Its SIGTERM and SIGKILL, then the second its pipes get.
+      vi.advanceTimersByTime(1_200);
+      await closed;
       // It left the group, so no close reaches it.
-      expect(isAlive(helper as number)).toBe(true);
+      expect(alive(helper)).toBe(true);
     } finally {
-      try {
-        process.kill(helper as number, "SIGKILL");
-      } catch {}
+      killAlive([helper]);
     }
-  }, 10_000);
+  });
 
   it("kills what a server that exits on its stdin closing leaves in its group, SIGTERM or not", async () => {
-    const transport = new StdioTransport({
-      command: process.execPath,
-      env: jsRuntime().env,
-      args: [leftover],
-      closeTimeoutMs: 100,
-    });
+    const transport = transportTo("mcp-leftover-server");
     await transport.start();
-    let helper: number | undefined;
-    await waitFor(() => {
-      const match = /helper (\d+)/.exec(transport.stderr);
-      if (match) helper = Number(match[1]);
-      return helper !== undefined;
-    });
-    expect(helper).toBeTypeOf("number");
+    const helper = await pidOf("helper", transport);
     try {
+      holdTimeouts();
       await transport.close();
-      expect(await waitFor(() => !isAlive(helper as number))).toBe(true);
+      vi.advanceTimersByTime(100);
+      expect(await gone([helper])).toBe(true);
     } finally {
-      killAll([helper as number]);
+      killAlive([helper]);
     }
-  }, 10_000);
+  });
 
   it("kills a server that ignores SIGTERM, and its children, when the host exits without closing it", async () => {
     const pids = pidsAfterExit(`
       const transport = new StdioTransport({
         command: process.execPath,
         env: ${JSON.stringify(jsRuntime().env)},
-        args: [${JSON.stringify(stubborn)}],
+        args: [${JSON.stringify(plainFixture("mcp-stubborn-server", folder))}],
       });
       await transport.start();
       while (!/grandchild \\d+/.test(transport.stderr)) {
@@ -206,9 +173,9 @@ describe("StdioTransport", () => {
     `);
     try {
       expect(pids).toHaveLength(2);
-      expect(await waitFor(() => !pids.some(isAlive))).toBe(true);
+      expect(await gone(pids)).toBe(true);
     } finally {
-      killAll(pids);
+      killAlive(pids);
     }
   }, 10_000);
 
@@ -217,7 +184,7 @@ describe("StdioTransport", () => {
       const transport = new StdioTransport({
         command: process.execPath,
         env: ${JSON.stringify(jsRuntime().env)},
-        args: [${JSON.stringify(leftover)}, "--exit"],
+        args: [${JSON.stringify(plainFixture("mcp-leftover-server", folder))}, "--exit"],
         closeTimeoutMs: 60_000,
       });
       const closed = new Promise((resolve) => transport.onClose(resolve));
@@ -227,9 +194,9 @@ describe("StdioTransport", () => {
     `);
     try {
       expect(pids).toHaveLength(1);
-      expect(await waitFor(() => !pids.some(isAlive))).toBe(true);
+      expect(await gone(pids)).toBe(true);
     } finally {
-      killAll(pids);
+      killAlive(pids);
     }
   }, 10_000);
 
@@ -259,11 +226,11 @@ describe("StdioTransport", () => {
       });
       try {
         await transport.start();
-        expect(await waitFor(() => transport.stderr.includes("}"), 10_000)).toBe(true);
+        await until(() => transport.stderr.includes("}"), 10_000);
         const said = JSON.parse(transport.stderr) as { argv: string[]; grandchild: number };
         expect(said.argv).toEqual(args);
         await transport.close();
-        expect(await waitFor(() => !isAlive(said.grandchild), 5_000)).toBe(true);
+        expect(await deadWithin(said.grandchild, 5_000)).toBe(true);
       } finally {
         await transport.close();
         rmSync(dir, { recursive: true, force: true });
@@ -284,7 +251,7 @@ describe("StdioTransport", () => {
     });
     try {
       await transport.start();
-      expect(await waitFor(() => transport.stderr.includes("]"))).toBe(true);
+      await until(() => transport.stderr.includes("]"));
       expect(JSON.parse(transport.stderr)).toEqual(["EIDOLON_MCP_GIVEN"]);
     } finally {
       delete process.env.EIDOLON_MCP_STDIO_PROBE;

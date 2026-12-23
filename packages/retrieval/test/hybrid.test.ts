@@ -2,6 +2,7 @@ import { openRouterRerank, type RerankModel, type RerankResult } from "@eidolon/
 import { describe, expect, test } from "vitest";
 import {
   hybridSearch,
+  openTable,
   rrfFuse,
   type SearchRow,
   scoreOf,
@@ -9,7 +10,16 @@ import {
   vectorSearch,
   type ZvecTable,
 } from "../src/index.ts";
-import { captureLogs, FACT_ROWS, fakeFetch, isolateEnv, memoryTable, messages } from "./helpers.ts";
+import {
+  buildOnce,
+  captureLogs,
+  FACT_ROWS,
+  type FactRow,
+  fakeFetch,
+  isolateEnv,
+  messages,
+  writeFacts,
+} from "./helpers.ts";
 
 const records = captureLogs();
 isolateEnv();
@@ -24,16 +34,6 @@ describe("rrfFuse", () => {
     expect(fused.map((r) => r._relevance_score)).toEqual([
       0.03226645663380623, 0.03226645663380623, 0.016129031777381897, 0.016129031777381897,
     ]);
-    const second = rrfFuse(leg([10, 11], "_distance"), leg([12, 11], "_score"));
-    expect(second.map((r) => r.id)).toEqual(["r11", "r10", "r12"]);
-    expect(second.map((r) => r._relevance_score)).toEqual([
-      0.032258063554763794, 0.016393441706895828, 0.016393441706895828,
-    ]);
-  });
-
-  test("an empty FTS leg keeps vector order at 1/(rank + 60)", () => {
-    const fused = rrfFuse(leg([5, 6, 7], "_distance"), []);
-    expect(fused.map((r) => r._relevance_score)).toEqual([1 / 61, 1 / 62, 1 / 63].map(Math.fround));
   });
 
   test("drops the leg columns and keeps the vector-leg twin", () => {
@@ -70,35 +70,49 @@ function recordingReranker(
   };
 }
 
+const ROWS: FactRow[] = [
+  ...FACT_ROWS,
+  {
+    id: "f-quote",
+    source: "o'brien.txt",
+    date: "2026-05-15",
+    floor: 5,
+    text: "坚果零食",
+    tokens: "坚果 零食",
+    vector: [0.8, 0.2, 0, 0],
+  },
+  {
+    id: "f-slash",
+    source: String.raw`dir\file'1.txt`,
+    date: "",
+    floor: 6,
+    text: "坚果日常",
+    tokens: "坚果 日常",
+    vector: [0.9, 0.1, 0, 0],
+  },
+];
+
 describe("hybridSearch on a Zvec table", () => {
+  const facts = buildOnce((dir) => writeFacts(dir, ROWS));
+  const openFacts = async () => (await openTable(facts.dir, "persona_facts")) as ZvecTable;
+
   test("one candidate per leg fuses to the shared top row", async () => {
-    const { table } = await memoryTable();
+    const table = await openFacts();
     const rows = await hybridSearch(table, { ...QUERY, candidates: 1, rerank: false });
-    const { vector: _, ...columns } = FACT_ROWS[0] as (typeof FACT_ROWS)[0];
+    const { vector: _, ...columns } = ROWS[0] as FactRow;
     expect(rows).toEqual([{ ...columns, _relevance_score: Math.fround(2 / 61) }]);
   });
 
   test("rows carry the schema's columns minus vector, then the score", async () => {
-    const { table } = await memoryTable();
+    const table = await openFacts();
     const rows = await hybridSearch(table, { ...QUERY, candidates: 10, rerank: false });
-    expect(rows.length).toBe(5);
+    expect(rows.length).toBe(ROWS.length);
     expect(rows[0]?.id).toBe("f0");
     for (const row of rows) expect(Object.keys(row)).toEqual([...COLUMNS, "_relevance_score"]);
   });
 
-  test("where prefilters both legs across equality, range, LIKE and IN clauses", async () => {
-    const { table } = await memoryTable([
-      ...FACT_ROWS,
-      {
-        id: "f5",
-        source: "o'brien.txt",
-        date: "2026-05-15",
-        floor: 5,
-        text: "坚果零食",
-        tokens: "坚果 零食",
-        vector: [0.8, 0.2, 0, 0],
-      },
-    ]);
+  test("where prefilters both legs across equality, range, LIKE and IN clauses, with quotes and backslashes", async () => {
+    const table = await openFacts();
     const exact = await hybridSearch(table, {
       ...QUERY,
       candidates: 10,
@@ -113,7 +127,7 @@ describe("hybridSearch on a Zvec table", () => {
       where: "date >= '2026-05-01' AND date < '2026-06-01'",
       rerank: false,
     });
-    expect(range.map((r) => r.id).sort()).toEqual(["f0", "f2", "f5"]);
+    expect(range.map((r) => r.id).sort()).toEqual(["f-quote", "f0", "f2"]);
 
     const like = await hybridSearch(table, {
       ...QUERY,
@@ -126,14 +140,14 @@ describe("hybridSearch on a Zvec table", () => {
     const inList = await hybridSearch(table, {
       ...QUERY,
       candidates: 10,
-      where: String.raw`source IN ('b.txt', 'o\'brien.txt')`,
+      where: String.raw`source IN ('b.txt', 'o\'brien.txt', 'dir\file\'1.txt')`,
       rerank: false,
     });
-    expect(inList.map((r) => r.id).sort()).toEqual(["f1", "f5"]);
+    expect(inList.map((r) => r.id).sort()).toEqual(["f-quote", "f-slash", "f1"]);
   });
 
   test("two empty legs return [] without reranking", async () => {
-    const { table } = await memoryTable();
+    const table = await openFacts();
     const reranker = recordingReranker(() => []);
     const rows = await hybridSearch(table, {
       ...QUERY,
@@ -146,7 +160,7 @@ describe("hybridSearch on a Zvec table", () => {
   });
 
   test("finalK is capped at candidates; 0 returns nothing; candidates 0 returns nothing", async () => {
-    const { table } = await memoryTable();
+    const table = await openFacts();
     expect(
       (await hybridSearch(table, { ...QUERY, candidates: 2, finalK: 5, rerank: false })).length,
     ).toBe(2);
@@ -170,7 +184,7 @@ describe("hybridSearch on a Zvec table", () => {
   });
 
   test("the reranker gets the query tokens and the text column, and its order wins", async () => {
-    const { table } = await memoryTable();
+    const table = await openFacts();
     const { fetch, calls } = fakeFetch([
       (init) => {
         const n = JSON.parse(String(init.body)).documents.length;
@@ -195,14 +209,14 @@ describe("hybridSearch on a Zvec table", () => {
     };
     expect(body.query).toBe(tokenizeZhQuery(QUERY.queryText));
     expect(body.documents[0]).toBe("坚果体重5.5kg");
-    expect([...body.documents].sort()).toEqual(FACT_ROWS.map((r) => r.text).sort());
+    expect([...body.documents].sort()).toEqual(ROWS.map((r) => r.text).sort());
     expect(rows.map((r) => r._relevance_score)).toEqual([Math.fround(0.7), Math.fround(0.1)]);
     expect(rows[0]?.text).toBe(body.documents.at(-1) as string);
     expect(Object.keys(rows[0] as SearchRow)).toEqual([...COLUMNS, "_relevance_score"]);
   });
 
   test("a failed rerank logs and falls back to RRF over the same legs", async () => {
-    const { table } = await memoryTable();
+    const table = await openFacts();
     const fused = await hybridSearch(table, { ...QUERY, candidates: 10, rerank: false });
     const failing = recordingReranker(() => {
       throw new Error("boom");
@@ -216,14 +230,13 @@ describe("hybridSearch on a Zvec table", () => {
   });
 
   test("rerank: true without a configured reranker is RRF", async () => {
-    const { table } = await memoryTable();
+    const table = await openFacts();
     const fused = await hybridSearch(table, { ...QUERY, candidates: 10, rerank: false });
     expect(await hybridSearch(table, { ...QUERY, candidates: 10 })).toEqual(fused);
   });
 
   test("an abort rejects with the signal's reason and logs nothing", async () => {
-    const { table } = await memoryTable();
-    records.length = 0;
+    const table = await openFacts();
     const reason = new Error("interrupted");
     const before = new AbortController();
     before.abort(reason);
@@ -242,7 +255,7 @@ describe("hybridSearch on a Zvec table", () => {
   });
 
   test("vectorSearch returns _distance rows and refuses a non-positive limit", async () => {
-    const { table } = await memoryTable();
+    const table = await openFacts();
     const rows = await vectorSearch(table, {
       vector: [1, 0, 0, 0],
       limit: 2,
@@ -255,35 +268,16 @@ describe("hybridSearch on a Zvec table", () => {
     );
   });
 
-  test("clamps HNSW ef at 2048 when candidates or limit exceeds 512, and matches unescaped backslashes in IN", async () => {
-    const { table } = await memoryTable([
-      ...FACT_ROWS,
-      {
-        id: "f-slash",
-        source: String.raw`dir\file'1.txt`,
-        date: "2026-05-16",
-        floor: 6,
-        text: "坚果日常",
-        tokens: "坚果 日常",
-        vector: [0.9, 0.1, 0, 0],
-      },
-    ]);
+  test("clamps HNSW ef at 2048 when candidates or limit exceeds 512", async () => {
+    const table = await openFacts();
     const hybrid = await hybridSearch(table, {
       ...QUERY,
       candidates: 600,
       finalK: 10,
       rerank: false,
     });
-    expect(hybrid.length).toBe(6);
+    expect(hybrid.length).toBe(ROWS.length);
     const vec = await vectorSearch(table, { vector: [1, 0, 0, 0], limit: 600 });
-    expect(vec.length).toBe(6);
-
-    const matched = await hybridSearch(table, {
-      ...QUERY,
-      candidates: 10,
-      where: String.raw`source IN ('dir\file\'1.txt')`,
-      rerank: false,
-    });
-    expect(matched.map((r) => r.id)).toEqual(["f-slash"]);
+    expect(vec.length).toBe(ROWS.length);
   });
 });

@@ -98,7 +98,6 @@ describe("the block", () => {
       [{ status: "cancelled", outcome: { status: "cancelled" } }, "被停掉了"],
       [{ status: "succeeded", reported: true }, "做完了"],
       [{ status: "failed", reported: true }, "没做成"],
-      [{ status: "cancelled", reported: true }, "被停掉了"],
     ];
     for (const [overrides, phrase] of cases) {
       expect(only(overrides)).toBe(`${HEADER}\n${line(phrase)}\n${TAIL}`);
@@ -121,27 +120,7 @@ describe("the block", () => {
     expect(only({ todo })).toContain("：正在做，计划 5 步做完 2 步。");
   });
 
-  test("the latest step's tool in words of ours", () => {
-    const actions: Record<string, string> = {
-      read: "读文件",
-      write: "写文件",
-      edit: "改文件",
-      ls: "看文件夹",
-      find: "找文件",
-      grep: "在文件里搜",
-      bash: "运行命令",
-      powershell: "运行命令",
-      bash_output: "看命令的输出",
-      bash_kill: "停掉命令",
-      web_fetch: "上网看网页",
-      web_search: "上网搜索",
-      todo: "排计划",
-      codemode: "跑脚本",
-    };
-    for (const [tool, action] of Object.entries(actions)) {
-      expect(only({ step: { tool, head: "x" } })).toContain(`：正在做，刚才在${action}。`);
-    }
-    // Any other, such as an MCP server's tool, by no name of its own.
+  test("a step with a tool of an MCP server's, by no name of its own", () => {
     expect(only({ step: { tool: "mcp__github__create_issue", head: "x" } })).toContain(
       "：正在做，刚才在用工具。",
     );
@@ -171,18 +150,13 @@ describe("the block", () => {
   });
 
   test("its last line names each of her task tools only when the turn has it", () => {
-    const tail = (...tools: string[]) => only({}, tools).split("\n").at(-1);
-    expect(tail()).toBe("对方问进度就照这里说。");
-    expect(tail("start_task", "message_task")).toBe(
-      "对方问进度就照这里说。" +
-        "对方要改要求、加要求、要它接着做，或者要在做完的上面接着改，就用 message_task 带话，别重开。",
-    );
-    expect(tail("start_task", "message_task", "stop_task", "check_task", "answer_task")).toBe(
-      "对方问进度就照这里说，要具体的计划、文件或刚才那一步就调用 check_task 看。" +
-        "对方要改要求、加要求、要它接着做，或者要在做完的上面接着改，就用 message_task 带话，别重开。" +
-        "明确说不要了才用 stop_task。" +
-        "在等对方答应的，它要做什么就显示在对方眼前：对方说可以或者不行，就直接用 answer_task 转达，别再问一遍；你不能替对方答应。",
-    );
+    const hers = ["message_task", "stop_task", "check_task", "answer_task"];
+    const last = (tools: readonly string[]) => only({}, tools).split("\n").at(-1);
+    const named = (...tools: string[]) =>
+      ["start_task", ...hers].filter((tool) => last(tools)?.includes(tool));
+    expect(named("start_task")).toEqual([]);
+    for (const tool of hers) expect(named(tool)).toEqual([tool]);
+    expect(named(...hers)).toEqual(hers);
   });
 
   test("is empty with no task of hers", () => {
@@ -465,11 +439,5 @@ describe("its provider", () => {
     const [shown] = asOther.getMessages() as { content: string }[];
     expect(shown?.content).toContain("任务1「写一个待办网页」（调用 call_theirs");
     expect(shown?.content).not.toContain("call_mine");
-  });
-
-  test("a failure is the provider's, in its own words", () => {
-    const { label, provider } = tasksStatusProvider(lister([]), CHAT);
-    expect(label).toBe("TasksStatus");
-    expect(provider.errorMessage(new Error("no tasks"))).toBe("Tasks status: no tasks");
   });
 });

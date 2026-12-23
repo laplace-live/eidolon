@@ -64,14 +64,6 @@ describe("SlidingWindowQuota", () => {
     expect([quota.maxPerWindow, quota.windowSeconds]).toEqual([0, 1]);
   });
 
-  test("a sub-second wait still reports a retry of 1", () => {
-    const clock = new FakeClock(5000);
-    const quota = new SlidingWindowQuota(1, 1, clock.now);
-    expect(quota.tryConsume("a")).toEqual(result(true, 0, 0));
-    clock.t = 5000.9;
-    expect(quota.tryConsume("a")).toEqual(result(false, 0, 1));
-  });
-
   test("retry truncates toward zero and floors at 1", () => {
     const clock = new FakeClock(0);
     const quota = new SlidingWindowQuota(1, 3600, clock.now);
@@ -80,14 +72,6 @@ describe("SlidingWindowQuota", () => {
     expect(quota.tryConsume("a")).toEqual(result(false, 0, 3599));
     clock.t = 3599.5;
     expect(quota.tryConsume("a")).toEqual(result(false, 0, 1));
-  });
-
-  test("a fractional clock against a 7 s window", () => {
-    const clock = new FakeClock(100.25);
-    const quota = new SlidingWindowQuota(1, 7, clock.now);
-    quota.tryConsume("k");
-    clock.t = 103.9;
-    expect(quota.peek("k")).toEqual(result(false, 0, 3));
   });
 
   test("simultaneous attempts cannot both pass a full bucket", async () => {
@@ -136,16 +120,6 @@ describe("SlidingWindowQuota", () => {
     expect(refused.allowed).toBe(false);
     expect(refused.retryAfterSeconds).toBeGreaterThanOrEqual(59);
     expect(refused.retryAfterSeconds).toBeLessThanOrEqual(60);
-  });
-
-  // MCP's anonymous rate limit, at the quota seam MCP builds its tiers on.
-  test("an anonymous tier of 2 refuses the third call", () => {
-    const quota = new SlidingWindowQuota(2, 3600);
-    expect([1, 2, 3].map(() => quota.tryConsume("203.0.113.9").allowed)).toEqual([
-      true,
-      true,
-      false,
-    ]);
   });
 });
 

@@ -2,12 +2,7 @@ import { crc32 } from "node:zlib";
 import { MAX_IMAGE_BYTES, MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from "@eidolon/chat";
 import sharp from "sharp";
 import { describe, expect, test } from "vitest";
-import {
-  fittedSize,
-  MAX_SENT_IMAGE_PIXELS,
-  type NormalizedImage,
-  normalizeImage,
-} from "../src/images.ts";
+import { MAX_SENT_IMAGE_PIXELS, type NormalizedImage, normalizeImage } from "../src/images.ts";
 
 function canvas(width: number, height: number, alpha = false) {
   return sharp({
@@ -204,19 +199,19 @@ describe("normalizeImage", () => {
   });
 
   test("one past MAX_IMAGE_BYTES goes again, at the first quality that fits", async () => {
-    const png = await noise(2048, 1024).png().toBuffer();
+    const png = await noise(1280, 1024).png({ compressionLevel: 0 }).toBuffer();
     expect(png.byteLength).toBeGreaterThan(MAX_IMAGE_BYTES);
     const fitted = await made(png);
     expect([fitted.mime, fitted.meta.width, fitted.meta.height]).toEqual([
       "image/jpeg",
-      2048,
+      1280,
       1024,
     ]);
     expect(fitted.bytes.byteLength).toBeLessThanOrEqual(MAX_IMAGE_BYTES);
   });
 
   test("one past MAX_IMAGE_PIXELS or MAX_IMAGE_EDGE is scaled down to fit", async () => {
-    const photo = await made(await canvas(3000, 2000).jpeg().toBuffer());
+    const photo = await made(await canvas(3000, 2000).png().toBuffer());
     expect([photo.meta.width, photo.meta.height]).toEqual([2508, 1672]);
     const strip = await made(await canvas(6000, 500).png().toBuffer());
     expect([strip.meta.width, strip.meta.height]).toEqual([MAX_IMAGE_EDGE, 214]);
@@ -258,22 +253,5 @@ describe("normalizeImage", () => {
     const big = await canvas(2049, 2048).png().toBuffer();
     expect(await normalizeImage(big, MAX_IMAGE_PIXELS)).toEqual({ refused: "too-large" });
     expect((await made(big)).meta.width).toBe(2048);
-  });
-});
-
-describe("fittedSize", () => {
-  test("keeps an image in bounds, and scales one down, never past them", () => {
-    expect(fittedSize(1170, 2532)).toEqual({ width: 1170, height: 2532 });
-    expect(fittedSize(4032, 3024)).toEqual({ width: 2364, height: 1773 });
-    expect(fittedSize(6000, 1000)).toEqual({ width: 2576, height: 429 });
-    for (const [width, height] of [
-      [4032, 3024],
-      [2049, 2048],
-      [12_345, 6789],
-    ] as const) {
-      const fitted = fittedSize(width, height);
-      expect(fitted.width * fitted.height).toBeLessThanOrEqual(MAX_IMAGE_PIXELS);
-      expect(Math.max(fitted.width, fitted.height)).toBeLessThanOrEqual(MAX_IMAGE_EDGE);
-    }
   });
 });

@@ -1,27 +1,23 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, test } from "vitest";
+import { getGlobalDispatcher, setGlobalDispatcher } from "undici";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import { installHttpDefaults, patientDispatcher } from "../src/index.ts";
 import { serveFetch } from "./http.ts";
 
-const PROXY_VARIABLES = ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY"];
-const saved = new Map<string, string | undefined>();
+const dispatcher = getGlobalDispatcher();
 
 function setProxyEnv(values: Record<string, string>): void {
-  for (const name of [...PROXY_VARIABLES, "no_proxy", "NO_PROXY"]) {
-    if (!saved.has(name)) saved.set(name, process.env[name]);
-    delete process.env[name];
+  for (const name of ["http_proxy", "https_proxy", "no_proxy"]) {
+    for (const spelling of [name, name.toUpperCase()]) vi.stubEnv(spelling, values[spelling]);
   }
-  Object.assign(process.env, values);
 }
 
 afterEach(() => {
-  for (const [name, value] of saved) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
-  saved.clear();
+  vi.unstubAllEnvs();
 });
+// Every fetch of the process goes through it, and other test files run in this process.
+afterAll(() => setGlobalDispatcher(dispatcher));
 
 /** A forward proxy that answers every request itself, noting the target it was asked for. */
 async function fakeProxy(): Promise<{ url: string; targets: string[]; server: Server }> {
@@ -54,8 +50,6 @@ describe("installHttpDefaults", () => {
       expect(proxy.targets).toHaveLength(1);
       expect(proxy.targets[0]).toMatch(/eidolon\.invalid(:80)?/);
     } finally {
-      setProxyEnv({});
-      installHttpDefaults();
       proxy.server.close();
     }
   });
@@ -74,13 +68,10 @@ describe("installHttpDefaults", () => {
 
 test("patientDispatcher carries one request as fetch's dispatcher", async () => {
   setProxyEnv({});
-  const served = await serveFetch(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    return new Response("late");
-  });
+  const served = await serveFetch(() => new Response("served"));
   try {
     const init: RequestInit & { dispatcher: unknown } = { dispatcher: patientDispatcher(1_000) };
-    expect(await (await fetch(served.url, init)).text()).toBe("late");
+    expect(await (await fetch(served.url, init)).text()).toBe("served");
   } finally {
     await served.stop();
   }

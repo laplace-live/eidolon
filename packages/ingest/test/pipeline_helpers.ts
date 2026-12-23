@@ -57,7 +57,6 @@ export interface PipelineGolden {
     readonly never_created: boolean;
   };
   readonly main: MainGolden[];
-  readonly help: [string, string];
 }
 
 export const pipelineGolden = JSON.parse(

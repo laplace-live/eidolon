@@ -11,12 +11,14 @@ export const LANG_NAMES: Readonly<Record<Lang, string>> = { en: "English", "zh-H
 
 const STORAGE_KEY = "eidolon.lang";
 
+type Catalogs = Readonly<Record<Lang, () => Promise<{ readonly messages: Messages }>>>;
+
 // Explicit map, not `import(./${lang}.po)`: a variable import of its own directory is invalid for
 // vite:dynamic-import-vars. Still one chunk per catalog.
-const catalogs = {
+const catalogs: Catalogs = {
   en: () => import("./en.po"),
   "zh-Hans": () => import("./zh-Hans.po"),
-} satisfies Record<Lang, unknown>;
+};
 
 function isLang(value: unknown): value is Lang {
   return (LANGS as readonly unknown[]).includes(value);
@@ -52,17 +54,17 @@ export function initialLang(): Lang {
  * Loads `lang`'s catalog, on demand, and makes it the active language: English when it can't load,
  * and with neither, English without a catalog, so the page renders rather than staying blank.
  */
-export async function dynamicActivate(lang: Lang): Promise<void> {
-  const [active, messages] = await loadCatalog(lang);
+export async function dynamicActivate(lang: Lang, load: Catalogs = catalogs): Promise<void> {
+  const [active, messages] = await loadCatalog(lang, load);
   i18n.load(active, messages);
   i18n.activate(active);
   document.documentElement.lang = active;
 }
 
-async function loadCatalog(lang: Lang): Promise<[Lang, Messages]> {
+async function loadCatalog(lang: Lang, load: Catalogs): Promise<[Lang, Messages]> {
   for (const candidate of lang === "en" ? (["en"] as const) : ([lang, "en"] as const)) {
     try {
-      return [candidate, (await catalogs[candidate]()).messages];
+      return [candidate, (await load[candidate]()).messages];
     } catch {
       // The next candidate, or none.
     }

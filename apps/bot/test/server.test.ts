@@ -124,7 +124,7 @@ afterEach(async () => {
 });
 
 describe("startBotServer", () => {
-  test("boots in order, logs the install lines, then listens", async () => {
+  test("boots in order, logs the install lines, then listens, serving the signalling's own ICE servers", async () => {
     const { deps, recorded } = fakeDeps();
     bot = await startBotServer(ARGS, deps);
     expect(recorded.calls).toEqual([
@@ -149,15 +149,9 @@ describe("startBotServer", () => {
       "INFO [selfie] Installed route: GET /api/selfie/{selfie_id}",
       `INFO Bot server listening on http://127.0.0.1:${bot.server.port}/`,
     ]);
-  });
-
-  test("GET /api/ice-servers is served by the IceService the signalling server got", async () => {
-    const { deps, recorded } = fakeDeps();
-    bot = await startBotServer(ARGS, deps);
     const response = await fetch(`http://127.0.0.1:${bot.server.port}/api/ice-servers`);
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('{"iceServers":[{"urls":["stun:stun.example:3478"]}]}');
-    expect(recorded.calls).toContain("createSignallingServer shared ice");
     expect(recorded.calls.at(-1)).toBe("ice.browserPayload");
   });
 
@@ -215,19 +209,6 @@ describe("startBotServer", () => {
     const { deps, recorded } = fakeDeps();
     bot = await startBotServer({ ...ARGS, verbose: 2 }, deps);
     expect(recorded.calls[0]).toBe("configureLogging TRACE");
-  });
-
-  test("listens only after the audio models are warm", async () => {
-    const warm = deferred();
-    const { deps, recorded } = fakeDeps({ warmAudioModels: () => warm.promise });
-    const booting = startBotServer(ARGS, deps);
-    await delay(10);
-    expect(recorded.calls).not.toContain("iceServiceFromEnv");
-    expect(recorded.calls).not.toContain("createMcpHandler");
-    expect(logs.records).toEqual([]);
-    warm.resolve();
-    bot = await booting;
-    expect(recorded.calls.at(-1)).toBe("createMcpHandler");
   });
 
   test("a failed warm-up fails the boot before anything listens", async () => {

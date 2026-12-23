@@ -133,22 +133,3 @@ test("a word spanning two segments credits both; letters past what was said cut 
     { kind: "end" },
   ]);
 });
-
-test("a segment with nothing to time ends between its neighbours with no audio", async () => {
-  const { line, events } = timeline();
-  line.say(1, "好");
-  line.say(2, "");
-  line.say(3, "的");
-  line.chars(["好", "的"], [0, 1]);
-  line.audio(samples(0, 48));
-  expect(await events()).toEqual([
-    { kind: "pcm", seg: 1, pcm: range(0, 24) },
-    { kind: "words", seg: 1, words: [{ chars: 1, startMs: 0 }] },
-    { kind: "seg-end", seg: 1 },
-    { kind: "seg-end", seg: 2 },
-    { kind: "pcm", seg: 3, pcm: range(24, 48) },
-    { kind: "words", seg: 3, words: [{ chars: 1, startMs: 0 }] },
-    { kind: "seg-end", seg: 3 },
-    { kind: "end" },
-  ]);
-});

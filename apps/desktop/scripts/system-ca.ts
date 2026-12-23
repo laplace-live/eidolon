@@ -30,7 +30,7 @@ const MODEL = "eidolon-ci/system-ca";
 const FACTS = "The system CA check wrote this first fact.\nIt wrote this second fact too.\n";
 const SYSTEM_KEYCHAIN = "/Library/Keychains/System.keychain";
 
-export interface PackagedApp {
+interface PackagedApp {
   /** The fused binary main runs the backend and its jobs on, in node mode. */
   readonly binary: string;
   /** The backend: EIDOLON_APP_ROOT, holding dist/server.js and dist/cli.js. */
@@ -54,7 +54,7 @@ function packagedApp(): PackagedApp {
   throw new Error(`The desktop app ships for darwin-arm64 and win32-x64, not ${target}`);
 }
 
-export interface Certs {
+interface Certs {
   /** The CA, as macOS's `security` takes it. */
   readonly caPem: string;
   /** The same in DER, as Windows' `certutil` takes it. */
@@ -89,7 +89,7 @@ function openssl(args: readonly string[], cwd: string): void {
 }
 
 /** In `dir`: a throwaway CA, valid for two days under a name of its own, and a cert for 127.0.0.1. */
-export function makeCerts(dir: string): Certs {
+function makeCerts(dir: string): Certs {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "openssl.cnf"), OPENSSL_CONFIG);
   const key = ["-config", "openssl.cnf", "-newkey", "rsa:2048", "-nodes", "-sha256"];
@@ -151,7 +151,7 @@ export function makeCerts(dir: string): Certs {
   };
 }
 
-export interface Host {
+interface Host {
   /** Where OpenRouter's API is, for OPENROUTER_API_BASE: https://127.0.0.1:<port>/api/v1. */
   readonly base: string;
   /**
@@ -163,7 +163,7 @@ export interface Host {
 }
 
 /** OpenRouter's model list and embeddings on 127.0.0.1, over https with `certs`' host cert. */
-export async function startHost(certs: Certs): Promise<Host> {
+async function startHost(certs: Certs): Promise<Host> {
   const seen: string[] = [];
   const server = createServer({ key: certs.key, cert: certs.cert }, (request, response) => {
     const route = `${request.method} ${(request.url ?? "/").split("?")[0]}`;
@@ -219,7 +219,7 @@ function refused(seen: readonly string[]): boolean {
  * Runs a command to its end, or kills it after `ms`, keeping what it wrote. Never spawnSync while
  * the host serves: this process's event loop answers the command's handshakes.
  */
-export function run(
+function run(
   command: string,
   args: readonly string[],
   { env = process.env, ms }: { env?: NodeJS.ProcessEnv; ms: number },
@@ -250,7 +250,7 @@ export function run(
 }
 
 /** The environment main gives the backend, with OpenRouter, which lists and embeds, at `base`. */
-export function backendEnv(payload: string, home: string, base: string): NodeJS.ProcessEnv {
+function backendEnv(payload: string, home: string, base: string): NodeJS.ProcessEnv {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   return {
     ...process.env,
@@ -264,7 +264,7 @@ export function backendEnv(payload: string, home: string, base: string): NodeJS.
   };
 }
 
-export interface Backend {
+interface Backend {
   readonly port: number;
   readonly token: string;
   /** The end of what it wrote to stderr. */
@@ -284,7 +284,7 @@ async function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
 }
 
 /** The payload's server on `binary`, as main starts it but on port 0, once it listens. */
-export async function startBackend(
+async function startBackend(
   { binary, payload }: PackagedApp,
   flags: readonly string[],
   env: NodeJS.ProcessEnv,
@@ -342,7 +342,7 @@ export async function startBackend(
 }
 
 /** `path` of `backend`'s API, with the Bearer as main sends it, and its JSON answer. */
-export async function api<T>(
+async function api<T>(
   backend: Backend,
   method: string,
   path: string,
@@ -361,7 +361,7 @@ export async function api<T>(
 }
 
 /** OpenRouter's models as `backend` lists them, which it fetches from the host itself. */
-export async function listModels(
+async function listModels(
   backend: Backend,
   host: Host,
 ): Promise<{ listing: ModelsResponse; seen: string[] }> {
@@ -378,7 +378,7 @@ export async function listModels(
  * Writes two facts for `backend`'s active persona, in a file her fact patterns pick, and returns
  * her id.
  */
-export async function writeFacts(backend: Backend): Promise<string> {
+async function writeFacts(backend: Backend): Promise<string> {
   const { body: personas } = await api<PersonasResponse>(backend, "GET", "/api/local/personas");
   const persona = personas.active;
   const facts = `/api/local/personas/${persona}/facts`;
@@ -396,7 +396,7 @@ export async function writeFacts(backend: Backend): Promise<string> {
 }
 
 /** The payload's `ingest-facts` run straight on the binary, with no embedding cache. */
-export async function ingestDirectly(
+async function ingestDirectly(
   { binary, payload }: PackagedApp,
   flags: readonly string[],
   env: NodeJS.ProcessEnv,
@@ -414,7 +414,7 @@ export async function ingestDirectly(
 }
 
 /** `ingest-facts` as a job of `backend`, which its jobs runner starts with jsRuntime()'s flags. */
-export async function ingestAsJob(
+async function ingestAsJob(
   backend: Backend,
   persona: string,
   host: Host,

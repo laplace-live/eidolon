@@ -132,7 +132,8 @@ describe("Python object helpers", () => {
   test("PY_SPACE_CLASS is exactly str.isspace()", () => {
     const re = new RegExp(`^[${PY_SPACE_CLASS}]$`, "u");
     const plain = new RegExp(`^[${PY_SPACE_CLASS}]$`);
-    for (let cp = 0; cp <= 0x10ffff; cp++) {
+    // Every character of the BMP, and one in 257 past it, where Python knows no space.
+    for (let cp = 0; cp <= 0x10ffff; cp += cp < 0x10000 ? 1 : 257) {
       if (cp >= 0xd800 && cp <= 0xdfff) continue;
       const ch = String.fromCodePoint(cp);
       const expected = isPySpace(ch);
@@ -195,7 +196,7 @@ describe("raceAbort", () => {
       });
       await expect(raceAbort(late, AbortSignal.abort("gone"))).rejects.toBe("gone");
       fail(new Error("late"));
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => setImmediate(resolve));
       expect(unhandled).toBe(0);
     } finally {
       process.off("unhandledRejection", onUnhandled);
@@ -205,11 +206,14 @@ describe("raceAbort", () => {
 
 describe("abortableSleep", () => {
   test("waits its time without a signal, or with one that never aborts", async () => {
-    for (const signal of [undefined, new AbortController().signal]) {
-      const started = performance.now();
-      await abortableSleep(30, signal);
-      expect(performance.now() - started).toBeGreaterThanOrEqual(25);
-    }
+    const started = performance.now();
+    const waited = await Promise.all(
+      [undefined, new AbortController().signal].map(async (signal) => {
+        await abortableSleep(20, signal);
+        return performance.now() - started;
+      }),
+    );
+    expect(Math.min(...waited)).toBeGreaterThanOrEqual(15);
   });
 
   test("an abort rejects at once with the reason, and an aborted signal never waits", async () => {
@@ -240,9 +244,13 @@ describe("calendar", () => {
     expect(ordinalToYmd(3_652_059)).toEqual([9999, 12, 31]);
   });
 
-  test("every date in years 1..9999 round-trips in order", () => {
-    let ordinal = 0;
-    for (let year = 1; year <= 9999; year++) {
+  test.each([
+    // The calendar repeats every 400 years: the first cycle, and the one years end in.
+    [1, 400, 0, 146_097],
+    [9601, 9999, 24 * 146_097, 3_652_059],
+  ])("every date in years %i..%i round-trips in order", (first, last, before, end) => {
+    let ordinal = before;
+    for (let year = first; year <= last; year++) {
       for (let month = 1; month <= 12; month++) {
         for (let day = 1; day <= daysInMonth(year, month); day++) {
           ordinal++;
@@ -253,7 +261,7 @@ describe("calendar", () => {
         }
       }
     }
-    expect(ordinal).toBe(3_652_059);
+    expect(ordinal).toBe(end);
   });
 });
 

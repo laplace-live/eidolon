@@ -7,17 +7,12 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
+import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import {
-  activePersona,
-  consoleSink,
-  dataHome,
-  envOptional,
-  jsRuntime,
-  logger,
-} from "@eidolon/config";
-import { afterEach, describe, expect, test } from "vitest";
+import { activePersona, consoleSink, envOptional, jsRuntime, logger } from "@eidolon/config";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { serveFetch } from "../../../../packages/config/test/http.ts";
 import { bootLocal, shutdownOnce } from "../../src/local/boot.ts";
 import { serverLockInfoPath, takeServerLock } from "../../src/local/server-lock.ts";
@@ -43,19 +38,12 @@ const IPV6_LOOPBACK = await new Promise<boolean>((resolve) => {
 let booted: Booted | null = null;
 const timeline: string[] = [];
 
-/** All of `stream`, once it ends. */
-async function text(stream: NodeJS.ReadableStream | null): Promise<string> {
-  let all = "";
-  for await (const chunk of stream ?? []) all += chunk;
-  return all;
-}
-
 function recordLogs(): void {
   logger.setSink((record) => timeline.push(`log ${record.level} ${record.message}`));
 }
 
-/** A start with `argv` beside the booted server, which it leaves running. */
-async function startAgain(argv: readonly string[]): Promise<FakeIo> {
+/** A start with `argv` that exits instead: what it said, and with which code. */
+async function refusedStart(argv: readonly string[]): Promise<FakeIo> {
   const io = fakeIo();
   const dist = fixtureDist();
   try {
@@ -154,38 +142,14 @@ describe("boot", () => {
     await booted.stop();
     booted = null;
     chmodSync(tokenPath(), 0o644);
-    const io = fakeIo();
-    const dist = fixtureDist();
-    try {
-      expect(await bootLocal(NO_OPEN, fakeModules().modules, { dist, io })).toBeNull();
-    } finally {
-      rmSync(dist, { recursive: true, force: true });
-    }
+    const io = await refusedStart(NO_OPEN);
     expect(io.exits).toEqual([1]);
     expect(io.err.join("")).toContain("is readable by other users");
   });
 });
 
 describe("a port in use", () => {
-  test("by this Eidolon: prints a fresh link to it and exits 0", async () => {
-    booted = await bootFixture();
-    const io = fakeIo();
-    const dist = fixtureDist();
-    try {
-      const argv = ["--host", "127.0.0.1", "--port", String(booted.port), "--no-open"];
-      expect(await bootLocal(argv, fakeModules().modules, { dist, io })).toBeNull();
-    } finally {
-      rmSync(dist, { recursive: true, force: true });
-    }
-    expect(io.exits).toEqual([0]);
-    const link = /^Eidolon is already running: (http:\/\/127\.0\.0\.1:\d+\/)#(\S+)\n$/.exec(
-      io.out.join(""),
-    );
-    expect(link?.[1]).toBe(`${booted.base}/`);
-    expect(booted.token.checkLinkCode(link?.[2], io.now)).toBe("ok");
-  });
-
-  test("by this Eidolon on localhost: a start links to localhost, as the server did", async () => {
+  test("by this Eidolon on localhost: a start links to localhost, as the server did, and exits 0", async () => {
     booted = await bootFixture({ argv: ["--host", "localhost", "--port", "0", "--no-open"] });
     const [first] = await lookup("localhost", { all: true });
     const literal = first?.family === 6 ? `[${first.address}]` : first?.address;
@@ -194,13 +158,8 @@ describe("a port in use", () => {
       host: literal,
       linkHost: "localhost",
     });
-    const io = await startAgain([
-      "--host",
-      "127.0.0.1",
-      "--port",
-      String(booted.port),
-      "--no-open",
-    ]);
+    const argv = ["--host", "127.0.0.1", "--port", String(booted.port), "--no-open"];
+    const io = await refusedStart(argv);
     expect(io.exits).toEqual([0]);
     expect(linkedOrigin(io, booted.token)).toBe(`http://localhost:${booted.port}`);
   });
@@ -208,7 +167,7 @@ describe("a port in use", () => {
   test("by this Eidolon on 127.0.0.1 alone: a start on localhost links to 127.0.0.1", async () => {
     booted = await bootFixture();
     // A browser takes localhost to [::1] first, where another account could hold the port.
-    const io = await startAgain(["--port", String(booted.port), "--no-open"]);
+    const io = await refusedStart(["--port", String(booted.port), "--no-open"]);
     expect(io.exits).toEqual([0]);
     expect(linkedOrigin(io, booted.token)).toBe(booted.base);
   });
@@ -216,23 +175,22 @@ describe("a port in use", () => {
   test.skipIf(!IPV6_LOOPBACK)(
     "by this Eidolon on [::1] alone: a start never asks 127.0.0.1, where a relay could prove it",
     async () => {
-      booted = await bootFixture({ argv: ["--host", "::1", "--port", "0", "--no-open"] });
-      const { port, token } = booted;
       let asked = 0;
-      const relay = createServer((request, response) => {
+      const relay = await serveFetch((request) => {
         asked++;
-        const nonce = new URL(request.url ?? "/", "http://127.0.0.1").searchParams.get("probe");
-        response.setHeader("Content-Type", "application/json");
-        response.end(JSON.stringify({ proof: token.probeProof(nonce ?? "") }));
+        const nonce = new URL(request.url).searchParams.get("probe");
+        return Response.json({ proof: booted?.token.probeProof(nonce ?? "") });
       });
-      await new Promise<void>((done) => relay.listen({ host: "127.0.0.1", port }, done));
       try {
-        const io = await startAgain(["--port", String(port), "--no-open"]);
+        // Its port first: few servers listen on [::1], and one in the way fails the boot.
+        const argv = ["--host", "::1", "--port", String(relay.port), "--no-open"];
+        booted = await bootFixture({ argv });
+        const io = await refusedStart(["--port", String(relay.port), "--no-open"]);
         expect(io.exits).toEqual([0]);
-        expect(linkedOrigin(io, token)).toBe(`http://[::1]:${port}`);
+        expect(linkedOrigin(io, booted.token)).toBe(`http://[::1]:${relay.port}`);
         expect(asked).toBe(0);
       } finally {
-        await new Promise((done) => relay.close(done));
+        await relay.stop();
       }
     },
   );
@@ -253,15 +211,13 @@ describe("a port in use", () => {
   });
 
   test("by another program: exits 1", async () => {
-    const other = await serveFetch(() => new Response("hi"));
-    const io = fakeIo();
-    const dist = fixtureDist();
+    // Another account's Eidolon, say, which holds another token.
+    const other = await serveFetch(() => Response.json({ proof: "another's" }));
+    let io: FakeIo;
     try {
-      const argv = ["--host", "127.0.0.1", "--port", String(other.port), "--no-open"];
-      expect(await bootLocal(argv, fakeModules().modules, { dist, io })).toBeNull();
+      io = await refusedStart(["--host", "127.0.0.1", "--port", String(other.port), "--no-open"]);
     } finally {
       await other.stop();
-      rmSync(dist, { recursive: true, force: true });
     }
     expect(io.exits).toEqual([1]);
     expect(io.err.join("")).toContain("taken by another program");
@@ -276,13 +232,7 @@ describe("a port in use", () => {
 describe("one server per data home", () => {
   test("a second, on another port, exits 2 naming the first's pid and port", async () => {
     booted = await bootFixture();
-    const io = fakeIo();
-    const dist = fixtureDist();
-    try {
-      expect(await bootLocal(NO_OPEN, fakeModules().modules, { dist, io })).toBeNull();
-    } finally {
-      rmSync(dist, { recursive: true, force: true });
-    }
+    const io = await refusedStart(NO_OPEN);
     expect(io.exits).toEqual([2]);
     expect(io.err.join("")).toBe(
       `eidolon: Eidolon is already running on this data home (pid ${process.pid}, port ` +
@@ -300,7 +250,7 @@ describe("one server per data home", () => {
       ...older
     } = JSON.parse(readFileSync(serverLockInfoPath(), "utf8"));
     writeFileSync(serverLockInfoPath(), JSON.stringify(older));
-    const io = await startAgain(["--port", String(booted.port), "--no-open"]);
+    const io = await refusedStart(["--port", String(booted.port), "--no-open"]);
     expect(io.exits).toEqual([2]);
     expect(io.err.join("")).toBe(
       `eidolon: Eidolon is already running on this data home (pid ${process.pid}, port ` +
@@ -340,11 +290,10 @@ describe("one server per data home", () => {
 describe("stopping", () => {
   test("a signal stops the server, then exits 0", async () => {
     booted = await bootFixture();
-    booted.io.shutdown?.();
-    for (let waited = 0; booted.io.exits.length === 0 && waited < 2000; waited += 10) {
-      await delay(10);
-    }
-    expect(booted.io.exits).toEqual([0]);
+    const { io } = booted;
+    io.shutdown?.();
+    await vi.waitUntil(() => io.exits.length > 0, { interval: 5, timeout: 5000 });
+    expect(io.exits).toEqual([0]);
     const refused = await fetch(`${booted.base}/`).then(
       () => false,
       () => true,
@@ -354,84 +303,68 @@ describe("stopping", () => {
 
   test("restart stops the server shortly after, then exits 75", async () => {
     booted = await bootFixture();
+    const { io } = booted;
     booted.server.restart();
-    expect(booted.io.exits).toEqual([]);
-    for (let waited = 0; booted.io.exits.length === 0 && waited < 3000; waited += 20) {
-      await delay(20);
-    }
-    expect(booted.io.exits).toEqual([75]);
+    expect(io.exits).toEqual([]);
+    await vi.waitUntil(() => io.exits.length > 0, { interval: 5, timeout: 5000 });
+    expect(io.exits).toEqual([75]);
   });
 
+  /** A child running `source`, given the real processIo, with this process as its supervisor. */
+  function supervised(source: string) {
+    const io = pathToFileURL(join(import.meta.dirname, "../../src/local/process-io.ts")).href;
+    const { command, args, env } = jsRuntime();
+    const child = spawn(
+      command,
+      [
+        ...args,
+        "--input-type=module",
+        "-e",
+        `import { processIo } from ${JSON.stringify(io)};\n${source}`,
+      ],
+      {
+        env: { ...env, PATH: process.env.PATH ?? "", EIDOLON_NO_DOTENV: "1" },
+        stdio: ["ignore", "pipe", "pipe", "ipc"],
+      },
+    );
+    // Node emits no close for a child whose channel the parent closed first.
+    const exited = new Promise((done) => child.on("exit", done));
+    const output = [child.stdout, child.stderr].map((stream) => text(stream as Readable));
+    return { child, ended: Promise.all([exited, ...output]) };
+  }
+
   test("a supervisor gone before the server listened for it still stops it, and is told nothing", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "eidolon-boot-channel-"));
-    try {
-      const script = join(dir, "server.mjs");
-      const boot = pathToFileURL(join(import.meta.dirname, "../../src/local/boot.ts")).href;
-      writeFileSync(
-        script,
-        `const { processIo } = await import(${JSON.stringify(boot)});
+    const { child, ended } = supervised(`
 // As a boot can: the channel closes while the server still starts.
-while (process.connected) await new Promise((done) => setTimeout(done, 10));
+while (process.connected) await new Promise((done) => setTimeout(done, 5));
 processIo.onShutdown(() => process.stdout.write("shutdown\\n"));
 processIo.notify({ kind: "listening", port: 1 });
-setTimeout(() => process.exit(0), 200);
-`,
-      );
-      const child = spawn(process.execPath, [...jsRuntime().args, script], {
-        env: {
-          ...jsRuntime().env,
-          PATH: process.env.PATH ?? "",
-          EIDOLON_HOME: dataHome(),
-          EIDOLON_NO_DOTENV: "1",
-        },
-        stdio: ["ignore", "pipe", "pipe", "ipc"],
-      });
-      child.disconnect();
-      // Node emits no close for a child whose channel the parent closed first.
-      const exited = new Promise((done) => child.on("exit", done));
-      const [out, err] = await Promise.all([text(child.stdout), text(child.stderr)]);
-      expect([await exited, out, err]).toEqual([0, "shutdown\n", ""]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+`);
+    child.disconnect();
+    expect(await ended).toEqual([0, "shutdown\n", ""]);
   });
 
   test("a supervisor that goes as the server tells it its port, before the server has read the close, still stops it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "eidolon-boot-channel-"));
+    const gone = join(dir, "gone");
     try {
-      const script = join(dir, "server.mjs");
-      const boot = pathToFileURL(join(import.meta.dirname, "../../src/local/boot.ts")).href;
-      writeFileSync(
-        script,
-        `const { processIo } = await import(${JSON.stringify(boot)});
+      const { child, ended } = supervised(`
+import { existsSync } from "node:fs";
 processIo.onShutdown(() => process.stdout.write("shutdown\\n"));
 process.once("message", () => {
-  // The supervisor closes the channel now; blocking keeps this side from reading that, so
-  // process.connected still reads true when the send meets the closed channel.
-  const until = Date.now() + 300;
-  while (Date.now() < until);
+  // Blocking keeps this side from reading that the channel has closed, so process.connected still
+  // reads true when the send meets it.
+  while (!existsSync(${JSON.stringify(gone)}));
   processIo.notify({ kind: "listening", port: 1 });
-  setTimeout(() => process.exit(0), 300);
 });
 process.send("ready");
-`,
-      );
-      const child = spawn(process.execPath, [...jsRuntime().args, script], {
-        env: {
-          ...jsRuntime().env,
-          PATH: process.env.PATH ?? "",
-          EIDOLON_HOME: dataHome(),
-          EIDOLON_NO_DOTENV: "1",
-        },
-        stdio: ["ignore", "pipe", "pipe", "ipc"],
-      });
+`);
       child.once("message", () => {
         child.send("go");
         child.disconnect();
       });
-      const exited = new Promise((done) => child.on("exit", done));
-      const [out, err] = await Promise.all([text(child.stdout), text(child.stderr)]);
-      expect([await exited, out, err]).toEqual([0, "shutdown\n", ""]);
+      child.once("disconnect", () => writeFileSync(gone, ""));
+      expect(await ended).toEqual([0, "shutdown\n", ""]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

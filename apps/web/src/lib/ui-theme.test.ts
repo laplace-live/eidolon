@@ -53,15 +53,17 @@ describe("storedUiTheme", () => {
     expect(storedUiTheme(storage(JSON.stringify(THEME)))).toEqual(THEME);
   });
 
-  test.each([
-    null,
-    "not json",
-    "null",
-    "[]",
-    JSON.stringify({ light: {}, dark: [] }),
-    JSON.stringify({ light: { sidebar: 3 }, dark: {}, radius: null }),
-    JSON.stringify({ light: {}, dark: {}, radius: 12 }),
-  ])("takes %s for none", (value) => {
-    expect(storedUiTheme(storage(value))).toBeNull();
+  test("takes none, or what isn't a theme, for none", () => {
+    for (const value of [
+      null,
+      "not json",
+      "null",
+      "[]",
+      JSON.stringify({ light: {}, dark: [] }),
+      JSON.stringify({ light: { sidebar: 3 }, dark: {}, radius: null }),
+      JSON.stringify({ light: {}, dark: {}, radius: 12 }),
+    ]) {
+      expect([value, storedUiTheme(storage(value))]).toEqual([value, null]);
+    }
   });
 });

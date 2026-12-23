@@ -1,7 +1,8 @@
 import { generateKeyPairSync, type KeyObject, sign, verify } from "node:crypto";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer as createHttp2Server } from "node:http2";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -24,7 +25,7 @@ import {
 } from "@eidolon/subspace";
 import { RELAY_CLOSE_CODE, RELAY_PATHS } from "@eidolon/subspace/relay-contract";
 import { serve } from "srvx";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";
 import { loadRelayConfig } from "../src/config.ts";
 import { createRelayTokenVerifier, RelayJwksUnavailableError } from "../src/jwks-verifier.ts";
@@ -33,21 +34,38 @@ import { PUSH_LIMIT, PUSH_WINDOW_MS } from "../src/relay.ts";
 import { openRelayDatabase, RelayStore } from "../src/relay-db.ts";
 import { startRelayServer } from "../src/server.ts";
 
-const cleanups: (() => Promise<void> | void)[] = [];
+const cleanups: (() => unknown)[] = [];
 
 afterEach(async () => {
   for (const fn of cleanups.splice(0).reverse()) await fn();
+  vi.unstubAllEnvs();
 });
+
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** Waits for what comes over a socket, checking every 5 ms; faked timeouts move on as it waits. */
+const soon = (check: () => void | Promise<void>) =>
+  vi.waitFor(check, { interval: 5, timeout: 10_000 });
+
+/** Fakes timeouts, so a test says when hosts and clients redial what they lost. */
+function holdRedials(): void {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  cleanups.push(() => vi.useRealTimers());
+}
+
+/** The first redial of a Relay its host lost, and of a host its client lost. */
+const HOST_REDIAL_MS = 1_000;
+const CLIENT_REDIAL_MS = 500;
 
 function encodeJsonB64u(value: unknown): string {
   return Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
 }
 
-function signEdDsaJwt(
-  privateKey: ReturnType<typeof generateKeyPairSync>["privateKey"],
-  kid: string,
-  claims: Record<string, unknown>,
-): string {
+function signEdDsaJwt(privateKey: KeyObject, kid: string, claims: Record<string, unknown>): string {
   const header = encodeJsonB64u({ alg: "EdDSA", typ: "JWT", kid });
   const payload = encodeJsonB64u(claims);
   const sig = sign(null, Buffer.from(`${header}.${payload}`, "utf8"), privateKey).toString(
@@ -56,11 +74,7 @@ function signEdDsaJwt(
   return `${header}.${payload}.${sig}`;
 }
 
-function signEs256Jwt(
-  privateKey: ReturnType<typeof generateKeyPairSync>["privateKey"],
-  kid: string,
-  claims: Record<string, unknown>,
-): string {
+function signEs256Jwt(privateKey: KeyObject, kid: string, claims: Record<string, unknown>): string {
   const header = encodeJsonB64u({ alg: "ES256", typ: "JWT", kid });
   const payload = encodeJsonB64u(claims);
   const sig = sign("sha256", Buffer.from(`${header}.${payload}`, "utf8"), {
@@ -70,7 +84,14 @@ function signEs256Jwt(
   return `${header}.${payload}.${sig}`;
 }
 
-async function startMockAuthServer(sessions: ReadonlyMap<string, string>) {
+type MockAuth = Awaited<ReturnType<typeof startMockAuthServer>>;
+
+/** The auth server, with Alice and Bob signed in as sess-alice and sess-bob. */
+async function startMockAuthServer() {
+  const sessions = new Map([
+    ["sess-alice", "alice"],
+    ["sess-bob", "bob"],
+  ]);
   const ed = generateKeyPairSync("ed25519");
   const ec = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const edJwk = {
@@ -90,6 +111,15 @@ async function startMockAuthServer(sessions: ReadonlyMap<string, string>) {
   let jwksRequests = 0;
   const extraJwks: Record<string, unknown>[] = [];
   const issuer = "https://id.laplace.live";
+  /** A token for `userId`, good for five minutes unless `claims` says otherwise. */
+  const jwt = (userId: string, claims: Record<string, unknown> = {}) =>
+    signEdDsaJwt(ed.privateKey, "ed-1", {
+      iss: issuer,
+      aud: "eidolon-relay",
+      sub: userId,
+      exp: Math.floor(Date.now() / 1000) + 300,
+      ...claims,
+    });
   const srvx = serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -109,14 +139,13 @@ async function startMockAuthServer(sessions: ReadonlyMap<string, string>) {
         const userId = sessions.get(sessionToken);
         if (userId === undefined) return Response.json({ error: "unauthorized" }, { status: 401 });
         const now = Math.floor(Date.now() / 1000);
-        const token = signEdDsaJwt(ed.privateKey, "ed-1", {
-          iss: issuer,
-          aud: ["https://id.laplace.live", "eidolon-relay"],
-          sub: userId,
-          iat: now,
-          exp: now + 900,
+        return Response.json({
+          token: jwt(userId, {
+            aud: ["https://id.laplace.live", "eidolon-relay"],
+            iat: now,
+            exp: now + 900,
+          }),
         });
-        return Response.json({ token });
       }
       return Response.json({ error: "not-found" }, { status: 404 });
     },
@@ -131,35 +160,90 @@ async function startMockAuthServer(sessions: ReadonlyMap<string, string>) {
   return {
     url,
     issuer,
-    ed,
+    jwt,
     ec,
+    /** What a Relay needs to check this server's tokens. */
+    trust: {
+      authIssuer: issuer,
+      authAudience: "eidolon-relay",
+      jwksUrl: `${url}/.well-known/jwks.json`,
+    },
+    /** What Alice's computer keeps once it is signed in to the Relay at `relayUrl`. */
+    signedIn: (relayUrl: string) => ({
+      authUrl: url,
+      relayUrl,
+      token: "sess-alice",
+      user: { id: "alice", name: "Alice", email: "alice@example.com", image: null },
+      savedAt: Date.now(),
+    }),
     setFailJwks: (next: boolean) => {
       failJwks = next;
     },
-    addJwk: (jwk: Record<string, unknown>) => {
-      extraJwks.push(jwk);
+    /** Publishes a new Ed25519 key as `kid`; returns its private half. */
+    rotateIn: (kid: string) => {
+      const added = generateKeyPairSync("ed25519");
+      extraJwks.push({
+        ...added.publicKey.export({ format: "jwk" }),
+        kid,
+        alg: "EdDSA",
+        use: "sig",
+      });
+      return added.privateKey;
     },
     jwksRequests: () => jwksRequests,
   };
 }
 
-function waitForClose(ws: WebSocket): Promise<{ code: number; reason: string }> {
-  return new Promise((resolve) => {
-    ws.on("error", () => {});
-    if (ws.readyState === WebSocket.CLOSED) {
-      resolve({ code: 1006, reason: "" });
-      return;
-    }
-    ws.once("close", (code, reason) => resolve({ code, reason: reason.toString("utf8") }));
+/** A Relay that takes `auth`'s tokens, with a database in memory unless `options` names a file. */
+async function startTestRelay(
+  auth: MockAuth,
+  options: Parameters<typeof startRelayServer>[0] = {},
+): Promise<Awaited<ReturnType<typeof startRelayServer>>> {
+  const relay = await startRelayServer({
+    host: "127.0.0.1",
+    port: 0,
+    dbPath: ":memory:",
+    ...auth.trust,
+    ...options,
   });
+  let stopped: Promise<void> | undefined;
+  const stop = () => {
+    stopped ??= relay.stop();
+    return stopped;
+  };
+  cleanups.push(stop);
+  return { ...relay, stop };
 }
 
+/** An open socket to the Relay, a host's when `jwt` is given, and how it ends. */
+async function openSocket(
+  relay: { readonly url: string },
+  path: string,
+  jwt?: string,
+  options: WebSocket.ClientOptions = {},
+) {
+  const ws = new WebSocket(`${relay.url.replace("http", "ws")}${path}`, {
+    ...options,
+    ...(jwt === undefined ? {} : { headers: { authorization: `Bearer ${jwt}` } }),
+  });
+  ws.on("error", () => {});
+  cleanups.push(() => ws.terminate());
+  const closed = new Promise<{ code: number; reason: string }>((resolve) => {
+    ws.once("close", (code, reason) => resolve({ code, reason: reason.toString("utf8") }));
+  });
+  await once(ws, "open");
+  const send = (message: Record<string, unknown>) => ws.send(JSON.stringify(message));
+  return { ws, closed, send };
+}
+
+type RelayMessage = Record<string, unknown>;
+
+/** A host on the Relay's control socket, past its handshake, that answers nothing by itself. */
 async function connectRawRelayHost(
-  relayUrl: string,
+  relay: { readonly url: string },
   jwt: string,
   options: {
     readonly autoPong?: boolean;
-    readonly hostName?: string;
     readonly keys?: Awaited<ReturnType<typeof generateX25519KeyPair>>;
     readonly devices?: readonly {
       readonly grantId: string;
@@ -167,130 +251,107 @@ async function connectRawRelayHost(
       readonly clientName: string;
     }[];
     readonly revokedGrantIds?: readonly string[];
+    readonly hasMoreDevices?: boolean;
   } = {},
-): Promise<{
-  readonly ws: WebSocket;
-  readonly relayHostId: string;
-  readonly closed: Promise<{ code: number; reason: string }>;
-  waitMessage(
-    predicate: (msg: Record<string, unknown>) => boolean,
-  ): Promise<Record<string, unknown>>;
-}> {
-  const keys = options.keys ?? (await generateX25519KeyPair());
+) {
+  const { autoPong = true, keys = await generateX25519KeyPair(), ...hello } = options;
   const privateKey = await importX25519PrivateKey(keys.privateKeyPkcs8B64);
   const relayHostId = await deriveRelayHostId(base64ToBytes(keys.publicKeyB64));
-  const ws = new WebSocket(`${relayUrl.replace("http", "ws")}${RELAY_PATHS.HOST_CONTROL}`, {
-    autoPong: options.autoPong ?? true,
-    headers: { authorization: `Bearer ${jwt}` },
-  });
-  cleanups.push(() => {
-    if (ws.readyState !== WebSocket.CLOSED) ws.terminate();
-  });
+  const { ws, closed, send } = await openSocket(relay, RELAY_PATHS.HOST_CONTROL, jwt, { autoPong });
 
-  const closed = waitForClose(ws);
-  const messages: Record<string, unknown>[] = [];
+  const messages: RelayMessage[] = [];
   const waiters: {
-    readonly predicate: (msg: Record<string, unknown>) => boolean;
-    readonly resolve: (msg: Record<string, unknown>) => void;
+    readonly wants: (msg: RelayMessage) => boolean;
+    readonly resolve: (msg: RelayMessage) => void;
     readonly reject: (err: Error) => void;
   }[] = [];
   ws.on("message", (raw) => {
-    const parsed = JSON.parse(raw.toString()) as Record<string, unknown>;
-    const idx = waiters.findIndex((w) => w.predicate(parsed));
-    if (idx !== -1) {
-      waiters.splice(idx, 1)[0]!.resolve(parsed);
-    } else {
-      messages.push(parsed);
-    }
+    const parsed = JSON.parse(raw.toString()) as RelayMessage;
+    const idx = waiters.findIndex((waiter) => waiter.wants(parsed));
+    if (idx === -1) messages.push(parsed);
+    else waiters.splice(idx, 1)[0]!.resolve(parsed);
   });
   void closed.then(() => {
     for (const waiter of waiters.splice(0)) {
       waiter.reject(new Error("Host control socket closed"));
     }
   });
-  const waitMessage = (
-    predicate: (msg: Record<string, unknown>) => boolean,
-  ): Promise<Record<string, unknown>> => {
-    const idx = messages.findIndex(predicate);
+  /** The next message of `type` whose fields are `fields`. */
+  const next = (type: string, fields: RelayMessage = {}): Promise<RelayMessage> => {
+    const wants = (msg: RelayMessage) =>
+      msg.type === type && Object.entries(fields).every(([key, value]) => msg[key] === value);
+    const idx = messages.findIndex(wants);
     if (idx !== -1) return Promise.resolve(messages.splice(idx, 1)[0]!);
     return new Promise((resolve, reject) => {
-      waiters.push({ predicate, resolve, reject });
+      waiters.push({ wants, resolve, reject });
     });
   };
 
-  await new Promise<void>((resolve, reject) => {
-    ws.once("open", () => resolve());
-    ws.once("error", reject);
+  send({
+    type: "host_hello",
+    v: 1,
+    relayHostId,
+    hostPublicKeyB64: keys.publicKeyB64,
+    hostName: "RawTestHost",
+    ...hello,
   });
-  ws.send(
-    JSON.stringify({
-      type: "host_hello",
-      v: 1,
-      relayHostId,
-      hostPublicKeyB64: keys.publicKeyB64,
-      hostName: options.hostName ?? "RawTestHost",
-      ...(options.devices ? { devices: options.devices } : {}),
-      ...(options.revokedGrantIds ? { revokedGrantIds: options.revokedGrantIds } : {}),
-    }),
-  );
-
-  const challenge = await waitMessage((m) => m.type === "host_challenge");
+  const challenge = await next("host_challenge");
   const proofB64 = await computeRelayControlProof(
     privateKey,
     String(challenge.relayEphPubB64),
     String(challenge.challengeB64),
     String(challenge.userId),
   );
-  ws.send(JSON.stringify({ type: "host_challenge_ack", proofB64 }));
+  send({ type: "host_challenge_ack", proofB64 });
+  await next("host_hello_ack");
+  return { ws, relayHostId, closed, send, next };
+}
 
-  await waitMessage((m) => m.type === "host_hello_ack");
-  return { ws, relayHostId, closed, waitMessage };
+type RawHost = Awaited<ReturnType<typeof connectRawRelayHost>>;
+
+/** Asks the Relay for `host` with `credential`, as a phone does. */
+async function connectClient(
+  relay: { readonly url: string },
+  host: RawHost,
+  credential: Record<string, unknown>,
+) {
+  const client = await openSocket(relay, RELAY_PATHS.CLIENT_CONNECT);
+  client.send({ type: "client_auth", v: 1, relayHostId: host.relayHostId, credential });
+  return client;
+}
+
+/** What the Relay tells `host` of a client it lets through, else how it closed the client's socket. */
+const outcomeOf = (host: RawHost, client: Awaited<ReturnType<typeof connectClient>>) =>
+  Promise.race([host.next("connection_open"), client.closed]);
+
+/** Has a client that lost its host's Direct listener redial, which then finds the Relay. */
+async function clientRedials(client: SubspaceManager): Promise<void> {
+  const transport = async () => (await client.getState()).servers[0]?.activeTransport;
+  await soon(async () => expect(await transport()).not.toBe("direct"));
+  vi.advanceTimersByTime(CLIENT_REDIAL_MS);
+  await soon(async () => expect(await transport()).toBe("relay"));
 }
 
 describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
   test("verifies EdDSA and ES256 JWTs against JWKS, rejects invalid claims, and uses bounded stale cache", async () => {
-    const auth = await startMockAuthServer(new Map());
+    const auth = await startMockAuthServer();
     let nowMs = Date.now();
-    const verifier = createRelayTokenVerifier(
-      {
-        authIssuer: auth.issuer,
-        authAudience: "eidolon-relay",
-        jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      },
-      { now: () => nowMs, maxStaleMs: 12 * 60_000 },
-    );
+    const verifier = createRelayTokenVerifier(auth.trust, {
+      now: () => nowMs,
+      maxStaleMs: 12 * 60_000,
+    });
 
     const nowSec = Math.floor(nowMs / 1000);
-    const validEd = signEdDsaJwt(auth.ed.privateKey, "ed-1", {
-      iss: auth.issuer,
-      aud: ["eidolon-relay", "laplace"],
-      sub: "user-ed",
-      exp: nowSec + 300,
-    });
+    const validEd = auth.jwt("user-ed", { aud: ["eidolon-relay", "laplace"] });
     const validEc = signEs256Jwt(auth.ec.privateKey, "ec-1", {
       iss: auth.issuer,
       aud: "eidolon-relay",
       sub: "user-ec",
       exp: nowSec + 300,
     });
-    const wrongAud = signEdDsaJwt(auth.ed.privateKey, "ed-1", {
-      iss: auth.issuer,
-      aud: "other-app",
-      sub: "user-ed",
-      exp: nowSec + 300,
-    });
-    const wrongIss = signEdDsaJwt(auth.ed.privateKey, "ed-1", {
-      iss: "https://evil.example",
-      aud: "eidolon-relay",
-      sub: "user-ed",
-      exp: nowSec + 300,
-    });
-    const expired = signEdDsaJwt(auth.ed.privateKey, "ed-1", {
-      iss: auth.issuer,
-      aud: "eidolon-relay",
-      sub: "user-ed",
-      exp: nowSec - 120,
-    });
+    const wrongAud = auth.jwt("user-ed", { aud: "other-app" });
+    const wrongIss = auth.jwt("user-ed", { iss: "https://evil.example" });
+    const expired = auth.jwt("user-ed", { exp: nowSec - 120 });
 
     expect(await verifier(`Bearer ${validEd}`)).toEqual({ userId: "user-ed" });
     expect(await verifier(`Bearer ${validEc}`)).toEqual({ userId: "user-ec" });
@@ -304,12 +365,7 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
     auth.setFailJwks(true);
     nowMs += 13 * 60_000;
     expect(await verifier(`Bearer ${validEd}`)).toBeNull();
-    const freshToken = signEdDsaJwt(auth.ed.privateKey, "ed-1", {
-      iss: auth.issuer,
-      aud: "eidolon-relay",
-      sub: "user-ed",
-      exp: Math.floor(nowMs / 1000) + 300,
-    });
+    const freshToken = auth.jwt("user-ed", { exp: Math.floor(nowMs / 1000) + 300 });
     await expect(verifier(`Bearer ${freshToken}`)).rejects.toBeInstanceOf(
       RelayJwksUnavailableError,
     );
@@ -318,12 +374,7 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
     // Re-seed cache after cooldown when auth recovers, then advance past CACHE_TTL_MS into stale window inside maxStaleMs.
     auth.setFailJwks(false);
     nowMs += 31_000;
-    const recoveredToken = signEdDsaJwt(auth.ed.privateKey, "ed-1", {
-      iss: auth.issuer,
-      aud: "eidolon-relay",
-      sub: "user-ed",
-      exp: Math.floor(nowMs / 1000) + 1200,
-    });
+    const recoveredToken = auth.jwt("user-ed", { exp: Math.floor(nowMs / 1000) + 1200 });
     expect(await verifier(`Bearer ${recoveredToken}`)).toEqual({ userId: "user-ed" });
     auth.setFailJwks(true);
     nowMs += 11 * 60_000;
@@ -336,24 +387,11 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
   });
 
   test("throws RelayJwksUnavailableError during retry cooldown without hammering JWKS when cache is empty, and closes host sockets with 4503", async () => {
-    const auth = await startMockAuthServer(new Map());
+    const auth = await startMockAuthServer();
     auth.setFailJwks(true);
     let nowMs = Date.now();
-    const verifier = createRelayTokenVerifier(
-      {
-        authIssuer: auth.issuer,
-        authAudience: "eidolon-relay",
-        jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      },
-      { now: () => nowMs },
-    );
-
-    const token = signEdDsaJwt(auth.ed.privateKey, "ed-1", {
-      iss: auth.issuer,
-      aud: "eidolon-relay",
-      sub: "user-ed",
-      exp: Math.floor(nowMs / 1000) + 300,
-    });
+    const verifier = createRelayTokenVerifier(auth.trust, { now: () => nowMs });
+    const token = auth.jwt("user-ed");
 
     await expect(verifier(`Bearer ${token}`)).rejects.toBeInstanceOf(RelayJwksUnavailableError);
     expect(auth.jwksRequests()).toBe(1);
@@ -372,77 +410,33 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
 
     // End-to-end relay WebSocket close code: 4503 during JWKS outage vs 4401 on invalid token.
     auth.setFailJwks(true);
-    const dir = mkdtempSync(join(tmpdir(), "eidolon-relay-4503-"));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const relay = await startRelayServer({
-      port: 0,
-      host: "127.0.0.1",
-      dbPath: join(dir, "relay.sqlite"),
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      publicUrl: "http://127.0.0.1:0",
-    });
-    cleanups.push(() => relay.stop());
-
-    const outageToken = signEdDsaJwt(auth.ed.privateKey, "ed-1", {
-      iss: auth.issuer,
-      aud: "eidolon-relay",
-      sub: "user-ed",
-      exp: Math.floor(Date.now() / 1000) + 300,
-    });
-    const wsOutage = new WebSocket(
-      `${relay.url.replace("http", "ws")}${RELAY_PATHS.HOST_CONTROL}`,
-      { headers: { authorization: `Bearer ${outageToken}` } },
-    );
-    cleanups.push(() => wsOutage.terminate());
-    expect((await waitForClose(wsOutage)).code).toBe(RELAY_CLOSE_CODE.AUTH_UNAVAILABLE);
-
-    const wsBad = new WebSocket(`${relay.url.replace("http", "ws")}${RELAY_PATHS.HOST_CONTROL}`, {
-      headers: { authorization: "Bearer not-a-jwt" },
-    });
-    cleanups.push(() => wsBad.terminate());
-    expect((await waitForClose(wsBad)).code).toBe(RELAY_CLOSE_CODE.UNAUTHORIZED);
+    const relay = await startTestRelay(auth);
+    const outage = await openSocket(relay, RELAY_PATHS.HOST_CONTROL, auth.jwt("user-ed"));
+    expect((await outage.closed).code).toBe(RELAY_CLOSE_CODE.AUTH_UNAVAILABLE);
+    const bad = await openSocket(relay, RELAY_PATHS.HOST_CONTROL, "not-a-jwt");
+    expect((await bad.closed).code).toBe(RELAY_CLOSE_CODE.UNAUTHORIZED);
   });
 
   test("treats uncached kid during 30s cooldown or outage fallback as RelayJwksUnavailableError (4503) instead of 4401", async () => {
-    const auth = await startMockAuthServer(new Map());
+    const auth = await startMockAuthServer();
     let nowMs = Date.now();
-    const verifier = createRelayTokenVerifier(
-      {
-        authIssuer: auth.issuer,
-        authAudience: "eidolon-relay",
-        jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      },
-      { now: () => nowMs },
-    );
+    const verifier = createRelayTokenVerifier(auth.trust, { now: () => nowMs });
+    const tokenOf = (key: KeyObject, kid: string, userId: string) =>
+      signEdDsaJwt(key, kid, {
+        iss: auth.issuer,
+        aud: "eidolon-relay",
+        sub: userId,
+        exp: Math.floor(nowMs / 1000) + 1800,
+      });
 
-    const ed1Token = signEdDsaJwt(auth.ed.privateKey, "ed-1", {
-      iss: auth.issuer,
-      aud: "eidolon-relay",
-      sub: "user-ed1",
-      exp: Math.floor(nowMs / 1000) + 1800,
-    });
-    expect(await verifier(`Bearer ${ed1Token}`)).toEqual({ userId: "user-ed1" });
+    expect(await verifier(`Bearer ${auth.jwt("user-ed1")}`)).toEqual({ userId: "user-ed1" });
     expect(auth.jwksRequests()).toBe(1);
 
-    const ed2 = generateKeyPairSync("ed25519");
-    const ed2Jwk = {
-      ...(ed2.publicKey.export({ format: "jwk" }) as Record<string, unknown>),
-      kid: "ed-2",
-      alg: "EdDSA",
-      use: "sig",
-    };
-    auth.addJwk(ed2Jwk);
+    const ed2 = auth.rotateIn("ed-2");
 
     // Within 30s cooldown after initial JWKS fetch, new kid triggers retryable RelayJwksUnavailableError (4503).
     nowMs += 5_000;
-    const ed2Token = signEdDsaJwt(ed2.privateKey, "ed-2", {
-      iss: auth.issuer,
-      aud: "eidolon-relay",
-      sub: "user-ed2",
-      exp: Math.floor(nowMs / 1000) + 1800,
-    });
+    const ed2Token = tokenOf(ed2, "ed-2", "user-ed2");
     await expect(verifier(`Bearer ${ed2Token}`)).rejects.toBeInstanceOf(RelayJwksUnavailableError);
     expect(auth.jwksRequests()).toBe(1);
 
@@ -453,95 +447,34 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
 
     // After cooldown expires again, a genuinely unknown kid triggers a fresh fetch and returns null (4401).
     nowMs += 31_000;
-    const unknownToken = signEdDsaJwt(ed2.privateKey, "unknown-kid", {
-      iss: auth.issuer,
-      aud: "eidolon-relay",
-      sub: "user-unknown",
-      exp: Math.floor(nowMs / 1000) + 1800,
-    });
+    const unknownToken = tokenOf(ed2, "unknown-kid", "user-unknown");
     expect(await verifier(`Bearer ${unknownToken}`)).toBeNull();
     expect(auth.jwksRequests()).toBe(3);
 
     // During a later JWKS outage, cached kid ed-2 still verifies from stale cache while an uncached kid yields 4503.
     auth.setFailJwks(true);
     nowMs += 11 * 60_000;
-    const ed3Token = signEdDsaJwt(ed2.privateKey, "ed-3", {
-      iss: auth.issuer,
-      aud: "eidolon-relay",
-      sub: "user-ed3",
-      exp: Math.floor(nowMs / 1000) + 1800,
-    });
+    const ed3Token = tokenOf(ed2, "ed-3", "user-ed3");
     expect(await verifier(`Bearer ${ed2Token}`)).toEqual({ userId: "user-ed2" });
     await expect(verifier(`Bearer ${ed3Token}`)).rejects.toBeInstanceOf(RelayJwksUnavailableError);
 
     // Live relay server E2E: warm cache with ed-1, add key ed-4 during cooldown -> host socket closes 4503 instead of 4401.
-    const liveAuth = await startMockAuthServer(new Map());
-    const liveDir = mkdtempSync(join(tmpdir(), "eidolon-relay-kid-cooldown-"));
-    cleanups.push(() => rmSync(liveDir, { recursive: true, force: true }));
-    const relay = await startRelayServer({
-      port: 0,
-      host: "127.0.0.1",
-      dbPath: join(liveDir, "relay.sqlite"),
-      authIssuer: liveAuth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${liveAuth.url}/.well-known/jwks.json`,
-      publicUrl: "http://127.0.0.1:0",
-    });
-    cleanups.push(() => relay.stop());
-
-    const liveEd1 = signEdDsaJwt(liveAuth.ed.privateKey, "ed-1", {
-      iss: liveAuth.issuer,
-      aud: "eidolon-relay",
-      sub: "user-ed1",
-      exp: Math.floor(Date.now() / 1000) + 300,
-    });
-    const warm = await connectRawRelayHost(relay.url, liveEd1);
-    warm.ws.close(1000, "done");
-    await warm.closed;
-
-    const ed4 = generateKeyPairSync("ed25519");
-    liveAuth.addJwk({
-      ...(ed4.publicKey.export({ format: "jwk" }) as Record<string, unknown>),
-      kid: "ed-4",
-      alg: "EdDSA",
-      use: "sig",
-    });
-    const liveEd4 = signEdDsaJwt(ed4.privateKey, "ed-4", {
-      iss: liveAuth.issuer,
-      aud: "eidolon-relay",
-      sub: "user-ed4",
-      exp: Math.floor(Date.now() / 1000) + 300,
-    });
-    const wsRotated = new WebSocket(
-      `${relay.url.replace("http", "ws")}${RELAY_PATHS.HOST_CONTROL}`,
-      {
-        headers: { authorization: `Bearer ${liveEd4}` },
-      },
+    auth.setFailJwks(false);
+    nowMs = Date.now();
+    const relay = await startTestRelay(auth);
+    await connectRawRelayHost(relay, auth.jwt("user-ed1"));
+    const ed4 = auth.rotateIn("ed-4");
+    const rotated = await openSocket(
+      relay,
+      RELAY_PATHS.HOST_CONTROL,
+      tokenOf(ed4, "ed-4", "user-ed4"),
     );
-    cleanups.push(() => wsRotated.terminate());
-    expect((await waitForClose(wsRotated)).code).toBe(RELAY_CLOSE_CODE.AUTH_UNAVAILABLE);
+    expect((await rotated.closed).code).toBe(RELAY_CLOSE_CODE.AUTH_UNAVAILABLE);
   });
 
   test("serves /healthz, validates JWT + X25519 challenge, blocks hijack, splices E2EE, and enforces revocation", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "eidolon-relay-test-"));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-
-    const sessions = new Map([
-      ["sess-alice", "alice"],
-      ["sess-bob", "bob"],
-    ]);
-    const auth = await startMockAuthServer(sessions);
-    const relay = await startRelayServer({
-      host: "127.0.0.1",
-      port: 0,
-      publicUrl: "https://relay.example.test",
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      dbPath: ":memory:",
-    });
-    cleanups.push(() => relay.stop());
-    const relayUrl = `http://127.0.0.1:${relay.port}`;
+    const auth = await startMockAuthServer();
+    const relay = await startTestRelay(auth, { publicUrl: "https://relay.example.test" });
 
     const health = await fetch(`${relay.url}/healthz`);
     expect(health.status).toBe(200);
@@ -553,18 +486,12 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
       push: { ios: false, android: false },
     });
 
-    const hostStore = new SubspaceStore(join(dir, "host"));
-    hostStore.saveRelayAuth({
-      authUrl: auth.url,
-      relayUrl,
-      token: "sess-alice",
-      user: { id: "alice", name: "Alice", email: "alice@laplace.live", image: null },
-      savedAt: Date.now(),
-    });
+    const hostStore = new SubspaceStore(tempDir("eidolon-relay-test-"));
+    hostStore.saveRelayAuth(auth.signedIn(relay.url));
     const host = new SubspaceHost({
       store: hostStore,
       serverVersion: () => "0.17.0-relay-test",
-      relayUrl: () => relayUrl,
+      relayUrl: () => relay.url,
       dispatch: async (req) => {
         const url = new URL(req.url);
         if (url.pathname === "/api/local/status") {
@@ -579,29 +506,16 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
     expect(relay.hub.onlineHostCount).toBe(1);
 
     // Bob cannot hijack Alice's relayHostId even with a valid JWT.
-    const bobJwtRes = await fetch(`${auth.url}/api/auth/token`, {
-      headers: { authorization: "Bearer sess-bob" },
-    });
-    const { token: bobJwt } = (await bobJwtRes.json()) as { token: string };
     const bobKeys = await generateX25519KeyPair();
-    const hijackWs = new WebSocket(`${relayUrl.replace("http", "ws")}${RELAY_PATHS.HOST_CONTROL}`, {
-      headers: { authorization: `Bearer ${bobJwt}` },
+    const hijack = await openSocket(relay, RELAY_PATHS.HOST_CONTROL, auth.jwt("bob"));
+    hijack.send({
+      type: "host_hello",
+      v: 1,
+      relayHostId: offer.relay!.relayHostId,
+      hostPublicKeyB64: bobKeys.publicKeyB64,
+      hostName: "EvilHost",
     });
-    const hijackClose = new Promise<number>((resolve) => {
-      hijackWs.on("open", () => {
-        hijackWs.send(
-          JSON.stringify({
-            type: "host_hello",
-            v: 1,
-            relayHostId: offer.relay!.relayHostId,
-            hostPublicKeyB64: bobKeys.publicKeyB64,
-            hostName: "EvilHost",
-          }),
-        );
-      });
-      hijackWs.on("close", (code) => resolve(code));
-    });
-    expect(await hijackClose).toBe(RELAY_CLOSE_CODE.UNAUTHORIZED);
+    expect((await hijack.closed).code).toBe(RELAY_CLOSE_CODE.UNAUTHORIZED);
 
     // Pair legitimate client through the blind E2EE relay.
     const paired = await performPairingHandshake(offer, { clientName: "Relay Client" });
@@ -636,11 +550,12 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
     expect(await res2.json()).toEqual({ version: "0.17.0-relay-test", proxiedVia: "relay" });
     client2.stop();
 
-    // Revoke grant on host -> relay rejects subsequent client connection with deviceToken.
+    // Revoke grant on host -> relay rejects subsequent client connection with deviceToken. The host
+    // keeps the revocation until the Relay answers it; its own refusal reads otherwise.
     expect(host.revokeGrant(paired.grantId)).toBe(true);
-    await new Promise((r) => setTimeout(r, 80));
+    await soon(() => expect(hostStore.readRevokedRelayGrantIds()).toEqual([]));
     const client3 = new SubspaceClient(saved);
-    await expect(client3.connect()).rejects.toThrow();
+    await expect(client3.connect()).rejects.toThrow("Device access was revoked");
     client3.stop();
   });
 
@@ -700,83 +615,36 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
   });
 
   test("closes sockets that exceed the 64 KiB pre-auth frame limit", async () => {
-    const auth = await startMockAuthServer(new Map([["sess-alice", "alice"]]));
-    let releaseJwks!: () => void;
-    let holdJwks = true;
-    const gate = new Promise<void>((resolve) => {
-      releaseJwks = resolve;
-    });
-    const relay = await startRelayServer({
-      host: "127.0.0.1",
-      port: 0,
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      dbPath: ":memory:",
+    const auth = await startMockAuthServer();
+    const held = Promise.withResolvers<void>();
+    const relay = await startTestRelay(auth, {
       fetch: async (input, init) => {
-        if (holdJwks) await gate;
+        await held.promise;
         return fetch(input, init);
       },
     });
-    cleanups.push(() => {
-      holdJwks = false;
-      releaseJwks();
-      return relay.stop();
-    });
 
-    const clientWs = new WebSocket(
-      `${relay.url.replace("http", "ws")}${RELAY_PATHS.CLIENT_CONNECT}`,
-    );
-    const clientClosed = waitForClose(clientWs);
-    await new Promise<void>((resolve, reject) => {
-      clientWs.once("open", () => resolve());
-      clientWs.once("error", reject);
-    });
-    clientWs.send("x".repeat(65 * 1024));
-    await clientClosed;
+    const client = await openSocket(relay, RELAY_PATHS.CLIENT_CONNECT);
+    client.ws.send("x".repeat(65 * 1024));
+    await client.closed;
 
-    const jwtRes = await fetch(`${auth.url}/api/auth/token`, {
-      headers: { authorization: "Bearer sess-alice" },
-    });
-    const { token: jwt } = (await jwtRes.json()) as { token: string };
-    const hostWs = new WebSocket(`${relay.url.replace("http", "ws")}${RELAY_PATHS.HOST_CONTROL}`, {
-      headers: { authorization: `Bearer ${jwt}` },
-    });
-    const hostClosed = waitForClose(hostWs);
-    await new Promise<void>((resolve, reject) => {
-      hostWs.once("open", () => resolve());
-      hostWs.once("error", reject);
-    });
-    hostWs.send("a".repeat(40 * 1024));
-    hostWs.send("b".repeat(40 * 1024));
-    await hostClosed;
+    const jwt = auth.jwt("alice");
+    const host = await openSocket(relay, RELAY_PATHS.HOST_CONTROL, jwt);
+    host.ws.send("a".repeat(40 * 1024));
+    host.ws.send("b".repeat(40 * 1024));
+    await host.closed;
 
-    holdJwks = false;
-    releaseJwks();
-    await new Promise((r) => setTimeout(r, 30));
-    expect(relay.hub.onlineHostCount).toBe(0);
+    // The host's token checks out only once its socket is gone.
+    held.resolve();
+    expect(await relay.verifyToken(`Bearer ${jwt}`)).toEqual({ userId: "alice" });
     expect((await fetch(`${relay.url}/healthz`)).status).toBe(200);
+    expect(relay.hub.onlineHostCount).toBe(0);
   });
 
   test("handles errors on authenticated host control sockets without crashing", async () => {
-    const auth = await startMockAuthServer(new Map([["sess-alice", "alice"]]));
-    const relay = await startRelayServer({
-      host: "127.0.0.1",
-      port: 0,
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      dbPath: ":memory:",
-    });
-    cleanups.push(() => relay.stop());
-
-    const { token: jwt } = (await (
-      await fetch(`${auth.url}/api/auth/token`, {
-        headers: { authorization: "Bearer sess-alice" },
-      })
-    ).json()) as { token: string };
-
-    const host = await connectRawRelayHost(relay.url, jwt);
+    const auth = await startMockAuthServer();
+    const relay = await startTestRelay(auth);
+    const host = await connectRawRelayHost(relay, auth.jwt("alice"));
     expect(relay.hub.onlineHostCount).toBe(1);
 
     // Exceeds WebSocketServer maxPayload (16 MiB), triggering Receiver error after queue detachment.
@@ -788,233 +656,136 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
   });
 
   test("evicts hosts that miss heartbeat pongs and retains responsive hosts", async () => {
-    const auth = await startMockAuthServer(
-      new Map([
-        ["sess-alice", "alice"],
-        ["sess-bob", "bob"],
-      ]),
-    );
-    const relay = await startRelayServer({
-      host: "127.0.0.1",
-      port: 0,
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      dbPath: ":memory:",
-      heartbeatMs: 25,
-    });
-    cleanups.push(() => relay.stop());
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    cleanups.push(() => vi.useRealTimers());
+    const auth = await startMockAuthServer();
+    const relay = await startTestRelay(auth, { heartbeatMs: 1_000 });
+    const alive = await connectRawRelayHost(relay, auth.jwt("alice"));
+    const silent = await connectRawRelayHost(relay, auth.jwt("bob"), { autoPong: false });
 
-    const { token: aliceJwt } = (await (
-      await fetch(`${auth.url}/api/auth/token`, {
-        headers: { authorization: "Bearer sess-alice" },
-      })
-    ).json()) as { token: string };
-    const { token: bobJwt } = (await (
-      await fetch(`${auth.url}/api/auth/token`, {
-        headers: { authorization: "Bearer sess-bob" },
-      })
-    ).json()) as { token: string };
-
-    const aliveHost = await connectRawRelayHost(relay.url, aliceJwt, { autoPong: true });
-    const silentHost = await connectRawRelayHost(relay.url, bobJwt, { autoPong: false });
+    // A beat pings every host. The Relay has the pong once it answers a message sent after it.
+    const beat = async () => {
+      const pinged = once(alive.ws, "ping");
+      vi.advanceTimersByTime(1_000);
+      await pinged;
+      alive.send({ type: "invite_revoke", inviteId: "none" });
+      await alive.next("invite_revoked");
+    };
+    await beat();
     expect(relay.hub.onlineHostCount).toBe(2);
-
-    await silentHost.closed;
-    await new Promise((r) => setTimeout(r, 80));
-
+    await beat();
+    await silent.closed;
+    await beat();
     expect(relay.hub.onlineHostCount).toBe(1);
-    expect(aliveHost.ws.readyState).toBe(WebSocket.OPEN);
+    expect(alive.ws.readyState).toBe(WebSocket.OPEN);
   });
 
   test("validates client_auth relayTicket and relayToken credentials", async () => {
-    const auth = await startMockAuthServer(new Map([["sess-alice", "alice"]]));
-    const relay = await startRelayServer({
-      host: "127.0.0.1",
-      port: 0,
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      dbPath: ":memory:",
+    const auth = await startMockAuthServer();
+    const relay = await startTestRelay(auth);
+    const host = await connectRawRelayHost(relay, auth.jwt("alice"));
+
+    const relayTicket = await deriveRelayInviteToken("good-ticket");
+    const relayToken = await deriveRelayDeviceToken("good-token");
+    host.send({
+      type: "invite_create",
+      inviteId: "inv-1",
+      ticketHash: await sha256Hex(utf8Encode(relayTicket)),
+      expiresAt: Date.now() + 60_000,
     });
-    cleanups.push(() => relay.stop());
+    host.send({
+      type: "device_install",
+      grantId: "grant-1",
+      tokenHash: await sha256Hex(utf8Encode(relayToken)),
+      clientName: "Phone",
+    });
+    await host.next("invite_created");
+    await host.next("device_installed");
 
-    const { token: jwt } = (await (
-      await fetch(`${auth.url}/api/auth/token`, {
-        headers: { authorization: "Bearer sess-alice" },
-      })
-    ).json()) as { token: string };
-    const host = await connectRawRelayHost(relay.url, jwt);
-
-    const goodRelayTicket = await deriveRelayInviteToken("good-ticket");
-    const wrongRelayTicket = await deriveRelayInviteToken("wrong-ticket");
-    const goodRelayToken = await deriveRelayDeviceToken("good-token");
-    const wrongRelayToken = await deriveRelayDeviceToken("wrong-token");
-    const inviteHash = await sha256Hex(utf8Encode(goodRelayTicket));
-    const deviceHash = await sha256Hex(utf8Encode(goodRelayToken));
-    host.ws.send(
-      JSON.stringify({
-        type: "invite_create",
-        inviteId: "inv-1",
-        ticketHash: inviteHash,
-        expiresAt: Date.now() + 60_000,
-      }),
-    );
-    host.ws.send(
-      JSON.stringify({
-        type: "device_install",
+    for (const wrong of [
+      { kind: "invite", relayTicket: await deriveRelayInviteToken("wrong-ticket") },
+      {
+        kind: "device",
         grantId: "grant-1",
-        tokenHash: deviceHash,
-        clientName: "Phone",
-      }),
-    );
+        relayToken: await deriveRelayDeviceToken("wrong-token"),
+      },
+    ]) {
+      const refused = await connectClient(relay, host, wrong);
+      expect((await refused.closed).code, wrong.kind).toBe(RELAY_CLOSE_CODE.UNAUTHORIZED);
+    }
 
-    const sendClientAuth = async (credential: Record<string, unknown>) => {
-      const ws = new WebSocket(`${relay.url.replace("http", "ws")}${RELAY_PATHS.CLIENT_CONNECT}`);
-      cleanups.push(() => {
-        if (ws.readyState !== WebSocket.CLOSED) ws.terminate();
-      });
-      const closed = waitForClose(ws);
-      await new Promise<void>((resolve, reject) => {
-        ws.once("open", () => resolve());
-        ws.once("error", reject);
-      });
-      ws.send(
-        JSON.stringify({
-          type: "client_auth",
-          v: 1,
-          relayHostId: host.relayHostId,
-          credential,
-        }),
-      );
-      return { ws, closed };
-    };
-
-    await host.waitMessage((m) => m.type === "invite_created");
-    await host.waitMessage((m) => m.type === "device_installed");
-
-    const badInvite = await sendClientAuth({ kind: "invite", relayTicket: wrongRelayTicket });
-    expect((await badInvite.closed).code).toBe(RELAY_CLOSE_CODE.UNAUTHORIZED);
-
-    const badDevice = await sendClientAuth({
+    const invited = await connectClient(relay, host, { kind: "invite", relayTicket });
+    expect(await outcomeOf(host, invited)).toMatchObject({
+      type: "connection_open",
+      grantId: null,
+    });
+    const paired = await connectClient(relay, host, {
       kind: "device",
       grantId: "grant-1",
-      relayToken: wrongRelayToken,
+      relayToken,
     });
-    expect((await badDevice.closed).code).toBe(RELAY_CLOSE_CODE.UNAUTHORIZED);
-
-    const openInvitePromise = host.waitMessage(
-      (m) => m.type === "connection_open" && m.grantId === null,
-    );
-    const goodInvite = await sendClientAuth({ kind: "invite", relayTicket: goodRelayTicket });
-    const inviteOpen = await Promise.race([
-      openInvitePromise,
-      goodInvite.closed.then((c) => {
-        throw new Error(`Invite auth closed early (${c.code}): ${c.reason}`);
-      }),
-    ]);
-    expect(inviteOpen.grantId).toBeNull();
-
-    const openDevicePromise = host.waitMessage(
-      (m) => m.type === "connection_open" && m.grantId === "grant-1",
-    );
-    const goodDevice = await sendClientAuth({
-      kind: "device",
+    expect(await outcomeOf(host, paired)).toMatchObject({
+      type: "connection_open",
       grantId: "grant-1",
-      relayToken: goodRelayToken,
     });
-    const deviceOpen = await Promise.race([
-      openDevicePromise,
-      goodDevice.closed.then((c) => {
-        throw new Error(`Device auth closed early (${c.code}): ${c.reason}`);
-      }),
-    ]);
-    expect(deviceOpen.grantId).toBe("grant-1");
   });
 
   test("loadRelayConfig trims surrounding spaces and rejects trailing backslashes or whitespace", () => {
-    const keys = [
-      "EIDOLON_RELAY_PUBLIC_URL",
-      "EIDOLON_RELAY_AUTH_ISSUER",
-      "EIDOLON_RELAY_AUTH_AUDIENCE",
-      "EIDOLON_RELAY_JWKS_URL",
-    ] as const;
-    const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
-    const restore = () => {
-      for (const k of keys) {
-        if (prev[k] === undefined) delete process.env[k];
-        else process.env[k] = prev[k];
+    const setOnly = (values: Record<string, string>) => {
+      for (const key of [
+        "EIDOLON_RELAY_PUBLIC_URL",
+        "EIDOLON_RELAY_AUTH_ISSUER",
+        "EIDOLON_RELAY_AUTH_AUDIENCE",
+        "EIDOLON_RELAY_JWKS_URL",
+      ]) {
+        vi.stubEnv(key, values[key]);
       }
     };
-    try {
-      process.env.EIDOLON_RELAY_PUBLIC_URL = " https://Relay.Example.com/ ";
-      process.env.EIDOLON_RELAY_AUTH_ISSUER = " https://ID.Example.com:443/ ";
-      process.env.EIDOLON_RELAY_AUTH_AUDIENCE = " eidolon-relay ";
-      delete process.env.EIDOLON_RELAY_JWKS_URL;
-      expect(loadRelayConfig()).toMatchObject({
-        publicUrl: "https://relay.example.com",
-        authIssuer: "https://ID.Example.com:443",
-        authAudience: "eidolon-relay",
-        jwksUrl: "https://ID.Example.com:443/.well-known/jwks.json",
-      });
+    setOnly({
+      EIDOLON_RELAY_PUBLIC_URL: " https://Relay.Example.com/ ",
+      EIDOLON_RELAY_AUTH_ISSUER: " https://ID.Example.com:443/ ",
+      EIDOLON_RELAY_AUTH_AUDIENCE: " eidolon-relay ",
+    });
+    expect(loadRelayConfig()).toMatchObject({
+      publicUrl: "https://relay.example.com",
+      authIssuer: "https://ID.Example.com:443",
+      authAudience: "eidolon-relay",
+      jwksUrl: "https://ID.Example.com:443/.well-known/jwks.json",
+    });
 
-      for (const [key, badValue] of [
-        ["EIDOLON_RELAY_AUTH_ISSUER", "https://id.laplace.live \\"],
-        ["EIDOLON_RELAY_AUTH_ISSUER", "https:/id.example.com"],
-        ["EIDOLON_RELAY_AUTH_ISSUER", "https://user:secret-pass@example.com"],
-        ["EIDOLON_RELAY_PUBLIC_URL", "https://eidolon-relay.vrp.moe \\"],
-        ["EIDOLON_RELAY_PUBLIC_URL", "https://user:secret-pass@example.com"],
-        ["EIDOLON_RELAY_AUTH_AUDIENCE", "eidolon-relay \\"],
-        ["EIDOLON_RELAY_JWKS_URL", "https://id.laplace.live/.well-known/jwks.json \\"],
-      ] as const) {
-        for (const k of keys) delete process.env[k];
-        process.env[key] = badValue;
-        expect(() => loadRelayConfig()).toThrow(key);
-        try {
-          loadRelayConfig();
-        } catch (err) {
-          expect(String(err)).not.toContain("secret-pass");
-        }
+    for (const [key, badValue] of [
+      ["EIDOLON_RELAY_AUTH_ISSUER", "https://id.laplace.live \\"],
+      ["EIDOLON_RELAY_AUTH_ISSUER", "https:/id.example.com"],
+      ["EIDOLON_RELAY_AUTH_ISSUER", "https://user:secret-pass@example.com"],
+      ["EIDOLON_RELAY_PUBLIC_URL", "https://eidolon-relay.vrp.moe \\"],
+      ["EIDOLON_RELAY_PUBLIC_URL", "https://user:secret-pass@example.com"],
+      ["EIDOLON_RELAY_AUTH_AUDIENCE", "eidolon-relay \\"],
+      ["EIDOLON_RELAY_JWKS_URL", "https://id.laplace.live/.well-known/jwks.json \\"],
+    ] as const) {
+      setOnly({ [key]: badValue });
+      expect(() => loadRelayConfig()).toThrow(key);
+      try {
+        loadRelayConfig();
+      } catch (err) {
+        expect(String(err)).not.toContain("secret-pass");
       }
-    } finally {
-      restore();
     }
   });
 
   test("unified mode=auto offer falls back to Relay during pairing and reconnect, and revokes Relay invite when redeemed directly", async () => {
-    const auth = await startMockAuthServer(new Map([["sess-auto", "alice"]]));
-    const relay = await startRelayServer({
-      host: "127.0.0.1",
-      port: 0,
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      dbPath: ":memory:",
-    });
-    cleanups.push(() => relay.stop());
-
-    const hostDir = mkdtempSync(join(tmpdir(), "relay-unified-host-"));
-    const clientADir = mkdtempSync(join(tmpdir(), "relay-unified-client-a-"));
-    const clientBDir = mkdtempSync(join(tmpdir(), "relay-unified-client-b-"));
-    cleanups.push(() => rmSync(hostDir, { recursive: true, force: true }));
-    cleanups.push(() => rmSync(clientADir, { recursive: true, force: true }));
-    cleanups.push(() => rmSync(clientBDir, { recursive: true, force: true }));
+    holdRedials();
+    const auth = await startMockAuthServer();
+    const relay = await startTestRelay(auth);
 
     const hostMgr = new SubspaceManager({
-      dataHome: hostDir,
+      dataHome: tempDir("relay-unified-host-"),
       serverVersion: () => "0.22.0",
       activeCalls: () => 0,
       dispatchLocal: async (req) => Response.json({ path: new URL(req.url).pathname }),
       relayUrl: () => relay.url,
     });
     cleanups.push(() => hostMgr.stop());
-    hostMgr.store.saveRelayAuth({
-      authUrl: auth.url,
-      relayUrl: relay.url,
-      token: "sess-auto",
-      user: { id: "alice", name: "Alice", email: "alice@example.com", image: null },
-      savedAt: Date.now(),
-    });
+    hostMgr.store.saveRelayAuth(auth.signedIn(relay.url));
 
     // 1. Unified offer carries both direct endpoint and relay fallback.
     const offer1 = await hostMgr.createShareOffer({ mode: "auto", address: "127.0.0.1", port: 0 });
@@ -1027,7 +798,7 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
 
     // 2. Client A pairs directly and single-use Relay invite is revoked so a Relay copy fails.
     const clientAMgr = new SubspaceManager({
-      dataHome: clientADir,
+      dataHome: tempDir("relay-unified-client-a-"),
       serverVersion: () => "0.22.0",
       activeCalls: () => 0,
       dispatchLocal: async () => Response.json({ ok: true }),
@@ -1047,12 +818,7 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
 
     // 3. Roaming: stop Direct listener -> Client A reconnects automatically via Relay and proxies requests.
     await hostMgr.host.stopDirect();
-    await vi.waitFor(
-      async () => {
-        expect((await clientAMgr.getState()).servers[0]?.activeTransport).toBe("relay");
-      },
-      { timeout: 10_000 },
-    );
+    await clientRedials(clientAMgr);
     const resThroughRelay = await clientAMgr.proxyToActive(
       new Request("http://local/ping"),
       "/ping",
@@ -1073,15 +839,10 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
     expect(parsed2.ok).toBe(true);
     if (!parsed2.ok || !parsed2.offer.endpoint || !parsed2.offer.relay) return;
 
-    const deadDirect = await import("node:net").then((net) => {
-      const s = net.createServer();
-      return new Promise<number>((resolve) => {
-        s.listen(0, "127.0.0.1", () => {
-          const port = (s.address() as { port: number }).port;
-          s.close(() => resolve(port));
-        });
-      });
-    });
+    const closed = createServer().listen(0, "127.0.0.1");
+    await once(closed, "listening");
+    const { port: deadDirect } = closed.address() as AddressInfo;
+    await new Promise((resolve) => closed.close(resolve));
     const fallbackHand = await performPairingHandshake(
       {
         ...parsed2.offer,
@@ -1094,53 +855,30 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
   });
 
   test("queued invite_revoke blocks copied Relay tickets after Relay reconnect and host_hello installs devices atomically", async () => {
-    const auth = await startMockAuthServer(new Map([["sess-revoke", "alice"]]));
-    const dbFile = join(mkdtempSync(join(tmpdir(), "relay-revoke-db-")), "relay.sqlite");
-    cleanups.push(() => rmSync(join(dbFile, ".."), { recursive: true, force: true }));
-    const relayPort = await import("node:net").then((net) => {
-      const s = net.createServer();
-      return new Promise<number>((resolve) => {
-        s.listen(0, "127.0.0.1", () => {
-          const p = (s.address() as { port: number }).port;
-          s.close(() => resolve(p));
-        });
-      });
-    });
+    holdRedials();
+    const auth = await startMockAuthServer();
+    const dbPath = join(tempDir("relay-revoke-db-"), "relay.sqlite");
+    let relay = await startTestRelay(auth, { dbPath });
+    const { port, url } = relay;
 
-    let currentRelay: Awaited<ReturnType<typeof startRelayServer>> | null = await startRelayServer({
-      host: "127.0.0.1",
-      port: relayPort,
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      dbPath: dbFile,
-    });
-    cleanups.push(async () => {
-      await currentRelay?.stop();
-      currentRelay = null;
-    });
-    const revokeHostDir = mkdtempSync(join(tmpdir(), "relay-revoke-host-"));
-    const revokeClientDir = mkdtempSync(join(tmpdir(), "relay-revoke-client-"));
-    cleanups.push(() => rmSync(revokeHostDir, { recursive: true, force: true }));
-    cleanups.push(() => rmSync(revokeClientDir, { recursive: true, force: true }));
-
-    const revokeHostMgr = new SubspaceManager({
-      dataHome: revokeHostDir,
+    const hostMgr = new SubspaceManager({
+      dataHome: tempDir("relay-revoke-host-"),
       serverVersion: () => "0.22.0",
       activeCalls: () => 0,
       dispatchLocal: async () => Response.json({ ok: true }),
-      relayUrl: () => `http://127.0.0.1:${relayPort}`,
+      relayUrl: () => url,
     });
-    cleanups.push(() => revokeHostMgr.stop());
-    revokeHostMgr.store.saveRelayAuth({
-      authUrl: auth.url,
-      relayUrl: `http://127.0.0.1:${relayPort}`,
-      token: "sess-revoke",
-      user: { id: "alice", name: "Alice", email: "alice@example.com", image: null },
-      savedAt: Date.now(),
-    });
+    cleanups.push(() => hostMgr.stop());
+    hostMgr.store.saveRelayAuth(auth.signedIn(url));
+    /** Starts the Relay the host lost where it was, which the host then redials. */
+    const bringRelayBack = async (path: string) => {
+      relay = await startTestRelay(auth, { port, dbPath: path });
+      await soon(() => expect(hostMgr.host.relayConnected).toBe(false));
+      vi.advanceTimersByTime(HOST_REDIAL_MS);
+      await soon(() => expect(hostMgr.host.relayConnected).toBe(true));
+    };
 
-    const dualOffer = await revokeHostMgr.createShareOffer({
+    const dualOffer = await hostMgr.createShareOffer({
       mode: "auto",
       address: "127.0.0.1",
       port: 0,
@@ -1149,400 +887,108 @@ describe("Eidolon Subspace Relay (@eidolon/relay)", () => {
     expect(dualParsed.ok).toBe(true);
     if (!dualParsed.ok) return;
 
-    // Stop Relay while Direct consumes the dual invite, then bring Relay back up (clean memory DB too).
-    await currentRelay.stop();
-    currentRelay = null;
-    const revokeClientMgr = new SubspaceManager({
-      dataHome: revokeClientDir,
+    // Stop Relay while Direct consumes the dual invite, then bring it back up.
+    await relay.stop();
+    const clientMgr = new SubspaceManager({
+      dataHome: tempDir("relay-revoke-client-"),
       serverVersion: () => "0.22.0",
       activeCalls: () => 0,
       dispatchLocal: async () => Response.json({ ok: true }),
     });
-    cleanups.push(() => revokeClientMgr.stop());
-    await revokeClientMgr.pairServer({ code: dualOffer.pairingUrl, activate: true });
+    cleanups.push(() => clientMgr.stop());
+    await clientMgr.pairServer({ code: dualOffer.pairingUrl, activate: true });
+    await bringRelayBack(dbPath);
 
-    currentRelay = await startRelayServer({
-      host: "127.0.0.1",
-      port: relayPort,
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      dbPath: dbFile,
-    });
-
-    await vi.waitFor(() => expect(revokeHostMgr.host.relayConnected).toBe(true), {
-      timeout: 10_000,
-    });
-    // Copied Relay invite must fail even though Relay was offline when Direct consumed it.
+    // Copied Relay invite must fail even though Relay was offline when Direct consumed it. It is
+    // the Relay that says so: the host's own refusal is worded otherwise.
     await expect(
       performPairingHandshake({
         ...dualParsed.offer,
         mode: "relay",
         endpoint: undefined,
       }),
-    ).rejects.toMatchObject({ code: "pairing-failed" });
+    ).rejects.toMatchObject({
+      code: "pairing-failed",
+      message: "Invalid or expired pairing ticket",
+    });
 
     // Paired device must authenticate immediately on fresh Relay even with brand-new ephemeral DB via host_hello.devices.
-    await currentRelay.stop();
-    currentRelay = null;
-    currentRelay = await startRelayServer({
-      host: "127.0.0.1",
-      port: relayPort,
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      dbPath: ":memory:",
-    });
-    await vi.waitFor(() => expect(revokeHostMgr.host.relayConnected).toBe(true), {
-      timeout: 10_000,
-    });
-    await revokeHostMgr.host.stopDirect();
-    await vi.waitFor(
-      async () => {
-        expect((await revokeClientMgr.getState()).servers[0]?.activeTransport).toBe("relay");
-      },
-      { timeout: 10_000 },
-    );
-    const revokePing = await revokeClientMgr.proxyToActive(
-      new Request("http://local/ping"),
-      "/ping",
-    );
-    expect(revokePing.status).toBe(200);
+    await relay.stop();
+    await bringRelayBack(":memory:");
+    await hostMgr.host.stopDirect();
+    await clientRedials(clientMgr);
+    const ping = await clientMgr.proxyToActive(new Request("http://local/ping"), "/ping");
+    expect(ping.status).toBe(200);
 
     // Offline grant revocation stays persisted and revokes device on Relay before host registration.
-    await currentRelay.stop();
-    currentRelay = null;
-    const revokedGrantId = revokeHostMgr.store.readGrants()[0]!.id;
-    expect(revokeHostMgr.host.revokeGrant(revokedGrantId)).toBe(true);
-    expect(revokeHostMgr.store.readRevokedRelayGrantIds()).toContain(revokedGrantId);
-    currentRelay = await startRelayServer({
-      host: "127.0.0.1",
-      port: relayPort,
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      dbPath: dbFile,
-    });
-    await vi.waitFor(() => expect(revokeHostMgr.host.relayConnected).toBe(true), {
-      timeout: 10_000,
-    });
-    await vi.waitFor(() => expect(revokeHostMgr.store.readRevokedRelayGrantIds()).toEqual([]), {
-      timeout: 5_000,
-    });
+    await relay.stop();
+    const revokedGrantId = hostMgr.store.readGrants()[0]!.id;
+    expect(hostMgr.host.revokeGrant(revokedGrantId)).toBe(true);
+    expect(hostMgr.store.readRevokedRelayGrantIds()).toContain(revokedGrantId);
+    await bringRelayBack(dbPath);
+    await soon(() => expect(hostMgr.store.readRevokedRelayGrantIds()).toEqual([]));
     await expect(
-      revokeClientMgr.proxyToActive(new Request("http://local/after-revoke"), "/after-revoke"),
-    ).rejects.toMatchObject({ code: "pairing-failed" });
+      clientMgr.proxyToActive(new Request("http://local/after-revoke"), "/after-revoke"),
+    ).rejects.toMatchObject({ code: "pairing-failed", message: "Device access was revoked" });
 
     // Direct host_hello.revokedGrantIds check without device_revoke: Relay must close with 4401 before forwarding.
-    const rawHostKeys = await generateX25519KeyPair();
-    const rawNow = Math.floor(Date.now() / 1000);
-    const rawJwt = signEdDsaJwt(auth.ed.privateKey, "ed-1", {
-      iss: auth.issuer,
-      aud: ["eidolon-relay"],
-      sub: "alice",
-      iat: rawNow,
-      exp: rawNow + 900,
+    const jwt = auth.jwt("alice");
+    const keys = await generateX25519KeyPair();
+    const relayToken = "a".repeat(64);
+    const tokenHash = await sha256Hex(utf8Encode(relayToken));
+    await connectRawRelayHost(relay, jwt, {
+      keys,
+      devices: [{ grantId: "raw-g1", tokenHash, clientName: "RawClient" }],
     });
-    const rawToken = "a".repeat(64);
-    const rawTokHash = await sha256Hex(utf8Encode(rawToken));
-    const rawHost1 = await connectRawRelayHost(`http://127.0.0.1:${relayPort}`, rawJwt, {
-      keys: rawHostKeys,
-      devices: [{ grantId: "raw-g1", tokenHash: rawTokHash, clientName: "RawClient" }],
+    const rawHost = await connectRawRelayHost(relay, jwt, { keys, revokedGrantIds: ["raw-g1"] });
+    const revoked = await connectClient(relay, rawHost, {
+      kind: "device",
+      grantId: "raw-g1",
+      relayToken,
     });
-    rawHost1.ws.close();
-    await rawHost1.closed;
-
-    const rawHost2 = await connectRawRelayHost(`http://127.0.0.1:${relayPort}`, rawJwt, {
-      keys: rawHostKeys,
-      revokedGrantIds: ["raw-g1"],
-    });
-    const rawClientWs = new WebSocket(`ws://127.0.0.1:${relayPort}${RELAY_PATHS.CLIENT_CONNECT}`);
-    cleanups.push(() => {
-      if (rawClientWs.readyState !== WebSocket.CLOSED) rawClientWs.terminate();
-    });
-    await new Promise<void>((resolve, reject) => {
-      rawClientWs.once("open", () => resolve());
-      rawClientWs.once("error", reject);
-    });
-    const rawClientClosed = waitForClose(rawClientWs);
-    rawClientWs.send(
-      JSON.stringify({
-        type: "client_auth",
-        v: 1,
-        relayHostId: rawHost2.relayHostId,
-        credential: { kind: "device", grantId: "raw-g1", relayToken: rawToken },
-      }),
-    );
-    const rawOutcome = await Promise.race([
-      rawClientClosed,
-      rawHost2
-        .waitMessage((m) => m.type === "connection_open")
-        .then(
-          () => ({ code: -1, reason: "unexpected connection_open" }),
-          (err) => ({ code: -2, reason: String(err) }),
-        ),
-    ]);
-    expect(rawOutcome).toEqual({
+    expect(await outcomeOf(rawHost, revoked)).toEqual({
       code: RELAY_CLOSE_CODE.UNAUTHORIZED,
       reason: "Revoked or invalid device token",
     });
   });
 
   test("host_hello hasMoreDevices holds client connections at retryable 4404 until host_sync_ready installs overflow devices", async () => {
-    const syncAuth = await startMockAuthServer(new Map([["sess-sync", "alice"]]));
-    const syncRelay = await startRelayServer({
-      host: "127.0.0.1",
-      port: 0,
-      authIssuer: syncAuth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${syncAuth.url}/.well-known/jwks.json`,
-      dbPath: ":memory:",
-    });
-    cleanups.push(() => syncRelay.stop());
-
-    const syncNow = Math.floor(Date.now() / 1000);
-    const syncJwt = signEdDsaJwt(syncAuth.ed.privateKey, "ed-1", {
-      iss: syncAuth.issuer,
-      aud: ["eidolon-relay"],
-      sub: "alice",
-      iat: syncNow,
-      exp: syncNow + 900,
-    });
-    const syncHostKeys = await generateX25519KeyPair();
-    const syncPrivKey = await importX25519PrivateKey(syncHostKeys.privateKeyPkcs8B64);
-    const syncHostId = await deriveRelayHostId(base64ToBytes(syncHostKeys.publicKeyB64));
-    const syncToken = "b".repeat(64);
-    const syncTokenHash = await sha256Hex(utf8Encode(syncToken));
-
-    const syncHostWs = new WebSocket(
-      `${syncRelay.url.replace("http", "ws")}${RELAY_PATHS.HOST_CONTROL}`,
-      {
-        headers: { authorization: `Bearer ${syncJwt}` },
-      },
-    );
-    cleanups.push(() => {
-      if (syncHostWs.readyState !== WebSocket.CLOSED) syncHostWs.terminate();
-    });
-    const syncMessages: Record<string, unknown>[] = [];
-    syncHostWs.on("message", (raw) => {
-      syncMessages.push(JSON.parse(raw.toString("utf8")) as Record<string, unknown>);
-    });
-    await new Promise<void>((resolve, reject) => {
-      syncHostWs.once("open", () => resolve());
-      syncHostWs.once("error", reject);
-    });
-    syncHostWs.send(
-      JSON.stringify({
-        type: "host_hello",
-        v: 1,
-        relayHostId: syncHostId,
-        hostPublicKeyB64: syncHostKeys.publicKeyB64,
-        hostName: "OverflowHost",
-        hasMoreDevices: true,
-      }),
-    );
-    await vi.waitFor(() =>
-      expect(syncMessages.some((m) => m.type === "host_challenge")).toBe(true),
-    );
-    const syncChallenge = syncMessages.find((m) => m.type === "host_challenge")!;
-    const syncProof = await computeRelayControlProof(
-      syncPrivKey,
-      String(syncChallenge.relayEphPubB64),
-      String(syncChallenge.challengeB64),
-      String(syncChallenge.userId),
-    );
-    syncHostWs.send(JSON.stringify({ type: "host_challenge_ack", proofB64: syncProof }));
-    await vi.waitFor(() =>
-      expect(syncMessages.some((m) => m.type === "host_hello_ack")).toBe(true),
-    );
+    const auth = await startMockAuthServer();
+    const relay = await startTestRelay(auth);
+    const jwt = auth.jwt("alice");
+    const keys = await generateX25519KeyPair();
+    const relayToken = "b".repeat(64);
+    const credential = { kind: "device", grantId: "overflow-g1", relayToken };
 
     // Client connecting during overflow sync must get retryable 4404 HOST_NOT_FOUND, never fatal 4401.
-    const earlyClientWs = new WebSocket(
-      `${syncRelay.url.replace("http", "ws")}${RELAY_PATHS.CLIENT_CONNECT}`,
-    );
-    cleanups.push(() => {
-      if (earlyClientWs.readyState !== WebSocket.CLOSED) earlyClientWs.terminate();
-    });
-    const earlyClosed = waitForClose(earlyClientWs);
-    await new Promise<void>((resolve, reject) => {
-      earlyClientWs.once("open", () => resolve());
-      earlyClientWs.once("error", reject);
-    });
-    earlyClientWs.send(
-      JSON.stringify({
-        type: "client_auth",
-        v: 1,
-        relayHostId: syncHostId,
-        credential: { kind: "device", grantId: "overflow-g1", relayToken: syncToken },
-      }),
-    );
-    expect((await earlyClosed).code).toBe(RELAY_CLOSE_CODE.HOST_NOT_FOUND);
+    const host = await connectRawRelayHost(relay, jwt, { keys, hasMoreDevices: true });
+    const early = await connectClient(relay, host, credential);
+    expect((await early.closed).code).toBe(RELAY_CLOSE_CODE.HOST_NOT_FOUND);
 
     // After installing the overflow device and signaling host_sync_ready, the same client reaches the host.
-    syncHostWs.send(
-      JSON.stringify({
-        type: "device_install",
-        grantId: "overflow-g1",
-        tokenHash: syncTokenHash,
-        clientName: "OverflowClient",
-      }),
-    );
-    syncHostWs.send(JSON.stringify({ type: "host_sync_ready" }));
-    await vi.waitFor(() =>
-      expect(syncMessages.some((m) => m.type === "device_installed")).toBe(true),
-    );
+    host.send({
+      type: "device_install",
+      grantId: "overflow-g1",
+      tokenHash: await sha256Hex(utf8Encode(relayToken)),
+      clientName: "OverflowClient",
+    });
+    host.send({ type: "host_sync_ready" });
+    await host.next("device_installed");
+    const ready = await connectClient(relay, host, credential);
+    expect(await outcomeOf(host, ready)).toMatchObject({ type: "connection_open" });
 
-    const readyClientWs = new WebSocket(
-      `${syncRelay.url.replace("http", "ws")}${RELAY_PATHS.CLIENT_CONNECT}`,
-    );
-    cleanups.push(() => {
-      if (readyClientWs.readyState !== WebSocket.CLOSED) readyClientWs.terminate();
-    });
-    const readyClosed = waitForClose(readyClientWs);
-    await new Promise<void>((resolve, reject) => {
-      readyClientWs.once("open", () => resolve());
-      readyClientWs.once("error", reject);
-    });
-    readyClientWs.send(
-      JSON.stringify({
-        type: "client_auth",
-        v: 1,
-        relayHostId: syncHostId,
-        credential: { kind: "device", grantId: "overflow-g1", relayToken: syncToken },
-      }),
-    );
-    const opened = await Promise.race([
-      vi
-        .waitFor(() => {
-          const msg = syncMessages.find((m) => m.type === "connection_open");
-          if (!msg) throw new Error("waiting");
-          return msg;
-        })
-        .then(() => "connection_open"),
-      readyClosed.then((c) => `closed:${c.code}`),
-    ]);
-    expect(opened).toBe("connection_open");
-
-    // A newer host connection replaces an older pending overflow connection, and stalled sync times out separately.
-    const replaceRelay = await startRelayServer({
-      host: "127.0.0.1",
-      port: 0,
-      authIssuer: syncAuth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${syncAuth.url}/.well-known/jwks.json`,
-      dbPath: ":memory:",
-      syncTimeoutMs: 10_000,
-    });
-    cleanups.push(() => replaceRelay.stop());
-    const staleHostWs = await connectRawRelayHost(replaceRelay.url, syncJwt, {
-      keys: syncHostKeys,
-      hostName: "StaleSync",
-    });
-    staleHostWs.ws.close();
-    await staleHostWs.closed;
-
-    const pendingSlowWs = new WebSocket(
-      `${replaceRelay.url.replace("http", "ws")}${RELAY_PATHS.HOST_CONTROL}`,
-      { headers: { authorization: `Bearer ${syncJwt}` } },
-    );
-    cleanups.push(() => {
-      if (pendingSlowWs.readyState !== WebSocket.CLOSED) pendingSlowWs.terminate();
-    });
-    const pendingSlowClosed = waitForClose(pendingSlowWs);
-    await new Promise<void>((resolve, reject) => {
-      pendingSlowWs.once("open", () => resolve());
-      pendingSlowWs.once("error", reject);
-    });
-    pendingSlowWs.send(
-      JSON.stringify({
-        type: "host_hello",
-        v: 1,
-        relayHostId: syncHostId,
-        hostPublicKeyB64: syncHostKeys.publicKeyB64,
-        hostName: "StalePending",
-        hasMoreDevices: true,
-      }),
-    );
-    const pendingMsgs: Record<string, unknown>[] = [];
-    pendingSlowWs.on("message", (raw) => {
-      pendingMsgs.push(JSON.parse(raw.toString("utf8")) as Record<string, unknown>);
-    });
-    await vi.waitFor(() => expect(pendingMsgs.some((m) => m.type === "host_challenge")).toBe(true));
-    const slowCh = pendingMsgs.find((m) => m.type === "host_challenge")!;
-    pendingSlowWs.send(
-      JSON.stringify({
-        type: "host_challenge_ack",
-        proofB64: await computeRelayControlProof(
-          syncPrivKey,
-          String(slowCh.relayEphPubB64),
-          String(slowCh.challengeB64),
-          String(slowCh.userId),
-        ),
-      }),
-    );
-    await vi.waitFor(() => expect(pendingMsgs.some((m) => m.type === "host_hello_ack")).toBe(true));
-
-    // Connecting a newer host for the same relayHostId closes the stale pending socket (code 1000).
-    const replacementHost = await connectRawRelayHost(replaceRelay.url, syncJwt, {
-      keys: syncHostKeys,
-      hostName: "NewHost",
-    });
-    expect((await pendingSlowClosed).code).toBe(1000);
-    expect(replaceRelay.hub.onlineHostCount).toBe(1);
-    replacementHost.ws.close();
-    await replacementHost.closed;
+    // Connecting a newer host for the same relayHostId closes the older socket (code 1000), one
+    // still syncing too.
+    const syncing = await connectRawRelayHost(relay, jwt, { keys, hasMoreDevices: true });
+    expect((await host.closed).code).toBe(1000);
+    await connectRawRelayHost(relay, jwt, { keys });
+    expect((await syncing.closed).code).toBe(1000);
+    expect(relay.hub.onlineHostCount).toBe(1);
 
     // Stalling before host_sync_ready terminates the socket on syncTimeoutMs.
-    const stallRelay = await startRelayServer({
-      host: "127.0.0.1",
-      port: 0,
-      authIssuer: syncAuth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${syncAuth.url}/.well-known/jwks.json`,
-      dbPath: ":memory:",
-      syncTimeoutMs: 120,
-    });
-    cleanups.push(() => stallRelay.stop());
-    const stallPendingWs = new WebSocket(
-      `${stallRelay.url.replace("http", "ws")}${RELAY_PATHS.HOST_CONTROL}`,
-      { headers: { authorization: `Bearer ${syncJwt}` } },
-    );
-    cleanups.push(() => {
-      if (stallPendingWs.readyState !== WebSocket.CLOSED) stallPendingWs.terminate();
-    });
-    const stallClosed = waitForClose(stallPendingWs);
-    await new Promise<void>((resolve, reject) => {
-      stallPendingWs.once("open", () => resolve());
-      stallPendingWs.once("error", reject);
-    });
-    stallPendingWs.send(
-      JSON.stringify({
-        type: "host_hello",
-        v: 1,
-        relayHostId: syncHostId,
-        hostPublicKeyB64: syncHostKeys.publicKeyB64,
-        hostName: "StalledSync",
-        hasMoreDevices: true,
-      }),
-    );
-    const stallMsgs: Record<string, unknown>[] = [];
-    stallPendingWs.on("message", (raw) => {
-      stallMsgs.push(JSON.parse(raw.toString("utf8")) as Record<string, unknown>);
-    });
-    await vi.waitFor(() => expect(stallMsgs.some((m) => m.type === "host_challenge")).toBe(true));
-    const stCh = stallMsgs.find((m) => m.type === "host_challenge")!;
-    stallPendingWs.send(
-      JSON.stringify({
-        type: "host_challenge_ack",
-        proofB64: await computeRelayControlProof(
-          syncPrivKey,
-          String(stCh.relayEphPubB64),
-          String(stCh.challengeB64),
-          String(stCh.userId),
-        ),
-      }),
-    );
-    expect((await stallClosed).code).toBe(RELAY_CLOSE_CODE.TIMEOUT);
+    const impatient = await startTestRelay(auth, { syncTimeoutMs: 20 });
+    const stalled = await connectRawRelayHost(impatient, jwt, { keys, hasMoreDevices: true });
+    expect((await stalled.closed).code).toBe(RELAY_CLOSE_CODE.TIMEOUT);
   });
 });
 
@@ -1642,10 +1088,14 @@ function verifiedJwt(token: string, key: KeyObject, algorithm: "ES256" | "RS256"
 describe("the Relay's push gateway", () => {
   const IOS_TOKEN = "0123456789abcdef".repeat(4);
   const SEALED = Buffer.from("only the phone opens this").toString("base64");
+  const pem = (key: KeyObject) => key.export({ type: "pkcs8", format: "pem" }) as string;
+  let rsa: { readonly publicKey: KeyObject; readonly privateKey: KeyObject };
+  beforeAll(() => {
+    rsa = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  });
 
   test("hands a host's sealed notice to APNs or FCM as each takes it, for a device that host paired", async () => {
     const apnsKey = generateKeyPairSync("ec", { namedCurve: "P-256" });
-    const fcmKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
     const gone = (token: string) =>
       token.startsWith("dead")
         ? { status: 410, reason: "Unregistered" }
@@ -1665,19 +1115,13 @@ describe("the Relay's push gateway", () => {
           ? { status: 400, errorCode: "INVALID_ARGUMENT" }
           : { status: 200 },
     );
-    const auth = await startMockAuthServer(new Map([["sess-alice", "alice"]]));
+    const auth = await startMockAuthServer();
     let clock = 1_800_000_000_000;
-    const relay = await startRelayServer({
-      host: "127.0.0.1",
-      port: 0,
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      dbPath: ":memory:",
+    const relay = await startTestRelay(auth, {
       pushSenders: {
         ios: createApnsSender(
           {
-            keyPem: apnsKey.privateKey.export({ type: "pkcs8", format: "pem" }) as string,
+            keyPem: pem(apnsKey.privateKey),
             keyId: "KEY1234567",
             teamId: "TEAM123456",
             topic: "live.laplace.eidolon.mobile",
@@ -1691,27 +1135,18 @@ describe("the Relay's push gateway", () => {
           {
             projectId: "eidolon-test",
             clientEmail: "push@eidolon-test.iam.gserviceaccount.com",
-            privateKey: fcmKey.privateKey.export({ type: "pkcs8", format: "pem" }) as string,
+            privateKey: pem(rsa.privateKey),
             tokenUri: `${google.origin}/token`,
           },
           { origin: google.origin, now: () => clock },
         ),
       },
     });
-    cleanups.push(() => relay.stop());
     const health = (await (await fetch(`${relay.url}/healthz`)).json()) as { push: unknown };
     expect(health.push).toEqual({ ios: true, android: true });
 
-    const dir = mkdtempSync(join(tmpdir(), "eidolon-relay-push-"));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const hostStore = new SubspaceStore(join(dir, "host"));
-    hostStore.saveRelayAuth({
-      authUrl: auth.url,
-      relayUrl: relay.url,
-      token: "sess-alice",
-      user: { id: "alice", name: "Alice", email: "alice@laplace.live", image: null },
-      savedAt: Date.now(),
-    });
+    const hostStore = new SubspaceStore(tempDir("eidolon-relay-push-"));
+    hostStore.saveRelayAuth(auth.signedIn(relay.url));
     const host = new SubspaceHost({
       store: hostStore,
       serverVersion: () => "0.17.0-push-test",
@@ -1784,7 +1219,7 @@ describe("the Relay's push gateway", () => {
     const [grant] = google.grants as [URLSearchParams];
     expect(grant.get("grant_type")).toBe("urn:ietf:params:oauth:grant-type:jwt-bearer");
     const issued = Math.floor(clock / 1000);
-    expect(verifiedJwt(grant.get("assertion") ?? "", fcmKey.publicKey, "RS256")).toEqual({
+    expect(verifiedJwt(grant.get("assertion") ?? "", rsa.publicKey, "RS256")).toEqual({
       header: { alg: "RS256", typ: "JWT" },
       claims: {
         iss: "push@eidolon-test.iam.gserviceaccount.com",
@@ -1828,67 +1263,33 @@ describe("the Relay's push gateway", () => {
     const before = [production.requests.length, sandbox.requests.length, google.sends.length];
     expect(await host.sendPush({ ...push, grantId: "someone-elses" })).toBe("rejected");
     expect(host.revokeGrant(grantId)).toBe(true);
-    await vi.waitFor(async () => {
-      expect(await host.sendPush({ ...push, grantId })).toBe("rejected");
-    });
+    expect(await host.sendPush({ ...push, grantId })).toBe("rejected");
     expect([production.requests.length, sandbox.requests.length, google.sends.length]).toEqual(
       before,
     );
   });
 
   test("answers unconfigured with no credentials, and holds each host to its limit", async () => {
-    const auth = await startMockAuthServer(
-      new Map([
-        ["sess-alice", "alice"],
-        ["sess-bob", "bob"],
-      ]),
-    );
-    const jwtFor = async (session: string) => {
-      const res = await fetch(`${auth.url}/api/auth/token`, {
-        headers: { authorization: `Bearer ${session}` },
-      });
-      return ((await res.json()) as { token: string }).token;
-    };
-    const base = {
-      host: "127.0.0.1",
-      port: 0,
-      authIssuer: auth.issuer,
-      authAudience: "eidolon-relay",
-      jwksUrl: `${auth.url}/.well-known/jwks.json`,
-      dbPath: ":memory:",
-    };
+    const auth = await startMockAuthServer();
     const device = { grantId: "grant-1", tokenHash: "a".repeat(64), clientName: "Phone" };
-    const result = async (
-      host: Awaited<ReturnType<typeof connectRawRelayHost>>,
-      id: string,
-      fields: Record<string, unknown> = {},
-    ) => {
-      host.ws.send(
-        JSON.stringify({
-          type: "push_send",
-          id,
-          grantId: "grant-1",
-          platform: "ios",
-          token: IOS_TOKEN,
-          e: SEALED,
-          ...fields,
-        }),
-      );
-      const {
-        type: _type,
-        id: _id,
-        ...answer
-      } = await host.waitMessage((m) => m.type === "push_result" && m.id === id);
+    const result = async (host: RawHost, id: string, fields: RelayMessage = {}) => {
+      host.send({
+        type: "push_send",
+        id,
+        grantId: "grant-1",
+        platform: "ios",
+        token: IOS_TOKEN,
+        e: SEALED,
+        ...fields,
+      });
+      const { type: _type, id: _id, ...answer } = await host.next("push_result", { id });
       return answer;
     };
 
-    const bare = await startRelayServer(base);
-    cleanups.push(() => bare.stop());
+    const bare = await startTestRelay(auth);
     const health = (await (await fetch(`${bare.url}/healthz`)).json()) as { push: unknown };
     expect(health.push).toEqual({ ios: false, android: false });
-    const unserved = await connectRawRelayHost(bare.url, await jwtFor("sess-alice"), {
-      devices: [device],
-    });
+    const unserved = await connectRawRelayHost(bare, auth.jwt("alice"), { devices: [device] });
     expect(await result(unserved, "u1")).toEqual({ ok: false, reason: "unconfigured" });
     expect(await result(unserved, "u2", { platform: "android" })).toEqual({
       ok: false,
@@ -1897,8 +1298,7 @@ describe("the Relay's push gateway", () => {
 
     let clock = 1_800_000_000_000;
     const pushed: string[] = [];
-    const relay = await startRelayServer({
-      ...base,
+    const relay = await startTestRelay(auth, {
       now: () => clock,
       pushSenders: {
         ios: {
@@ -1910,13 +1310,8 @@ describe("the Relay's push gateway", () => {
         },
       },
     });
-    cleanups.push(() => relay.stop());
-    const alice = await connectRawRelayHost(relay.url, await jwtFor("sess-alice"), {
-      devices: [device],
-    });
-    const bob = await connectRawRelayHost(relay.url, await jwtFor("sess-bob"), {
-      devices: [device],
-    });
+    const alice = await connectRawRelayHost(relay, auth.jwt("alice"), { devices: [device] });
+    const bob = await connectRawRelayHost(relay, auth.jwt("bob"), { devices: [device] });
     // A push that never leaves the Relay counts for nothing.
     expect(await result(alice, "x", { grantId: "unknown" })).toEqual({
       ok: false,
@@ -1945,86 +1340,70 @@ describe("the Relay's push gateway", () => {
   });
 
   test("loadRelayConfig reads the push credentials, whole or not at all", () => {
-    const names = [
+    for (const name of [
       "EIDOLON_RELAY_APNS_KEY",
       "EIDOLON_RELAY_APNS_KEY_ID",
       "EIDOLON_RELAY_APNS_TEAM_ID",
       "EIDOLON_RELAY_APNS_TOPIC",
       "EIDOLON_RELAY_FCM_SERVICE_ACCOUNT",
-    ] as const;
-    const before = Object.fromEntries(names.map((name) => [name, process.env[name]]));
-    const clear = () => {
-      for (const name of names) delete process.env[name];
-    };
-    try {
-      clear();
-      expect(loadRelayConfig().push).toEqual({ apns: null, fcm: null });
+    ]) {
+      vi.stubEnv(name, undefined);
+    }
+    expect(loadRelayConfig().push).toEqual({ apns: null, fcm: null });
 
-      const p8 = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({
-        type: "pkcs8",
-        format: "pem",
-      }) as string;
-      const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
-        type: "pkcs8",
-        format: "pem",
-      }) as string;
-      // As an env file holds it: on one line.
-      process.env.EIDOLON_RELAY_APNS_KEY = p8.replaceAll("\n", String.raw`\n`);
-      process.env.EIDOLON_RELAY_APNS_KEY_ID = " KEY1234567 ";
-      process.env.EIDOLON_RELAY_APNS_TEAM_ID = "TEAM123456";
-      process.env.EIDOLON_RELAY_FCM_SERVICE_ACCOUNT = JSON.stringify({
+    const p8 = pem(generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey);
+    const rsaPem = pem(rsa.privateKey);
+    // As an env file holds it: on one line.
+    vi.stubEnv("EIDOLON_RELAY_APNS_KEY", p8.replaceAll("\n", String.raw`\n`));
+    vi.stubEnv("EIDOLON_RELAY_APNS_KEY_ID", " KEY1234567 ");
+    vi.stubEnv("EIDOLON_RELAY_APNS_TEAM_ID", "TEAM123456");
+    vi.stubEnv(
+      "EIDOLON_RELAY_FCM_SERVICE_ACCOUNT",
+      JSON.stringify({
         type: "service_account",
         project_id: "eidolon-test",
         client_email: "push@eidolon-test.iam.gserviceaccount.com",
-        private_key: rsa,
+        private_key: rsaPem,
         token_uri: "https://oauth2.googleapis.com/token",
-      });
-      expect(loadRelayConfig().push).toEqual({
-        apns: {
-          keyPem: p8,
-          keyId: "KEY1234567",
-          teamId: "TEAM123456",
-          topic: "live.laplace.eidolon.mobile",
-        },
-        fcm: {
-          projectId: "eidolon-test",
-          clientEmail: "push@eidolon-test.iam.gserviceaccount.com",
-          privateKey: rsa,
-          tokenUri: "https://oauth2.googleapis.com/token",
-        },
-      });
-      process.env.EIDOLON_RELAY_APNS_TOPIC = "live.laplace.eidolon.dev";
-      expect(loadRelayConfig().push.apns?.topic).toBe("live.laplace.eidolon.dev");
+      }),
+    );
+    expect(loadRelayConfig().push).toEqual({
+      apns: {
+        keyPem: p8,
+        keyId: "KEY1234567",
+        teamId: "TEAM123456",
+        topic: "live.laplace.eidolon.mobile",
+      },
+      fcm: {
+        projectId: "eidolon-test",
+        clientEmail: "push@eidolon-test.iam.gserviceaccount.com",
+        privateKey: rsaPem,
+        tokenUri: "https://oauth2.googleapis.com/token",
+      },
+    });
+    vi.stubEnv("EIDOLON_RELAY_APNS_TOPIC", "live.laplace.eidolon.dev");
+    expect(loadRelayConfig().push.apns?.topic).toBe("live.laplace.eidolon.dev");
 
-      delete process.env.EIDOLON_RELAY_APNS_KEY_ID;
-      expect(() => loadRelayConfig()).toThrow("EIDOLON_RELAY_APNS_KEY_ID");
-      process.env.EIDOLON_RELAY_APNS_KEY_ID = "KEY1234567";
-      // Neither refusal quotes the key it was given. ES256 signs with P-256 alone.
-      const p384 = generateKeyPairSync("ec", { namedCurve: "P-384" }).privateKey.export({
-        type: "pkcs8",
-        format: "pem",
-      }) as string;
-      for (const key of [rsa, p384]) {
-        process.env.EIDOLON_RELAY_APNS_KEY = key;
-        expect(() => loadRelayConfig()).toThrow(/^EIDOLON_RELAY_APNS_KEY must be the PEM/);
-      }
-      process.env.EIDOLON_RELAY_APNS_KEY = p8;
-      for (const account of [
-        { private_key: rsa },
-        {
-          project_id: " ",
-          client_email: "push@eidolon-test.iam.gserviceaccount.com",
-          private_key: rsa,
-        },
-      ]) {
-        process.env.EIDOLON_RELAY_FCM_SERVICE_ACCOUNT = JSON.stringify(account);
-        expect(() => loadRelayConfig()).toThrow(/^EIDOLON_RELAY_FCM_SERVICE_ACCOUNT must be/);
-      }
-    } finally {
-      clear();
-      for (const name of names) {
-        if (before[name] !== undefined) process.env[name] = before[name];
-      }
+    vi.stubEnv("EIDOLON_RELAY_APNS_KEY_ID", undefined);
+    expect(() => loadRelayConfig()).toThrow("EIDOLON_RELAY_APNS_KEY_ID");
+    vi.stubEnv("EIDOLON_RELAY_APNS_KEY_ID", "KEY1234567");
+    // Neither refusal quotes the key it was given. ES256 signs with P-256 alone.
+    const p384 = pem(generateKeyPairSync("ec", { namedCurve: "P-384" }).privateKey);
+    for (const key of [rsaPem, p384]) {
+      vi.stubEnv("EIDOLON_RELAY_APNS_KEY", key);
+      expect(() => loadRelayConfig()).toThrow(/^EIDOLON_RELAY_APNS_KEY must be the PEM/);
+    }
+    vi.stubEnv("EIDOLON_RELAY_APNS_KEY", p8);
+    for (const account of [
+      { private_key: rsaPem },
+      {
+        project_id: " ",
+        client_email: "push@eidolon-test.iam.gserviceaccount.com",
+        private_key: rsaPem,
+      },
+    ]) {
+      vi.stubEnv("EIDOLON_RELAY_FCM_SERVICE_ACCOUNT", JSON.stringify(account));
+      expect(() => loadRelayConfig()).toThrow(/^EIDOLON_RELAY_FCM_SERVICE_ACCOUNT must be/);
     }
   });
 });

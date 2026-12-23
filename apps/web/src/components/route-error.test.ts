@@ -1,15 +1,11 @@
 // Verifies RouteBoundary catches render failures and resets on pathname change, query string
 // change, and same-URL navigation without forcing parent routes to subscribe to location.
 import { createElement, type FunctionComponent } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import { Router, type RouterOptions, useLocation, useSearch } from "wouter";
 import { createBrowserHistory, HistoryControllerProvider } from "@/lib/navigation";
 import { type MountedRoot, mountFakeDom } from "@/test/fake-dom";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-const { RouteBoundary } = await import("./route-error");
+import { RouteBoundary } from "./route-error";
 
 describe("RouteBoundary", () => {
   let mounted: MountedRoot | null = null;

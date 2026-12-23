@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { TaskPending } from "@eidolon/assistant";
 import { dataHome, jsRuntime } from "@eidolon/config";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { cutWaits } from "../../../../packages/config/test/cut-waits.ts";
 import { ensureDataHome } from "../../src/local/write.ts";
 import { deferred } from "../fakes.ts";
 import {
@@ -61,7 +62,12 @@ afterEach(() => {
 
 /** The fake server's entry, on this runtime: its flags, then mcp.json's own fields. */
 function fake(flags: readonly string[] = [], fields: Record<string, unknown> = {}) {
-  const env = { ...jsRuntime().env, ...(fields.env as Record<string, string> | undefined) };
+  const env = {
+    ...jsRuntime().env,
+    // Halves each start after the first, most of which is compiling the fixture.
+    NODE_COMPILE_CACHE: join(dataHome(), "compile-cache"),
+    ...(fields.env as Record<string, string> | undefined),
+  };
   return { command: process.execPath, args: [FIXTURE, ...flags], ...fields, env };
 }
 
@@ -79,6 +85,9 @@ async function pidsOf(file: string): Promise<number[]> {
   for (const pid of pids) spawned.add(pid);
   return pids;
 }
+
+/** Sends a server still up after its stdin closed SIGTERM within 25 ms rather than half a second. */
+const hastenKills = () => cutWaits((ms) => (ms === 500 ? 25 : ms));
 
 const echo = (id: string, text: string) => call(id, ECHO, { text });
 const readNotes = (id: string) => call(id, READ, { server: "fake", uri: NOTES });
@@ -319,6 +328,7 @@ test("a server turned off in Settings, or taken out of mcp.json, has a running t
 
 describe("the servers' lives", () => {
   test("start at a run in the data home's mcp folder, live through its questions, die once it ends, and start anew when it goes on", async () => {
+    hastenKills();
     const pidfile = folder("fake.pid");
     writeMcp({ fake: fake(["--child", "--pidfile", pidfile], { tools: ["echo", "env"] }) });
     bench.minds.script("Lives", [
@@ -398,6 +408,7 @@ describe("the servers' lives", () => {
   });
 
   test("Stop, or Assistant Mode off, while a server hangs starting ends the task within a second, and its processes", async () => {
+    hastenKills();
     const tasks = await bench.booted();
     for (const [n, end] of [
       [1, (id: string) => tasks.cancel(id)],

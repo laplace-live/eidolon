@@ -1,7 +1,6 @@
 // End-to-end OffscreenCanvas worker tests wiring FakeWorker to worker-entry.ts on Node.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { WebGPURenderer } from "three/webgpu";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   AvatarError,
@@ -17,6 +16,7 @@ import {
   terminateCanvasWorker,
 } from "../src/avatar/index.ts";
 import type { MainToStageWorker, StageWorkerToMain } from "../src/avatar/worker-protocol.ts";
+import { stubRenderer } from "./webgpu-renderer.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const PSD2LIVE_FIXTURE = new Uint8Array(
@@ -757,25 +757,8 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
   test("answers a frame before its alpha reads come back, so the next frame needn't wait", async () => {
     const clock = new FakeClock();
     const canvas = new FakeDomCanvas();
-    vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
-      this: WebGPURenderer,
-    ) {
-      Object.assign(this as unknown as Record<string, unknown>, {
-        _initialized: true,
-        backend: {},
-      });
-      return this;
-    });
-    vi.spyOn(WebGPURenderer.prototype, "setClearColor").mockImplementation(() => {});
-    vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
-    vi.spyOn(WebGPURenderer.prototype, "render").mockImplementation(() => {});
-    vi.spyOn(WebGPURenderer.prototype, "clear").mockImplementation(() => {});
-    vi.spyOn(WebGPURenderer.prototype, "getRenderTarget").mockReturnValue(null);
-    vi.spyOn(WebGPURenderer.prototype, "setRenderTarget").mockImplementation(() => {});
-    vi.spyOn(WebGPURenderer.prototype, "compileAsync").mockResolvedValue({} as never);
-    vi.spyOn(WebGPURenderer.prototype, "dispose").mockImplementation(async () => {});
     const readbacks: ((data: Uint8Array) => void)[] = [];
-    vi.spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync").mockImplementation(
+    stubRenderer().readPixels.mockImplementation(
       () =>
         new Promise((resolve) => {
           readbacks.push(resolve as (data: Uint8Array) => void);
@@ -909,45 +892,17 @@ describe("loadAvatarModel & OffscreenCanvas worker stage", () => {
     expect(FakeWorker.instances).toHaveLength(1);
 
     // Full VRM success path on the same reused worker, including raycast hitTest returning null in empty bounds corners.
-    const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
-      this: WebGPURenderer,
-    ) {
-      Object.assign(this as unknown as Record<string, unknown>, {
-        _initialized: true,
-        backend: {},
-      });
-      return this;
+    stubRenderer();
+    const vrmModel = await loadAvatarModel(canvas as unknown as HTMLCanvasElement, VRM_FIXTURE, {
+      forceWebGL: true,
+      seed: 20,
     });
-    const clearSpy = vi
-      .spyOn(WebGPURenderer.prototype, "setClearColor")
-      .mockImplementation(() => {});
-    const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
-    const renderSpy = vi.spyOn(WebGPURenderer.prototype, "render").mockImplementation(() => {});
-    const compileSpy = vi
-      .spyOn(WebGPURenderer.prototype, "compileAsync")
-      .mockResolvedValue({} as never);
-    const disposeSpy = vi
-      .spyOn(WebGPURenderer.prototype, "dispose")
-      .mockImplementation(async () => {});
-    try {
-      const vrmModel = await loadAvatarModel(canvas as unknown as HTMLCanvasElement, VRM_FIXTURE, {
-        forceWebGL: true,
-        seed: 20,
-      });
-      expect(vrmModel.kind).toBe("vrm");
-      expect(vrmModel.inventory.expressions.map((e) => e.id)).toEqual(["happy"]);
-      expect(vrmModel.bounds(null)).not.toBeNull();
-      expect(FakeWorker.instances).toHaveLength(1);
-      // Corner (101, 51) is inside the canvas at (100, 50) -> local (1, 1), where no VRM mesh sits.
-      expect(await vrmModel.hitTest(101, 51)).toBeNull();
-    } finally {
-      initSpy.mockRestore();
-      clearSpy.mockRestore();
-      setSizeSpy.mockRestore();
-      renderSpy.mockRestore();
-      compileSpy.mockRestore();
-      disposeSpy.mockRestore();
-    }
+    expect(vrmModel.kind).toBe("vrm");
+    expect(vrmModel.inventory.expressions.map((e) => e.id)).toEqual(["happy"]);
+    expect(vrmModel.bounds(null)).not.toBeNull();
+    expect(FakeWorker.instances).toHaveLength(1);
+    // Corner (101, 51) is inside the canvas at (100, 50) -> local (1, 1), where no VRM mesh sits.
+    expect(await vrmModel.hitTest(101, 51)).toBeNull();
 
     // String runtime URLs are fetched as given on the main thread (so relative ones resolve against
     // the page), compile there, and post a WebAssembly.Module; workers reject non-Module payloads.

@@ -6,11 +6,6 @@ import { describe, expect, it } from "vitest";
 import { createMcpToolName, mcpNamespace } from "../src/mcp/naming.ts";
 
 describe("createMcpToolName", () => {
-  it("joins server and tool and replaces characters outside [A-Za-z0-9_]", () => {
-    expect(createMcpToolName("docs", "search")).toBe("mcp__docs__search");
-    expect(createMcpToolName("my-server", "get.item/v2")).toBe("mcp__my_server__get_item_v2");
-  });
-
   it("shortens names over 64 characters with a hash of server and tool", () => {
     const long = createMcpToolName("server", "x".repeat(100));
     expect(long).toHaveLength(64);

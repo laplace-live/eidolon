@@ -57,61 +57,68 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       # The parity tests that read a real persona index skip themselves: CI has no data home.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
-
       - uses: actions/setup-node@v7
         with:
           node-version: 24
 
+      - run: corepack enable pnpm
+
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm typecheck
-
-      - run: pnpm lint
-
-      - run: pnpm build:web
-
-      - run: pnpm test
+      # No test reads the web app's build.
+      - parallel:
+          - run: pnpm typecheck
+          - run: pnpm lint
+          - run: pnpm build:web
+          - run: pnpm test
 
   # The npm package as npx installs it, install scripts included, on a supported platform the Mac
   # it's built on can't run: Linux x64 with glibc.
   npm-package:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
-
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+
+      - run: corepack enable pnpm
 
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm pack:npm
 
-      - run: node apps/eidolon/scripts/ci-install-check.ts apps/eidolon/*.tgz
+      - parallel:
+          - run: node apps/eidolon/scripts/ci-install-check.ts apps/eidolon/*.tgz
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: npm-package
-          path: apps/eidolon/*.tgz
-          retention-days: 3
+          # The windows job waits for it.
+          - uses: actions/upload-artifact@v7
+            with:
+              name: npm-package
+              path: apps/eidolon/*.tgz
+              compression-level: 0
+              retention-days: 3
 
-      - run: pnpm pack:sdk
+          - run: pnpm pack:sdk
 
-  # The same tarball on Windows x64, and the tests of what only Windows runs.
+  # What only Windows runs: its tests, and the same tarball on Windows x64.
   windows:
-    needs: npm-package
     runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
     defaults:
       run:
         shell: bash
@@ -120,40 +127,51 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
-
       - uses: actions/setup-node@v7
         with:
           node-version: 24
 
+      # RUNNER_TEMP is on D:, much the faster drive here: on C:, setting pnpm up took half a minute.
+      - run: |
+          echo "COREPACK_HOME=$RUNNER_TEMP\\corepack" >> "$GITHUB_ENV"
+          corepack enable pnpm
+
       - run: pnpm install --frozen-lockfile
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: npm-package
-          path: apps/eidolon
+      - parallel:
+          - run: >-
+              pnpm test packages/config/test/which.test.ts packages/config/test/process.test.ts
+              packages/config/test/pypath.test.ts apps/eidolon/test/launcher.test.ts
+              apps/bot/test/local/jobs-runner.test.ts
 
-      - run: node apps/eidolon/scripts/ci-install-check.ts apps/eidolon/*.tgz
+          - run: >-
+              pnpm test packages/assistant/test/shell.test.ts packages/assistant/test/mcp-stdio.test.ts
+              packages/assistant/test/eidolon-command.test.ts packages/assistant/test/path.test.ts
+              packages/assistant/test/bash-windows.test.ts packages/assistant/test/powershell.test.ts
+              packages/assistant/test/codemode.test.ts
+              packages/ingest/test/limit.test.ts
+              -t "Windows|its children, when the host exits without closing it"
 
-      - run: >-
-          pnpm test packages/config/test/which.test.ts packages/config/test/process.test.ts
-          packages/config/test/pypath.test.ts apps/eidolon/test/launcher.test.ts
-          apps/bot/test/local/jobs-runner.test.ts
+          - run: pnpm test apps/cli/test/cli.test.ts -t relayStopMessages
 
-      - run: >-
-          pnpm test packages/assistant/test/shell.test.ts packages/assistant/test/mcp-stdio.test.ts
-          packages/assistant/test/eidolon-command.test.ts packages/assistant/test/path.test.ts
-          packages/assistant/test/bash-windows.test.ts packages/assistant/test/powershell.test.ts
-          packages/assistant/test/codemode.test.ts
-          packages/ingest/test/limit.test.ts
-          -t "Windows|its children, when the host exits without closing it"
+          # The desktop app's own: its PATH and registry scripts on scratch keys under HKCU, the .cmd
+          # launchers of its terminal command and node shim, and the shim's npx through cmd.exe.
+          - run: >-
+              pnpm test apps/desktop/test/terminal-command-windows.test.ts
+              apps/desktop/test/registry-environment-windows.test.ts
+              apps/desktop/test/node-shim-windows.test.ts
+              apps/desktop/test/npx-windows.test.ts
 
-      - run: pnpm test apps/cli/test/cli.test.ts -t relayStopMessages
-
-      # The desktop app's own: its PATH and registry scripts on scratch keys under HKCU, the .cmd
-      # launchers of its terminal command and node shim, and the shim's npx through cmd.exe.
-      - run: >-
-          pnpm test apps/desktop/test/terminal-command-windows.test.ts
-          apps/desktop/test/registry-environment-windows.test.ts
-          apps/desktop/test/node-shim-windows.test.ts
-          apps/desktop/test/npx-windows.test.ts
+          # It waits for the npm-package job here: `needs` would hold the tests up too. No package's
+          # install script gets the token.
+          - name: The npm package on Windows
+            timeout-minutes: 10
+            run: |
+              until gh run download "$GITHUB_RUN_ID" --name npm-package --dir "$RUNNER_TEMP/npm-package"; do sleep 3; done
+              unset GH_TOKEN
+              node apps/eidolon/scripts/ci-install-check.ts "$RUNNER_TEMP"/npm-package/*.tgz
+            env:
+              GH_TOKEN: ${{ github.token }}
+              TEMP: ${{ runner.temp }}
+              TMP: ${{ runner.temp }}
+              npm_config_cache: ${{ runner.temp }}\npm-cache

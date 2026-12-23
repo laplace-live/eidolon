@@ -19,7 +19,7 @@ import {
   type TurnExtras,
   type TurnRequest,
 } from "@eidolon/engine";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ChatFollowUps, ErrorBody, TaskSnapshot } from "../../src/local/api.ts";
 import {
   CANCEL_FOLLOW_UP,
@@ -56,6 +56,9 @@ const FOLLOW_UP_TOOLS = [SCHEDULE_FOLLOW_UP, CANCEL_FOLLOW_UP];
 
 const chatsRoot = () => join(dataHome(), "chats");
 
+/** One turn of the event loop. */
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
 /** The runner's clock, and its follow-ups' timers, which only `advance` runs. */
 class Time {
   now = START;
@@ -78,10 +81,10 @@ class Time {
       this.#timers.delete(next);
       this.now = Math.max(this.now, next.at);
       next.fire();
-      await delay(2);
+      await turn();
     }
     this.now = until;
-    await delay(5);
+    await turn();
   }
 }
 
@@ -194,6 +197,7 @@ function serve(options: ChatRunnerOptions = { turn: fakeTurn, answer: fakeAnswer
     root: chatsRoot(),
     now: () => time.now,
     followUpTimer: time.timer,
+    holdMs: 0,
     ...options,
   });
   return runner;
@@ -204,7 +208,23 @@ async function idle(id: string): Promise<void> {
   for (let live = runner.live(id); live !== null; live = runner.live(id)) await live.ended;
 }
 
-async function until(check: () => boolean | Promise<boolean>, ms = 3000): Promise<void> {
+/**
+ * Resolves once chat `id`'s queue has run all it was given: a follow-up that comes due starts her
+ * turn through it. Removing someone who isn't there waits its turn, and stores nothing.
+ */
+async function queued(id: string): Promise<void> {
+  await turn();
+  expect(await runner.changeParticipants(id, [], ["nobody"])).toBe(false);
+}
+
+/** Runs the follow-ups due now until `mind` has been asked `count` times: one is put back to come due again. */
+const askedAgain = (mind: ScriptedMind, count: number) =>
+  until(async () => {
+    await time.advance(0);
+    return mind.requests.length === count;
+  });
+
+async function until(check: () => boolean | Promise<boolean>, ms = 15_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!(await check())) {
     if (Date.now() > deadline) throw new Error("timed out waiting");
@@ -435,7 +455,8 @@ describe("one that comes due", () => {
     const reply = await runner.send(id, "在吗");
     await until(() => mind.requests.length === 2);
     await time.advance(HOUR);
-    await delay(30);
+    await queued(id);
+    expect(runner.live(id)).toBe(reply);
     expect(mind.requests).toHaveLength(2);
     replying.resolve();
     await reply.ended;
@@ -485,8 +506,7 @@ describe("one that comes due", () => {
     await time.advance(HOUR);
     await until(() => mind.requests.length === 2);
     await send(id, "在吗");
-    await time.advance(0);
-    await until(() => mind.requests.length === 4);
+    await askedAgain(mind, 4);
     await idle(id);
     const said = (await events(id)).flatMap((event) =>
       event.type === "message" && event.speaker.kind === "persona" ? [event.text] : [],
@@ -521,8 +541,7 @@ describe("one that comes due", () => {
       return read(chat, options);
     };
     await send(id, "在吗");
-    await time.advance(0);
-    await until(() => mind.requests.length === 4);
+    await askedAgain(mind, 4);
     await idle(id);
     expect(refused).toBe(1);
     expect(await runner.followUps.pending(id)).toEqual([]);
@@ -545,13 +564,10 @@ describe("one that comes due", () => {
     const answering = runner.send(id, "在吗");
     open.resolve();
     await (await answering).ended;
-    // Time for one put back to come due again and be told, which must not happen.
-    await delay(30);
-    await time.advance(HOUR);
-    await until(() => mind.requests.length > 3, 300).catch(() => {});
-    await idle(id);
-    expect(mind.requests).toHaveLength(3);
+    // Shutdown waits for one being put back, which would be told again.
+    await runner.shutdown();
     expect(await runner.followUps.pending(id)).toEqual([]);
+    expect(mind.requests).toHaveLength(3);
     const said = (await events(id)).flatMap((event) =>
       event.type === "message" && event.speaker.kind === "persona" ? [event.text] : [],
     );
@@ -574,10 +590,8 @@ describe("one that comes due", () => {
     await time.advance(HOUR);
     await until(() => mind.requests.length === 2);
     const call = await runner.startCall(id, PERSONA);
-    await delay(30);
     await call.onEnded("hangup");
-    await time.advance(0);
-    await until(() => mind.requests.length === 3);
+    await askedAgain(mind, 3);
     await idle(id);
     expect((await events(id)).at(-1)).toMatchObject({ type: "message", text: "考得怎么样呀？" });
     expect(await runner.followUps.pending(id)).toEqual([]);
@@ -590,8 +604,10 @@ describe("one that comes due", () => {
     await runner.startFollowUps();
     await plan(id, START + HOUR);
     const call = await runner.startCall(id, PERSONA);
+    const feed = runner.live(id);
     await time.advance(HOUR);
-    await delay(30);
+    await queued(id);
+    expect(runner.live(id)).toBe(feed);
     expect(mind.requests).toHaveLength(1);
     await call.onEnded("hangup");
     await until(() => mind.requests.length === 2);
@@ -628,7 +644,9 @@ describe("one that comes due", () => {
     time.now += 2 * HOUR;
     await runner.startFollowUps();
     await until(() => turns.length === 2);
-    await delay(30);
+    await idle(id);
+    await queued(id);
+    await idle(id);
     expect(turns).toHaveLength(2);
     expect(turns[1]?.nudge).toBe(
       followUpNudge(
@@ -675,7 +693,11 @@ describe("one that comes due", () => {
     await runner.send(id, "在吗");
     await until(() => mind.requests.length === 2);
     await time.advance(HOUR);
-    await runner.shutdown();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const stopped = runner.shutdown();
+    vi.advanceTimersByTime(2000);
+    vi.useRealTimers();
+    await stopped;
     const nudged = (await events(id)).filter(
       (event) => event.type === "context" && event.content.startsWith(FOLLOW_UP_NUDGE_LEAD),
     );
@@ -706,7 +728,8 @@ describe("one that comes due", () => {
     rmSync(join(dataHome(), "personas", "beta"), { recursive: true });
     await runner.startFollowUps();
     await time.advance(2 * HOUR);
-    await delay(30);
+    await queued(id);
+    await idle(id);
     expect(turns).toEqual([]);
     expect(await runner.followUps.pending(id)).toEqual([]);
   });
@@ -745,7 +768,6 @@ describe("a call in the chat", () => {
       nameOf: (persona) => persona,
     });
     expect(view.filter((message) => message.role === "developer")).toEqual([]);
-    expect(TASKS_BLOCK_PREFIX).not.toBe(FOLLOW_UPS_BLOCK_PREFIX);
   });
 });
 

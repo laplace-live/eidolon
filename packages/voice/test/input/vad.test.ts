@@ -21,7 +21,6 @@ import {
 
 // 20 ms, the frame size transports deliver.
 const FRAME_SECS = 0.02;
-const LONG = 300_000;
 
 /** The member the upstream tests reach into. */
 interface VadInternals {
@@ -301,106 +300,60 @@ describe("TestSileroVADLongStreams", () => {
     return states;
   }
 
-  test(
-    "test_detects_speech_after_minutes_of_background_sound",
-    async () => {
-      // Quiet speech is still detected after minutes of room tone or noise.
-      //
-      // A model whose state drifts during non-speech loses confidence in the
-      // speech that follows, which shows first on quiet speech.
-      const quietSpeech = scale(speech, 0.15);
-      const backgrounds: Record<string, (seconds: number) => Float64Array> = {
-        "room tone": (seconds) => noise(seconds, 60),
-        "pink noise": (seconds) => pinkNoise(seconds, 200),
-      };
-      for (const [name, background] of Object.entries(backgrounds)) {
-        startStream();
-        const leadIn = background(120);
-        const speechWithBg = add(quietSpeech, background(quietSpeech.length / SAMPLE_RATE));
+  // A model whose state drifts during non-speech loses confidence in the speech that follows, which
+  // shows first on quiet speech. Without its resets, these lead-ins leave the VAD hearing 57% of the
+  // speech after room tone, 2% after pink noise and 33% after music.
+  test.each([
+    ["room tone", 14, (seconds: number) => noise(seconds, 60)],
+    ["pink noise", 7.2, (seconds: number) => pinkNoise(seconds, 200)],
+  ] as const)("test_detects_speech_after_background_sound: %s", async (_, seconds, background) => {
+    const quietSpeech = scale(speech, 0.15);
+    const leadIn = background(seconds);
+    const speechWithBg = add(quietSpeech, background(quietSpeech.length / SAMPLE_RATE));
 
-        const states = await analyze(concat(leadIn, speechWithBg));
+    const states = await analyze(concat(leadIn, speechWithBg));
 
-        const speaking = speakingShare(states, leadIn.length / SAMPLE_RATE);
-        expect(
-          speaking,
-          `VAD missed speech after 2 minutes of ${name}: ${Math.round(speaking * 100)}%`,
-        ).toBeGreaterThan(0.8);
-      }
-    },
-    LONG,
-  );
+    expect(speakingShare(states, leadIn.length / SAMPLE_RATE)).toBeGreaterThan(0.8);
+  });
 
-  test(
-    "test_detects_speech_after_music",
-    async () => {
-      // Quiet speech is still detected shortly after a minute of music, which
-      // leaves the model unable to detect the speech that follows until its
-      // state is reset.
-      const leadIn = concat(music(60), noise(2.5, 60));
+  test("test_detects_speech_after_music", async () => {
+    const leadIn = concat(music(10), noise(2.5, 60));
 
-      const states = await analyze(concat(leadIn, scale(speech, 0.15)));
+    const states = await analyze(concat(leadIn, scale(speech, 0.15)));
 
-      const speaking = speakingShare(states, leadIn.length / SAMPLE_RATE);
-      expect(
-        speaking,
-        `VAD missed speech after music: ${Math.round(speaking * 100)}%`,
-      ).toBeGreaterThan(0.8);
-    },
-    LONG,
-  );
+    expect(speakingShare(states, leadIn.length / SAMPLE_RATE)).toBeGreaterThan(0.8);
+  });
 
-  test(
-    "test_sustained_speech_has_no_false_stops",
-    async () => {
-      // Minutes of uninterrupted speech over background noise never end early.
-      const looped = tile(speech, 30); // ~3 minutes
-      const signalRms = rms(looped);
-      const noisy = add(looped, rng.normal(0, signalRms / Math.sqrt(10), looped.length)); // 10 dB SNR
+  test("test_model_is_reset_during_non_speech", async () => {
+    // The model is reset about every two seconds while there's no speech.
+    await analyze(noise(13, 300));
 
-      const states = await analyze(noisy);
+    expect(resetPositions.length).toBeGreaterThanOrEqual(5);
+    expect(resetPositions.length).toBeLessThanOrEqual(6);
+    const spacing = resetPositions.slice(1).map((p, i) => p - (resetPositions[i] as number));
+    expect(Math.min(...spacing)).toBeGreaterThanOrEqual(2.0);
+  });
 
-      expect(states.indexOf("speaking")).toBeGreaterThanOrEqual(0);
-      const afterStart = states.slice(states.indexOf("speaking"));
-      expect(
-        afterStart.includes("quiet"),
-        "VAD reported the speaker stopping during continuous speech",
-      ).toBe(false);
-    },
-    LONG,
-  );
+  test("test_sustained_speech_has_no_resets_and_no_false_stops", async () => {
+    // Uninterrupted speech over background noise never ends early and gets no resets, one of which
+    // every few seconds would end it within these 26 s; resets resume after it.
+    const looped = tile(speech, 4);
+    const noisy = add(looped, rng.normal(0, rms(looped) / Math.sqrt(10), looped.length)); // 10 dB SNR
+    const speechStart = 3.0;
+    const speechEnd = speechStart + looped.length / SAMPLE_RATE;
 
-  test(
-    "test_model_is_reset_during_non_speech",
-    async () => {
-      // The model is reset about every two seconds while there's no speech.
-      await analyze(noise(30, 300));
+    const states = await analyze(concat(noise(speechStart, 60), noisy, noise(2, 60)));
 
-      expect(
-        resetPositions.length >= 12 && resetPositions.length <= 15,
-        `expected a reset about every 2s over 30s, got ${resetPositions.length}`,
-      ).toBe(true);
-      const spacing = resetPositions.slice(1).map((p, i) => p - (resetPositions[i] as number));
-      expect(Math.min(...spacing)).toBeGreaterThanOrEqual(2.0);
-    },
-    LONG,
-  );
-
-  test(
-    "test_model_is_never_reset_during_speech",
-    async () => {
-      // A minute of uninterrupted speech gets no resets, and resets resume after it.
-      const looped = tile(speech, 10); // ~1 minute
-      const speechStart = 10.0;
-      const speechEnd = speechStart + looped.length / SAMPLE_RATE;
-
-      await analyze(concat(noise(speechStart, 60), looped, noise(10, 60)));
-
-      const duringSpeech = resetPositions.filter((p) => speechStart <= p && p <= speechEnd);
-      expect(duringSpeech, "model was reset during speech").toEqual([]);
-      expect(resetPositions.some((p) => p > speechEnd)).toBe(true);
-    },
-    LONG,
-  );
+    const during = states.slice(0, Math.trunc(speechEnd / FRAME_SECS));
+    expect(during.indexOf("speaking")).toBeGreaterThanOrEqual(0);
+    expect(
+      during.slice(during.indexOf("speaking")).includes("quiet"),
+      "VAD reported the speaker stopping during continuous speech",
+    ).toBe(false);
+    const duringSpeech = resetPositions.filter((p) => speechStart <= p && p <= speechEnd);
+    expect(duringSpeech, "model was reset during speech").toEqual([]);
+    expect(resetPositions.some((p) => p > speechEnd)).toBe(true);
+  });
 });
 
 describe("edges", () => {

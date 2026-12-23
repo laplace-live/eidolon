@@ -1,8 +1,9 @@
 // fixtures/download/download.golden.json holds the download and batch outcomes for the inputs it
 // lists, with fake-yt-dlp.sh as yt-dlp; "<WORK>" stands for the run's folder. The download tests
 // here and in apps/cli replay its inputs.
-import { chmodSync, copyFileSync, existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fakePrograms } from "./fake_programs.ts";
 
 export const DOWNLOAD_FIXTURES = join(import.meta.dirname, "fixtures", "download");
 
@@ -78,12 +79,10 @@ export const downloadGolden = JSON.parse(
   readFileSync(join(DOWNLOAD_FIXTURES, "download.golden.json"), "utf8"),
 ) as DownloadGolden;
 
-/** fake-yt-dlp.sh as an executable `yt-dlp` in `dir`; git may not keep the fixture's mode. */
-export function installFakeYtDlp(dir: string): string {
-  const path = join(dir, "yt-dlp");
-  copyFileSync(join(DOWNLOAD_FIXTURES, "fake-yt-dlp.sh"), path);
-  chmodSync(path, 0o755);
-  return path;
+/** The path of fake-yt-dlp.sh as an executable `yt-dlp`, for the calling file's tests. */
+export function fakeYtDlp(): string {
+  const script = readFileSync(join(DOWNLOAD_FIXTURES, "fake-yt-dlp.sh"), "utf8");
+  return fakePrograms({ "yt-dlp": script })["yt-dlp"];
 }
 
 /** Every argv the fake recorded, in call order. */

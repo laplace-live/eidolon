@@ -10,10 +10,7 @@ import { Agent, buildConnector } from "undici";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { type ServedFetch, serveFetch } from "../../config/test/http.ts";
 import {
-  createTaskTools,
   createWebFetchTool,
-  type PathGuard,
-  WEB_FETCH,
   type WebFetchDetails,
   type WebFetchOptions,
   webFetchUrl,
@@ -879,30 +876,30 @@ describe("web_fetch", () => {
 
   test("gives up when its whole time runs out, waiting for the answer or for the body", async () => {
     const { run } = webFetch({ timeoutMs: 200 });
-    for (const path of ["/stall", "/stall-body"]) {
-      const url = `http://site.test${path}`;
-      const started = Date.now();
-      const result = await run({ url });
-      expect(result).toEqual({
-        content: `Timed out after 0.2 s fetching ${url}`,
-        isError: true,
-        // The body's server answered, its status and type before it stalled.
-        ...(path === "/stall-body"
-          ? { details: { url, finalUrl: url, status: 200, contentType: "text/plain", bytes: 0 } }
-          : {}),
-      });
-      expect(Date.now() - started).toBeLessThan(2000);
-    }
-    // A lookup that never answers counts too.
-    const stuck = createWebFetchTool({
-      lookup: () => new Promise(() => {}),
-      fetch: dialer().fetch,
-      timeoutMs: 200,
+    const stuck = webFetch({ timeoutMs: 200, lookup: () => new Promise(() => {}) });
+    const started = Date.now();
+    const [answer, body, lookup] = await Promise.all([
+      run({ url: "http://site.test/stall" }),
+      run({ url: "http://site.test/stall-body" }),
+      stuck.run({ url: "http://site.test/" }),
+    ]);
+    expect(answer).toEqual({
+      content: "Timed out after 0.2 s fetching http://site.test/stall",
+      isError: true,
     });
-    expect(await stuck.execute({ url: "http://site.test/" }, toolContext())).toEqual({
+    const url = "http://site.test/stall-body";
+    expect(body).toEqual({
+      content: `Timed out after 0.2 s fetching ${url}`,
+      isError: true,
+      // The body's server answered, its status and type before it stalled.
+      details: { url, finalUrl: url, status: 200, contentType: "text/plain", bytes: 0 },
+    });
+    // A lookup that never answers counts too.
+    expect(lookup).toEqual({
       content: "Timed out after 0.2 s fetching http://site.test/",
       isError: true,
     });
+    expect(Date.now() - started).toBeLessThan(2000);
     // And the default is 30 s, which the model is told.
     expect(webFetch().tool.schema.description).toContain("gives up after 30 seconds");
   });
@@ -1231,11 +1228,11 @@ describe("web_fetch behind a fake-IP proxy", () => {
       fetch: tun.fetch,
       doh: silent,
       interfaces: INTERFACES,
-      timeoutMs: 200,
+      timeoutMs: 100,
     });
     expect(await tool.execute({ url: "http://site.test/" }, toolContext())).toEqual({
       content:
-        "Timed out after 0.2 s fetching http://site.test/: this computer's DNS answers through a " +
+        "Timed out after 0.1 s fetching http://site.test/: this computer's DNS answers through a " +
         "fake-IP proxy, and Cloudflare's DNS over HTTPS (1.1.1.1), asked for site.test's real " +
         "address, hadn't answered.",
       isError: true,
@@ -1339,31 +1336,5 @@ describe("htmlToText", () => {
     expect((await tool.execute({ url: "http://site.test/" }, toolContext())).content).toBe(
       "[The page has no text without its scripts, which web_fetch doesn't run]",
     );
-  });
-});
-
-describe("createTaskTools", () => {
-  const guard: PathGuard = { folder: "/tmp/task", resolve: async (path) => path };
-
-  test("offers web_fetch, before todo, only with sites to reach", () => {
-    expect(createTaskTools(guard).map((tool) => tool.schema.name)).not.toContain(WEB_FETCH);
-    const tools = createTaskTools(guard, { web: true });
-    expect(tools.map((tool) => tool.schema.name)).toEqual([
-      "read",
-      "write",
-      "edit",
-      "ls",
-      "find",
-      "grep",
-      "web_fetch",
-      "todo",
-    ]);
-    const tool = tools.find((candidate) => candidate.schema.name === WEB_FETCH);
-    // Fetching changes nothing, so a restart runs it again.
-    expect(tool?.replay).toBe("safe");
-    expect(tool?.executionMode).toBeUndefined();
-    expect(tool?.snippet).not.toBe("");
-    expect(tool?.guidelines.length).toBeGreaterThan(0);
-    expect(tool?.schema.required).toEqual(["url"]);
   });
 });

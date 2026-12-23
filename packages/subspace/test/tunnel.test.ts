@@ -1,20 +1,8 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { SubspaceHost, SubspaceStore } from "../src/index.ts";
-import {
-  pairDevice,
-  TunnelClient,
-  type TunnelClientState,
-  type TunnelSocket,
-} from "../src/tunnel/index.ts";
-
-const cleanups: (() => Promise<void> | void)[] = [];
-
-afterEach(async () => {
-  for (const fn of cleanups.splice(0).reverse()) await fn();
-});
+import { describe, expect, test } from "vitest";
+import { pairDevice, TunnelClient, type TunnelSocket } from "../src/tunnel/index.ts";
+import { directHost, soon, stopLater } from "./harness.ts";
 
 // Node's own WebSocket: the standard API a phone has, not `ws`.
 const createSocket = (url: string): TunnelSocket => new WebSocket(url);
@@ -23,13 +11,9 @@ async function text(body: ReadableStream<Uint8Array> | null): Promise<string> {
   return body === null ? "" : await new Response(body).text();
 }
 
-async function startHost() {
-  const dir = mkdtempSync(join(tmpdir(), "subspace-tunnel-"));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  const host = new SubspaceHost({
-    store: new SubspaceStore(join(dir, "host")),
+const startHost = () =>
+  directHost({
     serverVersion: () => "0.19.0-test",
-    relayUrl: () => "http://127.0.0.1:0",
     dispatch: async (request) => {
       const url = new URL(request.url);
       if (url.pathname === "/api/local/status") return Response.json({ ok: true });
@@ -52,27 +36,18 @@ async function startHost() {
       return new Response("not found", { status: 404 });
     },
   });
-  cleanups.push(() => host.stop());
-  const port = await host.startDirect(0);
-  return { host, port };
-}
 
 describe("a tunnel on the standard WebSocket", () => {
   test("pairs, carries requests, redials with the device token, and stops once revoked", async () => {
-    const { host, port } = await startHost();
-    const offer = await host.createPairingOffer({ mode: "direct", address: "127.0.0.1", port });
+    const { host, offer: newOffer } = await startHost();
+    const offer = await newOffer();
 
     const paired = await pairDevice(offer, { createSocket, clientName: "Test Phone" });
     expect(paired.hostName.length).toBeGreaterThan(0);
     expect(paired.serverVersion).toBe("0.19.0-test");
     expect(paired.server.deviceToken.length).toBeGreaterThan(20);
 
-    const states: TunnelClientState[] = [];
-    const client = new TunnelClient(paired.server, {
-      createSocket,
-      onState: (state) => states.push(state),
-    });
-    cleanups.push(() => client.stop());
+    const client = stopLater(new TunnelClient(paired.server, { createSocket }));
     client.adopt(paired.tunnel, paired.serverVersion);
     expect(client.state).toMatchObject({ status: "connected", transport: "direct" });
 
@@ -98,55 +73,44 @@ describe("a tunnel on the standard WebSocket", () => {
 
     // A later launch has only what it saved.
     client.stop();
-    const again = new TunnelClient(paired.server, { createSocket });
-    cleanups.push(() => again.stop());
+    const again = stopLater(new TunnelClient(paired.server, { createSocket }));
     again.start();
-    await vi.waitFor(() => expect(again.state.status).toBe("connected"));
+    await soon(() => expect(again.state.status).toBe("connected"));
     expect(again.state.serverVersion).toBe("0.19.0-test");
     const second = await again.request({ method: "GET", path: "/api/local/status" });
     expect(second.status).toBe(200);
     await second.body?.cancel();
 
     expect(host.revokeGrant(paired.server.grantId)).toBe(true);
-    await vi.waitFor(() => expect(again.state.revoked).toBe(true));
+    await soon(() => expect(again.state.revoked).toBe(true));
     expect(again.state.status).toBe("stopped");
     await expect(again.connect()).rejects.toMatchObject({ code: "pairing-failed" });
   });
 
   test("redials after the host goes away and comes back", async () => {
-    const { host, port } = await startHost();
-    const offer = await host.createPairingOffer({ mode: "direct", address: "127.0.0.1", port });
-    const paired = await pairDevice(offer, { createSocket, clientName: "Test Phone" });
-    const client = new TunnelClient(paired.server, { createSocket });
-    cleanups.push(() => client.stop());
+    const { host, port, offer } = await startHost();
+    const paired = await pairDevice(await offer(), { createSocket, clientName: "Test Phone" });
+    const client = stopLater(new TunnelClient(paired.server, { createSocket }));
     client.adopt(paired.tunnel, paired.serverVersion);
 
     await host.stopDirect();
-    await vi.waitFor(() => expect(client.state.status).toBe("waiting"));
+    await soon(() => expect(client.state.status).toBe("waiting"));
     expect(client.state.revoked).toBe(false);
 
     expect(await host.startDirect(port)).toBe(port);
     client.retryNow();
-    await vi.waitFor(() => expect(client.state.status).toBe("connected"));
+    expect(client.state.status).not.toBe("waiting");
+    await soon(() => expect(client.state.status).toBe("connected"));
     const res = await client.request({ method: "GET", path: "/api/local/status" });
     expect(res.status).toBe(200);
     await res.body?.cancel();
   });
 
   test("refuses a host whose key is not the one pinned at pairing", async () => {
-    const { host, port } = await startHost();
-    const offer = await host.createPairingOffer({ mode: "direct", address: "127.0.0.1", port });
-    const other = await startHost();
-    const otherOffer = await other.host.createPairingOffer({
-      mode: "direct",
-      address: "127.0.0.1",
-      port: other.port,
-    });
+    const offer = await (await startHost()).offer();
+    const { hostPublicKeyB64 } = await (await startHost()).offer();
     await expect(
-      pairDevice(
-        { ...offer, hostPublicKeyB64: otherOffer.hostPublicKeyB64 },
-        { createSocket, clientName: "Test Phone" },
-      ),
+      pairDevice({ ...offer, hostPublicKeyB64 }, { createSocket, clientName: "Test Phone" }),
     ).rejects.toMatchObject({ code: "pairing-failed" });
   });
 });

@@ -1,103 +1,64 @@
 import type { ChatEvent } from "@eidolon/chat";
 import { describe, expect, test } from "vitest";
 import type { StartTaskFinal } from "@/lib/api";
+import {
+  callEnded,
+  herLine,
+  picture,
+  toolCall,
+  toolResult,
+  turnFailed,
+  userLine,
+} from "@/test/chats";
 import { taskEndedNudge } from "../../../../bot/src/local/tasks/tool.ts";
-import { latestCall, reportStored, type TaskCall, taskCalls } from "./calls";
+import { latestCall, reportStored, taskCalls } from "./calls";
 
 const TASK = "0196a3c0-0000-7000-8000-000000000001";
+const OTHER = "0196a3c0-0000-7000-8000-000000000002";
+const BRIEF = { goal: "Write a TodoMVC", folder: "/Users/me/todo" };
 
-function said(seq: number, who: "user" | "mio", text = "…", modality?: "call"): ChatEvent {
-  return {
-    type: "message",
-    seq,
-    at: seq,
-    id: `m${seq}`,
-    speaker: who === "user" ? { kind: "user" } : { kind: "persona", id: who },
-    text,
-    ...(modality === undefined ? {} : { modality }),
-  };
-}
-
-/** Her report turn's nudge on call `callId`, as the runner stores it before her line. */
-function nudged(seq: number, callId: string, persona = "mio"): ChatEvent {
-  const content = taskEndedNudge(callId);
-  return {
-    type: "context",
-    seq,
-    at: seq,
-    persona,
-    turn: "t9",
-    position: 4,
-    role: "developer",
-    content,
-  };
-}
-
-function callEnded(seq: number, told?: string[]): ChatEvent {
-  return {
-    type: "call-ended",
-    seq,
-    at: seq,
-    call: "k1",
-    reason: "hangup",
-    ...(told === undefined ? {} : { told }),
-  };
-}
-
-function call(seq: number, callId: string, args: Record<string, unknown> = {}): ChatEvent {
-  return {
-    type: "tool-call",
-    seq,
-    at: seq,
-    persona: "mio",
-    turn: "t1",
-    callId,
-    name: "start_task",
-    arguments: { goal: "Write a TodoMVC", folder: "/Users/me/todo", ...args },
-  };
-}
-
-function result(
-  seq: number,
-  callId: string,
-  value: Record<string, unknown>,
-  stage?: "started" | "final" | "cancelled",
-): ChatEvent {
-  return {
-    type: "tool-result",
-    seq,
-    at: seq,
-    persona: "mio",
-    turn: "t1",
-    callId,
-    result: value,
-    ...(stage === undefined ? {} : { stage }),
-  };
-}
-
+const startTask = (seq: number, callId: string, args: object = {}) =>
+  toolCall(seq, "start_task", { callId, arguments: { ...BRIEF, ...args } });
+const messageTask = (seq: number, callId: string) =>
+  toolCall(seq, "message_task", { callId, arguments: { task: 1, text: "Make the title red" } });
+const running = (seq: number, callId: string, task = TASK) =>
+  toolResult(seq, callId, { task, status: "running" }, { stage: "started" });
 const final: StartTaskFinal = {
   status: "succeeded",
   report: "Done.",
   files: ["/Users/me/todo/index.html"],
   spentUsd: 0.12,
 };
+const finished = (seq: number, callId: string, result: object = final) =>
+  toolResult(seq, callId, { ...result }, { stage: "final" });
+
+/** Her report turn's nudge on call `callId`, as the runner stores it before her line. */
+const nudged = (seq: number, callId: string, persona = "mio"): ChatEvent => ({
+  type: "context",
+  seq,
+  at: seq,
+  persona,
+  turn: "t9",
+  position: 4,
+  role: "developer",
+  content: taskEndedNudge(callId),
+});
 
 describe("taskCalls", () => {
   test("each start_task call names the task its started result gives, and keeps its final", () => {
     const calls = taskCalls([
-      said(1, "user", "Write me a TodoMVC"),
-      call(2, "c1"),
-      result(3, "c1", { task: TASK, status: "running" }, "started"),
-      said(4, "mio", "On it!"),
-      result(5, "c1", final, "final"),
+      userLine(1, "Write me a TodoMVC"),
+      startTask(2, "c1"),
+      running(3, "c1"),
+      herLine(4, "On it!"),
+      finished(5, "c1"),
     ]);
     expect(calls).toEqual([
       {
         seq: 2,
         callId: "c1",
         persona: "mio",
-        goal: "Write a TodoMVC",
-        folder: "/Users/me/todo",
+        ...BRIEF,
         task: TASK,
         final: { seq: 5, result: final },
       },
@@ -105,247 +66,169 @@ describe("taskCalls", () => {
   });
 
   test("a call whose start was refused, or not yet stored, starts no task", () => {
-    const calls = taskCalls([
-      call(1, "c1", { folder: "/" }),
-      result(2, "c1", { error: "A task can't be granted the whole disk." }),
-      call(3, "c2"),
-    ]);
-    expect(calls.map((entry) => [entry.callId, entry.task])).toEqual([
-      ["c1", null],
-      ["c2", null],
-    ]);
+    const refused = toolResult(2, "c1", { error: "A task can't be granted the whole disk." });
+    const calls = taskCalls([startTask(1, "c1", { folder: "/" }), refused, startTask(3, "c2")]);
+    expect(calls.map((entry) => entry.task)).toEqual([null, null]);
   });
 
   test("other tools, and results for calls it never saw, are left out", () => {
-    const calls = taskCalls([
-      { ...call(1, "c1"), name: "take_selfie" } as ChatEvent,
-      result(2, "c1", { task: TASK, status: "running" }, "started"),
-      result(3, "zz", { task: TASK, status: "running" }, "started"),
-    ]);
-    expect(calls).toEqual([]);
+    const selfie = toolCall(1, "take_selfie", { callId: "c1" });
+    expect(taskCalls([selfie, running(2, "c1"), running(3, "zz")])).toEqual([]);
   });
 
   test("a message_task that took a task up again is a call of it too, with its start's goal", () => {
-    const message = (seq: number, callId: string): ChatEvent =>
-      ({
-        ...call(seq, callId),
-        name: "message_task",
-        arguments: { task: 1, text: "Make the title red" },
-      }) as ChatEvent;
     const calls = taskCalls([
-      call(1, "c1"),
-      result(2, "c1", { task: TASK, status: "running" }, "started"),
+      startTask(1, "c1"),
+      running(2, "c1"),
       // To a task still going, its plain result: the call set nothing going.
-      message(3, "c2"),
-      result(4, "c2", { ok: true }),
-      result(5, "c1", final, "final"),
-      message(6, "c3"),
-      result(7, "c3", { task: TASK, status: "running" }, "started"),
+      messageTask(3, "c2"),
+      toolResult(4, "c2", { ok: true }),
+      finished(5, "c1"),
+      messageTask(6, "c3"),
+      running(7, "c3"),
     ]);
-    expect(calls.map((entry) => [entry.callId, entry.goal, entry.folder, entry.task])).toEqual([
-      ["c1", "Write a TodoMVC", "/Users/me/todo", TASK],
-      ["c2", null, null, null],
-      ["c3", "Write a TodoMVC", "/Users/me/todo", TASK],
+    expect(calls.slice(1)).toMatchObject([
+      { callId: "c2", goal: null, folder: null, task: null },
+      { callId: "c3", ...BRIEF, task: TASK, final: null },
     ]);
-    expect(latestCall(calls, TASK)?.callId).toBe("c3");
-    expect(latestCall(calls, TASK)?.final).toBeNull();
+    expect(latestCall(calls, TASK)).toBe(calls[2]);
     expect(latestCall(calls, "other")).toBeUndefined();
   });
 
   test("a call id used again belongs to the newest call with it", () => {
-    const other = "0196a3c0-0000-7000-8000-000000000002";
     const calls = taskCalls([
-      call(1, "c1"),
-      result(2, "c1", { task: TASK, status: "running" }, "started"),
-      call(3, "c1", { goal: "Sort my photos" }),
-      result(4, "c1", { task: other, status: "running" }, "started"),
-      result(5, "c1", final, "final"),
+      startTask(1, "c1"),
+      running(2, "c1"),
+      startTask(3, "c1", { goal: "Sort my photos" }),
+      running(4, "c1", OTHER),
+      finished(5, "c1"),
     ]);
-    expect(calls.map((entry) => [entry.goal, entry.task, entry.final?.seq ?? null])).toEqual([
-      ["Write a TodoMVC", TASK, null],
-      ["Sort my photos", other, 5],
+    expect(calls).toMatchObject([
+      { goal: BRIEF.goal, task: TASK, final: null },
+      { goal: "Sort my photos", task: OTHER, final: { seq: 5 } },
     ]);
   });
 
   test("a final it can't read is no final; text arguments only", () => {
     const [entry] = taskCalls([
-      call(1, "c1", { goal: 42, folder: ["/x"] }),
-      result(2, "c1", { task: TASK, status: "running" }, "started"),
-      result(3, "c1", { status: "exploded" }, "final"),
+      startTask(1, "c1", { goal: 42, folder: ["/x"] }),
+      running(2, "c1"),
+      finished(3, "c1", { status: "exploded" }),
     ]);
     expect(entry).toMatchObject({ goal: null, folder: null, task: TASK, final: null });
     const [loose] = taskCalls([
-      call(1, "c1"),
-      result(2, "c1", { task: TASK, status: "running" }, "started"),
-      result(3, "c1", { status: "failed" }, "final"),
+      startTask(1, "c1"),
+      running(2, "c1"),
+      finished(3, "c1", { status: "failed" }),
     ]);
     expect(loose?.final?.result).toEqual({ status: "failed", report: "", files: [], spentUsd: 0 });
   });
 });
 
 describe("reportStored", () => {
-  const started: ChatEvent[] = [
-    said(1, "user", "Write me a TodoMVC"),
-    call(2, "c1"),
-    result(3, "c1", { task: TASK, status: "running" }, "started"),
-    said(4, "mio", "On it!"),
+  const started = [
+    userLine(1, "Write me a TodoMVC"),
+    startTask(2, "c1"),
+    running(3, "c1"),
+    herLine(4, "On it!"),
   ];
-  const callOf = (events: readonly ChatEvent[]): TaskCall => {
-    const [entry] = taskCalls(events);
-    if (entry === undefined) throw new Error("no call");
-    return entry;
+  const ended = [...started, finished(5, "c1")];
+  const asked = [...ended, nudged(6, "c1")];
+  const onCall = { modality: "call" } as const;
+  /** Whether the log holds her report on the call at `index`, the first unless told. */
+  const reported = (events: readonly ChatEvent[], index = 0) => {
+    const call = taskCalls(events)[index];
+    if (call === undefined) throw new Error("no call");
+    return reportStored(events, call);
   };
 
   test("waits for the final, then for her line after her report turn's nudge", () => {
-    expect(reportStored(started, callOf(started))).toBe(false);
-    const ended = [...started, result(5, "c1", final, "final")];
-    expect(reportStored(ended, callOf(ended))).toBe(false);
-    const asked = [...ended, nudged(6, "c1")];
-    expect(reportStored(asked, callOf(asked))).toBe(false);
-    const told = [...asked, said(7, "mio", "Done! Open index.html.")];
-    expect(reportStored(told, callOf(told))).toBe(true);
+    expect([started, ended, asked].map((events) => reported(events))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(reported([...asked, herLine(7, "Done! Open index.html.")])).toBe(true);
   });
 
   test("a report turn that failed counts as her answer; her answer to the owner failing doesn't", () => {
-    const failed = (seq: number): ChatEvent => ({
-      type: "turn-failed",
-      seq,
-      at: seq,
-      persona: "mio",
-      turn: "t9",
-      error: "Timed out",
-    });
-    const events = [...started, result(5, "c1", final, "final"), nudged(6, "c1"), failed(7)];
-    expect(reportStored(events, callOf(events))).toBe(true);
-    const answer = [...started, result(5, "c1", final, "final"), said(6, "user", "Hi"), failed(7)];
-    expect(reportStored(answer, callOf(answer))).toBe(false);
+    expect(reported([...asked, turnFailed(7)])).toBe(true);
+    expect(reported([...ended, userLine(6, "Hi"), turnFailed(7)])).toBe(false);
     // Told one at a time after a call, the first's failed report turn leaves the second's to come.
     const two = [
       ...started,
-      call(5, "c2"),
-      result(6, "c2", { task: `${TASK.slice(0, -1)}2`, status: "running" }, "started"),
-      result(7, "c1", final, "final"),
-      result(8, "c2", final, "final"),
-      callEnded(9),
+      startTask(5, "c2"),
+      running(6, "c2", OTHER),
+      finished(7, "c1"),
+      finished(8, "c2"),
+      callEnded(9, "k1"),
       nudged(10, "c1"),
-      failed(11),
+      turnFailed(11),
     ];
-    const [first, second] = taskCalls(two) as [TaskCall, TaskCall];
-    expect(reportStored(two, first)).toBe(true);
-    expect(reportStored(two, second)).toBe(false);
+    expect([reported(two, 0), reported(two, 1)]).toEqual([true, false]);
   });
 
   test("her words before a tool call after the nudge are her report, though no line of hers follows", () => {
-    const before = (seq: number, words: string, persona = "mio"): ChatEvent => ({
-      type: "tool-call",
-      seq,
-      at: seq,
-      persona,
-      turn: "t9",
-      callId: `s${seq}`,
-      name: "recall_streams",
-      arguments: {},
-      said: words,
-    });
-    const ended = [...started, result(5, "c1", final, "final")];
-    const asked = [...ended, nudged(6, "c1")];
-    const cut = [...asked, before(7, "Done! Let me find what you asked for.")];
-    expect(reportStored(cut, callOf(cut))).toBe(true);
+    const before = (seq: number, said: string, persona = "mio") =>
+      toolCall(seq, "recall_streams", { said, persona });
+    expect(reported([...asked, before(7, "Done! Let me find what you asked for.")])).toBe(true);
     // Not before the nudge, nor only whitespace, nor another persona's.
-    const early = [...ended, before(6, "Hmm, let me look.")];
-    expect(reportStored(early, callOf(early))).toBe(false);
-    expect(reportStored([...asked, before(7, "  ")], callOf(asked))).toBe(false);
-    expect(reportStored([...asked, before(7, "Done!", "bea")], callOf(asked))).toBe(false);
+    expect(reported([...ended, before(6, "Hmm, let me look.")])).toBe(false);
+    expect(reported([...asked, before(7, "  ")])).toBe(false);
+    expect(reported([...asked, before(7, "Done!", "bea")])).toBe(false);
   });
 
   test("a message of hers with no words after the nudge isn't her report", () => {
     // A selfie her interrupted turn left rendering, stored through the chat's queue as it lands.
-    const photos: ChatEvent = {
-      type: "message",
-      seq: 7,
-      at: 7,
-      id: "m7",
-      speaker: { kind: "persona", id: "mio" },
-      text: "",
-      attachments: [{ kind: "image", name: `${"a".repeat(64)}.png`, mime: "image/png" }],
-    };
-    const asked = [...started, result(5, "c1", final, "final"), nudged(6, "c1")];
-    expect(reportStored([...asked, photos], callOf(asked))).toBe(false);
-    expect(reportStored([...asked, said(7, "mio", " \n")], callOf(asked))).toBe(false);
-    const told = [...asked, photos, said(8, "mio", "Done! Open index.html.")];
-    expect(reportStored(told, callOf(told))).toBe(true);
+    const photos = herLine(7, "", { attachments: [picture()] });
+    expect(reported([...asked, photos])).toBe(false);
+    expect(reported([...asked, herLine(7, " \n")])).toBe(false);
+    expect(reported([...asked, photos, herLine(8, "Done! Open index.html.")])).toBe(true);
   });
 
   test("a task the owner stopped gets its final and no turn", () => {
-    const events = [...started, result(5, "c1", { ...final, status: "cancelled" }, "final")];
-    expect(reportStored(events, callOf(events))).toBe(true);
+    expect(reported([...started, finished(5, "c1", { ...final, status: "cancelled" })])).toBe(true);
   });
 
   test("her line answering the owner's isn't her report, unless her report turn's nudge came first", () => {
-    const events = [
-      ...started,
-      result(5, "c1", final, "final"),
-      said(6, "user", "How is it going?"),
-      said(7, "mio", "Almost there."),
-    ];
-    expect(reportStored(events, callOf(events))).toBe(false);
+    const exchange = [userLine(7, "How is it going?"), herLine(8, "Almost there.")];
+    expect(reported([...ended, ...exchange])).toBe(false);
     // The owner's line cut her report turn short: nothing more is coming.
-    const cut = [...started, result(5, "c1", final, "final"), nudged(6, "c1"), ...events.slice(-2)];
-    expect(reportStored(cut, callOf(cut))).toBe(true);
+    expect(reported([...asked, ...exchange])).toBe(true);
   });
 
   test("her lines on a call don't report it; the call's end naming it as told does, else her report turn after", () => {
     // Her answer to another line, under way as the task ended, then the hang-up.
-    const hers = [
-      ...started,
-      result(5, "c1", final, "final"),
-      said(6, "mio", "Sunny!", "call"),
-      callEnded(7),
-    ];
-    expect(reportStored(hers, callOf(hers))).toBe(false);
-    const during = [
-      ...started,
-      result(5, "c1", final, "final"),
-      said(6, "user", "What's the weather like?", "call"),
-      said(7, "mio", "Sunny!", "call"),
-    ];
-    const untold = [...during, callEnded(8)];
-    expect(reportStored(untold, callOf(untold))).toBe(false);
-    const other = [...during, callEnded(8, ["c9"])];
-    expect(reportStored(other, callOf(other))).toBe(false);
-    const toldThere = [...during, callEnded(8, ["c1"])];
-    expect(reportStored(toldThere, callOf(toldThere))).toBe(true);
+    const during = [...ended, userLine(6, "Sunny?", onCall), herLine(7, "Sunny!", onCall)];
+    const untold = [...during, callEnded(8, "k1")];
+    expect(reported(during)).toBe(false);
+    expect(reported(untold)).toBe(false);
+    expect(reported([...during, callEnded(8, "k1", { told: ["c9"] })])).toBe(false);
+    expect(reported([...during, callEnded(8, "k1", { told: ["c1"] })])).toBe(true);
     // After a call that left it untold, the owner's line and her answer come before her report.
-    const answered = [...untold, said(9, "user", "Hi again"), said(10, "mio", "Hi!")];
-    expect(reportStored(answered, callOf(answered))).toBe(false);
-    const reported = [...answered, nudged(11, "c1"), said(12, "mio", "The page is done.")];
-    expect(reportStored(reported, callOf(reported))).toBe(true);
+    const answered = [...untold, userLine(9, "Hi again"), herLine(10, "Hi!")];
+    expect(reported(answered)).toBe(false);
+    expect(reported([...answered, nudged(11, "c1"), herLine(12, "The page is done.")])).toBe(true);
     // Her report turn cut by a call before she wrote: the call is handed the end.
-    const redialed = [...untold, nudged(9, "c1"), said(10, "mio", "Hi again!", "call")];
-    expect(reportStored(redialed, callOf(redialed))).toBe(false);
+    const redialed = [...untold, nudged(9, "c1"), herLine(10, "Hi again!", onCall)];
+    expect(reported(redialed)).toBe(false);
     // Nor does her answer in text after that call: its seed held no nudge.
-    const after = [...redialed, callEnded(11), said(12, "user", "Hi"), said(13, "mio", "Hello!")];
-    expect(reportStored(after, callOf(after))).toBe(false);
+    const after = [callEnded(11, "k2"), userLine(12, "Hi"), herLine(13, "Hello!")];
+    expect(reported([...redialed, ...after])).toBe(false);
   });
 
   test("another task's report, or another persona's nudge, doesn't end the wait", () => {
     const events = [
-      said(1, "user", "Write me two pages"),
-      call(2, "c1"),
-      result(3, "c1", { task: TASK, status: "running" }, "started"),
-      call(4, "c2"),
-      result(5, "c2", { task: `${TASK.slice(0, -1)}2`, status: "running" }, "started"),
-      said(6, "mio", "On it!"),
-      result(7, "c1", final, "final"),
-      result(8, "c2", final, "final"),
+      ...started,
+      startTask(5, "c2"),
+      running(6, "c2", OTHER),
+      finished(7, "c1"),
+      finished(8, "c2"),
       nudged(9, "c1"),
-      said(10, "mio", "The first is done."),
+      herLine(10, "The first is done."),
     ];
-    const second = taskCalls(events)[1] as TaskCall;
-    expect(reportStored(events, second)).toBe(false);
-    const elsewhere = [...events, nudged(11, "c2", "bea"), said(12, "mio", "…")];
-    expect(reportStored(elsewhere, second)).toBe(false);
-    const told = [...events, nudged(11, "c2"), said(12, "mio", "So is the second.")];
-    expect(reportStored(told, second)).toBe(true);
+    expect(reported(events, 1)).toBe(false);
+    expect(reported([...events, nudged(11, "c2", "bea"), herLine(12, "…")], 1)).toBe(false);
+    expect(reported([...events, nudged(11, "c2"), herLine(12, "So is the second.")], 1)).toBe(true);
   });
 });

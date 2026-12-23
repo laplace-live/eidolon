@@ -2,7 +2,8 @@
 import * as access from "@eidolon/access";
 import { installSettings } from "@eidolon/config";
 import type { MemoryAdmin } from "@eidolon/memory";
-import { type BootIo, bootLocal, type LocalModules } from "../../src/local/boot.ts";
+import { bootLocal, type LocalModules } from "../../src/local/boot.ts";
+import type { BootIo } from "../../src/local/process-io.ts";
 import { loadLocalToken } from "../../src/local/token.ts";
 
 const [, , distDir] = process.argv;

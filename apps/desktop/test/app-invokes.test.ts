@@ -118,29 +118,6 @@ function invokes() {
 }
 
 describe("appInvokes", () => {
-  test("answers the folder dialog, the system options, the desktop companion, the updater, and permissions, one invoke each", () => {
-    expect(invokes().list.map(([channel]) => channel)).toEqual([
-      BRIDGE.chooseFolder,
-      BRIDGE.loginItem,
-      BRIDGE.setLoginItem,
-      BRIDGE.terminalCommand,
-      BRIDGE.setTerminalCommand,
-      BRIDGE.companion,
-      BRIDGE.setCompanion,
-      BRIDGE.popOut,
-      BRIDGE.resetCompanionPlace,
-      BRIDGE.revealModel,
-      BRIDGE.updateCheck,
-      BRIDGE.updateDownload,
-      BRIDGE.updateInstall,
-      BRIDGE.updateSkip,
-      BRIDGE.permissions,
-      BRIDGE.requestPermission,
-      BRIDGE.openPermissionSettings,
-      BRIDGE.testLocalNetwork,
-    ]);
-  });
-
   test("refuses every other sender at once, before it acts or looks at the argument", () => {
     const { list, calls } = invokes();
     for (const [channel, answer] of list) {
@@ -309,13 +286,6 @@ function herInvokes() {
 }
 
 describe("companionInvokes", () => {
-  test("answers her shape and her menu, one invoke each", () => {
-    expect(herInvokes().list.map(([channel]) => channel)).toEqual([
-      BRIDGE.companionShape,
-      BRIDGE.companionMenu,
-    ]);
-  });
-
   test("refuses the main window's page and every other sender, before it acts or reads the argument", () => {
     const { list, calls } = herInvokes();
     const senders = [

@@ -30,6 +30,8 @@ const T0 = Date.parse("2026-11-05T12:00:00Z");
 
 let work = "";
 let records: [string, string][] = [];
+/** Called as a run starts to wait for the lock another holds. */
+let onWaiting = (): void => {};
 const saved = new Map<string, string | undefined>();
 function setEnv(name: string, value: string | undefined): void {
   if (!saved.has(name)) saved.set(name, process.env[name]);
@@ -41,8 +43,10 @@ beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), "ingest-ytdlp-"));
   setEnv("YT_DLP_PATH", undefined);
   records = [];
+  onWaiting = () => {};
   logger.setSink((record: LogRecord) => {
     records.push([record.level, record.message]);
+    if (record.message === "Waiting for another process to install yt-dlp") onWaiting();
   });
 });
 
@@ -372,13 +376,12 @@ describe("resolveYtDlp", () => {
 
   test("with nothing installed, it waits for the lock, then installs", async () => {
     const github = fakeGitHub(() => ({ tag: "2026.10.26", body: bytes("x") }));
-    const release = acquireLock(YT_DLP_LOCK_KEY, "laplace-pipeline");
-    setTimeout(release, 150);
+    onWaiting = acquireLock(YT_DLP_LOCK_KEY, "laplace-pipeline");
     const found = await download.resolveYtDlp({
       ...LINUX,
       fetch: github.fetch,
       now: () => T0,
-      lockPollMs: 20,
+      lockPollMs: 5,
     });
     expect(found).toMatchObject({ source: "managed", tag: "2026.10.26" });
     expect(records[0]).toEqual(["INFO", "Waiting for another process to install yt-dlp"]);
@@ -416,9 +419,9 @@ describe("resolveYtDlp", () => {
     const release = acquireLock(YT_DLP_LOCK_KEY, "laplace-pipeline");
     try {
       const controller = new AbortController();
-      setTimeout(() => controller.abort(new DOMException("stop", "AbortError")), 50);
+      onWaiting = () => controller.abort(new DOMException("stop", "AbortError"));
       await expect(
-        download.resolveYtDlp({ ...LINUX, signal: controller.signal, lockPollMs: 10 }),
+        download.resolveYtDlp({ ...LINUX, signal: controller.signal, lockPollMs: 60_000 }),
       ).rejects.toThrow("stop");
     } finally {
       release();

@@ -16,8 +16,8 @@ import {
 import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { dataHome, jsRuntime, killTree, spawnProcess } from "@eidolon/config";
-import { afterAll, afterEach, beforeEach, describe, expect, test } from "vitest";
+import { dataHome, killTree, spawnProcess } from "@eidolon/config";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { asElectron } from "../../../../packages/config/test/electron.ts";
 import type { JobCommand, JobStatus } from "../../src/local/api.ts";
 import type { JobSpec } from "../../src/local/jobs/argv.ts";
@@ -38,15 +38,16 @@ beforeEach(() => {
 afterEach(async () => {
   for (const runner of runners.splice(0)) await runner.stop();
   logs.restore();
-  rmSync(dataHome(), { recursive: true, force: true });
+  remove(dataHome());
 });
 
-afterAll(() => {
-  rmSync(dataHome(), { recursive: true, force: true });
-});
+/** Removes a folder a job ran in or from: Windows holds an ended process's files a moment longer. */
+function remove(folder: string): void {
+  rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
 
 function runner(options: Omit<JobRunnerOptions, "argv"> = {}): JobRunner {
-  const created = new JobRunner({ argv: cli.argv, pollMs: 20, ...options });
+  const created = new JobRunner({ argv: cli.argv, pollMs: 5, ...options });
   runners.push(created);
   return created;
 }
@@ -67,6 +68,37 @@ function firstMessage(job: Job): string {
   const [line] = readFileSync(jobFiles(job.record.id).events, "utf8").split("\n");
   return (JSON.parse(line as string) as { message: string }).message;
 }
+
+let left = 0;
+
+/** A record as an earlier server left it, with events and a log; started since this boot. */
+function leave(fields: Partial<StoredJob>, events: object[] = []): StoredJob {
+  left++;
+  const record: StoredJob = {
+    id: `20261105T1200${String(left).padStart(2, "0")}-ABCDEF`,
+    command: "ingest-facts",
+    persona: "milky-green",
+    options: {},
+    status: "running",
+    startedAt: new Date(Date.now() - 1000 + left).toISOString(),
+    endedAt: null,
+    exitCode: null,
+    ephemeral: false,
+    resumedFrom: null,
+    resumedBy: null,
+    pid: null,
+    stopReason: null,
+    ...fields,
+  };
+  const files = jobFiles(record.id);
+  mkdirSync(jobsDir(), { recursive: true });
+  writeFileSync(files.record, JSON.stringify(record));
+  writeFileSync(files.events, events.map((event) => `${JSON.stringify(event)}\n`).join(""));
+  writeFileSync(files.log, "earlier log\n");
+  return record;
+}
+
+const ENDED = { status: "failed", endedAt: "2026-11-05T12:30:00.000Z", exitCode: 1 } as const;
 
 describe("a job's run", () => {
   test("writes its events and stderr to its own private files, and ends by its summary", async () => {
@@ -119,28 +151,58 @@ describe("a job's run", () => {
     expect(stored.pid).toBeGreaterThan(1);
   });
 
-  test("runs the CLI's argv in the data home, detached in a process group of its own", async () => {
+  test("runs the CLI's argv in the data home, detached in a process group of its own, in the environment the server started with and nothing it applied since", async () => {
     const jobs = runner();
-    const job = start(jobs, "slow");
-    const pid = job.record.pid as number;
-    // A group whose id is the child's pid exists only if the child leads one; Windows has none.
-    if (process.platform !== "win32") expect(() => process.kill(-pid, 0)).not.toThrow();
-    jobs.cancel(job);
-    await job.ended;
-    cli.scenario = "echo";
-    const echo = jobs.start(spec("refine", "milky-green"));
-    await echo.ended;
-    const said = JSON.parse(firstMessage(echo)) as { argv?: string[]; cwd?: string };
-    expect(said.cwd).toBe(realpathSync(dataHome()));
-    expect(said.argv).toEqual(["refine", "--json", "--persona", "milky-green"]);
-    expect(cli.calls.at(-1)).toEqual(["refine", "--persona", "milky-green"]);
+    process.env.EIDOLON_ENV_PROBE = "applied";
+    try {
+      const job = start(jobs, "echo", "refine");
+      const pid = job.record.pid as number;
+      // A group whose id is the child's pid exists only if the child leads one; Windows has none.
+      if (process.platform !== "win32") expect(() => process.kill(-pid, 0)).not.toThrow();
+      await job.ended;
+      expect(JSON.parse(firstMessage(job))).toEqual({
+        argv: ["refine", "--json", "--persona", "milky-green"],
+        cwd: realpathSync(dataHome()),
+        PATH: process.env.PATH,
+        // The job's CLI applies the .env itself: what the server applied would outlive a key
+        // deleted from the .env since.
+        EIDOLON_ENV_PROBE: null,
+      });
+    } finally {
+      delete process.env.EIDOLON_ENV_PROBE;
+    }
+    expect(cli.calls).toEqual([["refine", "--persona", "milky-green"]]);
   });
 
-  test("a snapshot counts items once, adds the cost so far, and lists what still failed", async () => {
+  test("a snapshot counts items once, adds the cost so far, and lists what still failed", () => {
+    const [download, transcribe] = [{ stage: "download" }, { stage: "transcribe" }];
+    const broke = { status: "failed", code: "insufficient-credits", provider: "soniox" };
+    const { id } = leave({ ...ENDED, command: "pipeline" }, [
+      { type: "stage", ...download, status: "start", total: 1 },
+      { type: "item", ...download, item: "u1", status: "failed", message: "HTTP 412" },
+      { type: "item", ...download, item: "u1", status: "start" },
+      { type: "progress", ...download, item: "u1", done: 10, total: 20, unit: "bytes" },
+      { type: "item", ...download, item: "u1", status: "done", outputs: ["v1"] },
+      { type: "stage", ...download, status: "done" },
+      { type: "summary", ...download, ok: true, counts: {}, durationSec: 1, costUsd: 0.1 },
+      { type: "stage", ...transcribe, status: "start", total: 3 },
+      { type: "item", ...transcribe, item: "v1.m4a", video: "v1", status: "done", costUsd: 0.25 },
+      { type: "item", ...transcribe, item: "v2.m4a", video: "v2", status: "skipped" },
+      {
+        type: "item",
+        ...transcribe,
+        item: "v3.m4a",
+        video: "v3",
+        ...broke,
+        message: "402 Payment Required",
+        costUsd: 0.05,
+      },
+      { type: "stage", ...transcribe, ...broke },
+      { type: "stage", stage: "ingest-streams", status: "start" },
+      { type: "progress", stage: "ingest-streams", done: 3, total: 9, unit: "chunks" },
+    ]);
     const jobs = runner();
-    const job = start(jobs, "costs", "pipeline");
-    await job.ended;
-    const snapshot = jobs.snapshot(job);
+    const snapshot = jobs.snapshot(jobs.find(id) as Job);
     expect(snapshot.stages).toEqual([
       {
         stage: "download",
@@ -189,18 +251,25 @@ describe("a job's run", () => {
         message: null,
       },
     ]);
-    expect(snapshot.costUsd).toBeCloseTo(0.3, 10);
+    expect(snapshot.costUsd).toBeCloseTo(0.4, 10);
   });
 
-  test("lists the first 100 failures, while the stage counts every one", async () => {
+  test("lists the first 100 failures, while the stage counts every one", () => {
+    const failed = { stage: "ingest-facts", status: "failed" };
+    const { id } = leave(ENDED, [
+      ...Array.from({ length: 101 }, (_, i) => ({
+        type: "item",
+        ...failed,
+        item: `f${i}`,
+        message: `bad ${i}`,
+      })),
+      { type: "stage", ...failed },
+    ]);
     const jobs = runner();
-    const job = start(jobs, "many-failures");
-    await job.ended;
-    const snapshot = jobs.snapshot(job);
+    const snapshot = jobs.snapshot(jobs.find(id) as Job);
     expect(snapshot.failures).toHaveLength(100);
     expect(snapshot.failures[0]).toMatchObject({ item: "f0", message: "bad 0" });
-    expect(snapshot.stages[0]).toMatchObject({ failed: 150, status: "failed" });
-    expect(snapshot.status).toBe("failed");
+    expect(snapshot.stages[0]).toMatchObject({ failed: 101, status: "failed" });
   });
 
   test("a run that dies without its summary failed, and its stderr's tail says why", async () => {
@@ -215,7 +284,7 @@ describe("a job's run", () => {
     expect(tail.at(-1)).toBe("TypeError: boom");
   });
 
-  test("runs the npm package's dist/cli.js when EIDOLON_APP_ROOT names it", async () => {
+  test("runs the dist/cli.js EIDOLON_APP_ROOT names, inside Electron with the runtime's flags before it", async () => {
     const root = mkdtempSync(join(tmpdir(), "eidolon-app-root-"));
     mkdirSync(join(root, "dist"));
     writeFileSync(
@@ -223,82 +292,26 @@ describe("a job's run", () => {
       `const [command, ...args] = process.argv.slice(2);
 const summary = { v: 1, t: Date.now(), type: "summary", stage: command, ok: true, counts: {}, durationSec: 0 };
 process.stdout.write(JSON.stringify(summary) + "\\n");
-process.stderr.write(JSON.stringify(args));`,
-    );
-    process.env.EIDOLON_APP_ROOT = root;
-    try {
-      const jobs = new JobRunner({ pollMs: 20 });
-      runners.push(jobs);
-      const job = jobs.start(spec());
-      await job.ended;
-      expect(jobs.snapshot(job)).toMatchObject({
-        status: "succeeded",
-        stderrTail: '["--json","--persona","milky-green"]',
-      });
-    } finally {
-      delete process.env.EIDOLON_APP_ROOT;
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("inside Electron, runs the CLI with the runtime's flags before it", async () => {
-    const root = mkdtempSync(join(tmpdir(), "eidolon-app-root-"));
-    mkdirSync(join(root, "dist"));
-    writeFileSync(
-      join(root, "dist", "cli.js"),
-      `const summary = { v: 1, t: Date.now(), type: "summary", stage: process.argv[2], ok: true, counts: {}, durationSec: 0 };
-process.stdout.write(JSON.stringify(summary) + "\\n");
-process.stderr.write(JSON.stringify([process.execArgv, process.env.ELECTRON_RUN_AS_NODE]));`,
+process.stderr.write(JSON.stringify([process.execArgv, process.env.ELECTRON_RUN_AS_NODE, args]));`,
     );
     process.env.EIDOLON_APP_ROOT = root;
     const restore = asElectron();
     try {
-      const jobs = new JobRunner({ pollMs: 20 });
+      const jobs = new JobRunner();
       runners.push(jobs);
       const job = jobs.start(spec());
       restore();
       await job.ended;
-      expect(jobs.snapshot(job)).toMatchObject({
-        status: "succeeded",
-        stderrTail: '[["--disable-sigusr1","--use-system-ca"],"1"]',
-      });
+      const { status, stderrTail } = jobs.snapshot(job);
+      expect([status, JSON.parse(stderrTail)]).toEqual([
+        "succeeded",
+        [["--disable-sigusr1", "--use-system-ca"], "1", ["--json", "--persona", "milky-green"]],
+      ]);
     } finally {
       restore();
       delete process.env.EIDOLON_APP_ROOT;
-      rmSync(root, { recursive: true, force: true });
+      remove(root);
     }
-  });
-
-  test("plans and previews are ephemeral", async () => {
-    const jobs = runner();
-    const plan = start(jobs, "plan", "plan");
-    await plan.ended;
-    expect(jobs.snapshot(plan)).toMatchObject({ ephemeral: true, status: "succeeded" });
-  });
-
-  test("a job inherits the environment the server started with, and nothing it applied since", async () => {
-    mkdirSync(dataHome(), { recursive: true });
-    const child = spawnProcess([process.execPath, join(import.meta.dirname, "jobs-env-child.ts")], {
-      env: {
-        ...jsRuntime().env,
-        PATH: process.env.PATH ?? "",
-        EIDOLON_HOME: dataHome(),
-        EIDOLON_NO_DOTENV: "1",
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const [out, err, code] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    // The job's CLI applies the .env itself: what the server applied would outlive a key deleted
-    // from the .env since.
-    expect([code, JSON.parse(/^job saw (.*)$/m.exec(out)?.[1] ?? "null")], err).toEqual([
-      0,
-      { EIDOLON_NO_DOTENV: "1", EIDOLON_ENV_PROBE: null },
-    ]);
   });
 });
 
@@ -308,7 +321,8 @@ describe("cancelling", () => {
     const job = start(jobs, "slow");
     await until(() => jobs.snapshot(job).stages.length > 0);
     expect(jobs.snapshot(job)).toMatchObject({ stopping: false, signalable: true });
-    expect(jobs.cancel(job)).toBe("stopping");
+    // Force asks first: a job not yet stopping gets the stop message alone.
+    expect(jobs.cancel(job, true)).toBe("stopping");
     expect(jobs.snapshot(job)).toMatchObject({
       status: "running",
       stopping: true,
@@ -337,8 +351,16 @@ describe("cancelling", () => {
     const job = start(jobs, "stubborn");
     await until(() => jobs.snapshot(job).stages.length > 0);
     const grandchild = Number(firstMessage(job));
-    expect(jobs.cancel(job)).toBe("stopping");
-    await delay(300);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      expect(jobs.cancel(job)).toBe("stopping");
+      await until(() => jobs.snapshot(job).stderrTail.includes("ignoring SIGTERM"));
+      vi.advanceTimersByTime(10 * 60_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    // As long as a kill would take to show.
+    await delay(30);
     expect(jobs.snapshot(job)).toMatchObject({ status: "running", stopping: true });
     expect(isAlive(grandchild)).toBe(true);
     expect(jobs.cancel(job, true)).toBe("stopping");
@@ -353,25 +375,14 @@ describe("cancelling", () => {
     await until(() => !isAlive(grandchild));
   });
 
-  test("force asks first: on a job not yet stopping it sends the stop message alone", async () => {
-    const jobs = runner();
-    const job = start(jobs, "slow");
-    await until(() => jobs.snapshot(job).stages.length > 0);
-    expect(jobs.cancel(job, true)).toBe("stopping");
-    await job.ended;
-    expect(jobs.snapshot(job)).toMatchObject({ status: "cancelled", exitCode: 143 });
-  });
-
   test("an events stream stops reading once its client goes away", async () => {
+    const running = leave({ pid: process.pid }, [{ type: "stage", stage: "x", status: "start" }]);
     const jobs = runner();
-    const job = start(jobs, "slow");
-    const reader = jobs.eventsStream(job, 0).getReader();
+    const reader = jobs.eventsStream(jobs.find(running.id) as Job, 0).getReader();
     await reader.read();
     expect(jobs.streaming).toBe(1);
     await reader.cancel();
     expect(jobs.streaming).toBe(0);
-    jobs.cancel(job);
-    await job.ended;
   });
 
   test("the stop hook asks every running job to stop and ends open streams", async () => {
@@ -394,7 +405,14 @@ describe("cancelling", () => {
     await until(() => jobs.snapshot(job).stages.length > 0);
     const pid = job.record.pid as number;
     try {
-      await jobs.stop();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const stopped = jobs.stop();
+      vi.advanceTimersByTime(2000);
+      vi.useRealTimers();
+      await stopped;
+      await until(() =>
+        readFileSync(jobFiles(job.record.id).log, "utf8").includes("ignoring SIGTERM"),
+      );
       expect(isAlive(pid)).toBe(true);
       const stored = JSON.parse(readFileSync(jobFiles(job.record.id).record, "utf8")) as StoredJob;
       expect(stored).toMatchObject({ status: "running", stopReason: "shutdown" });
@@ -407,7 +425,7 @@ describe("cancelling", () => {
         signalable: false,
       });
       expect(next.cancel(watched, true)).toBe("not-ours");
-      await delay(60);
+      await delay(30);
       expect(isAlive(pid)).toBe(true);
       killTree(pid);
       await until(() => next.snapshot(watched).status !== "running");
@@ -420,35 +438,6 @@ describe("cancelling", () => {
 });
 
 describe("what a restart finds", () => {
-  let next = 0;
-
-  /** A record as an earlier server left it, with events and a log; started since this boot. */
-  function leave(fields: Partial<StoredJob>, events: object[] = []): StoredJob {
-    next++;
-    const record: StoredJob = {
-      id: `20261105T1200${String(next).padStart(2, "0")}-ABCDEF`,
-      command: "ingest-facts",
-      persona: "milky-green",
-      options: {},
-      status: "running",
-      startedAt: new Date(Date.now() - 1000 + next).toISOString(),
-      endedAt: null,
-      exitCode: null,
-      ephemeral: false,
-      resumedFrom: null,
-      resumedBy: null,
-      pid: null,
-      stopReason: null,
-      ...fields,
-    };
-    const files = jobFiles(record.id);
-    mkdirSync(jobsDir(), { recursive: true });
-    writeFileSync(files.record, JSON.stringify(record));
-    writeFileSync(files.events, events.map((event) => `${JSON.stringify(event)}\n`).join(""));
-    writeFileSync(files.log, "earlier log\n");
-    return record;
-  }
-
   async function deadPid(): Promise<number> {
     const child = spawnProcess(["true"]);
     await child.exited;
@@ -473,12 +462,7 @@ describe("what a restart finds", () => {
     const cut = leave({ pid }, [{ type: "stage", stage: "ingest-facts", status: "start" }]);
     const unknown = leave({ pid: null });
     const init = leave({ pid: 1 });
-    const ended = leave({
-      status: "failed",
-      endedAt: "2026-11-05T12:30:00.000Z",
-      exitCode: 1,
-      pid,
-    });
+    const ended = leave({ ...ENDED, pid });
     const when = new Date("2026-11-05T13:00:00.000Z");
     utimesSync(jobFiles(cut.id).events, when, when);
     utimesSync(jobFiles(cut.id).log, when, when);
@@ -499,7 +483,7 @@ describe("what a restart finds", () => {
       exitCode: null,
       endedAt: when.toISOString(),
     });
-    expect(jobs.snapshot(jobs.find(ended.id) as Job).endedAt).toBe("2026-11-05T12:30:00.000Z");
+    expect(jobs.snapshot(jobs.find(ended.id) as Job).endedAt).toBe(ENDED.endedAt);
   });
 
   test("a stale record naming a live, unrelated process: watched, never signalled", async () => {
@@ -515,7 +499,7 @@ describe("what a restart finds", () => {
       });
       expect(jobs.cancel(job)).toBe("not-ours");
       expect(jobs.cancel(job, true)).toBe("not-ours");
-      await delay(60);
+      await delay(30);
       expect(isAlive(stranger.pid)).toBe(true);
       stranger.kill();
       await stranger.exited;
@@ -602,54 +586,49 @@ describe("retention", () => {
   }
 
   test("keeps the newest 50 jobs, and drops each older one's files", async () => {
-    const records = ended(55);
+    const records = ended(52);
     const jobs = runner();
     expect(jobs.list().map((job) => job.id)).toEqual(
       records
-        .slice(5)
+        .slice(2)
         .map((record) => record.id)
         .toReversed(),
     );
-    for (const record of records.slice(0, 5)) {
+    for (const record of records.slice(0, 2)) {
       for (const path of Object.values(jobFiles(record.id))) expect(existsSync(path)).toBe(false);
     }
-    const job = start(jobs, "ok", "refine");
+    const job = start(jobs, "ends", "refine");
     await job.ended;
     const ids = jobs.list().map((snapshot) => snapshot.id);
     expect(ids).toHaveLength(50);
     expect(ids[0]).toBe(job.record.id);
-    expect(ids).not.toContain(records[5]?.id);
-    expect(existsSync(jobFiles(records[5]?.id as string).record)).toBe(false);
+    expect(ids).not.toContain(records[2]?.id);
+    expect(existsSync(jobFiles(records[2]?.id as string).record)).toBe(false);
   });
 
   test("plans and previews don't count, and only each persona's newest stays", async () => {
-    mkdirSync(join(dataHome(), "personas", "alice"), { recursive: true });
     const jobs = runner({ keep: 1 });
-    const first = start(jobs, "plan", "plan");
-    await first.ended;
-    cli.scenario = "plan";
+    const first = start(jobs, "ends", "plan");
     const other = jobs.start(spec("plan", "alice"));
-    await other.ended;
-    const durable = start(jobs, "ok", "refine");
-    await durable.ended;
-    const second = start(jobs, "plan", "plan");
+    const durable = start(jobs, "ends", "refine");
+    await Promise.all([first.ended, other.ended, durable.ended]);
+    const second = start(jobs, "ok", "plan");
     await second.ended;
-    expect(jobs.list().map((job) => job.id)).toEqual(
-      [second, durable, other].map((job) => job.record.id),
+    expect(jobs.snapshot(second)).toMatchObject({ ephemeral: true, status: "succeeded" });
+    expect(new Set(jobs.list().map((job) => job.id))).toEqual(
+      new Set([second, durable, other].map((job) => job.record.id)),
     );
     expect(existsSync(jobFiles(first.record.id).events)).toBe(false);
   });
 
   test("a running job is never dropped", async () => {
+    const running = leave({ pid: process.pid });
+    const first = leave(ENDED);
     const jobs = runner({ keep: 1 });
-    const slow = start(jobs, "slow", "refine");
-    const first = start(jobs, "ok", "refine");
-    await first.ended;
-    const second = start(jobs, "ok", "refine");
-    expect(jobs.find(first.record.id)).toBeUndefined();
-    expect(jobs.find(slow.record.id)).toBe(slow);
+    const second = start(jobs, "ends");
+    expect(jobs.find(first.id)).toBeUndefined();
+    expect(jobs.find(running.id)).toBeDefined();
     expect(jobs.find(second.record.id)).toBe(second);
-    jobs.cancel(slow);
-    await Promise.all([slow.ended, second.ended]);
+    await second.ended;
   });
 });

@@ -4,7 +4,7 @@
 // a path with a space in it; then, where only the shim offers node, a folder's bin and a cmd-shim
 // named by its path with a node.exe beside it. Windows only, but for how many times cmd.exe reads
 // the words npx starts a batch file with, which made-up shims and folders show on any OS.
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -23,6 +23,7 @@ import * as npx from "../node-shim/npx.ts";
 import { LAUNCHER_SOURCES, POSIX_LAUNCHERS } from "../scripts/node-shim.ts";
 import { osVariables } from "../scripts/smoke/env.ts";
 import { closedPort, nodesIn, systemFolders, withVariables } from "../scripts/smoke/packaged.ts";
+import { ended } from "./ended.ts";
 
 const WINDOWS = process.platform === "win32";
 type Env = Record<string, string>;
@@ -266,7 +267,7 @@ describe("how many times cmd.exe reads the words npx starts a batch file with", 
   });
 });
 
-describe.runIf(WINDOWS)("npx.cmd", () => {
+describe.runIf(WINDOWS)("npx.cmd", { concurrent: true }, () => {
   let root = "";
   let cwd = "";
   let home = "";
@@ -314,30 +315,31 @@ describe.runIf(WINDOWS)("npx.cmd", () => {
       args,
       1,
     );
-    return spawnSync(line.command, line.args, {
-      cwd,
-      encoding: "utf8",
-      timeout: 90_000,
-      windowsHide: true,
-      windowsVerbatimArguments: true,
-      env: {
-        ...process.env,
-        EIDOLON_NODE: process.execPath,
-        LOCALAPPDATA: home,
-        APPDATA: home,
-        NODE_OPTIONS: undefined,
-      },
-    });
+    return ended(
+      spawn(line.command, line.args, {
+        cwd,
+        timeout: 90_000,
+        windowsHide: true,
+        windowsVerbatimArguments: true,
+        env: {
+          ...process.env,
+          EIDOLON_NODE: process.execPath,
+          LOCALAPPDATA: home,
+          APPDATA: home,
+          NODE_OPTIONS: undefined,
+        },
+      }),
+    );
   }
 
-  test("runs a local .cmd bin from the working folder, every word as it was given", () => {
-    const ran = npx(["eidolon-cmd-tool", ...AWKWARD]);
+  test("runs a local .cmd bin from the working folder, every word as it was given", async () => {
+    const ran = await npx(["eidolon-cmd-tool", ...AWKWARD]);
     expect([ran.status, ran.stderr]).toEqual([0, ""]);
     expect(printed(ran.stdout)).toEqual({ argv: AWKWARD, cwd: realpathSync.native(cwd) });
   });
 
-  test("runs a local .exe bin itself, with the same words", () => {
-    const ran = npx([
+  test("runs a local .exe bin itself, with the same words", async () => {
+    const ran = await npx([
       "eidolon-exe-tool",
       "-e",
       "console.log(JSON.stringify(process.argv.slice(1)))",
@@ -347,19 +349,19 @@ describe.runIf(WINDOWS)("npx.cmd", () => {
     expect(JSON.parse(ran.stdout)).toEqual(AWKWARD);
   });
 
-  test("ends with the bin's exit code", () => {
-    expect(npx(["eidolon-exit-tool"]).status).toBe(3);
+  test("ends with the bin's exit code", async () => {
+    expect((await npx(["eidolon-exit-tool"])).status).toBe(3);
   });
 
   // The PATH has a node.exe, which pnpm's cmd-shim runs: cmd.exe reads the words twice.
-  test("runs a folder's bin through the .cmd pnpm links for it, with the same words", () => {
-    const ran = npx(["-y", join(root, "pkg"), ...AWKWARD]);
+  test("runs a folder's bin through the .cmd pnpm links for it, with the same words", async () => {
+    const ran = await npx(["-y", join(root, "pkg"), ...AWKWARD]);
     expect([ran.status, ran.stderr]).toEqual([0, ""]);
     expect(printed(ran.stdout)).toEqual({ argv: AWKWARD, cwd: realpathSync.native(cwd) });
   }, 120_000);
 });
 
-describe.runIf(WINDOWS)("npx.cmd where only the shim offers node", () => {
+describe.runIf(WINDOWS)("npx.cmd where only the shim offers node", { concurrent: true }, () => {
   let root = "";
   let cwd = "";
   let env: Env = {};
@@ -415,14 +417,15 @@ describe.runIf(WINDOWS)("npx.cmd where only the shim offers node", () => {
       args,
       1,
     );
-    return spawnSync(line.command, line.args, {
-      cwd,
-      encoding: "utf8",
-      timeout: 120_000,
-      windowsHide: true,
-      windowsVerbatimArguments: true,
-      env,
-    });
+    return ended(
+      spawn(line.command, line.args, {
+        cwd,
+        timeout: 120_000,
+        windowsHide: true,
+        windowsVerbatimArguments: true,
+        env,
+      }),
+    );
   }
 
   test("the PATH it runs on offers no node but the shim's", () => {
@@ -430,18 +433,18 @@ describe.runIf(WINDOWS)("npx.cmd where only the shim offers node", () => {
   });
 
   // cmd.exe reads the words three times: npx's line, the cmd-shim's %* and node.cmd's.
-  test("runs a folder's bin through pnpm's cmd-shim and the shim's node.cmd, every word as it was given, none run", () => {
+  test("runs a folder's bin through pnpm's cmd-shim and the shim's node.cmd, every word as it was given, none run", async () => {
     const words = [...AWKWARD, ...ACTIVE];
-    const ran = run(["-y", "-p", join(root, "words"), "eidolon-words", ...words]);
+    const ran = await run(["-y", "-p", join(root, "words"), "eidolon-words", ...words]);
     expect([ran.status, existsSync(join(cwd, "marker.txt"))], ran.stderr).toEqual([0, false]);
     expect(printed(ran.stdout)).toEqual({ argv: words, cwd: realpathSync.native(cwd) });
   }, 120_000);
 
   // cmd.exe reads the words twice, though node on PATH is the shim's node.cmd: npx's line and the
   // cmd-shim's %*, which hands them to the node.exe beside it.
-  test("runs a cmd-shim named by its path on the node.exe beside it, every word as it was given, none run", () => {
+  test("runs a cmd-shim named by its path on the node.exe beside it, every word as it was given, none run", async () => {
     const words = [...AWKWARD, ...ACTIVE];
-    const ran = run([join(root, "beside", "eidolon-beside.cmd"), ...words]);
+    const ran = await run([join(root, "beside", "eidolon-beside.cmd"), ...words]);
     expect([ran.status, existsSync(join(cwd, "marker.txt"))], ran.stderr).toEqual([0, false]);
     expect(printed(ran.stdout)).toEqual({ argv: words, cwd: realpathSync.native(cwd) });
   }, 120_000);

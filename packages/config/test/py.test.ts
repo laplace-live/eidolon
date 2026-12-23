@@ -41,7 +41,7 @@ describe("pyRepr", () => {
     ["😀", "'😀'"],
     ["\u{e0001}", "'\\U000e0001'"],
     ["back\\slash", "'back\\\\slash'"],
-  ])("str %p", (input, expected) => {
+  ])("str %j", (input, expected) => {
     expect(pyRepr(input)).toBe(expected);
   });
 
@@ -161,12 +161,14 @@ test("the code-unit strip and cpLen agree with code-point iteration", () => {
       for (const c of [" ", "\ud800", "y"]) samples.push(a + c + b, c + a + b + c, a + b);
     }
   }
-  for (const s of samples) {
-    expect(pyStrip(s)).toBe(reference(s, true, true));
-    expect(pyLstrip(s)).toBe(reference(s, true, false));
-    expect(pyRstrip(s)).toBe(reference(s, false, true));
-    expect(cpLen(s)).toBe(points(s).length);
-  }
+  const wrong = samples.filter(
+    (s) =>
+      pyStrip(s) !== reference(s, true, true) ||
+      pyLstrip(s) !== reference(s, true, false) ||
+      pyRstrip(s) !== reference(s, false, true) ||
+      cpLen(s) !== points(s).length,
+  );
+  expect(wrong).toEqual([]);
   expect(cpLen("\ud800\u{10000}\udc00")).toBe(3);
 });
 
@@ -245,7 +247,15 @@ describe("pyParseInt and pyParseFloat", () => {
       ["\ufeff10", null],
       ["\x1c12", null],
       ["\u0661\u066b\u0665", null],
+      ["\u{1d7d9}\u{1d7ec}", 10],
+      ["-3", -3],
+      ["007", 7],
+      ["", null],
       ["1 0", null],
+      ["- 5", null],
+      ["1__0", null],
+      ["10_", null],
+      ["12.5", null],
       ["0x10", null],
     ];
     for (const [text, expected] of cases)

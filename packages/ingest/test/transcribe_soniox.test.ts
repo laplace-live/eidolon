@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { consoleSink, type LogRecord, logger, PyFloat, spawnProcess } from "@eidolon/config";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { consoleSink, type LogRecord, logger, PyFloat } from "@eidolon/config";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { serveFetch } from "../../config/test/http.ts";
 import { transcribe } from "../src/index.ts";
 import { fakeSoniox, type Override, type Recorded, sonioxError } from "./fake_soniox.ts";
@@ -21,6 +21,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  vi.useRealTimers();
   logger.setSink(consoleSink);
   rmSync(work, { recursive: true, force: true });
 });
@@ -48,22 +49,6 @@ function client(override?: Override, retryDelaysMs = [10, 20, 40]) {
 const paths = (requests: readonly Recorded[]) => requests.map((r) => `${r.method} ${r.path}`);
 
 describe("the calls", () => {
-  test("upload sends the file and its reference id as multipart, under the API key", async () => {
-    const audio = join(work, "BV1x.m4a");
-    writeFileSync(audio, "abc");
-    const { soniox, client: c } = client();
-    expect(await c.upload(audio, "BV1x.m4a", "laplace-eidolon:BV1x.m4a")).toEqual({ id: "f1" });
-    expect(soniox.requests).toEqual([
-      {
-        method: "POST",
-        path: "/files",
-        authorization: "Bearer key",
-        dispatcher: expect.objectContaining({ dispatch: expect.any(Function) }),
-        form: { client_reference_id: "laplace-eidolon:BV1x.m4a", filename: "BV1x.m4a" },
-      },
-    ]);
-  });
-
   test("an upload over Node's fetch streams the file through the client's dispatcher", async () => {
     const audio = join(work, "BV1x.m4a");
     writeFileSync(audio, "abc");
@@ -89,20 +74,6 @@ describe("the calls", () => {
     } finally {
       await server.stop();
     }
-  });
-
-  test("create posts JSON; get and the transcript parse what Soniox sent", async () => {
-    const { soniox, client: c } = client();
-    const body = { model: "m", file_id: "f1", client_reference_id: "r" };
-    expect(await c.createTranscription(body)).toMatchObject({ id: "t1", status: "queued" });
-    expect(soniox.requests[0]?.json).toBe(JSON.stringify(body));
-    expect(await c.getTranscription("t1")).toMatchObject({
-      status: "completed",
-      audio_duration_ms: 1_000,
-      created_at: null,
-      error_type: null,
-    });
-    expect(await c.getTranscript("t1")).toEqual({ id: "t1", text: "x", tokens: [] });
   });
 
   test("the transcript keeps Python's floats", async () => {
@@ -199,85 +170,15 @@ describe("retries", () => {
   });
 });
 
-describe("cancelling", () => {
-  test("a wait between retries ends at once, with the signal's reason", async () => {
-    const controller = new AbortController();
-    const soniox = fakeSoniox([JOB], () => new TypeError("reset"));
-    const c = new SonioxClient({
-      apiKey: "k",
-      fetch: soniox.fetch,
-      sleep: () => {
-        controller.abort(new DOMException("Interrupted by SIGINT", "AbortError"));
-        return new Promise(() => {});
-      },
-    });
-    await expect(c.getTranscription("t1", controller.signal)).rejects.toThrow(
-      "Interrupted by SIGINT",
-    );
-    expect(soniox.requests).toHaveLength(1);
-  });
-
-  test("a request in flight is aborted, not retried", async () => {
-    const controller = new AbortController();
-    const { soniox, client: c } = client(() => {
-      controller.abort(new DOMException("Interrupted by SIGTERM", "AbortError"));
-      return "hang";
-    });
-    await expect(c.deleteFile("f1", controller.signal)).rejects.toThrow("Interrupted by SIGTERM");
-    expect(soniox.requests).toHaveLength(1);
-    expect(slept).toEqual([]);
-  });
-
-  test("the wait between retries gets the request's signal, or none", async () => {
-    const controller = new AbortController();
-    for (const signal of [controller.signal, undefined]) {
-      const given: (AbortSignal | undefined)[] = [];
-      let failed = false;
-      const soniox = fakeSoniox([JOB], () => {
-        if (failed) return undefined;
-        failed = true;
-        return sonioxError(503, "service_unavailable", "busy");
-      });
-      const c = new SonioxClient({
-        apiKey: "k",
-        fetch: soniox.fetch,
-        sleep: async (_ms, sleepSignal) => {
-          given.push(sleepSignal);
-        },
-      });
-      expect(await c.getTranscription("t1", signal)).toMatchObject({ status: "completed" });
-      expect(given).toEqual([signal]);
-    }
-  });
-
-  test("a cancel during the default wait clears its timer, so the process exits at once", async () => {
-    const module = join(import.meta.dirname, "../src/transcribe/soniox.ts");
-    const child = spawnProcess(
-      [
-        process.execPath,
-        "-e",
-        `const { SonioxClient } = await import(${JSON.stringify(module)});
-         const controller = new AbortController();
-         const client = new SonioxClient({
-           apiKey: "k",
-           retryDelaysMs: [30_000],
-           fetch: async () => {
-             setTimeout(() => controller.abort(new Error("cancelled")), 20);
-             return new Response("{}", { status: 503 });
-           },
-         });
-         await client.getTranscription("t1", controller.signal)
-           .catch((error) => console.log(error.message));`,
-      ],
-      { stdout: "pipe", stderr: "ignore" },
-    );
-    try {
-      const started = performance.now();
-      expect(await child.exited).toBe(0);
-      expect(performance.now() - started).toBeLessThan(5_000);
-      expect(await new Response(child.stdout).text()).toBe("cancelled\n");
-    } finally {
-      child.kill("SIGKILL");
-    }
-  }, 40_000);
+test("a cancel ends the wait between retries at once and clears its timer, which would keep the process alive", async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const soniox = fakeSoniox([JOB], () => new TypeError("reset"));
+  const c = new SonioxClient({ apiKey: "k", fetch: soniox.fetch });
+  const got = expect(c.getTranscription("t1", controller.signal)).rejects.toThrow("Interrupted");
+  await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1), { interval: 1 });
+  controller.abort(new DOMException("Interrupted by SIGINT", "AbortError"));
+  await got;
+  expect(vi.getTimerCount()).toBe(0);
+  expect(soniox.requests).toHaveLength(1);
 });

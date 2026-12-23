@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
-import { spawnProcess } from "@eidolon/config";
 import { describe, expect, test, vi } from "vitest";
+import { writeWhileLocked } from "../../retrieval/test/sqlite_lock.ts";
 import { HistoryStore } from "../src/history.ts";
 import fixtures from "./fixtures/text.json";
 import { pinned, tempPath } from "./support.ts";
@@ -136,25 +136,12 @@ describe("HistoryStore", () => {
   test("waits for another connection's write lock like Python's 5 s default", async () => {
     const path = tempPath("history.db");
     const store = new HistoryStore(path);
-    // The holder waits too, as Python's would: its COMMIT fails at once if it lands while one of the
-    // store's retries holds the shared lock.
-    const holder = spawnProcess([
-      process.execPath,
-      "-e",
-      `const { DatabaseSync } = require("node:sqlite");
-       const db = new DatabaseSync(${JSON.stringify(path)}, { timeout: 5000 });
-       db.exec("BEGIN IMMEDIATE");
-       db.exec("INSERT INTO messages (id, session_scope) VALUES ('held', 'x')");
-       console.log("locked");
-       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
-       db.exec("COMMIT");`,
-    ]);
-    const reader = (holder.stdout as ReadableStream<Uint8Array>).getReader();
-    await reader.read();
-    const started = performance.now();
-    store.saveMessages([{ role: "user", content: "after the lock" }], "s");
-    expect(performance.now() - started).toBeGreaterThan(100);
-    expect(await holder.exited).toBe(0);
+    const took = await writeWhileLocked(
+      path,
+      "INSERT INTO messages (id, session_scope) VALUES ('held', 'x')",
+      () => store.saveMessages([{ role: "user", content: "after the lock" }], "s"),
+    );
+    expect(took).toBeGreaterThan(40);
     expect(store.getLastMessages("s").map((r) => r.content)).toEqual(["after the lock"]);
     store.close();
   });

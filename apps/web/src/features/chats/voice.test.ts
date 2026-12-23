@@ -36,18 +36,10 @@ describe("recordingType", () => {
 });
 
 describe("MicRequests", () => {
-  test("one at a time: a start while one is under way asks for nothing", () => {
-    const requests = new MicRequests();
-    const first = requests.begin();
-    expect(first).not.toBeNull();
-    expect(requests.begin()).toBeNull();
-    expect(requests.settle(first as number)).toBe(true);
-    expect(requests.begin()).not.toBeNull();
-  });
-
-  test("a cancelled request's late answer is let go, and leaves the next one under way", () => {
+  test("one at a time, and a cancelled one's late answer leaves the next under way", () => {
     const requests = new MicRequests();
     const cancelled = requests.begin() as number;
+    expect(requests.begin()).toBeNull();
     requests.cancel();
     const again = requests.begin() as number;
     // The cancelled request is refused before the new one is granted.
@@ -55,6 +47,7 @@ describe("MicRequests", () => {
     expect(requests.begin()).toBeNull();
     expect(requests.settle(again)).toBe(true);
     expect(requests.settle(again)).toBe(false);
+    expect(requests.begin()).not.toBeNull();
   });
 });
 
@@ -120,9 +113,7 @@ describe("queueReplies", () => {
   test("her new replies wait their turn to play while the tab has the focus", () => {
     expect(queueReplies([3], [5, 7], { focused: true, quiet: false })).toEqual([3, 5, 7]);
     expect(queueReplies([3], [5], { focused: false, quiet: false })).toEqual([3]);
-  });
-
-  test("none waits while a call is up in the tab, whose microphone would hear them", () => {
+    // A call's microphone would hear them.
     expect(queueReplies([3], [5], { focused: true, quiet: true })).toEqual([]);
   });
 });
@@ -156,9 +147,7 @@ describe("playsNextAfter", () => {
     expect(playsNextAfter("pause", false)).toBe(false);
     expect(playsNextAfter("pause", true)).toBeNull();
     expect(playsNextAfter("timeupdate", false)).toBeNull();
-  });
-
-  test("a clip that breaks off, lost or undecodable, is passed over for the next", () => {
+    // Broken off, lost or undecodable: passed over for the next.
     expect(playsNextAfter("error", false)).toBe(true);
   });
 });

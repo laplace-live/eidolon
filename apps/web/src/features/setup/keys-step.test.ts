@@ -1,146 +1,83 @@
 // RolePicker's Model input and default hint in setup: default models stay visible under overrides,
 // and switching providers clears orphaned saved models.
-import { SETTINGS } from "@eidolon/config";
-import { setupI18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
-import { createElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test, vi } from "vitest";
-import type { AccountView, SettingRow } from "@/lib/api";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
+import { createElement } from "react";
+import { describe, expect, test } from "vitest";
+import type { SettingRow } from "@/lib/api";
+import { markup } from "@/test/app";
+import { account, hers, settingRows } from "@/test/settings";
+import { RolePicker } from "./keys-step";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-vi.doMock("@/components/ui/select", () => ({
-  Select: ({ children }: { readonly children?: ReactNode }) => createElement("div", null, children),
-  SelectContent: ({ children }: { readonly children?: ReactNode }) =>
-    createElement("div", null, children),
-  SelectItem: ({ children, value }: { readonly children?: ReactNode; readonly value: string }) =>
-    createElement("div", { "data-select-value": value }, children),
-  SelectTrigger: ({ children }: { readonly children?: ReactNode }) =>
-    createElement("div", null, children),
-  SelectValue: () => null,
-}));
-
-const { RolePicker } = await import("./keys-step");
-
-function rows(values: Readonly<Record<string, Partial<SettingRow>>> = {}): SettingRow[] {
-  return SETTINGS.map((setting) => ({
-    ...setting,
-    value: null,
-    source: "default",
-    envValue: null,
-    envName: null,
-    envOverride: false,
-    productionOnly: false,
-    readOnly: false,
-    ...values[setting.path],
-  }));
-}
-
-function account(id: string, provider: string): AccountView {
-  return {
-    id,
-    provider,
-    name: id,
-    isDefault: id === provider,
+const compatible = (id: string) =>
+  account(id, "openai-compatible", {
     saved: true,
-    key: { value: null, source: null },
     baseUrl: { value: "http://127.0.0.1:8000/v1", source: "account" },
-    options: {},
-    uses: [],
-    needed: true,
-  };
-}
+  });
 
-function renderPicker(
+function picker(
   role: "hearing" | "voice" | "mind",
   values: Readonly<Record<string, Partial<SettingRow>>>,
   drafts: Readonly<Record<string, string>> = {},
-  accounts: readonly AccountView[] = [account("openai-compatible", "openai-compatible")],
   invalid = false,
 ): string {
-  const i18n = setupI18n({ locale: "en", messages: { en: {} } });
-  return renderToStaticMarkup(
-    createElement(
-      I18nProvider,
-      { i18n },
-      createElement(RolePicker, {
-        role,
-        rows: rows(values),
-        drafts,
-        accounts,
-        invalid,
-        disabled: false,
-        onDraft: () => {},
-      }),
-    ),
+  return markup(
+    createElement(RolePicker, {
+      role,
+      rows: settingRows(values),
+      drafts,
+      accounts: [compatible("openai-compatible"), compatible("local-2")],
+      invalid,
+      disabled: false,
+      onDraft: () => {},
+    }),
   );
 }
 
 describe("RolePicker Model input", () => {
   test("keeps the fallback Default hint when an openai-compatible model is saved or typed", () => {
-    const base = {
-      "hearing.provider": { value: "openai-compatible", source: "persona" as const },
-      "hearing.model": { value: "Systran/faster-whisper-large-v3", source: "persona" as const },
+    const values = {
+      "hearing.provider": hers("openai-compatible"),
+      "hearing.model": hers("Systran/faster-whisper-large-v3"),
     };
-    const saved = renderPicker("hearing", base);
+    const saved = picker("hearing", values);
     expect(saved).toContain('value="Systran/faster-whisper-large-v3"');
     expect(saved).toContain('placeholder="whisper-1"');
     expect(saved).toContain("Default: whisper-1. Leave blank to use it");
 
-    const drafted = renderPicker("hearing", base, { "hearing.model": "custom-stt" });
+    const drafted = picker("hearing", values, { "hearing.model": "custom-stt" });
     expect(drafted).toContain('value="custom-stt"');
     expect(drafted).toContain('placeholder="whisper-1"');
     expect(drafted).toContain("Default: whisper-1. Leave blank to use it");
   });
 
   test("hides an old provider's saved model after switching into openai-compatible", () => {
-    const accounts = [
-      account("openai-compatible", "openai-compatible"),
-      account("local-2", "openai-compatible"),
-    ];
-    const switched = renderPicker(
+    const switched = picker(
       "voice",
-      {
-        "voice.provider": { value: "openai", source: "persona" },
-        "voice.model": { value: "gpt-4o-mini-tts", source: "persona" },
-      },
+      { "voice.provider": hers("openai"), "voice.model": hers("gpt-4o-mini-tts") },
       { "voice.provider": "openai-compatible" },
-      accounts,
     );
     expect(switched).toContain('value=""');
     expect(switched).not.toContain("gpt-4o-mini-tts");
     expect(switched).toContain("Default: tts-1. Leave blank to use it");
 
-    const sameProvider = renderPicker(
+    const sameProvider = picker(
       "voice",
-      {
-        "voice.provider": { value: "openai-compatible", source: "persona" },
-        "voice.model": { value: "custom-tts", source: "persona" },
-      },
+      { "voice.provider": hers("openai-compatible"), "voice.model": hers("custom-tts") },
       { "voice.provider": "local-2" },
-      accounts,
     );
     expect(sameProvider).toContain('value="custom-tts"');
   });
 
   test("keeps the no-default guidance on mind even while a custom model is typed, unless env supplies one", () => {
-    const html = renderPicker(
-      "mind",
-      { "mind.provider": { value: "openai-compatible", source: "persona" } },
-      { "mind.model": "qwen-2.5" },
-      [account("openai-compatible", "openai-compatible")],
-      true,
-    );
-    expect(html).toContain('value="qwen-2.5"');
-    expect(html).toContain('aria-invalid="true"');
-    expect(html).toContain("This account has no default model, so name the one to use.");
-    expect(html).not.toContain("Default:");
+    const provider = { "mind.provider": hers("openai-compatible") };
+    const typed = picker("mind", provider, { "mind.model": "qwen-2.5" }, true);
+    expect(typed).toContain('value="qwen-2.5"');
+    expect(typed).toContain('aria-invalid="true"');
+    expect(typed).toContain("This account has no default model, so name the one to use.");
+    expect(typed).not.toContain("Default:");
 
-    const withEnv = renderPicker("mind", {
-      "mind.provider": { value: "openai-compatible", source: "persona" },
-      "mind.model": { value: "custom-llm", source: "persona", envValue: "qwen3" },
+    const withEnv = picker("mind", {
+      ...provider,
+      "mind.model": { ...hers("custom-llm"), envValue: "qwen3" },
     });
     expect(withEnv).toContain('value="custom-llm"');
     expect(withEnv).toContain('placeholder="qwen3"');

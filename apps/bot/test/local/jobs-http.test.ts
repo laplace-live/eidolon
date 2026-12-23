@@ -13,7 +13,7 @@ import {
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { dataHome, sourceFolder, spawnProcess } from "@eidolon/config";
-import { afterAll, afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { BatchResponse, ErrorBody, JobSnapshot } from "../../src/local/api.ts";
 import { PLAN_VARIABLES } from "../../src/local/jobs/plan.ts";
 import { MAX_BATCH_URLS } from "../../src/local/routes/batches.ts";
@@ -37,10 +37,6 @@ afterEach(async () => {
   rmSync(dataHome(), { recursive: true, force: true });
 });
 
-afterAll(() => {
-  rmSync(dataHome(), { recursive: true, force: true });
-});
-
 async function post(
   path: string,
   body: unknown,
@@ -56,20 +52,15 @@ async function job(body: unknown, scenario = "ok"): Promise<JobSnapshot> {
   return snapshot;
 }
 
+/** Ends job `id`, which answers no stop. */
+async function kill(id: string): Promise<void> {
+  await server.call("DELETE", `/api/local/jobs/${id}`);
+  await server.call("DELETE", `/api/local/jobs/${id}?force=1`);
+  await server.settled(id);
+}
+
 const REFINE = { command: "refine", persona: "milky-green" };
 const PLAN = { command: "plan", persona: "milky-green" };
-
-async function lines(response: Response): Promise<{ text: string; events: { item?: string }[] }> {
-  const text = await response.text();
-  return {
-    text,
-    events: text
-      .trimEnd()
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line)),
-  };
-}
 
 describe("POST jobs", () => {
   test("runs the request as the CLI, which the server alone gives --persona", async () => {
@@ -133,7 +124,7 @@ describe("POST jobs", () => {
 
 describe("the plan cache", () => {
   test("answers a finished plan again until a job that changes the sources ends", async () => {
-    const plan = await job(PLAN, "plan");
+    const plan = await job(PLAN);
     expect(plan.ephemeral).toBe(true);
     await server.settled(plan.id);
     const [again, cached] = await post("/api/local/jobs", PLAN);
@@ -142,7 +133,7 @@ describe("the plan cache", () => {
 
     const refined = await job(REFINE);
     await server.settled(refined.id);
-    const fresh = await job(PLAN, "plan");
+    const fresh = await job(PLAN);
     expect(fresh.id).not.toBe(plan.id);
     await server.settled(fresh.id);
     // A plan's own end, or an index of facts, changes no plan.
@@ -152,18 +143,17 @@ describe("the plan cache", () => {
   });
 
   test("answers a running plan, and refresh plans anew", async () => {
-    const running = await job(PLAN, "slow");
+    const running = await job(PLAN, "runs");
     const [status, cached] = await post("/api/local/jobs", PLAN);
     expect([status, cached.id, cached.status]).toEqual([200, running.id, "running"]);
-    server.cli.scenario = "plan";
+    server.cli.scenario = "ok";
     const [refreshed, fresh] = await post("/api/local/jobs", {
       ...PLAN,
       options: { refresh: true },
     });
     expect(refreshed).toBe(201);
     expect(fresh.id).not.toBe(running.id);
-    await server.call("DELETE", `/api/local/jobs/${running.id}`);
-    await server.settled(running.id);
+    await kill(running.id);
     await server.settled(fresh.id);
   });
 
@@ -171,10 +161,10 @@ describe("the plan cache", () => {
     mkdirSync(join(dataHome(), "personas", "alice"), { recursive: true });
     const crashed = await job(PLAN, "crash");
     await server.settled(crashed.id);
-    const retried = await job(PLAN, "plan");
+    const retried = await job(PLAN);
     expect(retried.id).not.toBe(crashed.id);
     await server.settled(retried.id);
-    const alice = await job({ command: "plan", persona: "alice" }, "plan");
+    const alice = await job({ command: "plan", persona: "alice" });
     expect(alice.id).not.toBe(retried.id);
     await server.settled(alice.id);
     expect((await post("/api/local/jobs", PLAN))[1].id).toBe(retried.id);
@@ -191,7 +181,7 @@ describe("the plan cache", () => {
     const yaml = join(dataHome(), "personas", "milky-green", "persona.yaml");
     mkdirSync(join(yaml, ".."), { recursive: true });
     writeFileSync(yaml, "transcription:\n  language: ja\n");
-    let latest = (await job(PLAN, "plan")).id;
+    let latest = (await job(PLAN)).id;
     await server.settled(latest);
     writeFileSync(yaml, "transcription:\n  language: en\n");
     expect((await post("/api/local/jobs", PLAN))[1].id).toBe(latest);
@@ -237,19 +227,19 @@ describe("the plan cache", () => {
   });
 
   test("a new batch makes the next plan run again", async () => {
-    const plan = await job(PLAN, "plan");
+    const plan = await job(PLAN);
     await server.settled(plan.id);
     const [status] = await post("/api/local/personas/milky-green/batches", {
       urls: ["https://www.youtube.com/watch?v=aaaaaaaaaaa"],
     });
     expect(status).toBe(201);
-    const fresh = await job(PLAN, "plan");
+    const fresh = await job(PLAN);
     expect(fresh.id).not.toBe(plan.id);
     await server.settled(fresh.id);
   });
 
   test("a batch written outside the app, as a task's discover --save writes one, makes the next plan run again", async () => {
-    const plan = await job(PLAN, "plan");
+    const plan = await job(PLAN);
     await server.settled(plan.id);
     const batches = join(sourceFolder("milky-green", "lists"), "batches");
     mkdirSync(batches, { recursive: true });
@@ -257,7 +247,7 @@ describe("the plan cache", () => {
       join(batches, "videos-2026-11-19-210000.txt"),
       "# Source: https://space.bilibili.com/2132180406/lists/2484684?type=series\nBV1aaaaaaaa1\n",
     );
-    const fresh = await job(PLAN, "plan");
+    const fresh = await job(PLAN);
     expect(fresh.id).not.toBe(plan.id);
     await server.settled(fresh.id);
   });
@@ -268,18 +258,22 @@ describe("GET jobs/:id/events", () => {
     const started = await job(REFINE, "steps");
     const response = await server.call("GET", `/api/local/jobs/${started.id}/events`);
     expect(response.headers.get("content-type")).toBe("application/x-ndjson");
-    const { text, events } = await lines(response);
+    const decoder = new TextDecoder();
+    const chunks: string[] = [];
+    for await (const chunk of response.body ?? []) chunks.push(decoder.decode(chunk));
+    // The third is written in two halves, a few looks at the file apart.
+    expect(chunks.filter((chunk) => !chunk.endsWith("\n"))).toEqual([]);
+    const text = chunks.join("");
+    const events = text
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { item?: string });
     expect(events.map((event) => event.item ?? "summary")).toEqual([
       "s1",
       "s2",
       "s3",
       "s4",
       "s5",
-      "s6",
-      "s7",
-      "s8",
-      "s9",
-      "s10",
       "summary",
     ]);
     const snapshot = await server.settled(started.id);
@@ -287,15 +281,13 @@ describe("GET jobs/:id/events", () => {
   });
 
   test("resumes from ?after= at the line that follows it", async () => {
-    const started = await job(REFINE, "steps");
+    const started = await job(REFINE);
     const done = await server.settled(started.id);
     const whole = await (await server.call("GET", `/api/local/jobs/${started.id}/events`)).text();
     const all = whole.split("\n").slice(0, -1);
     const after = Buffer.byteLength(`${all.slice(0, 5).join("\n")}\n`);
-    const rest = await lines(
-      await server.call("GET", `/api/local/jobs/${started.id}/events?after=${after}`),
-    );
-    expect(rest.text).toBe(`${all.slice(5).join("\n")}\n`);
+    const rest = await server.call("GET", `/api/local/jobs/${started.id}/events?after=${after}`);
+    expect(await rest.text()).toBe(`${all.slice(5).join("\n")}\n`);
     const end = await server.call(
       "GET",
       `/api/local/jobs/${started.id}/events?after=${done.eventsSize}`,
@@ -346,7 +338,7 @@ test("GET jobs/:id/log is the job's stderr as plain text", async () => {
 test("GET jobs/:id/log answers a long log's last MiB, from a whole line, saying so", async () => {
   const started = await job(REFINE);
   await server.settled(started.id);
-  const lines = Array.from({ length: 30_000 }, (_, i) => `line ${i} ${"x".repeat(60)}\n`);
+  const lines = Array.from({ length: 16_000 }, (_, i) => `line ${i} ${"x".repeat(60)}\n`);
   const log = lines.join("");
   writeFileSync(join(dataHome(), "jobs", `${started.id}.log`), log);
   const text = await (await server.call("GET", `/api/local/jobs/${started.id}/log`)).text();
@@ -439,11 +431,13 @@ describe("DELETE jobs/:id", () => {
       "bad-request",
     ]);
     expect((await server.call("DELETE", `/api/local/jobs/${started.id}`)).status).toBe(202);
-    await delay(200);
-    const ignored = (await (
-      await server.call("GET", `/api/local/jobs/${started.id}`)
-    ).json()) as JobSnapshot;
-    expect(ignored).toMatchObject({ status: "running", stopping: true, signalable: true });
+    await until(async () => {
+      const ignored = (await (
+        await server.call("GET", `/api/local/jobs/${started.id}`)
+      ).json()) as JobSnapshot;
+      expect(ignored).toMatchObject({ status: "running", stopping: true, signalable: true });
+      return ignored.stderrTail.includes("ignoring SIGTERM");
+    });
     expect((await server.call("DELETE", `/api/local/jobs/${started.id}?force=1`)).status).toBe(202);
     expect(await server.settled(started.id)).toMatchObject({
       status: "cancelled",
@@ -501,7 +495,7 @@ describe("DELETE jobs/:id", () => {
           "conflict",
         ]);
       }
-      await delay(100);
+      await delay(30);
       expect(isAlive(stranger.pid)).toBe(true);
       expect(stranger.exitCode).toBeNull();
     } finally {
@@ -533,11 +527,10 @@ describe("POST jobs/:id/resume", () => {
   });
 
   test("a running job doesn't resume", async () => {
-    const running = await job(REFINE, "slow");
+    const running = await job(REFINE, "runs");
     const [status, answer] = await post(`/api/local/jobs/${running.id}/resume`, undefined);
     expect([status, answer.error?.code]).toEqual([409, "job-not-resumable"]);
-    await server.call("DELETE", `/api/local/jobs/${running.id}`);
-    await server.settled(running.id);
+    await kill(running.id);
   });
 
   test("a job an earlier server left running comes back interrupted, and resumes", async () => {

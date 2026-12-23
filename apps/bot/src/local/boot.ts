@@ -1,80 +1,20 @@
 // Starts the local web app's server, the bot plus the app, on loopback only, and prints the link
 // that signs a browser in. server.ts runs it as the supervisor's child.
-import {
-  envOptional,
-  errorText,
-  type LogLevel,
-  logger,
-  pyRepr,
-  spawnProcess,
-} from "@eidolon/config";
+import { envOptional, errorText, type LogLevel, logger, pyRepr } from "@eidolon/config";
 import { type BotDeps, type BotServer, startBotServer } from "../server.ts";
 import { parseLocalArgs, resolveLocalHost } from "./args.ts";
 import { createLocalExtension } from "./extension.ts";
 import { parseListedOrigins } from "./guard.ts";
 import { usePersonaMemoryScope } from "./identity.ts";
+import { type BootIo, processIo } from "./process-io.ts";
 import { recordServerPort, type ServerHolder, takeServerLock } from "./server-lock.ts";
 import { loadStaticSite, MissingDist } from "./static.ts";
-import { type ListeningMessage, RESTART_EXIT_CODE } from "./supervisor.ts";
+import { RESTART_EXIT_CODE } from "./supervisor.ts";
 import { type LocalToken, loadLocalToken, probeNonce, TokenError } from "./token.ts";
 import { ensureDataHome } from "./write.ts";
 
 /** The packages, as main.ts hands them to startBotServer. */
 export type LocalModules = Omit<BotDeps, "local">;
-
-export interface BootIo {
-  /** The link line, written past the logger so no log sink ever holds a link code. */
-  stdout(text: string): void;
-  stderr(text: string): void;
-  exit(code: number): void;
-  openBrowser(url: string): void;
-  /**
-   * Calls `handler` on SIGINT, SIGTERM and SIGHUP, and when the supervisor goes away, or at once if
-   * it went while the server started.
-   */
-  onShutdown(handler: () => void): void;
-  /** Tells the supervisor the port, which a restart keeps so an open tab reconnects. */
-  notify(message: ListeningMessage): void;
-  nowSeconds(): number;
-}
-
-function openBrowser(url: string): void {
-  // On Windows, as pi does: no cmd.exe, which would read the link's & and ^ as its own.
-  const command: [string, ...string[]] =
-    process.platform === "darwin"
-      ? ["open", url]
-      : process.platform === "win32"
-        ? ["rundll32", "url.dll,FileProtocolHandler", url]
-        : ["xdg-open", url];
-  try {
-    spawnProcess(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
-  } catch {
-    // No opener on this system: the printed link works on its own.
-  }
-}
-
-export const processIo: BootIo = {
-  stdout: (text) => void process.stdout.write(text),
-  stderr: (text) => void process.stderr.write(text),
-  exit: (code) => process.exit(code),
-  openBrowser,
-  onShutdown(handler) {
-    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, handler);
-    // Killed outright, the supervisor can't forward a signal; its IPC channel just closes. That
-    // can come before this runs, and the event comes only once.
-    if (process.send) {
-      process.on("disconnect", handler);
-      if (!process.connected) handler();
-    }
-  },
-  // A send on a closed channel is an uncaught error, a tick later, unless it has a callback; the
-  // supervisor can close it while `connected` still reads true, before this side has read that.
-  // The disconnect handler stops the server then.
-  notify: (message) => {
-    if (process.connected) process.send?.(message, undefined, {}, () => {});
-  },
-  nowSeconds: () => Date.now() / 1000,
-};
 
 export interface BootOptions {
   readonly dist?: string;

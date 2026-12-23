@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { SONIOX_URL, SonioxSpeech } from "../../src/speech/stream/soniox.ts";
+import { SonioxSpeech } from "../../src/speech/stream/soniox.ts";
 import { sonioxUrl } from "../../src/stt/soniox.ts";
 import { selectionAt as hearingAt } from "../stt/fake.ts";
 import {
@@ -40,10 +40,6 @@ function open(): SonioxSpeech {
 const samples = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i);
 const audio = (from: number, to: number) =>
   Buffer.from(bytesOf(samples(from, to))).toString("base64");
-
-test("pipedog's URL for Soniox's own account", () => {
-  expect(SONIOX_URL).toBe("wss://tts-rt.soniox.com/tts-websocket");
-});
 
 test("an account's API base moves her voice's socket to its origin, as it moves her hearing's", async () => {
   fake = await fakeServer();

@@ -1,34 +1,44 @@
 import "../../../packages/config/test/isolated-guard.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { dataHome } from "@eidolon/config";
 import { lockInfoPath } from "@eidolon/config/lock";
 import { SubspaceStore } from "@eidolon/subspace";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { cutWaits } from "../../../packages/config/test/cut-waits.ts";
 import { pairMain, startHeadlessServer } from "../src/pair.ts";
 import { probeRunningLocalServer, subspaceMain } from "../src/subspace.ts";
+import { type FakeRun, fakeLocalServer } from "./fake_local_server.ts";
 import { captureIo } from "./helpers.ts";
 
+const FAKE_SERVER = join(import.meta.dirname, "fake_local_server.ts");
+const infoPath = () => lockInfoPath("local-server");
+const tokenPath = () => join(dataHome(), "local-token");
+let work = "";
+
+beforeEach(() => {
+  work = mkdtempSync(join(tmpdir(), "cli-pair-"));
+  mkdirSync(dirname(infoPath()), { recursive: true });
+  // Between two looks for a server that is starting.
+  cutWaits((ms) => (ms === 200 ? 5 : ms));
+});
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  rmSync(work, { recursive: true, force: true });
   rmSync(dataHome(), { recursive: true, force: true });
 });
 
+/** Has the server the command starts be the fake one, which exits as `run` says. */
+function headless(run: Pick<FakeRun, "exitCode" | "lastWords">): void {
+  const paths = { infoPath: infoPath(), tokenPath: tokenPath(), startsPath: join(work, "starts") };
+  vi.stubEnv("FAKE_LOCAL_SERVER", JSON.stringify({ ...paths, ...run } satisfies FakeRun));
+}
+
 describe("laplace-pair and laplace-subspace", () => {
-  test("--help shows CLI usage", async () => {
-    const pairHelp = captureIo();
-    expect(await pairMain(["--help"], pairHelp.io)).toBe(0);
-    expect(pairHelp.stdout()).toContain("usage: laplace-pair");
-    expect(pairHelp.stdout()).toContain("--relay");
-
-    const subHelp = captureIo();
-    expect(await subspaceMain(["--help"], subHelp.io)).toBe(0);
-    expect(subHelp.stdout()).toContain("usage: laplace-subspace");
-    expect(subHelp.stdout()).toContain("revoke");
-  });
-
   test("pair validates --port range", async () => {
     const io = captureIo();
     expect(await pairMain(["--port", "70000"], io.io)).toBe(2);
@@ -163,10 +173,8 @@ describe("laplace-pair and laplace-subspace", () => {
     try {
       const addr = decoy.address();
       const port = typeof addr === "object" && addr !== null ? addr.port : 0;
-      const infoPath = lockInfoPath("local-server");
-      mkdirSync(join(dataHome(), "locks"), { recursive: true });
-      writeFileSync(infoPath, JSON.stringify({ pid: process.pid, host: "127.0.0.1", port }));
-      writeFileSync(join(dataHome(), "local-token"), "a".repeat(43));
+      writeFileSync(infoPath(), JSON.stringify({ pid: process.pid, host: "127.0.0.1", port }));
+      writeFileSync(tokenPath(), "a".repeat(43));
 
       expect(await probeRunningLocalServer()).toBeNull();
       expect(seenHeaders).toEqual([undefined]);
@@ -176,131 +184,45 @@ describe("laplace-pair and laplace-subspace", () => {
   });
 
   test("startHeadlessServer drains stderr before throwing on non-zero exit and ignores stdout flood", async () => {
-    const work = mkdtempSync(join(tmpdir(), "pair-stderr-"));
-    try {
-      const entry = join(work, "fail-server.mjs");
-      writeFileSync(
-        entry,
-        [
-          'process.stdout.write("x".repeat(256 * 1024));',
-          'process.stderr.write("fatal boot failure");',
-          "setTimeout(() => { process.stderr.write(' tail\\n'); process.exit(1); }, 15);",
-        ].join("\n"),
-      );
-      await expect(startHeadlessServer(undefined, { entry })).rejects.toThrow(
-        "Server exited with status 1: fatal boot failure tail",
-      );
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
+    const entry = join(work, "fail-server.mjs");
+    writeFileSync(
+      entry,
+      [
+        'process.stdout.write("x".repeat(256 * 1024));',
+        'process.stderr.write("fatal boot failure");',
+        "setTimeout(() => { process.stderr.write(' tail\\n'); process.exit(1); }, 15);",
+      ].join("\n"),
+    );
+    await expect(startHeadlessServer(new AbortController().signal, { entry })).rejects.toThrow(
+      "Server exited with status 1: fatal boot failure tail",
+    );
   });
 
   test("pairMain respawns headless server on exit 75 with bound port and re-probes to print new grants", async () => {
-    const work = mkdtempSync(join(tmpdir(), "pair-restart-"));
-    const argsLog = join(work, "args.log");
-    const firstPortFile = join(work, "first-port.txt");
-    const entry = join(work, "fake-server.mjs");
-    const infoPath = lockInfoPath("local-server");
-    const tokenPath = join(dataHome(), "local-token");
-    writeFileSync(
-      entry,
-      `
-import { createHmac } from "node:crypto";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
-
-const args = process.argv.slice(2);
-appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + "\\n");
-const portFlag = args.find((a) => a.startsWith("--port="));
-const requestedPort = portFlag ? Number(portFlag.slice("--port=".length)) : 0;
-const isSecondBoot = requestedPort > 0;
-const token = isSecondBoot ? "b".repeat(43) : "a".repeat(43);
-
-const grants = isSecondBoot
-  ? [{ id: "g_after_reboot", clientName: "Reboot Phone", mode: "direct", createdAt: 2, lastSeenAt: null }]
-  : [];
-
-const server = createServer((req, res) => {
-  const url = new URL(req.url ?? "/", "http://127.0.0.1");
-  if (url.pathname === "/api/local/session") {
-    const nonce = url.searchParams.get("probe") ?? "";
-    const proof = createHmac("sha256", token).update("probe:" + nonce, "utf8").digest("base64url");
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ proof }));
-    return;
-  }
-  if (url.pathname === "/api/local/subspace" && req.method === "GET") {
-    if (req.headers.authorization !== "Bearer " + token) {
-      res.writeHead(401).end();
-      return;
-    }
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      activeHostId: null,
-      servers: [],
-      share: { hostName: "Headless", shareMode: "direct", directPort: 45123, directAddress: null, addresses: [], listening: true, listeningPort: 45123, relayConnected: false, relayError: null, activeOffer: null, grants },
-      relayAuth: { authUrl: "https://id.laplace.live", relayUrl: "https://eidolon-relay.vrp.moe", status: "signed-out", user: null, deviceFlow: { status: "idle", userCode: null, verificationUri: null, verificationUriComplete: null, expiresAt: null, error: null } },
-    }));
-    return;
-  }
-  if (url.pathname === "/api/local/subspace/share/offer" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      pairingUrl: "eidolon://pair?code=123",
-      pairingCode: "123",
-      qrSvg: "<svg/>",
-      expiresAt: Date.now() + 60_000,
-      state: {
-        activeHostId: null,
-        servers: [],
-        share: { hostName: "Headless", shareMode: "direct", directPort: 45123, directAddress: null, addresses: [], listening: true, listeningPort: 45123, relayConnected: false, relayError: null, activeOffer: null, grants: [] },
-        relayAuth: { authUrl: "https://id.laplace.live", relayUrl: "https://eidolon-relay.vrp.moe", status: "signed-out", user: null, deviceFlow: { status: "idle", userCode: null, verificationUri: null, verificationUriComplete: null, expiresAt: null, error: null } },
-      },
-    }));
-    setTimeout(() => {
-      server.closeAllConnections();
-      server.close(() => process.exit(75));
-    }, 50);
-    return;
-  }
-  res.writeHead(404).end();
-});
-
-const listenPort = isSecondBoot ? 0 : requestedPort;
-server.listen(listenPort, "127.0.0.1", () => {
-  const port = server.address().port;
-  if (!isSecondBoot) writeFileSync(${JSON.stringify(firstPortFile)}, String(port));
-  mkdirSync(${JSON.stringify(dirname(infoPath))}, { recursive: true });
-  writeFileSync(${JSON.stringify(tokenPath)}, token);
-  writeFileSync(${JSON.stringify(infoPath)}, JSON.stringify({ pid: process.pid, host: "127.0.0.1", port }));
-  process.send?.({ kind: "listening", port });
-});
-`,
-    );
+    headless({ exitCode: 75 });
     const controller = new AbortController();
     const io = captureIo();
+    const exit = pairMain(["--json"], {
+      ...io.io,
+      signal: controller.signal,
+      serverEntry: FAKE_SERVER,
+      pollMs: 5,
+    });
     try {
-      const exitPromise = pairMain(["--json"], {
-        ...io.io,
-        signal: controller.signal,
-        serverEntry: entry,
-        pollMs: 50,
-      });
-      await expect.poll(() => io.stdout(), { timeout: 10_000 }).toContain('"id":"g_after_reboot"');
-      controller.abort();
-      expect(await exitPromise).toBe(0);
-      const spawns = readFileSync(argsLog, "utf8")
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as string[]);
-      expect(spawns).toHaveLength(2);
-      expect(spawns[0]).toContain("--port=0");
-      const secondPortArg = spawns[1]?.find((arg) => arg.startsWith("--port="));
-      expect(secondPortArg).toBeDefined();
-      const firstPort = Number(readFileSync(firstPortFile, "utf8"));
-      expect(firstPort).toBeGreaterThan(0);
-      expect(Number(secondPortArg?.slice("--port=".length))).toBe(firstPort);
+      await expect
+        .poll(() => io.stdout(), { interval: 5, timeout: 10_000 })
+        .toContain('"id":"g_after_reboot"');
     } finally {
       controller.abort();
-      rmSync(work, { recursive: true, force: true });
     }
+    expect(await exit).toBe(0);
+    const starts = readFileSync(join(work, "starts"), "utf8")
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { args: string[]; port: number });
+    expect(starts).toHaveLength(2);
+    expect(starts[0]?.args).toContain("--port=0");
+    expect(starts[1]?.args).toContain(`--port=${starts[0]?.port}`);
   });
 
   test("pair --wait exits with stderr error when spawned headless server terminates unexpectedly, and subspace rejects ws auth URLs", async () => {
@@ -308,281 +230,69 @@ server.listen(listenPort, "127.0.0.1", () => {
     expect(await subspaceMain(["login", "--auth-url", "wss://id.example.com"], authIo.io)).toBe(2);
     expect(authIo.stderr()).toContain("must use https or loopback http");
 
-    const work = mkdtempSync(join(tmpdir(), "eidolon-pair-die-"));
-    const entry = join(work, "die-server.mjs");
-    const infoPath = lockInfoPath("local-server");
-    const tokenPath = join(dataHome(), "local-token");
-    writeFileSync(
-      entry,
-      `
-import { createHmac } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
-import { dirname } from "node:path";
-
-const token = "die-test-token-0123456789abcdef";
-const server = createServer((req, res) => {
-  const url = new URL(req.url, "http://127.0.0.1");
-  res.setHeader("content-type", "application/json");
-  if (url.pathname === "/api/local/session") {
-    const probe = url.searchParams.get("probe") ?? "";
-    const proof = createHmac("sha256", token).update("probe:" + probe, "utf8").digest("base64url");
-    res.writeHead(200).end(JSON.stringify({ proof }));
-    return;
-  }
-  if (url.pathname === "/api/local/subspace") {
-    res.writeHead(200).end(JSON.stringify({
-      activeHostId: null,
-      servers: [],
-      share: { hostName: "DieTest", shareMode: "direct", directPort: 45123, directAddress: null, addresses: [], listening: true, listeningPort: 45123, relayConnected: false, relayError: null, activeOffer: null, grants: [] },
-      relayAuth: { authUrl: "https://id.laplace.live", relayUrl: "https://eidolon-relay.vrp.moe", status: "signed-out", user: null, deviceFlow: { status: "idle", userCode: null, verificationUri: null, verificationUriComplete: null, expiresAt: null, error: null } },
-    }));
-    return;
-  }
-  if (url.pathname === "/api/local/subspace/share/offer" && req.method === "POST") {
-    res.writeHead(200).end(JSON.stringify({
-      pairingUrl: "eidolon://pair?code=123",
-      pairingCode: "123",
-      qrSvg: "<svg/>",
-      expiresAt: Date.now() + 60_000,
-      state: {
-        activeHostId: null,
-        servers: [],
-        share: { hostName: "DieTest", shareMode: "direct", directPort: 45123, directAddress: null, addresses: [], listening: true, listeningPort: 45123, relayConnected: false, relayError: null, activeOffer: null, grants: [] },
-        relayAuth: { authUrl: "https://id.laplace.live", relayUrl: "https://eidolon-relay.vrp.moe", status: "signed-out", user: null, deviceFlow: { status: "idle", userCode: null, verificationUri: null, verificationUriComplete: null, expiresAt: null, error: null } },
-      },
-    }));
-    setTimeout(() => {
-      console.error("fatal headless boom");
-      process.exit(2);
-    }, 60);
-    return;
-  }
-  res.writeHead(404).end();
-});
-server.listen(0, "127.0.0.1", () => {
-  const port = server.address().port;
-  mkdirSync(${JSON.stringify(dirname(infoPath))}, { recursive: true });
-  writeFileSync(${JSON.stringify(tokenPath)}, token);
-  writeFileSync(${JSON.stringify(infoPath)}, JSON.stringify({ pid: process.pid, host: "127.0.0.1", port }));
-  process.send?.({ kind: "listening", port });
-});
-`,
-    );
-    const controller = new AbortController();
+    headless({ exitCode: 2, lastWords: "fatal headless boom" });
     const io = captureIo();
-    try {
-      const code = await pairMain(["--json"], {
-        ...io.io,
-        signal: controller.signal,
-        serverEntry: entry,
-        pollMs: 10_000,
-      });
-      expect(code).toBe(2);
-      expect(io.stderr()).toContain("exited unexpectedly (status 2)");
-      expect(io.stderr()).toContain("fatal headless boom");
-    } finally {
-      controller.abort();
-      rmSync(work, { recursive: true, force: true });
-    }
+    const code = await pairMain(["--json"], {
+      ...io.io,
+      signal: new AbortController().signal,
+      serverEntry: FAKE_SERVER,
+      pollMs: 30_000,
+    });
+    expect(code).toBe(2);
+    expect(io.stderr()).toContain("exited unexpectedly (status 2)");
+    expect(io.stderr()).toContain("fatal headless boom");
   });
 
   test("startHeadlessServer onExited unsubscribes listeners without retaining references", async () => {
-    const work = mkdtempSync(join(tmpdir(), "eidolon-pair-onexited-"));
-    const entry = join(work, "exit-server.mjs");
-    const infoPath = lockInfoPath("local-server");
-    const tokenPath = join(dataHome(), "local-token");
-    writeFileSync(
-      entry,
-      `
-import { createHmac } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
-import { dirname } from "node:path";
-
-const token = "exit-test-token-0123456789abcdef";
-const server = createServer((req, res) => {
-  const url = new URL(req.url, "http://127.0.0.1");
-  res.setHeader("content-type", "application/json");
-  if (url.pathname === "/api/local/session") {
-    const probe = url.searchParams.get("probe") ?? "";
-    const proof = createHmac("sha256", token).update("probe:" + probe, "utf8").digest("base64url");
-    res.writeHead(200).end(JSON.stringify({ proof }));
-    return;
-  }
-  if (url.pathname === "/api/local/subspace") {
-    res.writeHead(200).end(JSON.stringify({
-      activeHostId: null,
-      servers: [],
-      share: { hostName: "ExitTest", shareMode: "direct", directPort: 45123, directAddress: null, addresses: [], listening: true, listeningPort: 45123, relayConnected: false, relayError: null, activeOffer: null, grants: [] },
-      relayAuth: { authUrl: "https://id.laplace.live", relayUrl: "https://eidolon-relay.vrp.moe", status: "signed-out", user: null, deviceFlow: { status: "idle", userCode: null, verificationUri: null, verificationUriComplete: null, expiresAt: null, error: null } },
-    }));
-    return;
-  }
-  if (url.pathname === "/__exit" && req.method === "POST") {
-    res.writeHead(200).end("{}");
-    process.nextTick(() => process.exit(3));
-    return;
-  }
-  res.writeHead(404).end();
-});
-server.listen(0, "127.0.0.1", () => {
-  const port = server.address().port;
-  mkdirSync(${JSON.stringify(dirname(infoPath))}, { recursive: true });
-  writeFileSync(${JSON.stringify(tokenPath)}, token);
-  writeFileSync(${JSON.stringify(infoPath)}, JSON.stringify({ pid: process.pid, host: "127.0.0.1", port }));
-});
-`,
-    );
-    const server = await startHeadlessServer(undefined, { entry });
-    let removedCalls = 0;
-    let keptCalls = 0;
+    headless({ exitCode: 3 });
+    const { server, onExited, stop } = await startHeadlessServer(new AbortController().signal, {
+      entry: FAKE_SERVER,
+    });
+    const removed = vi.fn();
+    const kept = vi.fn();
     try {
-      const unsubscribeRemoved = server.onExited(() => {
-        removedCalls += 1;
-      });
-      unsubscribeRemoved();
+      onExited(removed)();
       const exited = new Promise<void>((resolve) => {
-        server.onExited(() => {
-          keptCalls += 1;
+        onExited(() => {
+          kept();
           resolve();
         });
       });
-      const res = await fetch(`${server.server.baseUrl}/__exit`, { method: "POST" });
-      expect(res.ok).toBe(true);
+      const offer = await fetch(`${server.baseUrl}/api/local/subspace/share/offer`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${server.token}` },
+        body: JSON.stringify({ mode: "auto" }),
+      });
+      expect(offer.ok).toBe(true);
       await exited;
-      expect(removedCalls).toBe(0);
-      expect(keptCalls).toBe(1);
+      expect(removed).not.toHaveBeenCalled();
+      expect(kept).toHaveBeenCalledOnce();
     } finally {
-      await server.stop();
-      rmSync(work, { recursive: true, force: true });
+      await stop();
     }
   });
 
   test("pair falls back to mode=direct when an older running local server rejects mode=auto with 400", async () => {
-    const infoPath = lockInfoPath("local-server");
-    const tokenPath = join(dataHome(), "local-token");
     const token = "legacy-server-token-0123456789ab";
-    const { createHmac } = await import("node:crypto");
-    const seenModes: string[] = [];
-
-    const legacyServer = createServer(async (req, res) => {
-      const url = new URL(req.url ?? "/", "http://127.0.0.1");
-      res.setHeader("content-type", "application/json");
-      if (url.pathname === "/api/local/session") {
-        const probe = url.searchParams.get("probe") ?? "";
-        const proof = createHmac("sha256", token)
-          .update(`probe:${probe}`, "utf8")
-          .digest("base64url");
-        res.writeHead(200).end(JSON.stringify({ proof }));
-        return;
-      }
-      if (url.pathname === "/api/local/subspace" && req.method === "GET") {
-        res.writeHead(200).end(
-          JSON.stringify({
-            activeHostId: null,
-            servers: [],
-            share: {
-              hostName: "Legacy",
-              shareMode: "direct",
-              directPort: 45123,
-              directAddress: null,
-              addresses: [],
-              listening: true,
-              listeningPort: 45123,
-              relayConnected: false,
-              relayError: null,
-              activeOffer: null,
-              grants: [],
-            },
-            relayAuth: {
-              authUrl: "https://id.laplace.live",
-              relayUrl: "https://eidolon-relay.vrp.moe",
-              status: "signed-out",
-              user: null,
-              deviceFlow: {
-                status: "idle",
-                userCode: null,
-                verificationUri: null,
-                verificationUriComplete: null,
-                expiresAt: null,
-                error: null,
-              },
-            },
-          }),
-        );
-        return;
-      }
-      if (url.pathname === "/api/local/subspace/share/offer" && req.method === "POST") {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(chunk as Buffer);
-        const payload = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { mode: string };
-        seenModes.push(payload.mode);
-        if (payload.mode === "auto") {
-          res
-            .writeHead(400)
-            .end(JSON.stringify({ error: { code: "bad-request", message: "legacy" } }));
-          return;
-        }
-        res.writeHead(200).end(
-          JSON.stringify({
-            pairingUrl: "eidolon://pair?code=legacy-ok",
-            pairingCode: "legacy-ok",
-            qrSvg: "<svg/>",
-            expiresAt: Date.now() + 60_000,
-            hasRelayFallback: false,
-            state: {
-              activeHostId: null,
-              servers: [],
-              share: {
-                hostName: "Legacy",
-                shareMode: "direct",
-                directPort: 45123,
-                directAddress: null,
-                addresses: [],
-                listening: true,
-                listeningPort: 45123,
-                relayConnected: false,
-                relayError: null,
-                activeOffer: null,
-                grants: [],
-              },
-              relayAuth: {
-                authUrl: "https://id.laplace.live",
-                relayUrl: "https://eidolon-relay.vrp.moe",
-                status: "signed-out",
-                user: null,
-                deviceFlow: {
-                  status: "idle",
-                  userCode: null,
-                  verificationUri: null,
-                  verificationUriComplete: null,
-                  expiresAt: null,
-                  error: null,
-                },
-              },
-            },
-          }),
-        );
-        return;
-      }
-      res.writeHead(404).end();
+    const modes: string[] = [];
+    const legacy = fakeLocalServer({
+      token,
+      knows(mode) {
+        modes.push(mode);
+        return mode !== "auto";
+      },
     });
-
-    await new Promise<void>((resolve) => legacyServer.listen(0, "127.0.0.1", resolve));
-    const port = (legacyServer.address() as { port: number }).port;
-    mkdirSync(dirname(infoPath), { recursive: true });
-    writeFileSync(tokenPath, token);
-    writeFileSync(infoPath, JSON.stringify({ pid: process.pid, host: "127.0.0.1", port }));
-
+    await new Promise<void>((resolve) => legacy.listen(0, "127.0.0.1", resolve));
+    const { port } = legacy.address() as AddressInfo;
+    writeFileSync(tokenPath(), token);
+    writeFileSync(infoPath(), JSON.stringify({ pid: process.pid, host: "127.0.0.1", port }));
     const io = captureIo();
     try {
       expect(await pairMain(["--no-wait", "--json"], io.io)).toBe(0);
-      expect(seenModes).toEqual(["auto", "direct"]);
-      expect(io.stdout()).toContain('"mode":"direct"');
-      expect(io.stdout()).toContain('"pairingCode":"legacy-ok"');
+      expect(modes).toEqual(["auto", "direct"]);
+      expect(JSON.parse(io.stdout())).toMatchObject({ mode: "direct", pairingCode: "123" });
     } finally {
-      await new Promise<void>((resolve) => legacyServer.close(() => resolve()));
+      await new Promise<void>((resolve) => legacy.close(() => resolve()));
     }
   });
 });

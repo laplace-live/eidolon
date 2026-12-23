@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { checkAssetUrls, checkDistImports, type SdkManifest, stage } from "../scripts/build.ts";
@@ -31,6 +31,15 @@ function outcome(check: () => void): string {
   } catch (error) {
     return (error as Error).message;
   }
+}
+
+/** A command's exit code, or the signal that ended it, stdout and stderr. */
+function run(command: string, args: readonly string[], cwd: string): Promise<unknown[]> {
+  return new Promise((done) => {
+    execFile(command, args, { cwd }, (error, stdout, stderr) => {
+      done([error ? (error.code ?? error.signal) : 0, stdout, stderr]);
+    });
+  });
 }
 
 let stagedDir: string;
@@ -253,7 +262,7 @@ describe("@laplace.live/eidolon-sdk package build", () => {
     }
   });
 
-  test("emitted declarations typecheck cleanly from an external consumer project via exports", () => {
+  test("typechecks and runs from an external consumer project, via its exports", async () => {
     const consumer = mkdtempSync(join(tmpdir(), "eidolon-sdk-consumer-"));
     try {
       const nm = join(consumer, "node_modules");
@@ -319,32 +328,19 @@ describe("@laplace.live/eidolon-sdk package build", () => {
       );
 
       const tsc = join(ROOT, "node_modules", ".bin", "tsc");
-      const res = spawnSync(tsc, ["-p", join(consumer, "tsconfig.json")], {
-        cwd: consumer,
-        encoding: "utf8",
-      });
-      expect([res.status, res.stdout + res.stderr]).toEqual([0, ""]);
-
-      const nodeRes = spawnSync(
-        process.execPath,
-        [
-          "--input-type=module",
-          "-e",
-          'const core = await import("@laplace.live/eidolon-sdk"); const react = await import("@laplace.live/eidolon-sdk/react"); if (typeof core.EidolonClient !== "function" || typeof react.useEidolonClient !== "function") process.exit(1);',
-        ],
-        { cwd: consumer, encoding: "utf8" },
-      );
-      expect([nodeRes.status, nodeRes.stdout + nodeRes.stderr]).toEqual([0, ""]);
-
-      // The packed entry finds the runtime beside it, as a bundler would, and shares one AvatarError
-      // constructor across dist/avatar/index.js, dist/avatar/vrm.js, and dist/avatar/worker-entry.js.
-      const avatarRes = spawnSync(
+      const typecheck = run(tsc, ["-p", join(consumer, "tsconfig.json")], consumer);
+      // The packed avatar entry finds the runtime beside it, as a bundler would, and shares one
+      // AvatarError constructor across dist/avatar/index.js, dist/avatar/vrm.js, and
+      // dist/avatar/worker-entry.js.
+      const [status, stdout, stderr] = await run(
         process.execPath,
         [
           "--input-type=module",
           "-e",
           [
             'import { readFileSync } from "node:fs";',
+            'const core = await import("@laplace.live/eidolon-sdk");',
+            'const react = await import("@laplace.live/eidolon-sdk/react");',
             'const avatar = await import("@laplace.live/eidolon-sdk/avatar");',
             'const vrmChunk = await import("./node_modules/@laplace.live/eidolon-sdk/dist/avatar/vrm.js");',
             "let onWorkerMessage;",
@@ -363,13 +359,16 @@ describe("@laplace.live/eidolon-sdk package build", () => {
             'onWorkerMessage({ data: { type: "load", id: 7, bytes: rigBytes, psd2liveRuntime: await WebAssembly.compile(wasm), viewport: { width: 100, height: 100 } } });',
             "const deadline = Date.now() + 5000;",
             "while (workerReplies.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));",
-            "console.log(JSON.stringify({ url: url.href, clips: inventory.clips.map((clip) => clip.group), textures: inventory.textures, vrmExpressions: vrmInventory.expressions.map((e) => e.id), vrmErrSameCtor, vrmErrCode, workerReply: workerReplies[0] }));",
+            "console.log(JSON.stringify({ core: typeof core.EidolonClient, react: typeof react.useEidolonClient, url: url.href, clips: inventory.clips.map((clip) => clip.group), textures: inventory.textures, vrmExpressions: vrmInventory.expressions.map((e) => e.id), vrmErrSameCtor, vrmErrCode, workerReply: workerReplies[0] }));",
           ].join("\n"),
         ],
-        { cwd: consumer, encoding: "utf8" },
+        consumer,
       );
-      expect([avatarRes.status, avatarRes.stderr]).toEqual([0, ""]);
-      expect(JSON.parse(avatarRes.stdout)).toEqual({
+      expect(await typecheck).toEqual([0, "", ""]);
+      expect([status, stderr]).toEqual([0, ""]);
+      expect(JSON.parse(stdout as string)).toEqual({
+        core: "function",
+        react: "function",
         url: pathToFileURL(join(realpathSync(stagedDir), "dist/avatar/wasm/p2l_runtime.wasm")).href,
         clips: ["Idle", "Blink", "Nod", "Shake", "Talk"],
         textures: 6,
@@ -384,42 +383,52 @@ describe("@laplace.live/eidolon-sdk package build", () => {
     }
   }, 20_000);
 
-  test("Biome enforces SDK and server import boundaries in both directions", async () => {
+  test("Biome enforces SDK and server import boundaries in both directions", () => {
+    // A folder, what a file in it imports, and whether Biome refuses that.
     const cases: readonly (readonly [string, string, boolean])[] = [
-      ["apps/bot/src/x.ts", 'import "@laplace.live/eidolon-sdk";\n', true],
-      ["apps/bot/src/local/x.ts", 'import "@laplace.live/eidolon-sdk";\n', true],
-      ["apps/cli/src/x.ts", 'import "@laplace.live/eidolon-sdk";\n', true],
-      ["packages/runtime/src/x.ts", 'import "@laplace.live/eidolon-sdk";\n', true],
-      ["packages/ingest/src/x.ts", 'import "@laplace.live/eidolon-sdk";\n', true],
-      ["packages/chat/src/x.ts", 'import "../../sdk/src/index.ts";\n', true],
-      ["packages/sdk/src/x.ts", 'import "@eidolon/chat";\n', true],
-      ["packages/sdk/src/x.ts", 'import "node:fs";\n', true],
-      ["packages/sdk/src/x.ts", 'import "react";\n', true],
-      ["packages/sdk/src/react/x.ts", 'import "react";\n', false],
-      ["packages/sdk/src/avatar/x.ts", 'import "react";\n', true],
-      ["packages/sdk/src/avatar/x.ts", 'import "node:fs";\n', true],
-      ["packages/sdk/src/avatar/x.ts", 'import "@eidolon/config";\n', true],
-      ["packages/sdk/src/avatar/x.ts", 'import "../react/index.ts";\n', true],
-      ["packages/sdk/src/avatar/x.ts", 'import "../markup.ts";\n', false],
+      ["apps/bot/src", "@laplace.live/eidolon-sdk", true],
+      ["apps/bot/src/local", "@laplace.live/eidolon-sdk", true],
+      ["apps/cli/src", "@laplace.live/eidolon-sdk", true],
+      ["packages/runtime/src", "@laplace.live/eidolon-sdk", true],
+      ["packages/ingest/src", "@laplace.live/eidolon-sdk", true],
+      ["packages/chat/src", "../../sdk/src/index.ts", true],
+      ["packages/sdk/src", "@eidolon/chat", true],
+      ["packages/sdk/src", "node:fs", true],
+      ["packages/sdk/src", "react", true],
+      ["packages/sdk/src/react", "react", false],
+      ["packages/sdk/src/avatar", "react", true],
+      ["packages/sdk/src/avatar", "node:fs", true],
+      ["packages/sdk/src/avatar", "@eidolon/config", true],
+      ["packages/sdk/src/avatar", "../react/index.ts", true],
+      ["packages/sdk/src/avatar", "../markup.ts", false],
     ];
     const dir = mkdtempSync(join(tmpdir(), "eidolon-sdk-boundary-"));
     try {
-      const biome = join(ROOT, "node_modules/.bin/biome");
-      const results = await Promise.all(
-        cases.map(async ([rel, code, shouldFail], index) => {
-          const sandbox = join(dir, `case-${index}`);
-          mkdirSync(dirname(join(sandbox, rel)), { recursive: true });
-          copyFileSync(join(ROOT, "biome.json"), join(sandbox, "biome.json"));
-          writeFileSync(join(sandbox, rel), code);
-          const exitCode = await new Promise<number | null>((done) => {
-            spawn(biome, ["lint", rel], { cwd: sandbox, stdio: "ignore" }).on("exit", done);
-          });
-          return [`${rel} (${code.trim()})`, exitCode !== 0, shouldFail] as const;
-        }),
+      copyFileSync(join(ROOT, "biome.json"), join(dir, "biome.json"));
+      cases.forEach(([folder, specifier], i) => {
+        mkdirSync(join(dir, folder), { recursive: true });
+        writeFileSync(join(dir, folder, `x${i}.ts`), `import "${specifier}";\n`);
+      });
+      const lint = spawnSync(
+        join(ROOT, "node_modules/.bin/biome"),
+        ["lint", "--reporter=rdjson", "--max-diagnostics=none", "."],
+        { cwd: dir, encoding: "utf8" },
       );
-      for (const [label, failed, expected] of results) {
-        expect([label, failed]).toEqual([label, expected]);
-      }
+      const { diagnostics } = JSON.parse(lint.stdout) as {
+        diagnostics: { code: { value: string }; location: { path: string } }[];
+      };
+      const refused = new Set(
+        diagnostics.flatMap(({ code, location }) =>
+          code.value === "lint/style/noRestrictedImports" ? [location.path] : [],
+        ),
+      );
+      expect(
+        cases.map(([folder, specifier], i) => [
+          folder,
+          specifier,
+          refused.has(`${folder}/x${i}.ts`),
+        ]),
+      ).toEqual(cases);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

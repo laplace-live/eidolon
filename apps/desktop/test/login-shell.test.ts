@@ -3,8 +3,9 @@
 //
 // Ported from deepseek-harness apps/desktop/tests/login-shell-environment.spec.ts@2e39e70496
 import { execFile } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import os, { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -14,22 +15,20 @@ import {
   parseLoginShellOutput,
   readLoginShell,
 } from "../src/main/login-shell.ts";
-
-const account = vi.hoisted(() => ({ userInfo: vi.fn() }));
-vi.mock("node:os", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("node:os")>()),
-  userInfo: account.userInfo,
-}));
+import { loginShell } from "./stand-in.ts";
 
 const MODULE = join(import.meta.dirname, "../src/main/login-shell.ts");
 const DELIMITER = "_EIDOLON_SHELL_ENV_DELIMITER_";
 const timeoutMs = 5_000;
+const SOON = { interval: 5, timeout: 10_000 };
 let directory: string;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "eidolon-login-shell-"));
 });
 afterEach(() => {
+  vi.restoreAllMocks();
+  syncBuiltinESMExports();
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -47,27 +46,25 @@ function exited(pid: number): boolean {
   }
 }
 
-/** A stand-in login shell: `body` plays the rc files, then the dump runs under /bin/sh. */
-function shell(name: string, body: string): string {
-  const path = join(directory, name);
-  writeFileSync(path, `#!/bin/sh\n[ "$1" = -ilc ] || exit 64\n${body}\nexec /bin/sh -c "$2"\n`);
-  chmodSync(path, 0o755);
-  return path;
-}
+const shell = (name: string, body: string) => loginShell(join(directory, name), body);
 
 describe("loginShellCandidates", () => {
+  function account(read: () => { shell: string | null }): void {
+    vi.spyOn(os, "userInfo").mockImplementation(read as typeof os.userInfo);
+    syncBuiltinESMExports();
+  }
+
   test.each([
     ["/opt/homebrew/bin/fish", ["/opt/homebrew/bin/fish", "/bin/zsh", "/bin/bash", "/bin/sh"]],
     ["/bin/bash", ["/bin/bash", "/bin/zsh", "/bin/sh"]],
     ["", ["/bin/zsh", "/bin/bash", "/bin/sh"]],
-    [null, ["/bin/zsh", "/bin/bash", "/bin/sh"]],
   ])("tries the account's shell %j before the distinct system shells", (shell, candidates) => {
-    account.userInfo.mockReturnValueOnce({ shell });
+    account(() => ({ shell }));
     expect(loginShellCandidates()).toEqual(candidates);
   });
 
   test("tries only the system shells when the account record is unreadable", () => {
-    account.userInfo.mockImplementationOnce(() => {
+    account(() => {
       throw new Error("ENOENT: no such user");
     });
     expect(loginShellCandidates()).toEqual(["/bin/zsh", "/bin/bash", "/bin/sh"]);
@@ -208,40 +205,67 @@ describe.skipIf(process.platform === "win32")("readLoginShell on POSIX", () => {
     });
   });
 
-  test("kills a shell past its deadline with its background children, and gives nothing", async () => {
-    const pidFile = join(directory, "child.pid");
-    const hanging = shell("hanging", `sleep 30 & echo $! > '${pidFile}'; wait`);
-    const result = await readLoginShell(
+  /** A shell that hangs, and its background child once it runs. */
+  function hanging(name: string) {
+    const pidFile = join(directory, `${name}.pid`);
+    return {
+      shell: shell(name, `sleep 30 & echo $! > '${pidFile}'; wait`),
+      child: () =>
+        vi.waitFor(() => {
+          const pid = Number(readFileSync(pidFile, "utf8"));
+          expect(pid).toBeGreaterThan(0);
+          return pid;
+        }, SOON),
+    };
+  }
+
+  test("kills a shell past its deadline with its background children, and tries the next", async () => {
+    // The deadline comes once the shell runs.
+    const real = globalThis.setTimeout;
+    const deadlines: (() => void)[] = [];
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+      callback: () => void,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      if (ms === timeoutMs) deadlines.push(callback);
+      return real(callback, ms, ...args);
+    }) as typeof setTimeout);
+    const late = hanging("late");
+    const read = readLoginShell(
       { PATH: "/usr/bin:/bin" },
-      { shells: [hanging], timeoutMs: 1_000 },
+      { shells: [late.shell, join(directory, "missing")], timeoutMs },
     );
-    expect(result).toEqual({ variables: null, failures: [{ shell: hanging, reason: "timeout" }] });
-    const child = Number(readFileSync(pidFile, "utf8"));
-    await vi.waitFor(() => expect(exited(child)).toBe(true));
+    const child = await late.child();
+    expect(deadlines).toHaveLength(1);
+    deadlines[0]?.();
+    expect(await read).toEqual({
+      variables: null,
+      failures: [
+        { shell: late.shell, reason: "timeout" },
+        { shell: join(directory, "missing"), reason: expect.stringContaining("ENOENT") },
+      ],
+    });
+    await vi.waitFor(() => expect(exited(child)).toBe(true), SOON);
   });
 
   test("kills the running shell's group on abort and skips the rest", async () => {
-    const pidFile = join(directory, "child.pid");
-    const hanging = shell("hanging", `sleep 30 & echo $! > '${pidFile}'; wait`);
+    const running = hanging("running");
     const controller = new AbortController();
     const read = readLoginShell(
       { PATH: "/usr/bin:/bin" },
       {
-        shells: [hanging, shell("unused", "export FROM=unused")],
+        shells: [running.shell, shell("unused", "export FROM=unused")],
         timeoutMs,
         signal: controller.signal,
       },
     );
-    const child = await vi.waitFor(() => {
-      const pid = Number(readFileSync(pidFile, "utf8"));
-      expect(pid).toBeGreaterThan(0);
-      return pid;
-    });
+    const child = await running.child();
     controller.abort();
     await expect(read).resolves.toEqual({
       variables: null,
-      failures: [{ shell: hanging, reason: "aborted" }],
+      failures: [{ shell: running.shell, reason: "aborted" }],
     });
-    await vi.waitFor(() => expect(exited(child)).toBe(true));
+    await vi.waitFor(() => expect(exited(child)).toBe(true), SOON);
   });
 });

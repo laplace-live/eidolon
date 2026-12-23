@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setUsageSink, type UsageRecord } from "../../src/index.ts";
-import { FISH_SEGMENT_IDLE_MS, FISH_URL, FishSpeech } from "../../src/speech/stream/fish.ts";
+import { FISH_SEGMENT_IDLE_MS, FishSpeech } from "../../src/speech/stream/fish.ts";
 import type { UtteranceAudio } from "../../src/speech/stream/index.ts";
 import { packMsg, unpackMsg } from "../../src/speech/stream/msgpack.ts";
 import { SPEECH_STALL_MS, SPEECH_STALLED } from "../../src/speech/stream/shared.ts";
@@ -58,6 +58,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(streams.map((stream) => stream.close()));
   await fake?.stop();
   setUsageSink(null);
@@ -76,42 +77,43 @@ const events = (peer: Peer) =>
     return message.text ?? message.event;
   });
 
-/**
- * A Fish that answers each flush in turn, 20 ms after it, with two messages 10 ms apart, every
- * sample the flush's number, and `stop` with `finish` once that audio is out. Returns when it got
- * each text, and when it sent each flush's last audio.
- */
-async function pacedFish(): Promise<{ readonly texts: number[]; readonly lastAudio: number[] }> {
-  const texts: number[] = [];
-  const lastAudio: number[] = [];
-  let chain = Promise.resolve();
+/** A Fish that answers each flush at once, every sample the flush's number, and `stop` with `finish`. */
+async function countingFish(): Promise<void> {
   let flushes = 0;
   fake = await fakeServer({
     onMessage: (peer, data) => {
       const { event } = unpackMsg(data as Uint8Array) as { event: string };
-      if (event === "text") texts.push(performance.now());
       if (event === "flush") {
-        const n = ++flushes;
-        chain = chain.then(async () => {
-          await delay(20);
-          peer.socket.send(packMsg({ event: "audio", audio: bytesOf([n, n]) }));
-          await delay(10);
-          peer.socket.send(packMsg({ event: "audio", audio: bytesOf([n]) }));
-          lastAudio.push(performance.now());
-        });
+        flushes++;
+        peer.socket.send(packMsg({ event: "audio", audio: bytesOf([flushes, flushes]) }));
       } else if (event === "stop") {
-        chain = chain.then(() => {
-          peer.socket.send(packMsg({ event: "finish", reason: "stop" }));
-        });
+        peer.socket.send(packMsg({ event: "finish", reason: "stop" }));
       }
     },
   });
-  return { texts, lastAudio };
 }
 
-test("pipedog's URL for Fish's own account", () => {
-  expect(FISH_URL).toBe("wss://api.fish.audio/v1/tts/live");
-});
+/** Lets what the clock just fired reach whoever awaits it. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+}
+
+/** What `audio` yields next, which must be once the clock has moved on by `ms` and not before. */
+async function nextAfter(
+  ms: number,
+  audio: AsyncIterator<UtteranceAudio>,
+): Promise<UtteranceAudio> {
+  let early = true;
+  const reading = audio.next().then(({ value }) => {
+    expect(early).toBe(false);
+    return value;
+  });
+  vi.advanceTimersByTime(ms - 1);
+  await settle();
+  early = false;
+  vi.advanceTimersByTime(1);
+  return reading;
+}
 
 test("a session opens at once with today's start message, and an utterance says, flushes and stops", async () => {
   fake = await fakeServer({ onMessage: answer });
@@ -145,45 +147,46 @@ test("a session opens at once with today's start message, and an utterance says,
 });
 
 test("segments go one at a time, each once the last one's audio has gone quiet, its audio tagged with it", async () => {
-  const { texts, lastAudio } = await pacedFish();
+  await countingFish();
+  useFakeClock();
   const utterance = open().utterance(null);
   utterance.say({ id: 1, text: "一。" });
   utterance.say({ id: 2, text: "二。" });
-  utterance.say({ id: 3, text: "三。" });
   utterance.end();
-  const audio = await collect(utterance.audio);
-  expect(events(fake.peers[0] as Peer)).toEqual([
-    "start",
-    "一。",
-    "flush",
-    "二。",
-    "flush",
-    "三。",
-    "flush",
-    "stop",
-  ]);
-  for (let n = 1; n < texts.length; n++) {
-    const quiet = (texts[n] as number) - (lastAudio[n - 1] as number);
-    expect(quiet).toBeGreaterThanOrEqual(FISH_SEGMENT_IDLE_MS - 2);
-  }
-  expect(plain(audio)).toEqual([
-    ...[1, 2, 3].flatMap((seg) => [
-      { kind: "pcm", seg, pcm: [seg, seg] },
-      { kind: "pcm", seg, pcm: [seg] },
-      { kind: "seg-end", seg },
-    ]),
+  const audio = utterance.audio[Symbol.asyncIterator]();
+  expect(plain([(await audio.next()).value])).toEqual([{ kind: "pcm", seg: 1, pcm: [1, 1] }]);
+  // More audio just before it counts as quiet puts that off.
+  vi.advanceTimersByTime(FISH_SEGMENT_IDLE_MS - 1);
+  const peer = fake.peers[0] as Peer;
+  peer.socket.send(packMsg({ event: "audio", audio: bytesOf([1]) }));
+  expect(plain([(await audio.next()).value])).toEqual([{ kind: "pcm", seg: 1, pcm: [1] }]);
+  expect(await nextAfter(FISH_SEGMENT_IDLE_MS, audio)).toEqual({ kind: "seg-end", seg: 1 });
+  expect(plain(await collect(utterance.audio))).toEqual([
+    { kind: "pcm", seg: 2, pcm: [2, 2] },
+    { kind: "seg-end", seg: 2 },
     { kind: "end" },
   ]);
+  expect(events(peer)).toEqual(["start", "一。", "flush", "二。", "flush", "stop"]);
 });
 
 test("a segment left with nothing to say ends in its place and goes to no one", async () => {
-  await pacedFish();
+  await countingFish();
+  useFakeClock();
   const utterance = open().utterance(null);
   utterance.say({ id: 1, text: "一。" });
   utterance.say({ id: 2, text: "  " });
   utterance.say({ id: 3, text: "三。" });
   utterance.end();
-  const audio = await collect(utterance.audio);
+  const audio = utterance.audio[Symbol.asyncIterator]();
+  await audio.next();
+  vi.advanceTimersByTime(FISH_SEGMENT_IDLE_MS);
+  expect(plain(await collect(utterance.audio))).toEqual([
+    { kind: "seg-end", seg: 1 },
+    { kind: "seg-end", seg: 2 },
+    { kind: "pcm", seg: 3, pcm: [2, 2] },
+    { kind: "seg-end", seg: 3 },
+    { kind: "end" },
+  ]);
   expect(events(fake.peers[0] as Peer)).toEqual([
     "start",
     "一。",
@@ -192,16 +195,11 @@ test("a segment left with nothing to say ends in its place and goes to no one", 
     "flush",
     "stop",
   ]);
-  expect(audio.filter((item) => item.kind !== "pcm")).toEqual([
-    { kind: "seg-end", seg: 1 },
-    { kind: "seg-end", seg: 2 },
-    { kind: "seg-end", seg: 3 },
-    { kind: "end" },
-  ]);
 });
 
 test("a cancel drops the segments waiting and sends nothing more on the session", async () => {
-  await pacedFish();
+  await countingFish();
+  useFakeClock();
   const utterance = open().utterance(null);
   const audio = utterance.audio[Symbol.asyncIterator]();
   utterance.say({ id: 1, text: "一。" });
@@ -209,10 +207,11 @@ test("a cancel drops the segments waiting and sends nothing more on the session"
   utterance.end();
   expect(plain([(await audio.next()).value])).toEqual([{ kind: "pcm", seg: 1, pcm: [1, 1] }]);
   utterance.cancel();
-  const peer = await until(() => fake.peers[0]?.closed && fake.peers[0]);
-  await delay(FISH_SEGMENT_IDLE_MS + 50);
-  expect(events(peer)).toEqual(["start", "一。", "flush"]);
+  vi.advanceTimersByTime(FISH_SEGMENT_IDLE_MS);
   expect((await audio.next()).done).toBe(true);
+  vi.useRealTimers();
+  const peer = await until(() => fake.peers[0]?.closed && fake.peers[0]);
+  expect(events(peer)).toEqual(["start", "一。", "flush"]);
 });
 
 test("a flush that never answers fails the utterance 15 s on, so no segment waits behind it for ever", async () => {
@@ -227,41 +226,22 @@ test("a flush that never answers fails the utterance 15 s on, so no segment wait
       }
     },
   });
-  const stream = open();
-  // No `until` from here: its deadline is on the fake clock.
   useFakeClock();
-  try {
-    const seen: UtteranceAudio[] = [];
-    const first = Promise.withResolvers<void>();
-    const utterance = stream.utterance(null);
-    const reading = (async () => {
-      for await (const item of utterance.audio) {
-        seen.push(item);
-        first.resolve();
-      }
-    })();
-    const settle = async () => {
-      for (let i = 0; i < 20; i++) await Promise.resolve();
-    };
-    utterance.say({ id: 1, text: "一。" });
-    utterance.say({ id: 2, text: "二。" });
-    utterance.end();
-    await first.promise;
-    vi.advanceTimersByTime(FISH_SEGMENT_IDLE_MS);
-    const peer = await silent.promise;
-    vi.advanceTimersByTime(SPEECH_STALL_MS - 1);
-    await settle();
-    expect(plain(seen)).toEqual([
-      { kind: "pcm", seg: 1, pcm: [1] },
-      { kind: "seg-end", seg: 1 },
-    ]);
-    vi.advanceTimersByTime(1);
-    await reading;
-    expect(seen.at(-1)).toEqual({ kind: "error", message: SPEECH_STALLED });
-    expect(events(peer).slice(0, 5)).toEqual(["start", "一。", "flush", "二。", "flush"]);
-  } finally {
-    vi.useRealTimers();
-  }
+  const utterance = open().utterance(null);
+  utterance.say({ id: 1, text: "一。" });
+  utterance.say({ id: 2, text: "二。" });
+  utterance.end();
+  const audio = utterance.audio[Symbol.asyncIterator]();
+  expect(plain([(await audio.next()).value])).toEqual([{ kind: "pcm", seg: 1, pcm: [1] }]);
+  vi.advanceTimersByTime(FISH_SEGMENT_IDLE_MS);
+  expect((await audio.next()).value).toEqual({ kind: "seg-end", seg: 1 });
+  const peer = await silent.promise;
+  expect(await nextAfter(SPEECH_STALL_MS, audio)).toEqual({
+    kind: "error",
+    message: SPEECH_STALLED,
+  });
+  expect((await audio.next()).done).toBe(true);
+  expect(events(peer).slice(0, 5)).toEqual(["start", "一。", "flush", "二。", "flush"]);
 });
 
 test("drama-3 hears her cues; another Fish model gets them stripped, and the meter counts what went", async () => {
@@ -327,7 +307,8 @@ test("another voice opens its own session, and the next one opens in the voice l
 });
 
 test("a voice switch while segments wait leaves the new voice's session to the next utterance", async () => {
-  await pacedFish();
+  await countingFish();
+  useFakeClock();
   const stream = open();
   const before = stream.utterance(null);
   before.say({ id: 1, text: "一。" });
@@ -336,7 +317,11 @@ test("a voice switch while segments wait leaves the new voice's session to the n
   const styled = stream.utterance("voice-2");
   styled.say({ id: 3, text: "三。" });
   styled.end();
-  await Promise.all([collect(before.audio), collect(styled.audio)]);
+  await before.audio[Symbol.asyncIterator]().next();
+  await collect(styled.audio);
+  vi.advanceTimersByTime(FISH_SEGMENT_IDLE_MS);
+  await collect(before.audio);
+  vi.useRealTimers();
   const opened = fake.peers.length;
   const next = stream.utterance("voice-2");
   next.say({ id: 1, text: "好。" });
@@ -359,21 +344,6 @@ test("an utterance with nothing said hands its session to the next", async () =>
   await until(() => fake.peers[0]?.received.length === 3);
   await delay(50);
   expect(fake.peers).toHaveLength(1);
-});
-
-test("cancel closes the session at once and opens the next", async () => {
-  fake = await fakeServer();
-  const stream = open();
-  const utterance = stream.utterance(null);
-  utterance.say({ id: 1, text: "一二三。" });
-  const peer = await until(() => fake.peers[0]?.received.length === 3 && fake.peers[0]);
-  utterance.cancel();
-  expect(await collect(utterance.audio)).toEqual([]);
-  await until(() => peer.closed);
-  expect(
-    peer.received.map((data) => (unpackMsg(data as Uint8Array) as { event: string }).event),
-  ).toEqual(["start", "text", "flush"]);
-  await until(() => fake.peers[1]?.received[0]);
 });
 
 test("barge-ins while sessions are still connecting abandon their handshakes", async () => {

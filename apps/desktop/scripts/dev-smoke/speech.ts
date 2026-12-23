@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-export const RATE = 48_000;
+const RATE = 48_000;
 /** Chromium's capture gain clips `say`'s level. */
 const GAIN_DB = -12;
 const LEAD_SECONDS = 1;
@@ -16,7 +16,7 @@ const LEAD_SECONDS = 1;
 const TAIL_SECONDS = 3;
 
 /** A PCM WAV's samples, which must be 16-bit mono at RATE. */
-export function wavSamples(bytes: Buffer): Int16Array {
+function wavSamples(bytes: Buffer): Int16Array {
   if (bytes.toString("latin1", 0, 4) !== "RIFF" || bytes.toString("latin1", 8, 12) !== "WAVE") {
     throw new Error("not a WAV file");
   }
@@ -44,7 +44,7 @@ export function wavSamples(bytes: Buffer): Int16Array {
 }
 
 /** A 16-bit mono PCM WAV of `samples` at RATE. */
-export function wavFile(samples: Int16Array): Buffer {
+function wavFile(samples: Int16Array): Buffer {
   const data = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
   const header = Buffer.alloc(44);
   header.write("RIFF", 0, "latin1");
@@ -64,7 +64,7 @@ export function wavFile(samples: Int16Array): Buffer {
 }
 
 /** `speech` turned down GAIN_DB, between LEAD_SECONDS and TAIL_SECONDS of silence. */
-export function framed(speech: Int16Array): Int16Array {
+function framed(speech: Int16Array): Int16Array {
   const gain = 10 ** (GAIN_DB / 20);
   const lead = LEAD_SECONDS * RATE;
   const all = new Int16Array(lead + speech.length + TAIL_SECONDS * RATE);

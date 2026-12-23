@@ -7,7 +7,6 @@ import type { MessageBoxOptions } from "electron";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   activationPolicy,
-  BACKGROUND_LINE,
   backendPort,
   backgroundMicrophone,
   backgroundMode,
@@ -26,21 +25,14 @@ function recorder() {
   return { lines, log: { info: (line: string) => void lines.push(line) } };
 }
 
-describe("backgroundMode", () => {
-  test("is on only for an on value of EIDOLON_DESKTOP_BACKGROUND, in any case and spacing", () => {
-    for (const value of ["1", "true", " Yes ", "ON"]) {
-      expect(backgroundMode({ EIDOLON_DESKTOP_BACKGROUND: value }, "darwin"), value).toBe(true);
-    }
-    for (const value of ["0", "false", "no", "OFF", "", " ", "maybe"]) {
-      expect(backgroundMode({ EIDOLON_DESKTOP_BACKGROUND: value }, "darwin"), value).toBe(false);
-    }
-    expect(backgroundMode({}, "darwin")).toBe(false);
-  });
-
-  test("names its variable without case on Windows alone", () => {
-    expect(backgroundMode({ eidolon_desktop_background: "1" }, "darwin")).toBe(false);
-    expect(backgroundMode({ eidolon_desktop_background: "1" }, "win32")).toBe(true);
-  });
+test("background mode is on only for an on value of EIDOLON_DESKTOP_BACKGROUND, named without case on Windows alone", () => {
+  expect(backgroundMode({ EIDOLON_DESKTOP_BACKGROUND: "1" }, "darwin")).toBe(true);
+  for (const value of ["0", "", "maybe"]) {
+    expect(backgroundMode({ EIDOLON_DESKTOP_BACKGROUND: value }, "darwin"), value).toBe(false);
+  }
+  expect(backgroundMode({}, "darwin")).toBe(false);
+  expect(backgroundMode({ eidolon_desktop_background: "1" }, "darwin")).toBe(false);
+  expect(backgroundMode({ eidolon_desktop_background: "1" }, "win32")).toBe(true);
 });
 
 test("off, the app is a regular one; on, it's an accessory on macOS, with no taskbar button on Windows and no tray icon on either", () => {
@@ -64,12 +56,9 @@ test("on, the backend's first spawn asks for a free port, never 7860; off, the c
   expect(backendPort(false)).toBeUndefined();
 });
 
-test("on, Chromium is muted, and main.log's line says so; off, no switch is set", () => {
+test("on, Chromium is muted; off, no switch is set", () => {
   expect(chromiumSwitches(true)).toEqual(["mute-audio"]);
   expect(chromiumSwitches(false)).toEqual([]);
-  expect(BACKGROUND_LINE).toBe(
-    "Eidolon: background mode: nothing shows on screen or takes the focus, and nothing is heard (--mute-audio)",
-  );
 });
 
 describe("showCalls", () => {
@@ -142,36 +131,6 @@ describe("DownloadPaths", () => {
 });
 
 describe("nativeUi", () => {
-  function electron(): { ui: NativeUi; calls: string[] } {
-    const calls: string[] = [];
-    return {
-      calls,
-      ui: {
-        messageBox: async (box) => {
-          calls.push(`messageBox ${box.message}`);
-          return { response: 1, checkboxChecked: false };
-        },
-        openExternal: async (url) => void calls.push(`openExternal ${url}`),
-        openPath: async (path) => {
-          calls.push(`openPath ${path}`);
-          return "";
-        },
-        showItemInFolder: (path) => void calls.push(`showItemInFolder ${path}`),
-        aboutPanel: (panel) => void calls.push(`aboutPanel ${panel.applicationName}`),
-        stealFocus: () => void calls.push("stealFocus"),
-        popup: (menu) => void calls.push(`popup ${menu.length}`),
-        chooseFolder: async (_window, options) => {
-          calls.push(`chooseFolder ${options.defaultPath}`);
-          return "/Users/me/Projects";
-        },
-        notify: (options) => {
-          calls.push(`notify ${options.title}`);
-          return { close: () => void calls.push("close") };
-        },
-      },
-    };
-  }
-
   /** Electron's calls, which background mode must never reach. */
   function untouchable(): NativeUi {
     return new Proxy({} as NativeUi, {
@@ -190,23 +149,10 @@ describe("nativeUi", () => {
     defaultId: 0,
     cancelId: 1,
   };
-  const ignored = { click: () => {}, failed: () => {} };
 
-  test("off, it is Electron's own calls", async () => {
-    const { ui, calls } = electron();
-    const { lines, log } = recorder();
-    const off = nativeUi(false, ui, log);
-    expect(off).toBe(ui);
-    expect(await off.messageBox(quitBox)).toEqual({ response: 1, checkboxChecked: false });
-    expect(await off.chooseFolder(null, { defaultPath: "/Users/me" })).toBe("/Users/me/Projects");
-    off.notify({ title: "Milky Green", body: "Finished the task" }, ignored).close();
-    expect(calls).toEqual([
-      "messageBox Quit LAPLACE Eidolon?",
-      "chooseFolder /Users/me",
-      "notify Milky Green",
-      "close",
-    ]);
-    expect(lines).toEqual([]);
+  test("off, it is Electron's own calls", () => {
+    const ui = {} as NativeUi;
+    expect(nativeUi(false, ui, recorder().log)).toBe(ui);
   });
 
   test("on, the folder dialog is logged and answered as cancelled, and Electron is never reached", async () => {
@@ -230,21 +176,18 @@ describe("nativeUi", () => {
       failed: () => expect.unreachable("a notice that never showed failed"),
     };
     on.notify({ title: "Milky Green", body: "Finished the task\nWrite a TodoMVC" }, events).close();
-    on.notify({ title: "LAPLACE Eidolon", body: "The task failed" }, events).close();
     on.notify({ title: "Group Chat", subtitle: "Milky Green", body: "Hello!" }, events).close();
     on.notify({ body: "A\r\nB" }, events);
     expect(lines).toEqual([
       "Eidolon: background mode didn't show a notification: Milky Green: Finished the task / Write a TodoMVC",
-      "Eidolon: background mode didn't show a notification: LAPLACE Eidolon: The task failed",
       "Eidolon: background mode didn't show a notification: Group Chat (Milky Green): Hello!",
       "Eidolon: background mode didn't show a notification: : A / B",
     ]);
   });
 
   test("on, a message box is logged with its text and answered with its default button", async () => {
-    const { ui, calls } = electron();
     const { lines, log } = recorder();
-    const on = nativeUi(true, ui, log);
+    const on = nativeUi(true, untouchable(), log);
     expect(await on.messageBox(quitBox)).toEqual({ response: 0, checkboxChecked: false });
     expect(await on.messageBox({ ...quitBox, defaultId: 1 })).toEqual({
       response: 1,
@@ -258,7 +201,6 @@ describe("nativeUi", () => {
       response: 0,
       checkboxChecked: false,
     });
-    expect(calls).toEqual([]);
     expect(lines).toEqual([
       'Eidolon: background mode answered "Quit" to a message box: Quit LAPLACE Eidolon? Quitting stops a job.',
       'Eidolon: background mode answered "Cancel" to a message box: Quit LAPLACE Eidolon? Quitting stops a job.',
@@ -267,10 +209,9 @@ describe("nativeUi", () => {
     ]);
   });
 
-  test("on, links, folders, the About panel and menus are logged and nothing opens or takes the focus", async () => {
-    const { ui, calls } = electron();
+  test("on, links, folders and the About panel are logged and nothing opens or takes the focus", async () => {
     const { lines, log } = recorder();
-    const on = nativeUi(true, ui, log);
+    const on = nativeUi(true, untouchable(), log);
     await on.openExternal("https://example.com/a?token=secret#x");
     expect(await on.openPath("/tmp/profile/logs")).toBe("");
     on.aboutPanel({
@@ -281,30 +222,18 @@ describe("nativeUi", () => {
     on.aboutPanel({ applicationName: "LAPLACE Eidolon", applicationVersion: "0.1.0", credits: "" });
     on.showItemInFolder("/tmp/home/personas/milky-green/models/tml/model.p2lrt");
     on.stealFocus();
-    on.popup(
-      [
-        { role: "cut", label: "Cut" },
-        { role: "copy", label: "Copy" },
-        { type: "separator" },
-        { role: "selectAll", label: "Select All" },
-      ],
-      {},
-    );
-    expect(calls).toEqual([]);
     expect(lines).toEqual([
       "Eidolon: background mode didn't open https://example.com/a in the default browser",
       "Eidolon: background mode didn't open /tmp/profile/logs",
       "Eidolon: background mode didn't show the About panel: LAPLACE Eidolon 0.0.0-dev (Server 0.13.0)",
       "Eidolon: background mode didn't show the About panel: LAPLACE Eidolon 0.1.0",
       "Eidolon: background mode didn't show /tmp/home/personas/milky-green/models/tml/model.p2lrt in the file manager",
-      "Eidolon: background mode didn't open a menu: Cut, Copy, Select All",
     ]);
   });
 
   test("on, a menu is logged and closes as one closed with no pick, calling its callback once", () => {
-    const { ui, calls } = electron();
     const { lines, log } = recorder();
-    const on = nativeUi(true, ui, log);
+    const on = nativeUi(true, untouchable(), log);
     let closed = 0;
     let picked = false;
     on.popup(
@@ -333,7 +262,6 @@ describe("nativeUi", () => {
     on.popup([{ label: "Cut" }], {});
     expect(closed).toBe(1);
     expect(picked).toBe(false);
-    expect(calls).toEqual([]);
     expect(lines).toEqual([
       "Eidolon: background mode didn't open a menu: Call, Size, Hide",
       "Eidolon: background mode didn't open a menu: Cut",

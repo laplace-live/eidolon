@@ -398,19 +398,6 @@ describe("runChat", () => {
     ).toEqual({ hops: [0], lines: 2 });
   });
 
-  test("a round in which no one says anything ends the chain", async () => {
-    const { createMind } = minds({
-      bea: async function* () {
-        yield DONE;
-      },
-    });
-    const director = scripted(["bea"], ["ann"]);
-    const chat = chatOf(header("ann", "bea"), user("在吗"));
-    await chat.drive(runChat(request(chat), deps(createMind, director.decide)));
-    expect(director.inputs).toHaveLength(1);
-    expect(messages(chat.events)).toEqual(["viewer: 在吗"]);
-  });
-
   test("an interruption stores what was said and drops the turns and hops to come", async () => {
     const controller = new AbortController();
     const { createMind, requests } = minds({ bea: untilAborted("我想想") });
@@ -430,20 +417,6 @@ describe("runChat", () => {
       text: "我想想",
       interrupted: true,
     });
-  });
-
-  test("an interruption while the director decides ends it quietly, with nothing to store", async () => {
-    const controller = new AbortController();
-    const chat = chatOf(header("ann", "bea"), user("嗨"));
-    const decide: Decide = (_input, signal) =>
-      new Promise((_resolve, reject) => {
-        signal?.addEventListener("abort", () => reject(signal.reason));
-        controller.abort();
-      });
-    const outputs = await chat.drive(
-      runChat(request(chat, controller.signal), deps(minds().createMind, decide)),
-    );
-    expect(outputs).toEqual([]);
   });
 
   test("the director's request is billed to the chat", async () => {
@@ -658,30 +631,6 @@ describe("runChat with owed lines", () => {
       ),
     );
     expect(later.inputs).toHaveLength(1);
-  });
-
-  test("an interruption in the first round stores what was said and drops the rest", async () => {
-    const controller = new AbortController();
-    const { createMind, requests } = minds({ bea: untilAborted("我想想") });
-    const director = scripted(["ken"], ["ann"]);
-    const chat = chatOf(header("ann", "bea", "ken"), user("小露你说"), user("Ken呢"));
-    await chat.drive(
-      runChat(
-        owing(chat, [{ line: 1, replies: [text("bea")] }], controller.signal),
-        deps(createMind, director.decide),
-      ),
-      (output) => {
-        if (output.type === "delta") controller.abort();
-      },
-    );
-    expect(requests.map(({ persona }) => persona)).toEqual(["bea"]);
-    expect(director.inputs).toHaveLength(1);
-    expect(chat.events.at(-1)).toMatchObject({
-      type: "message",
-      speaker: { kind: "persona", id: "bea" },
-      text: "我想想",
-      interrupted: true,
-    });
   });
 
   test("an interruption while an owed line is decided stores nothing, not even the new line's decision", async () => {

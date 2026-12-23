@@ -1,11 +1,19 @@
 import "../../../packages/config/test/isolated-guard.ts";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { uiDir } from "@eidolon/config/ui";
-import { MAX_MOD_BYTES, modScaffold } from "@eidolon/config/ui-mods";
-import { afterEach, describe, expect, test } from "vitest";
+import {
+  MAX_MOD_BYTES,
+  type ModOrigin,
+  modScaffold,
+  parseModOrigin,
+  writeModOrigin,
+  writeModSource,
+  writeMods,
+} from "@eidolon/config/ui-mods";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { modMain } from "../src/mod.ts";
 import { captureIo } from "./helpers.ts";
 
@@ -13,13 +21,22 @@ const MODS = () => join(uiDir(), "mods");
 const MAIN = (name: string) => join(MODS(), name, "main.js");
 const ON = () => join(uiDir(), "mods.json");
 const SOURCE = 'export default function setup(app) { app.toast("hi"); }\n';
+const SERVER = 'export default function setup(mod) { mod.context(() => "下雨了"); }\n';
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const NEWER = "fedcba9876543210fedcba9876543210fedcba98";
 const FROM = (commit = COMMIT, folder = "notes") =>
   `https://github.com/someone/eidolon-mods/tree/${commit}/${folder}`;
 const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
+/** A folder outside the data home, as a task's is. */
+let work = "";
+let made = 0;
+
+beforeEach(() => {
+  work = mkdtempSync(join(tmpdir(), "eidolon-mod-"));
+});
 afterEach(() => {
+  rmSync(work, { recursive: true, force: true });
   rmSync(uiDir(), { recursive: true, force: true });
 });
 
@@ -29,14 +46,28 @@ async function mod(...argv: string[]): Promise<{ code: number; out: string; err:
   return { code, out: captured.stdout(), err: captured.stderr() };
 }
 
-/** A file outside the data home holding `text`, as a task's folder would. */
+/** A file holding `text`, to add. */
 function file(text: string): string {
-  const path = join(
-    tmpdir(),
-    `eidolon-mod-${process.pid}-${Math.random().toString(36).slice(2)}.js`,
-  );
+  const path = join(work, `${++made}.js`);
   writeFileSync(path, text);
   return path;
+}
+
+/** A folder holding `files`, to add. */
+function folder(files: Readonly<Record<string, string>>): string {
+  const path = join(work, `${++made}`);
+  mkdirSync(path);
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(path, name), text);
+  return path;
+}
+
+/** The mod `name` as an earlier `add` left it, without the Node that checks each file added. */
+function added(name: string, options: { server?: boolean; from?: string } = {}): void {
+  writeModSource(name, SOURCE);
+  if (options.server) writeModSource(name, SERVER, uiDir(), "server.js");
+  if (options.from === undefined) return;
+  const hashes = { main: hashOf(SOURCE), server: options.server ? hashOf(SERVER) : null };
+  writeModOrigin(name, parseModOrigin(options.from) as ModOrigin, hashes);
 }
 
 function onList(): unknown {
@@ -53,7 +84,7 @@ describe("list", () => {
   });
 
   test("lists the mods turned on first, with what a page found wrong", async () => {
-    await mod("add", "notes", file(SOURCE));
+    added("notes");
     await mod("new", "clock", "--on");
     writeFileSync(join(MODS(), "notes", "main.error"), "SyntaxError: Unexpected token\n");
     writeFileSync(ON(), JSON.stringify({ on: ["clock", "gone"] }));
@@ -131,7 +162,8 @@ describe("new and add", () => {
   });
 
   test("--json says whether the mod is on, not whether --on was passed", async () => {
-    await mod("add", "notes", file(SOURCE), "--on");
+    added("notes");
+    writeMods({ on: ["notes"] });
     const again = JSON.parse((await mod("add", "notes", file(SOURCE), "--json")).out) as {
       on: boolean;
     };
@@ -168,13 +200,6 @@ describe("add's check", () => {
       ].join("\n"),
     );
     expect(existsSync(MODS())).toBe(false);
-  });
-
-  test("takes a module's syntax, which a script's parse refuses", async () => {
-    const good = file(
-      'import "data:text/javascript,";\nexport default async (app) => { await 0; };\n',
-    );
-    expect((await mod("add", "clock", good)).code).toBe(0);
   });
 });
 
@@ -271,7 +296,7 @@ describe("shared mods", () => {
   });
 
   test("a change made here shows, and an update from the same folder replaces it", async () => {
-    await mod("add", "notes", file(SOURCE), "--from", FROM());
+    added("notes", { from: FROM() });
     expect((await mod("add", "notes", file("export default () => {};\n"))).out).toBe(
       [
         `Replaced ${MAIN("notes")}.`,
@@ -305,7 +330,7 @@ describe("shared mods", () => {
       ].join("\n"),
     });
     expect(readFileSync(MAIN("clock"), "utf8")).toBe(modScaffold("clock"));
-    await mod("add", "notes", file(SOURCE), "--from", FROM());
+    added("notes", { from: FROM() });
     const other = await mod(
       "add",
       "notes",
@@ -337,19 +362,6 @@ describe("shared mods", () => {
 });
 
 describe("a mod with a server.js", () => {
-  const SERVER = 'export default function setup(mod) { mod.context(() => "下雨了"); }\n';
-
-  /** A folder outside the data home holding `files`, as a task's folder would. */
-  function folder(files: Readonly<Record<string, string>>): string {
-    const path = join(
-      tmpdir(),
-      `eidolon-mod-${process.pid}-${Math.random().toString(36).slice(2)}`,
-    );
-    mkdirSync(path, { recursive: true });
-    for (const [name, text] of Object.entries(files)) writeFileSync(join(path, name), text);
-    return path;
-  }
-
   test("add takes a folder's main.js and server.js, and the next replaces both", async () => {
     const both = await mod(
       "add",
@@ -392,7 +404,7 @@ describe("a mod with a server.js", () => {
   });
 
   test("add refuses a folder whose half isn't a file, and changes nothing", async () => {
-    await mod("add", "weather", folder({ "main.js": SOURCE, "server.js": SERVER }));
+    added("weather", { server: true });
     const odd = folder({ "main.js": SOURCE });
     mkdirSync(join(odd, "server.js"));
     expect(await mod("add", "weather", odd)).toEqual({
@@ -408,15 +420,18 @@ describe("a mod with a server.js", () => {
     mkdirSync(join(share, "mods", "weather"), { recursive: true });
     writeFileSync(join(share, "mods", "weather", "main.js"), SOURCE);
     writeFileSync(join(share, "mods", "weather", "server.js"), SERVER);
-    const added = await mod("add", "weather", share, "--on", "--from", FROM(COMMIT, "weather"));
-    expect(added.code).toBe(0);
+    expect(
+      (await mod("add", "weather", share, "--on", "--from", FROM(COMMIT, "weather"))).code,
+    ).toBe(0);
     expect(readFileSync(MAIN("weather"), "utf8")).toBe(SOURCE);
     expect(readFileSync(join(MODS(), "weather", "server.js"), "utf8")).toBe(SERVER);
-    expect(JSON.parse(readFileSync(join(MODS(), "weather", "origin.json"), "utf8"))).toMatchObject({
+    expect(JSON.parse(readFileSync(join(MODS(), "weather", "origin.json"), "utf8"))).toEqual({
+      from: FROM(COMMIT, "weather"),
       sha256: hashOf(SOURCE),
       serverSha256: hashOf(SERVER),
     });
     // A name taken here: its only mod goes in under another.
+    rmSync(join(share, "mods", "weather", "main.js"));
     expect((await mod("add", "weather-2", share)).code).toBe(0);
     expect(readFileSync(join(MODS(), "weather-2", "server.js"), "utf8")).toBe(SERVER);
   });
@@ -455,33 +470,18 @@ describe("a mod with a server.js", () => {
   });
 
   test("add --from refuses a lone main.js over a mod with a server.js", async () => {
-    await mod(
-      "add",
-      "weather",
-      folder({ "main.js": SOURCE, "server.js": SERVER }),
-      "--from",
-      FROM(COMMIT, "weather"),
-    );
+    added("weather", { server: true, from: FROM(COMMIT, "weather") });
     const lone = await mod("add", "weather", file(SOURCE), "--from", FROM(NEWER, "weather"));
     expect(lone).toEqual({
       code: 2,
       out: "",
       err: "laplace-mod: weather has a server.js: add the mod's folder from there, not its main.js alone\nNothing was written.\n",
     });
-    // Made here, a lone main.js still replaces just that.
-    await mod("add", "local", folder({ "main.js": SOURCE, "server.js": SERVER }));
-    expect((await mod("add", "local", file(SOURCE))).code).toBe(0);
   });
 
-  test("show --server prints server.js, and add --from keeps its hash", async () => {
-    const from = folder({ "main.js": SOURCE, "server.js": SERVER });
-    await mod("add", "weather", from, "--from", FROM(COMMIT, "weather"));
+  test("show --server prints server.js", async () => {
+    added("weather", { server: true });
     expect((await mod("show", "weather", "--server")).out).toBe(SERVER);
-    expect(JSON.parse(readFileSync(join(MODS(), "weather", "origin.json"), "utf8"))).toEqual({
-      from: FROM(COMMIT, "weather"),
-      sha256: hashOf(SOURCE),
-      serverSha256: hashOf(SERVER),
-    });
     const json = JSON.parse((await mod("show", "weather", "--server", "--json")).out);
     expect(json).toMatchObject({
       path: join(MODS(), "weather", "server.js"),
@@ -496,7 +496,8 @@ describe("a mod with a server.js", () => {
 
 describe("show", () => {
   test("prints a mod's main.js as it is, or with --json, what list says of it", async () => {
-    await mod("add", "notes", file(SOURCE), "--on", "--from", FROM());
+    added("notes", { from: FROM() });
+    writeMods({ on: ["notes"] });
     expect(await mod("show", "notes")).toEqual({ code: 0, out: SOURCE, err: "" });
     expect(JSON.parse((await mod("show", "notes", "--json")).out)).toEqual({
       name: "notes",

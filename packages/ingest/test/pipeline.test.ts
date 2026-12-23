@@ -2,6 +2,7 @@
 // summary text, the transcribe stage's planning and runs, the plan, and batches. Soniox, the refine
 // provider and the embedding API are fakes.
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -14,13 +15,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openAIEmbeddings } from "@eidolon/providers";
-import {
-  DEFAULT_EMBED_MODEL,
-  STREAM_CHUNKS_TABLE,
-  streamChunksSchema,
-  writeTable,
-} from "@eidolon/retrieval";
+import { DEFAULT_EMBED_MODEL } from "@eidolon/retrieval";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { buildOnce } from "../../retrieval/test/helpers.ts";
 import {
   download,
   LockedError,
@@ -30,6 +27,8 @@ import {
   SUMMARY_COUNTS,
   sourceFolder,
 } from "../src/index.ts";
+import { fakeYtDlp } from "./download_helpers.ts";
+import { fakePrograms } from "./fake_programs.ts";
 import { fakeSoniox, sonioxError } from "./fake_soniox.ts";
 import {
   captureLogs,
@@ -42,13 +41,13 @@ import {
   writeVods,
 } from "./pipeline_helpers.ts";
 
-let work = "";
-let logs!: ReturnType<typeof captureLogs>;
-let saved: Record<string, string | undefined> = {};
-beforeEach(() => {
-  work = mkdtempSync(join(tmpdir(), "pipeline-"));
-  logs = captureLogs();
-  saved = {};
+const ytDlp = fakeYtDlp();
+/** A yt-dlp that has nothing new to download. */
+const idleYtDlp = fakePrograms({ "yt-dlp": "#!/bin/sh\nexit 0\n" })["yt-dlp"];
+
+/** Clears what a run reads from the environment, but for a Soniox key; the result puts it back. */
+function isolateEnv(): () => void {
+  const saved: Record<string, string | undefined> = {};
   for (const name of [
     "SONIOX_API_KEY",
     "TRANSCRIBE_LANGUAGE",
@@ -57,30 +56,46 @@ beforeEach(() => {
     "OPENROUTER_API_KEY",
     "EMBED_DIM",
     "YT_DLP_PATH",
+    "FAKE_YTDLP_LOG",
   ]) {
     saved[name] = process.env[name];
     delete process.env[name];
   }
   process.env.SONIOX_API_KEY = "soniox-test";
+  return () => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+}
+
+let work = "";
+let logs!: ReturnType<typeof captureLogs>;
+let restoreEnv = (): void => {};
+beforeEach(() => {
+  work = mkdtempSync(join(tmpdir(), "pipeline-"));
+  logs = captureLogs();
+  restoreEnv = isolateEnv();
 });
 afterEach(() => {
   logs.stop();
-  for (const [name, value] of Object.entries(saved)) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
+  restoreEnv();
   rmSync(work, { recursive: true, force: true });
 });
 
 /** The options every run in this file shares: its folders, no glossary, and no waiting. */
-function base(overrides: Partial<pipeline.PipelineOptions> = {}): pipeline.PipelineOptions {
+function base(
+  overrides: Partial<pipeline.PipelineOptions> = {},
+  root = work,
+): pipeline.PipelineOptions {
   return {
     stages: ["transcribe"],
     urlList: null,
     urls: [],
-    vodsDir: join(work, "vods"),
-    streamsDir: join(work, "streams"),
-    dbPath: join(work, "index"),
+    vodsDir: join(root, "vods"),
+    streamsDir: join(root, "streams"),
+    dbPath: join(root, "index"),
     cachePath: null,
     contextFile: null,
     ffprobe: null,
@@ -90,6 +105,73 @@ function base(overrides: Partial<pipeline.PipelineOptions> = {}): pipeline.Pipel
     ...overrides,
   };
 }
+
+/** A batch of one video in two parts, both downloaded, transcribed and refined. */
+function batchSetup(root: string): { lists: string; batch: string } {
+  const lists = join(root, "lists");
+  const batch = download.writeBatch(
+    lists,
+    ["BV1aaaaaaaa1"],
+    ["Captured: x"],
+    new Date(2026, 0, 2, 3, 4, 5),
+  );
+  writeVods(join(root, "vods"), {
+    "BV1aaaaaaaa1_p1.m4a": '{"upload_date": "20260801", "n_entries": 2}',
+    "BV1aaaaaaaa1_p2.m4a": '{"upload_date": "20260801", "n_entries": 2}',
+  });
+  mkdirSync(join(root, "streams"));
+  for (const part of ["p1", "p2"]) {
+    const id = `2026-08-01-BV1aaaaaaaa1_${part}`;
+    writeFileSync(join(root, "streams", `${id}.md`), transcriptText(id, "2026-08-01", 1));
+    writeFileSync(join(root, "streams", `${id}.refined.json`), sidecarText(id, 1));
+  }
+  return { lists, batch };
+}
+
+/** All four stages over `batch`, in batchSetup's folders under `root`. */
+async function runOver(
+  batch: string,
+  lists: string,
+  overrides: Partial<pipeline.PipelineOptions> = {},
+  root = work,
+): Promise<pipeline.PipelineReport> {
+  process.env.REFINE_API_KEY = "refine-test";
+  process.env.EMBED_DIM = "8";
+  return pipeline.runPipeline(
+    base(
+      {
+        stages: [...pipeline.ALL_STAGES],
+        urlList: batch,
+        urls: download.readUrlList(batch),
+        listsDir: lists,
+        ytDlp: { path: idleYtDlp, source: "setting" },
+        embeddingModel: fakeEmbeddings(),
+        now: () => new Date("2026-01-02T03:04:05Z"),
+        ...overrides,
+      },
+      root,
+    ),
+  );
+}
+
+/** What the clean run that filled `clean` returned, reported and held. */
+let cleanReport!: pipeline.PipelineReport;
+const cleanEvents: ProgressEvent[] = [];
+const cleanHeld: string[] = [];
+const clean = buildOnce(async (dir) => {
+  const restore = isolateEnv();
+  try {
+    const { lists, batch } = batchSetup(dir);
+    const holdIndex = () => {
+      cleanHeld.push("taken");
+      return () => cleanHeld.push("released");
+    };
+    const onProgress = (event: ProgressEvent) => cleanEvents.push(event);
+    cleanReport = await runOver(batch, lists, { skipTypes: "", holdIndex, onProgress }, dir);
+  } finally {
+    restore();
+  }
+});
 
 /** The golden's no-date hint, with the command the pipeline names in place of its module. */
 function portHint(message: string): string {
@@ -631,36 +713,22 @@ describe("refine and ingest", () => {
     });
   });
 
-  test("ingest rebuilds the table and then the catalog, under the index lock", async () => {
-    streams({
-      "2026-08-01-BV1aaaaaaaa1.md": transcriptText("2026-08-01-BV1aaaaaaaa1", "2026-08-01", 2),
-      "2026-08-01-BV1aaaaaaaa1.refined.json": sidecarText("2026-08-01-BV1aaaaaaaa1", 2),
-    });
-    process.env.EMBED_DIM = "8";
-    const held: string[] = [];
-    const events: ProgressEvent[] = [];
-    const report = await pipeline.runPipeline(
-      base({
-        stages: ["ingest"],
-        skipTypes: "",
-        embeddingModel: fakeEmbeddings(),
-        holdIndex: () => {
-          held.push("taken");
-          return () => held.push("released");
-        },
-        onProgress: (event) => events.push(event),
-      }),
-    );
-    expect(report.ingest?.rc).toBe(0);
-    expect(held).toEqual(["taken", "released"]);
-    expect(logs.records[0]).toEqual([
+  test("ingest rebuilds the table and then the catalog, under the index lock", () => {
+    expect(cleanReport.ingest?.rc).toBe(0);
+    expect(cleanHeld).toEqual(["taken", "released"]);
+    expect(clean.logs.map(({ level, message }) => [level, message])).toContainEqual([
       "INFO",
-      `Ingesting: laplace-ingest-streams --streams-dir ${join(work, "streams")} --skip-types `,
+      `Ingesting: laplace-ingest-streams --streams-dir ${join(clean.dir, "streams")} --skip-types `,
     ]);
-    const catalog = JSON.parse(readFileSync(join(work, "index", "stream_catalog.json"), "utf8"));
-    expect(catalog.broadcasts[0].source_paths).toEqual(["streams/2026-08-01-BV1aaaaaaaa1.md"]);
-    const stages = events.filter((e) => e.type === "summary").map((e) => e.stage);
-    expect(stages).toEqual(["ingest-streams", "catalog", "pipeline"]);
+    const catalog = JSON.parse(
+      readFileSync(join(clean.dir, "index", "stream_catalog.json"), "utf8"),
+    );
+    expect(catalog.broadcasts[0].source_paths).toEqual([
+      "streams/2026-08-01-BV1aaaaaaaa1_p1.md",
+      "streams/2026-08-01-BV1aaaaaaaa1_p2.md",
+    ]);
+    const stages = cleanEvents.filter((e) => e.type === "summary").map((e) => e.stage);
+    expect(stages.slice(-3)).toEqual(["ingest-streams", "catalog", "pipeline"]);
   });
 
   test("an embedding key the provider rejects fails the ingest with code auth-failed", async () => {
@@ -699,42 +767,38 @@ describe("refine and ingest", () => {
   });
 
   test("the ingest records its sources, so the plan sees a transcript refined since", async () => {
-    const id = "2026-08-01-BV1aaaaaaaa1";
-    writeVods(join(work, "vods"), { "BV1aaaaaaaa1.m4a": '{"upload_date": "20260801"}' });
-    streams({
-      [`${id}.md`]: transcriptText(id, "2026-08-01", 2),
-      [`${id}.refined.json`]: sidecarText(id, 2),
-    });
-    process.env.EMBED_DIM = "8";
-    const report = await pipeline.runPipeline(
-      base({ stages: ["ingest"], skipTypes: "", embeddingModel: fakeEmbeddings() }),
-    );
-    expect(report.ingest?.rc).toBe(0);
-    const meta = JSON.parse(readFileSync(join(work, "index", "stream_chunks.meta.json"), "utf8"));
+    const root = clean.copy();
+    const meta = JSON.parse(readFileSync(join(root, "index", "stream_chunks.meta.json"), "utf8"));
+    const ids = ["p1", "p2"].map((part) => `2026-08-01-BV1aaaaaaaa1_${part}`);
     expect(meta.sources).toEqual(
-      [`${id}.md`, `${id}.refined.json`].map((name) => {
-        const stat = statSync(join(work, "streams", name));
-        return { name, size: stat.size, mtime: stat.mtime.toISOString() };
-      }),
+      ids
+        .flatMap((id) => [`${id}.md`, `${id}.refined.json`])
+        .map((name) => sourceRecord(join(root, "streams", name))),
     );
     // The build record decides, not the catalog.
-    rmSync(join(work, "index", "stream_catalog.json"));
+    rmSync(join(root, "index", "stream_catalog.json"));
     const indexed = async () =>
       (
         await pipeline.planPipeline("milky-green", {
-          vodsDir: join(work, "vods"),
-          streamsDir: join(work, "streams"),
-          listsDir: join(work, "lists"),
-          dbPath: join(work, "index"),
+          vodsDir: join(root, "vods"),
+          streamsDir: join(root, "streams"),
+          listsDir: join(root, "lists"),
+          dbPath: join(root, "index"),
         })
       ).videos.map((video) => [video.id, video.indexed]);
-    expect(await indexed()).toEqual([["BV1aaaaaaaa1", true]]);
+    expect(await indexed()).toEqual([
+      ["BV1aaaaaaaa1_p1", true],
+      ["BV1aaaaaaaa1_p2", true],
+    ]);
     utimesSync(
-      join(work, "streams", `${id}.refined.json`),
+      join(root, "streams", `${ids[0]}.refined.json`),
       new Date(),
       new Date(Date.now() + 60_000),
     );
-    expect(await indexed()).toEqual([["BV1aaaaaaaa1", false]]);
+    expect(await indexed()).toEqual([
+      ["BV1aaaaaaaa1_p1", false],
+      ["BV1aaaaaaaa1_p2", true],
+    ]);
   });
 
   test("a held index lock fails the ingest stage with code locked", async () => {
@@ -771,56 +835,11 @@ describe("refine and ingest", () => {
 });
 
 describe("a run over a batch", () => {
-  function batchSetup(): { lists: string; batch: string } {
-    const lists = join(work, "lists");
-    const batch = download.writeBatch(
-      lists,
-      ["BV1aaaaaaaa1"],
-      ["Captured: x"],
-      new Date(2026, 0, 2, 3, 4, 5),
-    );
-    writeVods(join(work, "vods"), {
-      "BV1aaaaaaaa1_p1.m4a": '{"upload_date": "20260801", "n_entries": 2}',
-      "BV1aaaaaaaa1_p2.m4a": '{"upload_date": "20260801", "n_entries": 2}',
-    });
-    mkdirSync(join(work, "streams"));
-    for (const part of ["p1", "p2"]) {
-      const id = `2026-08-01-BV1aaaaaaaa1_${part}`;
-      writeFileSync(join(work, "streams", `${id}.md`), transcriptText(id, "2026-08-01", 1));
-      writeFileSync(join(work, "streams", `${id}.refined.json`), sidecarText(id, 1));
-    }
-    return { lists, batch };
-  }
-
-  async function runOver(
-    batch: string,
-    lists: string,
-    overrides: Partial<pipeline.PipelineOptions> = {},
-  ): Promise<pipeline.PipelineReport> {
-    process.env.REFINE_API_KEY = "refine-test";
-    process.env.EMBED_DIM = "8";
-    const yt = join(work, "yt-dlp");
-    writeFileSync(yt, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-    return pipeline.runPipeline(
-      base({
-        stages: [...pipeline.ALL_STAGES],
-        urlList: batch,
-        urls: download.readUrlList(batch),
-        listsDir: lists,
-        ytDlp: { path: yt, source: "setting" },
-        embeddingModel: fakeEmbeddings(),
-        now: () => new Date("2026-01-02T03:04:05Z"),
-        ...overrides,
-      }),
-    );
-  }
-
-  test("a clean run over all four stages marks the batch done", async () => {
-    const { lists, batch } = batchSetup();
-    const report = await runOver(batch, lists);
-    expect(report.ok).toBe(true);
+  test("a clean run over all four stages marks the batch done", () => {
+    expect(cleanReport.ok).toBe(true);
+    const lists = join(clean.dir, "lists");
     const done = join(lists, "batches", "videos-2026-01-02-030405.done.json");
-    expect(report.batchDone).toBe(done);
+    expect(cleanReport.batchDone).toBe(done);
     expect(JSON.parse(readFileSync(done, "utf8"))).toEqual({
       finishedAt: "2026-01-02T03:04:05.000Z",
       ids: ["BV1aaaaaaaa1"],
@@ -830,28 +849,31 @@ describe("a run over a batch", () => {
     expect(download.pendingBatches(lists)).toEqual([]);
   });
 
+  // Skipping every chunk leaves the ingest nothing to build, which is still a clean run.
+  const NO_ROWS = { skipTypes: "chat" };
+
   test("no mark for some stages, a dry run, a part without a date, or a missing part", async () => {
-    const { lists, batch } = batchSetup();
-    expect((await runOver(batch, lists, { stages: ["download", "transcribe"] })).batchDone).toBe(
-      null,
-    );
-    expect((await runOver(batch, lists, { dryRun: true })).batchDone).toBe(null);
-    writeFileSync(join(work, "vods", "BV1aaaaaaaa1_p2.info.json"), '{"n_entries": 3}');
-    expect((await runOver(batch, lists)).batchDone).toBe(null);
-    writeFileSync(
-      join(work, "vods", "BV1aaaaaaaa1_p2.info.json"),
-      '{"upload_date": "20260801", "n_entries": 3}',
-    );
-    const missingPart = await runOver(batch, lists);
+    const { lists, batch } = batchSetup(work);
+    const run = (extra = {}) => runOver(batch, lists, { ...NO_ROWS, ...extra });
+    expect((await run({ stages: ["download", "transcribe"] })).batchDone).toBe(null);
+    expect((await run({ dryRun: true })).batchDone).toBe(null);
+    const p2 = join(work, "vods", "BV1aaaaaaaa1_p2.info.json");
+    writeFileSync(p2, '{"n_entries": 2}');
+    expect((await run()).batchDone).toBe(null);
+    writeFileSync(p2, '{"upload_date": "20260801", "n_entries": 3}');
+    const missingPart = await run();
     expect([missingPart.ok, missingPart.batchDone]).toEqual([true, null]);
     expect(download.pendingBatches(lists)).toEqual([batch]);
+    writeFileSync(p2, '{"upload_date": "20260801", "n_entries": 2}');
+    expect((await run()).batchDone).toBe(download.batchDonePath(batch));
   });
 
   test("a list that isn't one of the persona's batches is never marked", async () => {
-    const { lists, batch } = batchSetup();
+    const { lists, batch } = batchSetup(work);
     const copy = join(work, "copy.txt");
     writeFileSync(copy, readFileSync(batch));
-    expect((await runOver(copy, lists)).batchDone).toBe(null);
+    const report = await runOver(copy, lists, NO_ROWS);
+    expect([report.ok, report.batchDone]).toEqual([true, null]);
     expect(existsSync(join(work, "copy.done.json"))).toBe(false);
   });
 });
@@ -866,11 +888,10 @@ function sourceRecord(path: string): { name: string; size: number; mtime: string
   };
 }
 
-/** A one-row stream_chunks table in `dbPath`; the plan reads only that it exists. */
-async function chunksTable(dbPath: string): Promise<void> {
-  const schema = streamChunksSchema(2);
-  const row = Object.fromEntries(schema.fields.map((field) => [field.name, null]));
-  await writeTable(dbPath, STREAM_CHUNKS_TABLE, [row], schema, new Float32Array(2));
+/** Puts the clean run's stream_chunks table in `dbPath`; the plan reads only that it exists. */
+function chunksTable(dbPath: string): void {
+  const table = "stream_chunks.zvec";
+  cpSync(join(clean.dir, "index", table), join(dbPath, table), { recursive: true });
 }
 
 describe("planPipeline", () => {
@@ -1063,7 +1084,7 @@ describe("planPipeline", () => {
         dbPath: index,
       });
     const indexed = async () => (await plan()).videos.map((video) => [video.id, video.indexed]);
-    await chunksTable(index);
+    chunksTable(index);
     expect(await indexed()).toEqual([
       ["BV1aaaaaaaa1", true],
       ["BV1bbbbbbbb1", false],
@@ -1116,7 +1137,7 @@ describe("planPipeline", () => {
     expect(await indexed()).toEqual([["BV1aaaaaaaa1", false]]);
     // A path that isn't a directory holds no Zvec table either.
     expect(await indexed(join(index, "stream_catalog.json"))).toEqual([["BV1aaaaaaaa1", false]]);
-    await chunksTable(index);
+    chunksTable(index);
     expect(await indexed()).toEqual([["BV1aaaaaaaa1", true]]);
   });
 
@@ -1125,7 +1146,7 @@ describe("planPipeline", () => {
     mkdirSync(join(work, "streams"));
     const index = join(work, "index");
     mkdirSync(index);
-    await chunksTable(index);
+    chunksTable(index);
     const controller = new AbortController();
     // No transcripts: the index read is the plan's first await, so this abort lands inside it.
     const plan = pipeline.planPipeline("milky-green", {
@@ -1196,21 +1217,14 @@ describe("planPipeline", () => {
 
 describe("download and the rest", () => {
   test("the download stage's summary prints before the next stage starts", async () => {
-    const yt = join(work, "yt-dlp");
-    writeFileSync(
-      yt,
-      '#!/bin/sh\nfor a; do last="$a"; done\n' +
-        `printf '{"upload_date": "20260801"}' > '${join(work, "vods")}/BV1aaaaaaaa1.info.json'\n` +
-        `printf audio > '${join(work, "vods")}/BV1aaaaaaaa1.m4a'\n`,
-      { mode: 0o755 },
-    );
+    process.env.FAKE_YTDLP_LOG = join(work, "argv.log");
     delete process.env.SONIOX_API_KEY;
     const order: string[] = [];
     const report = await pipeline.runPipeline(
       base({
         stages: ["download", "transcribe"],
-        urls: ["https://www.bilibili.com/video/BV1aaaaaaaa1"],
-        ytDlp: { path: yt, source: "setting" },
+        urls: ["https://example.invalid/ok/BV1aaaaaaaa1"],
+        ytDlp: { path: ytDlp, source: "setting" },
         dryRun: false,
         print: (text) => order.push(text.includes("Download Summary") ? "summary" : text),
         onProgress: (event) => {

@@ -37,27 +37,21 @@ test("a call that is up, or not yet dialing, disconnects at once", async () => {
   }
 });
 
-test("one whose offer may be out mutes, and disconnects once its connection comes up", async () => {
+test("one whose offer may be out mutes, and disconnects once its connection comes up or fails", async () => {
   vi.useFakeTimers();
-  const { fake, done } = client("connecting");
-  const hanging = hangUpClient(fake);
-  expect(hanging.lingers).toBe(true);
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(done).toEqual(["mic false"]);
-  fake.move("connected");
-  await hanging.done;
-  expect(done).toEqual(["mic false", "disconnect"]);
-  expect(fake.listening()).toBe(false);
-  await vi.advanceTimersByTimeAsync(LINGER_MS);
-  expect(done).toEqual(["mic false", "disconnect"]);
-});
-
-test("or once its connect fails", async () => {
-  const { fake, done } = client("connecting");
-  const hanging = hangUpClient(fake);
-  fake.move("error");
-  await hanging.done;
-  expect(done).toEqual(["mic false", "disconnect"]);
+  for (const next of ["connected", "error"] as const) {
+    const { fake, done } = client("connecting");
+    const hanging = hangUpClient(fake);
+    expect(hanging.lingers).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(done).toEqual(["mic false"]);
+    fake.move(next);
+    await hanging.done;
+    expect(done).toEqual(["mic false", "disconnect"]);
+    expect(fake.listening()).toBe(false);
+    await vi.advanceTimersByTimeAsync(LINGER_MS);
+    expect(done).toEqual(["mic false", "disconnect"]);
+  }
 });
 
 test("or when its connection hasn't come up within LINGER_MS", async () => {

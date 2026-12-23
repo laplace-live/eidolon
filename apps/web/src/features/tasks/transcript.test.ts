@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { TaskEntry } from "@/lib/api";
+import type { TaskEntry, TaskToolCall } from "@/lib/api";
 import { STEER_PREFIX } from "../../../../bot/src/local/api.ts";
 import {
   argumentHead,
@@ -14,35 +14,46 @@ import {
   toolState,
 } from "./transcript";
 
-const brief = { goal: "Write a TodoMVC", folder: "/tmp/todo" };
-
 /** A transcript as transcript.jsonl holds it, numbered from 1. */
 function entries(...bodies: readonly Record<string, unknown>[]): TaskEntry[] {
   return bodies.map((body, index) => ({ seq: index + 1, at: 1000 + index, ...body }) as TaskEntry);
 }
+const call = (id: string, name: string, args: Record<string, unknown>, unparsed?: string) =>
+  ({ id, name, arguments: args, unparsed }) as TaskToolCall;
+const reply = (text: string, calls: readonly TaskToolCall[] = [], finishReason?: string) => ({
+  type: "assistant",
+  text,
+  calls,
+  finishReason,
+});
+const start = (callId: string, name: string) => ({ type: "tool-start", callId, name });
+const result = (callId: string, name: string, content: string, extra: object = {}) => ({
+  type: "tool-result",
+  callId,
+  name,
+  content,
+  isError: false,
+  ...extra,
+});
 
-const run = entries(
-  { type: "brief", brief },
-  {
-    type: "assistant",
-    text: "I'll look first.",
-    calls: [
-      { id: "c1", name: "ls", arguments: { path: "." } },
-      { id: "c2", name: "write", arguments: { path: "index.html", content: "<!doctype html>" } },
-    ],
-    finishReason: "tool_calls",
-  },
-  { type: "tool-start", callId: "c1", name: "ls" },
-  { type: "tool-start", callId: "c2", name: "write" },
-  { type: "tool-result", callId: "c2", name: "write", content: "Wrote 15 bytes", isError: false },
-  {
-    type: "tool-result",
-    callId: "c1",
-    name: "ls",
-    content: "EACCES",
-    isError: true,
-  },
+const view = (...bodies: readonly Record<string, unknown>[]) =>
+  reduceTranscript(EMPTY_TRANSCRIPT, entries(...bodies));
+const kinds = (rows: readonly TranscriptRow[]) => rows.map((row) => row.kind);
+const tools = (rows: readonly TranscriptRow[]) =>
+  rows.filter((row): row is ToolRow => row.kind === "tool");
+
+const RUN = entries(
+  { type: "brief", brief: { goal: "Write a TodoMVC", folder: "/tmp/todo" } },
+  reply("I'll look first.", [
+    call("c1", "ls", { path: "." }),
+    call("c2", "write", { path: "index.html", content: "<!doctype html>" }),
+  ]),
+  start("c1", "ls"),
+  start("c2", "write"),
+  result("c2", "write", "Wrote 15 bytes"),
+  result("c1", "ls", "EACCES", { isError: true }),
   { type: "steer", text: "Use plain CSS" },
+  { type: "notice", text: "[Command 3 ended with code 0 after 47 s.]" },
   {
     type: "compaction",
     summary: "## Goal\nTodoMVC",
@@ -52,258 +63,137 @@ const run = entries(
   },
   { type: "pause", reason: "spend", detail: "Spent $1.02" },
   { type: "resume" },
-  { type: "assistant", text: "Done: open index.html.", calls: [], finishReason: "stop" },
+  reply("Done: open index.html.", [], "stop"),
   { type: "end", outcome: { status: "succeeded", report: "Done: open index.html." } },
 );
 
-const kinds = (rows: readonly TranscriptRow[]) => rows.map((row) => row.kind);
-const tools = (rows: readonly TranscriptRow[]) =>
-  rows.filter((row): row is ToolRow => row.kind === "tool");
-
 describe("reduceTranscript", () => {
   test("lays a transcript out row by row, each call under the reply that made it", () => {
-    const view = reduceTranscript(EMPTY_TRANSCRIPT, run);
-    expect(kinds(view.rows)).toEqual([
-      "brief",
-      "text",
-      "tool",
-      "tool",
-      "steer",
-      "compaction",
-      "pause",
-      "resume",
-      "text",
-      "end",
+    const { rows } = reduceTranscript(EMPTY_TRANSCRIPT, RUN);
+    expect(kinds(rows).join(" ")).toBe(
+      "brief text tool tool steer notice compaction pause resume text end",
+    );
+    expect(tools(rows)).toMatchObject([
+      { name: "ls", head: ".", result: { isError: true } },
+      { name: "write", head: "index.html", result: { content: "Wrote 15 bytes" } },
     ]);
-    const [ls, write] = tools(view.rows);
-    expect([ls?.name, ls?.head, ls?.result?.isError]).toEqual(["ls", ".", true]);
-    expect([write?.name, write?.head, write?.result?.content]).toEqual([
-      "write",
-      "index.html",
-      "Wrote 15 bytes",
+    // A notice is the runtime's, apart from what she wrote to it.
+    expect(rows.slice(4, 6)).toMatchObject([
+      { kind: "steer", text: "Use plain CSS" },
+      { kind: "notice", text: "[Command 3 ended with code 0 after 47 s.]" },
     ]);
-    expect(view.rows.at(-1)).toMatchObject({
-      kind: "end",
-      outcome: { status: "succeeded" },
-    });
+    expect(rows.at(-1)).toMatchObject({ kind: "end", outcome: { status: "succeeded" } });
   });
 
-  test("gives the same view whether the entries come at once or in batches", () => {
-    const whole = reduceTranscript(EMPTY_TRANSCRIPT, run);
-    const cuts = [0, 2, 3, 5, 9, run.length];
+  test("gives the same view in batches as at once, and leaves each view it was given as it was", () => {
     let batched = EMPTY_TRANSCRIPT;
-    for (let i = 1; i < cuts.length; i++) {
-      batched = reduceTranscript(batched, run.slice(cuts[i - 1], cuts[i]));
+    for (const [from, to] of [
+      [0, 2],
+      [2, 3],
+      [3, 5],
+      [5, 9],
+      [9, RUN.length],
+    ]) {
+      const before = structuredClone(batched);
+      const next = reduceTranscript(batched, RUN.slice(from, to));
+      expect(batched).toEqual(before);
+      batched = next;
     }
-    expect(batched.rows).toEqual(whole.rows);
-  });
-
-  test("leaves the view it was given as it was", () => {
-    const before = reduceTranscript(EMPTY_TRANSCRIPT, run.slice(0, 3));
-    const rows = [...before.rows];
-    const tool = tools(before.rows)[0];
-    reduceTranscript(before, run.slice(3));
-    expect(before.rows).toEqual(rows);
-    expect(tools(before.rows)[0]).toBe(tool);
-    expect(tool?.result).toBeNull();
+    expect(batched.rows).toEqual(reduceTranscript(EMPTY_TRANSCRIPT, RUN).rows);
   });
 
   test("a call is waiting until it starts, then running until its result, or stopped", () => {
-    const waiting = reduceTranscript(EMPTY_TRANSCRIPT, run.slice(0, 2));
-    const started = reduceTranscript(waiting, run.slice(2, 3));
-    const ended = reduceTranscript(started, run.slice(3, 6));
-    const [ls] = tools(waiting.rows);
-    const [lsStarted] = tools(started.rows);
-    const [lsEnded, write] = tools(ended.rows);
-    expect(ls && toolState(ls, true)).toBe("waiting");
-    expect(lsStarted && toolState(lsStarted, true)).toBe("running");
-    // The task stopped running with the call under way: it never got a result.
-    expect(lsStarted && toolState(lsStarted, false)).toBe("stopped");
-    expect(lsEnded && toolState(lsEnded, true)).toBe("error");
-    expect(write && toolState(write, false)).toBe("done");
+    const states = (upTo: number, running: boolean) =>
+      tools(reduceTranscript(EMPTY_TRANSCRIPT, RUN.slice(0, upTo)).rows).map((row) =>
+        toolState(row, running),
+      );
+    expect(states(2, true)).toEqual(["waiting", "waiting"]);
+    expect(states(3, true)).toEqual(["running", "waiting"]);
+    // The task stopped running with a call under way: it never got a result.
+    expect(states(3, false)).toEqual(["stopped", "stopped"]);
+    expect(states(6, true)).toEqual(["error", "done"]);
   });
 
   test("a call whose arguments couldn't be read never ran, and shows what was sent", () => {
-    const view = reduceTranscript(
-      EMPTY_TRANSCRIPT,
-      entries(
-        { type: "brief", brief },
-        {
-          type: "assistant",
-          text: "",
-          calls: [{ id: "c1", name: "write", arguments: {}, unparsed: '{"path": "a.ht' }],
-          finishReason: "length",
-        },
-        {
-          type: "tool-result",
-          callId: "c1",
-          name: "write",
-          content: "Re-issue the tool call with complete arguments",
-          isError: true,
-        },
-      ),
+    const sent = '{"path": "a.ht';
+    const { rows } = view(
+      reply("", [call("c1", "write", {}, sent)], "length"),
+      result("c1", "write", "Re-issue the tool call with complete arguments", { isError: true }),
     );
     // A reply with no text adds no text row.
-    expect(kinds(view.rows)).toEqual(["brief", "tool"]);
-    const [call] = tools(view.rows);
-    expect(call?.unparsed).toBe('{"path": "a.ht');
-    expect(call?.head).toBe('{"path": "a.ht');
-    expect(call && toolState(call, false)).toBe("error");
+    expect(rows).toMatchObject([{ kind: "tool", unparsed: sent, head: sent, started: false }]);
+    expect(tools(rows).map((row) => toolState(row, false))).toEqual(["error"]);
   });
 
   test("a reply cut off or stopped by its provider is marked", () => {
-    const view = reduceTranscript(
-      EMPTY_TRANSCRIPT,
-      entries(
-        { type: "assistant", text: "Half a", calls: [], finishReason: "max_tokens" },
-        { type: "assistant", text: "No.", calls: [], finishReason: "content_filter" },
-        { type: "assistant", text: "Yes.", calls: [], finishReason: "end_turn" },
-        { type: "assistant", text: "Old.", calls: [] },
-      ),
+    const { rows } = view(
+      reply("Half a", [], "max_tokens"),
+      reply("No.", [], "content_filter"),
+      reply("Yes.", [], "end_turn"),
+      reply("Old."),
     );
-    expect(view.rows.map((row) => (row.kind === "text" ? row.finish : null))).toEqual([
-      "cut-off",
-      "stopped",
-      null,
-      null,
+    expect(rows).toMatchObject([
+      { finish: "cut-off" },
+      { finish: "stopped" },
+      { finish: null },
+      { finish: null },
     ]);
   });
 
   test("a result goes to the latest call with its id, as a provider may reuse one", () => {
-    const view = reduceTranscript(
-      EMPTY_TRANSCRIPT,
-      entries(
-        { type: "assistant", text: "", calls: [{ id: "x", name: "ls", arguments: { path: "a" } }] },
-        { type: "tool-result", callId: "x", name: "ls", content: "first", isError: false },
-        { type: "assistant", text: "", calls: [{ id: "x", name: "ls", arguments: { path: "b" } }] },
-        { type: "tool-start", callId: "x", name: "ls" },
-        { type: "tool-result", callId: "x", name: "ls", content: "second", isError: false },
-      ),
+    const { rows } = view(
+      reply("", [call("x", "ls", { path: "a" })]),
+      result("x", "ls", "first"),
+      reply("", [call("x", "ls", { path: "b" })]),
+      start("x", "ls"),
+      result("x", "ls", "second"),
     );
-    expect(tools(view.rows).map((row) => [row.head, row.result?.content])).toEqual([
+    expect(tools(rows).map((row) => [row.head, row.result?.content])).toEqual([
       ["a", "first"],
       ["b", "second"],
     ]);
-    expect(new Set(view.rows.map((row) => row.key)).size).toBe(view.rows.length);
+    expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
   });
 
   test("a result no call named still shows, as a row of its own", () => {
-    const view = reduceTranscript(
-      EMPTY_TRANSCRIPT,
-      entries({
-        type: "tool-result",
-        callId: "z",
-        name: "grep",
-        content: "1 match",
-        isError: false,
-      }),
-    );
-    const [row] = tools(view.rows);
-    expect([row?.name, row?.head, row?.result?.content]).toEqual(["grep", "", "1 match"]);
+    expect(view(result("z", "grep", "1 match")).rows).toMatchObject([
+      { name: "grep", head: "", result: { content: "1 match" } },
+    ]);
   });
 
   test("an edit's result carries its diff", () => {
-    const view = reduceTranscript(
-      EMPTY_TRANSCRIPT,
-      entries(
-        {
-          type: "assistant",
-          text: "",
-          calls: [{ id: "e", name: "edit", arguments: { path: "a.ts", edits: [] } }],
-        },
-        {
-          type: "tool-result",
-          callId: "e",
-          name: "edit",
-          content: "Replaced 1 block",
-          isError: false,
-          details: { diff: "-1 old\n+1 new", patch: "@@", firstChangedLine: 1 },
-        },
-      ),
+    const diff = "-1 old\n+1 new";
+    const { rows } = view(
+      reply("", [call("e", "edit", { path: "a.ts", edits: [] })]),
+      result("e", "edit", "Replaced 1 block", { details: { diff, patch: "@@" } }),
     );
-    const [edit] = tools(view.rows);
-    expect(edit?.result?.diff).toBe("-1 old\n+1 new");
+    expect(rows).toMatchObject([{ result: { diff } }]);
   });
 
   test("a task taken up again goes on under its end, from the line that did it", () => {
-    const again = entries(
+    const { rows } = view(
       { type: "end", outcome: { status: "succeeded", report: "Done." } },
       { type: "resume" },
       { type: "steer", text: `${STEER_PREFIX}Make the title red` },
-      { type: "assistant", text: "Red it is.", calls: [], finishReason: "stop" },
+      reply("Red it is."),
     );
-    const { rows } = reduceTranscript(EMPTY_TRANSCRIPT, again);
     expect(kinds(rows)).toEqual(["end", "resume", "steer", "text"]);
     // As she wrote it, the runtime's lead left off.
     expect(rows[2]).toMatchObject({ kind: "steer", text: "Make the title red" });
   });
-});
-
-describe("commands, MCP tools and the runtime's notices", () => {
-  test("a notice is a line of its own, apart from what she wrote to it", () => {
-    const view = reduceTranscript(
-      EMPTY_TRANSCRIPT,
-      entries(
-        { type: "steer", text: "Use plain CSS" },
-        {
-          type: "notice",
-          text: "[Command 3 ended with code 0 after 47 s. bash_output with id 3 shows its output.]",
-        },
-      ),
-    );
-    expect(view.rows).toEqual([
-      { kind: "steer", key: "1", at: 1000, text: "Use plain CSS" },
-      {
-        kind: "notice",
-        key: "2",
-        at: 1001,
-        text: "[Command 3 ended with code 0 after 47 s. bash_output with id 3 shows its output.]",
-      },
-    ]);
-  });
 
   test("a bash or powershell call's row gains its command's id once its result gives one, which bash_output and bash_kill name", () => {
-    const view = reduceTranscript(
-      EMPTY_TRANSCRIPT,
-      entries(
-        {
-          type: "assistant",
-          text: "",
-          calls: [{ id: "b", name: "bash", arguments: { command: "npm run dev", wait: false } }],
-        },
-        { type: "tool-start", callId: "b", name: "bash" },
-        {
-          type: "tool-result",
-          callId: "b",
-          name: "bash",
-          content: "Command 3 is still running after 10 s, so it moved to the background.",
-          isError: false,
-          details: { id: 3, background: true },
-        },
-        {
-          type: "assistant",
-          text: "",
-          calls: [{ id: "p", name: "powershell", arguments: { command: "npm test", wait: true } }],
-        },
-        {
-          type: "tool-result",
-          callId: "p",
-          name: "powershell",
-          content: "ok",
-          isError: false,
-          details: { id: 4, background: false, end: "exit", exitCode: 0 },
-        },
-        {
-          type: "assistant",
-          text: "",
-          calls: [
-            { id: "o", name: "bash_output", arguments: { id: 3, offset: 10, limit: 50 } },
-            { id: "k", name: "bash_kill", arguments: { id: 3 } },
-          ],
-        },
-      ),
+    const { rows } = view(
+      reply("", [call("b", "bash", { command: "npm run dev", wait: false })]),
+      result("b", "bash", "Command 3 is still running.", { details: { id: 3, background: true } }),
+      reply("", [call("p", "powershell", { command: "npm test", wait: true })]),
+      result("p", "powershell", "ok", { details: { id: 4, end: "exit", exitCode: 0 } }),
+      reply("", [
+        call("o", "bash_output", { id: 3, offset: 10, limit: 50 }),
+        call("k", "bash_kill", { id: 3 }),
+      ]),
     );
-    expect(tools(view.rows).map((row) => [row.label, row.head])).toEqual([
+    expect(tools(rows).map((row) => [row.label, row.head])).toEqual([
       ["bash", "#3 · npm run dev"],
       ["powershell", "#4 · npm test"],
       ["bash_output", "#3"],
@@ -312,28 +202,16 @@ describe("commands, MCP tools and the runtime's notices", () => {
   });
 
   test("an MCP tool reads as its server and tool, by its name, then by its result's own names", () => {
-    const view = reduceTranscript(
-      EMPTY_TRANSCRIPT,
-      entries(
-        {
-          type: "assistant",
-          text: "",
-          calls: [
-            { id: "m", name: "mcp__github__create_issue", arguments: { title: "Bug" } },
-            { id: "n", name: "mcp__my_fs__read_text_file", arguments: { path: "/a" } },
-          ],
-        },
-        {
-          type: "tool-result",
-          callId: "n",
-          name: "mcp__my_fs__read_text_file",
-          content: "text",
-          isError: false,
-          details: { server: "my-fs", tool: "read.text.file", isError: false },
-        },
-      ),
+    const { rows } = view(
+      reply("", [
+        call("m", "mcp__github__create_issue", { title: "Bug" }),
+        call("n", "mcp__my_fs__read_text_file", { path: "/a" }),
+      ]),
+      result("n", "mcp__my_fs__read_text_file", "text", {
+        details: { server: "my-fs", tool: "read.text.file", isError: false },
+      }),
     );
-    expect(tools(view.rows).map((row) => [row.name, row.label, row.head])).toEqual([
+    expect(tools(rows).map((row) => [row.name, row.label, row.head])).toEqual([
       ["mcp__github__create_issue", "github · create_issue", "Bug"],
       ["mcp__my_fs__read_text_file", "my-fs · read.text.file", "/a"],
     ]);
@@ -341,103 +219,67 @@ describe("commands, MCP tools and the runtime's notices", () => {
     expect(toolLabel("read", { server: "x", tool: "y" })).toBe("read");
   });
 
-  test("a resource read's row names its server, then the resource", () => {
-    expect(
-      argumentHead({
-        id: "r",
-        name: "read_mcp_resource",
-        arguments: { server: "docs", uri: "file:///a.md" },
-      }),
-    ).toBe("docs · file:///a.md");
-  });
-
   test("a script's row starts with its code, and its result lists the calls it kept, and how many more it made", () => {
     const code = "// List, then read\nconst listed = await tools.ls({});\nreturn listed;";
-    // Its details keep the first 200.
     const calls = [
       { tool: "mcp__github__create_issue", ok: false, ms: 1250 },
-      ...Array.from({ length: 199 }, () => ({ tool: "ls", ok: true, ms: 3 })),
+      { tool: "ls", ok: true, ms: 3 },
     ];
-    const view = reduceTranscript(
-      EMPTY_TRANSCRIPT,
-      entries(
-        {
-          type: "assistant",
-          text: "",
-          calls: [{ id: "s", name: "codemode", arguments: { timeout: 60, code } }],
-        },
-        {
-          type: "tool-result",
-          callId: "s",
-          name: "codemode",
-          content: 'Returned: ".agents/\\nran.txt"',
-          isError: false,
-          details: { calls, more: 4, end: "returned", seconds: 1.4 },
-        },
-        {
-          type: "assistant",
-          text: "",
-          calls: [{ id: "r", name: "read", arguments: { path: "ran.txt" } }],
-        },
-        { type: "tool-result", callId: "r", name: "read", content: "once", isError: false },
-      ),
+    const { rows } = view(
+      reply("", [call("s", "codemode", { timeout: 60, code })]),
+      result("s", "codemode", "Returned: 1", { details: { calls, more: 4, end: "returned" } }),
+      reply("", [call("r", "read", { path: "ran.txt" })]),
+      result("r", "read", "once"),
     );
-    const [script, read] = tools(view.rows);
-    expect([script?.label, script?.head]).toEqual([
-      "codemode",
-      "// List, then read const listed = await tools.ls({}); return listed;",
-    ]);
-    expect(script && scriptCodeOf(script)).toBe(code);
-    expect(script?.result?.calls?.length).toBe(200);
-    expect(script?.result?.calls?.slice(0, 2)).toEqual([
-      { tool: "mcp__github__create_issue", label: "github · create_issue", ok: false, ms: 1250 },
-      { tool: "ls", label: "ls", ok: true, ms: 3 },
-    ]);
-    expect(script?.result?.more).toBe(4);
-    expect([read && scriptCodeOf(read), read?.result?.calls]).toEqual([null, null]);
-  });
-
-  test("a call's arguments are kept whole, and found by its id, the latest call's when ids repeat", () => {
-    const content = "x".repeat(3000);
-    const view = reduceTranscript(
-      EMPTY_TRANSCRIPT,
-      entries(
-        { type: "assistant", text: "", calls: [{ id: "c", name: "ls", arguments: { path: "a" } }] },
-        {
-          type: "assistant",
-          text: "",
-          calls: [{ id: "c", name: "mcp__fs__write", arguments: { content, path: "~/.zshrc" } }],
+    expect(tools(rows)).toMatchObject([
+      {
+        label: "codemode",
+        head: "// List, then read const listed = await tools.ls({}); return listed;",
+        result: {
+          calls: [
+            { ...calls[0], label: "github · create_issue" },
+            { ...calls[1], label: "ls" },
+          ],
+          more: 4,
         },
-      ),
-    );
-    expect(callOf(view, "c")?.arguments).toEqual({ content, path: "~/.zshrc" });
-    expect(callOf(view, "nope")).toBeNull();
+      },
+      { label: "read", result: { calls: null } },
+    ]);
+    expect(tools(rows).map(scriptCodeOf)).toEqual([code, null]);
   });
 });
 
-describe("latestStep", () => {
-  test("is the newest tool call, running or not", () => {
-    expect(latestStep(EMPTY_TRANSCRIPT)).toBeNull();
-    expect(latestStep(reduceTranscript(EMPTY_TRANSCRIPT, run.slice(0, 1)))).toBeNull();
-    const asked = reduceTranscript(EMPTY_TRANSCRIPT, run.slice(0, 2));
-    expect(latestStep(asked)).toMatchObject({ name: "write", head: "index.html", result: null });
-    // Text after it doesn't hide it.
-    const all = reduceTranscript(EMPTY_TRANSCRIPT, run);
-    expect(latestStep(all)).toMatchObject({ name: "write", result: { content: "Wrote 15 bytes" } });
+test("a call's arguments are kept whole, and found by its id, the latest call's when ids repeat", () => {
+  const args = { content: "x".repeat(3000), path: "~/.zshrc" };
+  const twice = view(
+    reply("", [call("c", "ls", { path: "a" })]),
+    reply("", [call("c", "mcp__fs__write", args)]),
+  );
+  expect(callOf(twice, "c")?.arguments).toEqual(args);
+  expect(callOf(twice, "nope")).toBeNull();
+});
+
+test("the latest step is the newest tool call, running or not, whatever text came after it", () => {
+  const latest = (upTo: number) =>
+    latestStep(reduceTranscript(EMPTY_TRANSCRIPT, RUN.slice(0, upTo)));
+  expect(latest(1)).toBeNull();
+  expect(latest(2)).toMatchObject({ name: "write", head: "index.html", result: null });
+  expect(latest(RUN.length)).toMatchObject({
+    name: "write",
+    result: { content: "Wrote 15 bytes" },
   });
 });
 
 describe("argumentHead", () => {
-  const head = (name: string, args: Record<string, unknown>, unparsed?: string) =>
-    argumentHead({ id: "c", name, arguments: args, unparsed });
+  const head = (name: string, args: Record<string, unknown>) => argumentHead(call("c", name, args));
 
-  test("names a call's target: its path, link or pattern", () => {
+  test("names a call's target, else its first text, else its arguments as JSON", () => {
     expect(head("read", { path: "src/a.ts", offset: 10 })).toBe("src/a.ts");
     expect(head("web_fetch", { url: "https://example.com/" })).toBe("https://example.com/");
     expect(head("grep", { pattern: "TODO", path: "src", glob: "*.ts" })).toBe("TODO · src · *.ts");
-  });
-
-  test("falls back to the first text, then to the arguments as JSON", () => {
+    expect(head("read_mcp_resource", { server: "docs", uri: "file:///a.md" })).toBe(
+      "docs · file:///a.md",
+    );
     expect(head("todo", { items: [{ text: "Plan", status: "done" }, { text: "Build" }] })).toBe(
       "Plan · Build",
     );

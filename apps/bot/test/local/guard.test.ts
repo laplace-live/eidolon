@@ -5,7 +5,7 @@ import type { MemoryAdmin } from "@eidolon/memory";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { serveFetch } from "../../../../packages/config/test/http.ts";
 import type { RouteServer } from "../../src/app.ts";
-import { type ErrorBody, PROOF_HEADER as PROOF } from "../../src/local/api.ts";
+import { type ErrorBody, LOCAL_ROUTES, PROOF_HEADER as PROOF } from "../../src/local/api.ts";
 import { allowedHosts, guardRequest, isApiPath, isLoopbackAddress } from "../../src/local/guard.ts";
 import { LocalToken } from "../../src/local/token.ts";
 import { type CapturedLogs, captureLogs } from "../fakes.ts";
@@ -199,6 +199,19 @@ describe("the session", () => {
       const query = { ...route, path: `${route.path}?token=${booted.token.secret}` };
       const response = await send(query, signedIn({ Cookie: undefined }));
       expect([query.path, response.status]).toEqual([query.path, 401]);
+    }
+  });
+
+  test("every local route but the session exchange needs it", async () => {
+    for (const each of LOCAL_ROUTES) {
+      if (each.endsWith(" /api/local/session")) continue;
+      const [method, path] = each.replaceAll("/:", "/").split(" ") as [string, string];
+      const response = await fetch(`${booted.base}${path}`, { method });
+      expect([each, response.status]).toEqual([each, 401]);
+      expect([each, ((await response.json()) as ErrorBody).error.code]).toEqual([
+        each,
+        "unauthorized",
+      ]);
     }
   });
 

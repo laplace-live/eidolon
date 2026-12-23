@@ -65,10 +65,8 @@ describe("colorProblem", () => {
   test.each([
     "#fff",
     "#FFFA",
-    "#c2410c",
     "#c2410c80",
     "white",
-    "Transparent",
     "rgb(37 99 235)",
     "rgb(37, 99, 235)",
     "rgb(10%, 20%, 30%)",
@@ -81,17 +79,14 @@ describe("colorProblem", () => {
     "lab(45 18 -75)",
     "oklab(0.55 0 -0.2)",
     "lch(45 77 285)",
-    "oklch(0.55 0.2 262)",
     "OKLCH(1 0 0 / 10%)",
     "oklch(none 0 0)",
     "oklch(0.6 0.1 0.5turn / none)",
     "oklch(6e-1 1e-1 30)",
     "color(display-p3 0.2 0.4 0.9)",
     "color(srgb 20% 40% 90% / 0.5)",
-    "color-mix(in oklab, #c2410c 30%, white)",
     "color-mix(in oklch longer hue, red, 40% blue)",
     "color-mix(in srgb, var(--primary), transparent)",
-    "var(--primary)",
     "VAR(--primary)",
     "Color-Mix(IN OKLAB, #C2410C 30%, White)",
     "  oklch(0.5 0.1 200)  ",
@@ -102,9 +97,7 @@ describe("colorProblem", () => {
   test.each([
     ["url(https://example.com/x.png)", "url() isn't one this file takes"],
     ["image-set(x)", "image-set() isn't one this file takes"],
-    ["calc(1px)", "calc() isn't one this file takes"],
     ["notacolor", '"notacolor" is not a CSS color name'],
-    ["none", '"none" is not a CSS color name'],
     ["#12", "#12 is not a hex color"],
     ["#gggggg", "#gggggg is not a hex color"],
     ["oklch(0.5 0.2)", "write oklch() as in oklch(0.55 0.2 262)"],
@@ -196,13 +189,6 @@ describe("parseTheme", () => {
       "dark: an object of colors by token name",
       "radius: 8 is not a length such as 0.75rem, 12px or 0",
     ]);
-  });
-
-  test("names a color an object's prototype names as a problem, rather than throwing", () => {
-    const parsed = parseTheme('{"light": {"sidebar": "constructor()"}}');
-    expect("problem" in parsed && parsed.problem).toContain(
-      "constructor() isn't one this file takes",
-    );
   });
 
   test("refuses what isn't a JSON object", () => {

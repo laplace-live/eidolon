@@ -1322,10 +1322,9 @@ every label by where it is written, through `apps/web/scripts/title-case.ts`: th
 that take one, `label:` keys, and the `*_LABELS`, `*_TITLES` and `*_NAMES` maps, where an entry's
 `body`, `help`, `hint`, `note` or `description` is prose (a map of sentences or statuses is named
 otherwise: `EVENT_REASONS`, `OUTCOME_TEXT`). A heading phrased as a sentence with nothing in its
-text to say so is listed in the test. The test files that need a macro stub `@lingui/core/macro` with `src/test/lingui-macro.ts` via
-`vi.doMock` in that test file alone (never in a setup file), because Vitest's `web` project omits
-Lingui's macro plugin and uncompiled macros throw when executed; keep macros out of modules
-imported by tests.
+text to say so is listed in the test. Tests run without Lingui's macro plugin, where a macro throws,
+so `vitest.config.ts` resolves `@lingui/core/macro` and `@lingui/react/macro` to stubs that give the
+English text (`src/test/lingui-core-macro.ts`, `lingui-react-macro.ts`).
 
 ## The browser smoke test
 

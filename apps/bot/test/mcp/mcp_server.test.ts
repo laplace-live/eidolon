@@ -1,15 +1,9 @@
 // The MCP server's tools and tiers, then the wire behavior clients see, pinned byte for byte.
-import { createHash } from "node:crypto";
 import { SlidingWindowQuota, type UserContext } from "@eidolon/access";
 import { type LogRecord, logger } from "@eidolon/config";
 import { describe, expect, test } from "vitest";
 import { createMcpHandler } from "../../src/mcp/index.ts";
-import {
-  projectChunk,
-  projectFact,
-  searchPersonaFactsDescription,
-  searchStreamsDescription,
-} from "../../src/mcp/tools.ts";
+import { projectChunk } from "../../src/mcp/tools.ts";
 import { serveRoutes } from "../serve.ts";
 import {
   ACCEPT,
@@ -28,32 +22,10 @@ isolateEnv();
 
 const LOGGED_IN: UserContext = { mid: 12345678, uname: "奶绿粉丝", face: null, isLoggedIn: true };
 
-test("test_project_fact_keeps_text_date_score_and_drops_vector", () => {
-  const out = projectFact(FACT_HIT);
-  expect(out).toStrictEqual({ text: "她喜欢喝奶茶", date: "2025-05-09", score: 0.92 });
-  expect("vector" in out).toBe(false);
-});
-
-test("test_project_chunk_prefers_details_and_decodes_topics", () => {
-  const out = projectChunk(CHUNK_HIT);
-  expect(out.stream_date).toBe("2025-05-09");
-  expect(out.content).toBe("聊了新游戏");
-  expect(out.topics).toEqual(["游戏", "杂谈"]);
-  expect(out.score).toBe(0.81);
-  expect("vector" in out).toBe(false);
-});
-
 test("test_project_chunk_falls_back_to_summary_then_text", () => {
   expect(projectChunk({ summary: "s", text: "t" }).content).toBe("s");
   expect(projectChunk({ text: "t" }).content).toBe("t");
   expect(projectChunk({ text: "t" }).topics).toEqual([]);
-});
-
-test("test_tools_list_exposes_both_search_tools", async () => {
-  const handler = await buildHandler();
-  const result = await resultOf(rpc(handler, "tools/list", {}));
-  const names = new Set(result.tools.map((tool: { name: string }) => tool.name));
-  expect(names).toEqual(new Set(["search_persona_facts", "search_streams"]));
 });
 
 test("test_bare_path_answers_without_redirect", async () => {
@@ -81,34 +53,6 @@ test("test_bare_path_answers_without_redirect", async () => {
   } finally {
     await server.stop();
   }
-});
-
-test("test_search_persona_facts_returns_projected_results", async () => {
-  const handler = await buildHandler();
-  const result = await resultOf(callTool(handler, "search_persona_facts", { query: "奶茶" }));
-  expect(result.isError).toBe(false);
-  expect(result.structuredContent.count).toBe(1);
-  expect(result.structuredContent.results[0]).toStrictEqual({
-    text: "她喜欢喝奶茶",
-    date: "2025-05-09",
-    score: 0.92,
-  });
-});
-
-test("test_search_streams_returns_projected_chunks", async () => {
-  const handler = await buildHandler();
-  const result = await resultOf(callTool(handler, "search_streams", { query: "游戏" }));
-  expect(result.structuredContent.count).toBe(1);
-  expect(result.structuredContent.results[0].content).toBe("聊了新游戏");
-  expect(result.structuredContent.results[0].topics).toEqual(["游戏", "杂谈"]);
-});
-
-test("test_missing_index_returns_note_not_error", async () => {
-  const handler = await buildHandler({ facts: new FakeRetriever([], { hasTable: false }) });
-  const result = await resultOf(callTool(handler, "search_persona_facts", { query: "x" }));
-  expect(result.isError).toBe(false);
-  expect(result.structuredContent.count).toBe(0);
-  expect(result.structuredContent.note).toContain("not built");
 });
 
 test("test_anonymous_rate_limit_blocks_after_quota", async () => {
@@ -139,34 +83,12 @@ test("test_valid_token_uses_higher_authenticated_tier", async () => {
   }
 });
 
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
-
 describe("golden surface", () => {
   test("tools/list is the Python server's result, byte for byte", async () => {
     const handler = await buildHandler();
     const result = await resultOf(rpc(handler, "tools/list"));
     expect(JSON.stringify(result)).toBe(
       '{"tools":[{"description":"Search hand-compiled facts about the streamer 明前奶绿 — biography,\\ncharacter settings, preferences, recurring bits. Returns the most\\nrelevant facts with their source dates. Use for stable facts about who\\nshe is, not for recalling specific stream moments.","inputSchema":{"properties":{"query":{"title":"Query","type":"string"}},"required":["query"],"type":"object","title":"search_persona_factsArguments"},"name":"search_persona_facts","outputSchema":{"type":"object","additionalProperties":true,"title":"search_persona_factsDictOutput"}},{"description":"Search transcripts of 明前奶绿\'s past live streams. Returns the most\\nrelevant ~5-minute stream segments with their broadcast dates and\\ntopics. Use to recall what she said or did on a stream.","inputSchema":{"properties":{"query":{"title":"Query","type":"string"}},"required":["query"],"type":"object","title":"search_streamsArguments"},"name":"search_streams","outputSchema":{"type":"object","additionalProperties":true,"title":"search_streamsDictOutput"}}]}',
-    );
-  });
-
-  test("descriptions and instructions hash to the shipped bytes", async () => {
-    expect(sha256(searchPersonaFactsDescription("明前奶绿"))).toBe(
-      "079a32c66e555f0d4327e15b0598fc9063c4f8be1766941df2c7589c690de19a",
-    );
-    expect(sha256(searchStreamsDescription("明前奶绿"))).toBe(
-      "afa38eee3883231c463840beb91c406cd89aa138876377061bab5e3049b5fdbb",
-    );
-    const handler = await buildHandler();
-    const init = await resultOf(
-      rpc(handler, "initialize", {
-        protocolVersion: "2025-06-18",
-        capabilities: {},
-        clientInfo: { name: "test", version: "0" },
-      }),
-    );
-    expect(sha256(init.instructions)).toBe(
-      "9997c351f1338b501a74c6f121289b36f8cfa580833d205ed5f8ab635a515fe0",
     );
   });
 

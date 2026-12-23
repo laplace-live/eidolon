@@ -1,8 +1,5 @@
-import { expect, test, vi } from "vitest";
-import { linguiMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-const { callLine } = await import("./call-line");
+import { expect, test } from "vitest";
+import { callLine } from "./call-line";
 
 const started = { kind: "call", seq: 4, edge: "started", persona: "mio" } as const;
 const line = (...args: Parameters<typeof callLine>) => callLine(...args).message;

@@ -1,97 +1,44 @@
-// The golden runs (see ingest_streams_golden.ts) replayed through the library, plus what the
-// golden doesn't cover: progress events, cancellation, the meta file and the skip-type settings.
+// What the golden runs, which the CLI's tests replay, don't cover: progress events, cancellation,
+// the meta file and the skip-type settings. The golden's rows are compared here, before any table.
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
-  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { consoleSink, installSettings, logger, pyRepr, resetSettings } from "@eidolon/config";
 import type { EmbeddingModel } from "@eidolon/providers";
-import { closeAllReadTables, resetEmbeddingModel } from "@eidolon/retrieval";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { tempDir } from "../../config/test/temp-dir.ts";
+import { buildOnce } from "../../retrieval/test/helpers.ts";
 import { ingestStreams, type ProgressEvent } from "../src/index.ts";
 import { cancelMidRebuild } from "./forced_exit.ts";
 import {
-  expectGoldenTable,
   fakeModel,
   GOLDEN,
   GOLDEN_DIM,
   GOLDEN_MODEL,
   materialize,
-  placehold,
-  portIngestLogs,
   readTable,
-  substitute,
 } from "./ingest_streams_golden.ts";
 
 const DEFAULT_SKIP = ingestStreams.parseSkipTypes(ingestStreams.DEFAULT_SKIP_TYPES);
 const NOW = () => new Date("2026-11-05T01:02:03.456Z");
 
-let work = "";
-let streams = "";
-let paths: Record<string, string> = {};
-const records: [string, string][] = [];
-
-beforeEach(() => {
-  work = realpathSync(mkdtempSync(join(tmpdir(), "ingest-streams-")));
-  streams = materialize("streams", join(work, "streams"));
-  paths = { "<STREAMS>": streams, "<TMP>": work };
-  records.length = 0;
-  logger.setSink((record) => records.push([record.level, record.message]));
-});
-
-afterEach(() => {
-  closeAllReadTables();
-  logger.setSink(consoleSink);
-  rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
-});
-
-function logs(): [string, string][] {
-  return records.map(([level, message]) => [level, placehold(message, paths)]);
-}
-
-/** What a golden run's argv asks of the library; a cache it never names is never opened. */
-function optionsFor(argv: readonly string[]): ingestStreams.IngestStreamsOptions {
-  const values = new Map<string, string>();
-  const switches = new Set<string>();
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] as string;
-    if (arg === "--dry-run" || arg === "--no-cache" || arg === "--clear-cache") switches.add(arg);
-    else values.set(arg, substitute(argv[++i] as string, paths));
-  }
-  return {
-    streamsDir: values.get("--streams-dir") as string,
-    dbPath: values.get("--db-path") as string,
-    skipTypes: ingestStreams.parseSkipTypes(
-      values.get("--skip-types") ?? ingestStreams.DEFAULT_SKIP_TYPES,
-    ),
-    dryRun: switches.has("--dry-run"),
-    cachePath: switches.has("--no-cache")
-      ? null
-      : (values.get("--cache-path") ?? join(work, "unused.db")),
-    clearCache: switches.has("--clear-cache"),
-    dim: GOLDEN_DIM,
-    now: NOW,
-  };
-}
-
+/** A run in `root`, from its streams/ through its cache/ into its db/. */
 function options(
+  root: string,
   extra: Partial<ingestStreams.IngestStreamsOptions> = {},
 ): ingestStreams.IngestStreamsOptions {
   return {
-    streamsDir: streams,
-    dbPath: join(work, "db"),
+    streamsDir: join(root, "streams"),
+    dbPath: join(root, "db"),
     skipTypes: DEFAULT_SKIP,
-    cachePath: join(work, "cache", "embed_cache.db"),
+    cachePath: join(root, "cache", "embed_cache.db"),
     dim: GOLDEN_DIM,
     embedding: fakeModel([]),
     now: NOW,
@@ -99,56 +46,46 @@ function options(
   };
 }
 
+/** What the first run into an empty folder reported. */
+const cold: ProgressEvent[] = [];
+const built = buildOnce(async (dir) => {
+  symlinkSync(materialize("streams", join(dir, "streams")), join(dir, "linked"));
+  const streamsDir = join(dir, "linked");
+  await ingestStreams.ingestStreams(options(dir, { streamsDir, onProgress: (e) => cold.push(e) }));
+});
+
+const records: [string, string][] = [];
+beforeEach(() => {
+  records.length = 0;
+  logger.setSink((record) => records.push([record.level, record.message]));
+});
+afterEach(() => {
+  logger.setSink(consoleSink);
+});
+
 describe("loadStreams", () => {
   for (const scenario of GOLDEN.load_streams) {
     test(`load_streams' rows and log lines, skip_types=${pyRepr(scenario.skip_types)}`, async () => {
-      const rows = await ingestStreams.loadStreams(streams, {
+      const rows = await ingestStreams.loadStreams(join(built.dir, "streams"), {
         skipTypes: new Set(scenario.skip_types),
       });
       expect(rows).toStrictEqual(scenario.rows as unknown as ingestStreams.StreamRow[]);
-      expect(logs()).toEqual(scenario.logs);
+      expect(records).toEqual(scenario.logs);
     });
   }
 });
 
 describe("ingestStreams", () => {
-  test("replays main_async's runs: logs, embedding calls and the rows written", async () => {
-    mkdirSync(join(work, "empty"));
-    for (const run of GOLDEN.ingest) {
-      records.length = 0;
-      const calls: number[] = [];
-      const report = await ingestStreams.ingestStreams({
-        ...optionsFor(run.argv),
-        embedding: fakeModel(calls),
-      });
-      expect({ run: run.name, ok: report.ok, logs: logs(), calls }).toEqual({
-        run: run.name,
-        ok: run.exit_code === 0,
-        logs: portIngestLogs(run.logs),
-        calls: run.embed_calls,
-      });
-      if (run.table) {
-        expectGoldenTable(await readTable(optionsFor(run.argv).dbPath), run.table);
-      }
-    }
-    // No dry run, empty folder or uncached run touches a cache or an index it wasn't given.
-    expect(readdirSync(work).sort()).toEqual(["cache", "db", "db2", "db3", "empty", "streams"]);
-  }, 60_000);
-
   test("source_path names the folder a symlink resolves to, as Path.resolve() did", async () => {
-    const link = join(work, "linked");
-    symlinkSync(streams, link);
-    expect((await ingestStreams.ingestStreams(options({ streamsDir: link }))).ok).toBe(true);
-    const { rows } = await readTable(join(work, "db"));
+    const { rows } = await readTable(join(built.dir, "db"));
     expect(new Set(rows.map((row) => String(row.source_path).split("/")[0]))).toEqual(
       new Set(["streams"]),
     );
   });
 
-  test("records the build beside the table: model, size, sources as read, skip types", async () => {
-    const report = await ingestStreams.ingestStreams(options());
-    expect(report.ok).toBe(true);
-    const meta = JSON.parse(readFileSync(join(work, "db", "stream_chunks.meta.json"), "utf8"));
+  test("records the build beside the table: model, size, sources as read, skip types", () => {
+    const [db, streams] = [join(built.dir, "db"), join(built.dir, "streams")];
+    const meta = JSON.parse(readFileSync(join(db, "stream_chunks.meta.json"), "utf8"));
     const names = readdirSync(streams)
       .filter((name) => name.endsWith(".md"))
       .sort()
@@ -167,17 +104,12 @@ describe("ingestStreams", () => {
       }),
       skipTypes: ["anime_audio", "karaoke"],
     });
-    expect(readdirSync(join(work, "db")).sort()).toEqual([
-      "stream_chunks.meta.json",
-      "stream_chunks.zvec",
-    ]);
+    expect(readdirSync(db).sort()).toEqual(["stream_chunks.meta.json", "stream_chunks.zvec"]);
   });
 
   test("reports through progress events and ends with the stage's summary", async () => {
-    const events: ProgressEvent[] = [];
-    await ingestStreams.ingestStreams(options({ onProgress: (e) => events.push(e) }));
-    const files = events.filter((e) => e.type === "progress" && e.unit === "files");
-    expect(events[0]).toEqual({
+    const files = cold.filter((e) => e.type === "progress" && e.unit === "files");
+    expect(cold[0]).toEqual({
       type: "stage",
       stage: "ingest-streams",
       status: "start",
@@ -186,11 +118,11 @@ describe("ingestStreams", () => {
     expect(files.map((e) => (e.type === "progress" ? [e.done, e.total] : null))).toEqual(
       Array.from({ length: 11 }, (_, i) => [i + 1, 11]),
     );
-    expect(events.filter((e) => e.type === "progress" && e.unit === "chunks")).toEqual([
+    expect(cold.filter((e) => e.type === "progress" && e.unit === "chunks")).toEqual([
       { type: "progress", stage: "ingest-streams", done: 13, total: 13, unit: "chunks" },
     ]);
-    expect(events.at(-2)).toEqual({ type: "stage", stage: "ingest-streams", status: "done" });
-    const summary = events.at(-1) as Extract<ProgressEvent, { type: "summary" }>;
+    expect(cold.at(-2)).toEqual({ type: "stage", stage: "ingest-streams", status: "done" });
+    const summary = cold.at(-1) as Extract<ProgressEvent, { type: "summary" }>;
     expect({ ...summary, durationSec: 0 }).toEqual({
       type: "summary",
       stage: "ingest-streams",
@@ -201,17 +133,10 @@ describe("ingestStreams", () => {
       costSource: "reported",
     });
 
-    events.length = 0;
-    await ingestStreams.ingestStreams(options({ onProgress: (e) => events.push(e) }));
-    const warm = events.at(-1) as Extract<ProgressEvent, { type: "summary" }>;
-    expect([warm.counts, warm.costUsd, warm.costSource]).toEqual([
-      { rows: 13, cacheHits: 13, embedded: 0 },
-      0,
-      undefined,
-    ]);
-
-    events.length = 0;
-    await ingestStreams.ingestStreams(options({ dryRun: true, onProgress: (e) => events.push(e) }));
+    const events: ProgressEvent[] = [];
+    await ingestStreams.ingestStreams(
+      options(built.dir, { dryRun: true, onProgress: (e) => events.push(e) }),
+    );
     const dry = events.at(-1) as Extract<ProgressEvent, { type: "summary" }>;
     expect([dry.ok, dry.counts, "costUsd" in dry]).toEqual([
       true,
@@ -224,11 +149,12 @@ describe("ingestStreams", () => {
     const controller = new AbortController();
     controller.abort(new DOMException("Interrupted by SIGINT", "AbortError"));
     const events: ProgressEvent[] = [];
+    const dbPath = join(built.dir, "nowhere");
     const report = await ingestStreams.ingestStreams(
-      options({ signal: controller.signal, onProgress: (e) => events.push(e) }),
+      options(built.dir, { dbPath, signal: controller.signal, onProgress: (e) => events.push(e) }),
     );
     expect([report.ok, report.cancelled, report.written]).toEqual([false, true, false]);
-    expect(existsSync(join(work, "db"))).toBe(false);
+    expect(existsSync(dbPath)).toBe(false);
     expect(events.slice(-2)).toEqual([
       { type: "stage", stage: "ingest-streams", status: "cancelled", code: "cancelled" },
       {
@@ -243,8 +169,8 @@ describe("ingestStreams", () => {
   });
 
   test("a signal while embedding, or a provider failing, leaves the table and its meta", async () => {
-    expect((await ingestStreams.ingestStreams(options())).ok).toBe(true);
-    const db = join(work, "db");
+    const root = built.copy();
+    const db = join(root, "db");
     const before = await readTable(db);
     const meta = readFileSync(join(db, "stream_chunks.meta.json"), "utf8");
 
@@ -258,7 +184,7 @@ describe("ingestStreams", () => {
       },
     };
     const cancelled = await ingestStreams.ingestStreams(
-      options({ cachePath: null, embedding: aborting, signal: controller.signal }),
+      options(root, { cachePath: null, embedding: aborting, signal: controller.signal }),
     );
     expect([cancelled.ok, cancelled.cancelled, cancelled.written]).toEqual([false, true, false]);
 
@@ -270,7 +196,7 @@ describe("ingestStreams", () => {
       embed: () => Promise.reject(new Error("provider down")),
     };
     const failed = await ingestStreams.ingestStreams(
-      options({ cachePath: null, embedding: failing, onProgress: (e) => events.push(e) }),
+      options(root, { cachePath: null, embedding: failing, onProgress: (e) => events.push(e) }),
     );
     expect([failed.ok, failed.cancelled, failed.error]).toEqual([false, false, "provider down"]);
     expect(records.at(-1)).toEqual(["ERROR", "Stream ingest failed: provider down"]);
@@ -291,58 +217,27 @@ describe("ingestStreams", () => {
     expect(readdirSync(db).sort()).toEqual(["stream_chunks.meta.json", "stream_chunks.zvec"]);
   });
 
-  test("a cancel's forced exit waits for the rebuild: table, FTS index and build record", async () => {
-    expect((await ingestStreams.ingestStreams(options())).ok).toBe(true);
-    const db = join(work, "db");
-    const metaPath = join(db, "stream_chunks.meta.json");
+  test("a cancel's forced exit waits until the partial build is gone, on a run the cache serves without a key", async () => {
+    const root = built.copy();
+    const db = join(root, "db");
     const before = await readTable(db);
-    rmSync(metaPath);
+    const finished = readdirSync(join(db, "stream_chunks.zvec")).sort();
+    const events: ProgressEvent[] = [];
     const { code, exits } = await cancelMidRebuild(
-      (signal) => ingestStreams.ingestStreams(options({ signal })),
-      metaPath,
+      (signal) =>
+        ingestStreams.ingestStreams(
+          options(root, { embedding: undefined, signal, onProgress: (e) => events.push(e) }),
+        ),
+      join(db, "stream_chunks.zvec"),
     );
-    expect([code, exits]).toEqual([130, [true]]);
+    expect([code, exits]).toEqual([130, [finished]]);
     expect(await readTable(db)).toEqual(before);
-  });
-
-  test("a cache miss without an API key fails as missing-credential, before any request", async () => {
-    const saved = [process.env.EMBED_API_KEY, process.env.OPENROUTER_API_KEY];
-    delete process.env.EMBED_API_KEY;
-    delete process.env.OPENROUTER_API_KEY;
-    resetSettings();
-    resetEmbeddingModel();
-    const network = vi.spyOn(globalThis, "fetch").mockImplementation((async () => {
-      throw new Error("network disabled in tests");
-    }) as unknown as typeof fetch);
-    try {
-      const events: ProgressEvent[] = [];
-      const report = await ingestStreams.ingestStreams(
-        options({ embedding: undefined, onProgress: (e) => events.push(e) }),
-      );
-      expect([report.ok, report.written]).toEqual([false, false]);
-      expect(events.at(-2)).toMatchObject({ status: "failed", code: "missing-credential" });
-      expect(records.at(-1)?.[1]).toStartWith("OpenRouter needs an API key");
-      expect(network).not.toHaveBeenCalled();
-    } finally {
-      network.mockRestore();
-      resetEmbeddingModel();
-      if (saved[0] !== undefined) process.env.EMBED_API_KEY = saved[0];
-      if (saved[1] !== undefined) process.env.OPENROUTER_API_KEY = saved[1];
-    }
-  });
-
-  test("a fully cached run needs no key", async () => {
-    expect((await ingestStreams.ingestStreams(options())).ok).toBe(true);
-    const report = await ingestStreams.ingestStreams(
-      options({
-        embedding: {
-          provider: "openrouter",
-          model: GOLDEN_MODEL,
-          embed: () => Promise.reject(new Error("no request expected")),
-        },
-      }),
-    );
-    expect([report.ok, report.cacheHits, report.embedded]).toEqual([true, 13, 0]);
+    expect(events.at(-1)).toMatchObject({
+      cancelled: true,
+      counts: { rows: 13, cacheHits: 13, embedded: 0 },
+      costUsd: 0,
+    });
+    expect(events.at(-1)).not.toHaveProperty("costSource");
   });
 });
 
@@ -354,33 +249,15 @@ describe("skip types", () => {
     expect(ingestStreams.parseSkipTypes("")).toEqual(new Set());
   });
 
-  test("INGEST_SKIP_TYPES: unset or blank is the default, none drops nothing", () => {
-    const saved = process.env.INGEST_SKIP_TYPES;
-    try {
-      for (const [value, expected] of [
-        [undefined, "anime_audio,karaoke"],
-        ["", "anime_audio,karaoke"],
-        ["none", ""],
-        ["karaoke", "karaoke"],
-      ] as const) {
-        if (value === undefined) delete process.env.INGEST_SKIP_TYPES;
-        else process.env.INGEST_SKIP_TYPES = value;
-        expect([value, ingestStreams.defaultSkipTypes()]).toEqual([value, expected]);
-      }
-    } finally {
-      if (saved === undefined) delete process.env.INGEST_SKIP_TYPES;
-      else process.env.INGEST_SKIP_TYPES = saved;
-    }
-  });
-
   test("knowledge.archive.skipTypes: [] is the default, none drops nothing", () => {
+    const home = tempDir("skip-types-");
     const savedHome = process.env.EIDOLON_HOME;
     const savedPersona = process.env.EIDOLON_PERSONA;
     const savedTypes = process.env.INGEST_SKIP_TYPES;
-    process.env.EIDOLON_HOME = join(work, "home");
+    process.env.EIDOLON_HOME = home;
     delete process.env.EIDOLON_PERSONA;
     delete process.env.INGEST_SKIP_TYPES;
-    const persona = join(work, "home", "personas", "milky-green");
+    const persona = join(home, "personas", "milky-green");
     mkdirSync(persona, { recursive: true });
     try {
       for (const [value, expected] of [

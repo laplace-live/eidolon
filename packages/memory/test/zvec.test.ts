@@ -1,29 +1,36 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { jsRuntime } from "@eidolon/config";
 import { type Selection, select } from "@eidolon/providers";
 import { ZVecOpen } from "@zvec/zvec";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { openMemoryEngine, SharedEngine } from "../src/engine.ts";
 import { closeMemoryStores, queryMatchingIds, ZvecVectorStore } from "../src/zvec.ts";
 import { resetEnv, setEnv, tempPath } from "./support.ts";
 
-const createdDirs: string[] = [];
+const home = mkdtempSync(join(tmpdir(), "eidolon-memory-"));
+const empty = join(home, "mem0", "vectors");
 
+// Creating a collection takes Zvec 0.3 s on a Mac, and opening a copy of an empty one 30 ms.
+beforeAll(async () => {
+  await new ZvecVectorStore({ dir: empty, vectorSize: 4 }).ensureCollection();
+  closeMemoryStores();
+});
+afterAll(() => rmSync(home, { recursive: true, force: true }));
+
+/** A store's folder with an empty 4-dimension collection in it. */
 function storeDir(): string {
   const dir = tempPath("vectors");
-  createdDirs.push(dirname(dir));
+  cpSync(empty, dir, { recursive: true });
   return dir;
 }
 
 afterEach(() => {
   closeMemoryStores();
   resetEnv();
-  for (const dir of createdDirs.splice(0)) {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 describe("ZvecVectorStore", () => {
@@ -112,25 +119,16 @@ describe("ZvecVectorStore", () => {
     expect((await store.list({ user_id: "u1" }, 10)).map((p) => p.id)).toEqual(["b"]);
   });
 
-  test("recreates the collection if its directory is removed, and isolates different vector dimensions", async () => {
+  test("recreates the collection if its directory is removed", async () => {
     const dir = storeDir();
-    const store4 = new ZvecVectorStore({ dir, vectorSize: 4 });
-    await store4.insert([
-      { id: "a", vector: [1, 0, 0, 0], payload: { user_id: "u1", data: "4d" } },
-    ]);
-
-    const store8 = new ZvecVectorStore({ dir, vectorSize: 8 });
-    await store8.insert([
-      { id: "b", vector: [1, 0, 0, 0, 0, 0, 0, 0], payload: { user_id: "u1", data: "8d" } },
-    ]);
-    expect((await store4.list({ user_id: "u1" }, 10)).map((p) => p.payload.data)).toEqual(["4d"]);
-    expect((await store8.list({ user_id: "u1" }, 10)).map((p) => p.payload.data)).toEqual(["8d"]);
+    const store = new ZvecVectorStore({ dir, vectorSize: 4 });
+    await store.insert([{ id: "a", vector: [1, 0, 0, 0], payload: { user_id: "u1", data: "a" } }]);
 
     closeMemoryStores();
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(join(dir, "v1_4"), { recursive: true });
-    await store4.ensureCollection();
-    expect(await store4.list({ user_id: "u1" }, 10)).toEqual([]);
+    await store.ensureCollection();
+    expect(await store.list({ user_id: "u1" }, 10)).toEqual([]);
   });
 
   test("chunks inserts past Zvec's 1,024-doc batch limit", async () => {
@@ -149,20 +147,15 @@ describe("ZvecVectorStore", () => {
 
   test.skipIf(process.platform === "win32")(
     "creates missing parent directories with mode 0700 so viewer memories stay private",
-    async () => {
-      const base = storeDir();
-      const nested = join(base, "home", "mem0", "vectors");
-      const store = new ZvecVectorStore({ dir: nested, vectorSize: 4 });
-      await store.ensureCollection();
-      expect(statSync(join(base, "home")).mode & 0o777).toBe(0o700);
-      expect(statSync(nested).mode & 0o777).toBe(0o700);
+    () => {
+      expect(statSync(join(home, "mem0")).mode & 0o777).toBe(0o700);
+      expect(statSync(empty).mode & 0o777).toBe(0o700);
     },
   );
 
   test("multiple MemoryEngines on one directory share the open Zvec handle cleanly", async () => {
     const dir = storeDir();
     const historyDbPath = tempPath("shared-history.db");
-    createdDirs.push(dirname(historyDbPath));
     const settings: Readonly<Record<string, string>> = {
       EMBED_PROVIDER: "openai-compatible",
       EMBED_MODEL: "embed-model",
@@ -226,53 +219,55 @@ describe("ZvecVectorStore", () => {
     shared.close();
   });
 
-  test("scopes collections by embedding model and wipes a viewer across all retained collections", async () => {
+  test("scopes collections by embedding model and dimension, and wipes a viewer across all retained collections", async () => {
     const dir = storeDir();
-    const store4 = new ZvecVectorStore({ dir, vectorSize: 4, embedModel: "openrouter:model-a" });
-    const store4b = new ZvecVectorStore({ dir, vectorSize: 4, embedModel: "openrouter:model-b" });
-    const store8 = new ZvecVectorStore({ dir, vectorSize: 8, embedModel: "openrouter:model-c" });
+    const unnamed = new ZvecVectorStore({ dir, vectorSize: 4 });
+    const model4 = new ZvecVectorStore({ dir, vectorSize: 4, embedModel: "openrouter:model-a" });
+    const model8 = new ZvecVectorStore({ dir, vectorSize: 8, embedModel: "openrouter:model-a" });
 
-    await store4.insert([
-      { id: "m-a1", vector: [1, 0, 0, 0], payload: { user_id: "u1", data: "from model a" } },
-      { id: "m-a2", vector: [1, 0, 0, 0], payload: { user_id: "u2", data: "u2 in model a" } },
+    await unnamed.insert([
+      { id: "m-1", vector: [1, 0, 0, 0], payload: { user_id: "u1", data: "from no model" } },
+      { id: "m-2", vector: [1, 0, 0, 0], payload: { user_id: "u2", data: "u2 in no model" } },
     ]);
-    await store4b.insert([
-      { id: "m-b1", vector: [0, 1, 0, 0], payload: { user_id: "u1", data: "from model b" } },
+    await model4.insert([
+      { id: "m-a4", vector: [0, 1, 0, 0], payload: { user_id: "u1", data: "from model a" } },
     ]);
-    await store8.insert([
+    await model8.insert([
       {
-        id: "m-c1",
+        id: "m-a8",
         vector: [1, 0, 0, 0, 0, 0, 0, 0],
-        payload: { user_id: "u1", data: "from 8d model" },
+        payload: { user_id: "u1", data: "from model a in 8d" },
       },
     ]);
 
-    // Same dimension, different embedding models do not mix vectors, while retained count reports inactive scopes.
-    expect((await store4.list({ user_id: "u1" }, 10)).map((p) => p.payload.data)).toEqual([
+    // Another model or another dimension does not mix vectors, while retained count reports inactive scopes.
+    expect((await unnamed.list({ user_id: "u1" }, 10)).map((p) => p.payload.data)).toEqual([
+      "from no model",
+    ]);
+    expect((await model4.list({ user_id: "u1" }, 10)).map((p) => p.payload.data)).toEqual([
       "from model a",
     ]);
-    expect((await store4b.list({ user_id: "u1" }, 10)).map((p) => p.payload.data)).toEqual([
-      "from model b",
+    expect((await model8.list({ user_id: "u1" }, 10)).map((p) => p.payload.data)).toEqual([
+      "from model a in 8d",
     ]);
-    expect((await store8.listRetainedScope({ user_id: "u1" })).map((p) => p.id).sort()).toEqual([
-      "m-a1",
-      "m-b1",
+    expect((await model8.listRetainedScope({ user_id: "u1" })).map((p) => p.id).sort()).toEqual([
+      "m-1",
+      "m-a4",
     ]);
 
     // Wiping u1 from the active store removes u1 from every retained collection while keeping u2.
-    const removed = await store8.deleteScope({ user_id: "u1" });
-    expect(removed.map((p) => p.id).sort()).toEqual(["m-a1", "m-b1", "m-c1"]);
-    expect(await store8.listRetainedScope({ user_id: "u1" })).toEqual([]);
-    expect(await store4.list({ user_id: "u1" }, 10)).toEqual([]);
-    expect(await store4b.list({ user_id: "u1" }, 10)).toEqual([]);
-    expect(await store8.list({ user_id: "u1" }, 10)).toEqual([]);
-    expect((await store4.list({ user_id: "u2" }, 10)).map((p) => p.id)).toEqual(["m-a2"]);
+    const removed = await model8.deleteScope({ user_id: "u1" });
+    expect(removed.map((p) => p.id).sort()).toEqual(["m-1", "m-a4", "m-a8"]);
+    expect(await model8.listRetainedScope({ user_id: "u1" })).toEqual([]);
+    expect(await unnamed.list({ user_id: "u1" }, 10)).toEqual([]);
+    expect(await model4.list({ user_id: "u1" }, 10)).toEqual([]);
+    expect(await model8.list({ user_id: "u1" }, 10)).toEqual([]);
+    expect((await unnamed.list({ user_id: "u2" }, 10)).map((p) => p.id)).toEqual(["m-2"]);
   });
 
   test("imports legacy Qdrant memories from default eidolon_memories, retries incomplete imports, and never restores forgotten scopes across model switches", async () => {
     const dir = storeDir();
     const historyDbPath = tempPath("qdrant-migrate-history.db");
-    createdDirs.push(dirname(historyDbPath));
     setEnv({
       MEM0_QDRANT_HOST: "qdrant.internal",
       MEM0_QDRANT_PORT: "6333",
@@ -432,8 +427,7 @@ describe("ZvecVectorStore", () => {
 
   test("fails closed when deletion tombstones are corrupted on disk", async () => {
     const dir = storeDir();
-    const store = new ZvecVectorStore({ dir, vectorSize: 4, embedModel: "test:tombstone" });
-    await store.ensureCollection();
+    const store = new ZvecVectorStore({ dir, vectorSize: 4 });
     writeFileSync(join(dir, ".deleted-tombstones.json"), "{corrupt-json", "utf8");
     expect(() => store.isTombstoned("p-1", { user_id: "u1" })).toThrow(
       "Memory deletion tombstones are unreadable",

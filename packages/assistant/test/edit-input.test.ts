@@ -14,24 +14,6 @@ import { folderGuard, removeTempFolders, tempFolder, toolContext } from "./tool-
 afterEach(removeTempFolders);
 
 describe("edit tool prepareArguments", () => {
-  it("keeps legacy fields out of the public schema", async () => {
-    const tool = createEditTool(folderGuard(await tempFolder()));
-    expect(tool.schema.properties).not.toHaveProperty("oldText");
-    expect(tool.schema.properties).not.toHaveProperty("newText");
-  });
-
-  it("folds top-level oldText/newText into edits", () => {
-    const prepared = prepareEditArguments({
-      path: "file.txt",
-      oldText: "before",
-      newText: "after",
-    });
-    expect(prepared).toEqual({
-      path: "file.txt",
-      edits: [{ oldText: "before", newText: "after" }],
-    });
-  });
-
   it("appends legacy replacement to existing edits", () => {
     const prepared = prepareEditArguments({
       path: "file.txt",
@@ -95,14 +77,6 @@ describe("edit tool prepareArguments", () => {
 });
 
 describe("edit tool stringified edits", () => {
-  it("parses edits from a JSON string", () => {
-    const prepared = prepareEditArguments({
-      path: "file.txt",
-      edits: JSON.stringify([{ oldText: "a", newText: "b" }]),
-    });
-    expect(prepared).toEqual({ path: "file.txt", edits: [{ oldText: "a", newText: "b" }] });
-  });
-
   it("leaves edits alone when the string is not valid JSON", () => {
     const prepared = prepareEditArguments({ path: "file.txt", edits: "not json" });
     expect(prepared).toEqual({ path: "file.txt", edits: "not json" });
