@@ -9,10 +9,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { Router, type RouterOptions, type SsrContext } from "wouter";
 import type { EidolonDesktop } from "@/lib/desktop";
 import { statusQuery } from "@/lib/query";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 // Its picture's store has no server snapshot, and no picture is checked here.
 vi.doMock("@/components/avatar", () => ({ PersonaAvatar: () => null }));
 const { Component: Settings } = await import("./route");

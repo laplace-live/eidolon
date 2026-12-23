@@ -5,13 +5,10 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import type { ActiveCharacterModel } from "@/lib/api";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 import type { CallSignals as Signals } from "./signals";
 import type { StageLike, CallStages as Stages } from "./stages";
 import type { CallTarget, CastMember } from "./target";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 // Her picture's version store has no server snapshot: a mark stands in for her picture.
 vi.doMock("@/components/avatar", () => ({
   PersonaAvatar: ({

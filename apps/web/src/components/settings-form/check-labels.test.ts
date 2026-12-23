@@ -1,8 +1,5 @@
-import { expect, test, vi } from "vitest";
-import { linguiMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-const { verdictMessage, warningMessage } = await import("./check-labels");
+import { expect, test } from "vitest";
+import { verdictMessage, warningMessage } from "./check-labels";
 
 test("a verdict says the provider's own sentence, then the code's, then passed or failed", () => {
   const verdict = (provider: string, ok: boolean, code: string) =>

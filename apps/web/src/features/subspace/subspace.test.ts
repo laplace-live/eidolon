@@ -8,10 +8,7 @@ import { Router, type RouterOptions, useLocation } from "wouter";
 import type { SubspaceStateResponse } from "@/lib/api";
 import { createBrowserHistory } from "@/lib/navigation";
 import { type MountedRoot, mountFakeDom } from "@/test/fake-dom";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 vi.doMock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 
 const mockCall = vi.fn();

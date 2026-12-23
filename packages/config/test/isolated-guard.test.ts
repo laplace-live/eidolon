@@ -3,8 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { describe, expect, test } from "vitest";
-import { spawnProcess } from "../src/index.ts";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 const ROOT = join(import.meta.dirname, "../../..");
 const GUARD = join(import.meta.dirname, "isolated-guard.ts");
@@ -83,6 +82,8 @@ function guardedFirst(path: string, source: string): boolean {
   return first !== null && resolve(dirname(path), first[1] as string) === GUARD;
 }
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("isolated-guard.ts", () => {
   test("every test file that deletes in the data home imports it first", () => {
     const unguarded: string[] = [];
@@ -116,36 +117,20 @@ describe("isolated-guard.ts", () => {
   });
 
   test("it refuses an unset or foreign EIDOLON_HOME, and loads under its run's own", async () => {
-    const env: Record<string, string> = {};
-    for (const [name, value] of Object.entries(process.env)) {
-      if (name !== "EIDOLON_HOME" && value !== undefined) env[name] = value;
-    }
-    const load = async (home: string | undefined, setup = "") => {
-      const child = spawnProcess(
-        [process.execPath, "-e", `${setup}await import(${JSON.stringify(GUARD)});`],
-        {
-          env: home === undefined ? env : { ...env, EIDOLON_HOME: home },
-          stdout: "ignore",
-          stderr: "pipe",
-        },
-      );
-      const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
-      return { code, stderr };
+    const own = process.env.EIDOLON_HOME as string;
+    const load = (home: string | undefined) => {
+      vi.resetModules();
+      vi.stubEnv("EIDOLON_HOME", home);
+      return import("./isolated-guard.ts");
     };
-    const unset = await load(undefined);
-    expect(unset.code).not.toBe(0);
-    expect(unset.stderr).toContain("Refusing to run: EIDOLON_HOME is unset, not this run's");
-    for (const foreign of [join(tmpdir(), "elsewhere"), join(tmpdir(), "eidolon-test-home-1")]) {
-      const refused = await load(foreign);
-      expect(refused.code).not.toBe(0);
-      expect(refused.stderr).toContain(
+    await expect(load(undefined)).rejects.toThrow(
+      "Refusing to run: EIDOLON_HOME is unset, not this run's",
+    );
+    for (const foreign of [join(tmpdir(), "elsewhere"), join(tmpdir(), "eidolon-test-home-1-1")]) {
+      await expect(load(foreign)).rejects.toThrow(
         `Refusing to run: EIDOLON_HOME is ${JSON.stringify(foreign)}`,
       );
     }
-    const own = await load(
-      undefined,
-      `process.env.EIDOLON_HOME = (await import("node:path")).join((await import("node:os")).tmpdir(), "eidolon-test-home-" + process.pid);`,
-    );
-    expect(own).toEqual({ code: 0, stderr: "" });
-  }, 20_000);
+    await load(own);
+  });
 });

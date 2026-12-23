@@ -5,16 +5,12 @@ import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type FunctionComponent, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { Router, type RouterOptions } from "wouter";
 import type { TaskAction, TaskPending, TaskSnapshot } from "@/lib/api";
 import { statusQuery } from "@/lib/query";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-const { useWaitingText } = await import("./question");
-const { WaitingBar } = await import("./waiting-bar");
+import { useWaitingText } from "./question";
+import { WaitingBar } from "./waiting-bar";
 
 const READY = { enabled: true, ready: true };
 

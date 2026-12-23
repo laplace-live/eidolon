@@ -1,10 +1,7 @@
-import { expect, test, vi } from "vitest";
-import { linguiMacro } from "@/test/lingui-macro";
+import { expect, test } from "vitest";
 import { ERROR_CODES } from "../../../bot/src/local/api.ts";
 import { ApiError, CLIENT_ERROR_CODES } from "./api";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-const { errorMessage, listOf } = await import("./labels");
+import { errorMessage, listOf } from "./labels";
 
 test("an error says its code's sentence, and anything else a general one", () => {
   const message = (error: unknown) => errorMessage(error).message;

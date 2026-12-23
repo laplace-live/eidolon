@@ -8,7 +8,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { EidolonDesktop, ReleaseNoteEntry, UpdateState } from "@/lib/desktop";
 import { mountFakeDom } from "@/test/fake-dom";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
 let renderClosedDialog = false;
 
@@ -19,8 +18,6 @@ const toastCalls = {
   dismiss: vi.fn(),
 };
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 vi.doMock("sonner", () => ({ toast: toastCalls }));
 vi.doMock("@/components/ui/dialog", () => ({
   Dialog: ({ open, children }: { readonly open: boolean; readonly children?: ReactNode }) =>

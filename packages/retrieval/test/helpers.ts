@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { consoleSink, type LogRecord, logger } from "@eidolon/config";
-import { afterEach, beforeEach, expect, type Mock, vi } from "vitest";
+import { afterEach, beforeEach, expect, type Mock, onTestFinished, vi } from "vitest";
 import {
   closeReadTablesUnder,
   openTable,
@@ -52,14 +52,6 @@ const ISOLATED = [
   "OPENROUTER_APP_NAME",
   "OPENROUTER_APP_URL",
 ];
-
-const tempDirs: string[] = [];
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) {
-    closeReadTablesUnder(dir);
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 /**
  * Unsets ISOLATED for each test and restores the original values after, with the env-derived
@@ -141,13 +133,16 @@ function fact(
   return { id, source, date, floor: Number(id.slice(1)), text, tokens, vector };
 }
 
-/** A fresh Zvec table in a temporary directory with the HNSW + whitespace FTS indexes. */
+/** A fresh Zvec table with the HNSW + whitespace FTS indexes, in a folder removed after the test. */
 export async function memoryTable(
   rows: readonly FactRow[] = FACT_ROWS,
   name = "persona_facts",
 ): Promise<{ dir: string; table: ZvecTable }> {
   const dir = mkdtempSync(join(tmpdir(), "retrieval-zvec-"));
-  tempDirs.push(dir);
+  onTestFinished(() => {
+    closeReadTablesUnder(dir);
+    rmSync(dir, { recursive: true, force: true });
+  });
   const dim = rows[0]?.vector.length ?? 4;
   const vectors = Float32Array.from(rows.flatMap((row) => row.vector));
   await writeTable(dir, name, rows, personaFactsSchema(dim), vectors);

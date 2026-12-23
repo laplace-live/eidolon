@@ -3,17 +3,13 @@ import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type FunctionComponent, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { Router, type RouterOptions } from "wouter";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ApiError, type Memory, type Status } from "../../lib/api";
 import { memoryView, shownMemories } from "./memory";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-const { TooltipProvider } = await import("@/components/ui/tooltip");
-const { MemoryPanel } = await import("./memory-panel");
-const { ReadinessList } = await import("./readiness-list");
+import { MemoryPanel } from "./memory-panel";
+import { ReadinessList } from "./readiness-list";
 
 describe("what the memory panel shows", () => {
   const pending = { status: "pending", error: null } as const;

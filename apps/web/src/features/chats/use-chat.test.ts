@@ -4,12 +4,10 @@ import { createElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ChatContents } from "@/lib/chats";
 import { type MountedRoot, mountFakeDom } from "@/test/fake-dom";
-import { linguiMacro } from "@/test/lingui-macro";
 
 let followImpl: (id: string, signal: AbortSignal) => AsyncGenerator<ChatStreamLine>;
 let readImpl: (id: string, signal?: AbortSignal) => Promise<ChatContents>;
 
-vi.doMock("@lingui/core/macro", linguiMacro);
 vi.doMock("@/lib/feedback", () => ({ toastError: () => {} }));
 vi.doMock("@/features/companion/chat-facts", () => ({
   saidFacts: () => [],

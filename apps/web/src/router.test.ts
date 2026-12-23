@@ -8,10 +8,7 @@ import { Router, type RouterOptions, type SsrContext } from "wouter";
 import { ApiError, type Status } from "@/lib/api";
 import { statusQuery } from "@/lib/query";
 import { mountFakeDom } from "@/test/fake-dom";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 vi.doMock("@/components/preferences", () => ({
   LanguageSwitch: () => null,
   ThemeMenu: () => null,

@@ -3,8 +3,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SETTINGS } from "@eidolon/config";
-import { expect, test, vi } from "vitest";
-import { linguiMacro } from "@/test/lingui-macro";
+import { expect, test } from "vitest";
+import { SETTING_HELP, SETTING_TITLES } from "@/components/settings-form/labels";
 import { LANGS } from "./i18n";
 
 interface Entry {
@@ -75,9 +75,7 @@ test("every message has a Chinese translation with the same placeholders and tag
   expect(differ.map((entry) => `${entry.id} → ${entry.text}`)).toEqual([]);
 });
 
-test("every SETTINGS row has a title, and help only for rows there are", async () => {
-  vi.doMock("@lingui/core/macro", linguiMacro);
-  const { SETTING_HELP, SETTING_TITLES } = await import("@/components/settings-form/labels");
+test("every SETTINGS row has a title, and help only for rows there are", () => {
   const paths = SETTINGS.map((row) => row.path);
   expect(paths.filter((path) => !(path in SETTING_TITLES))).toEqual([]);
   expect(Object.keys(SETTING_HELP).filter((path) => !paths.includes(path))).toEqual([]);

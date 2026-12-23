@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const home = process.env.EIDOLON_HOME;
-if (home !== join(tmpdir(), `eidolon-test-home-${process.pid}`)) {
+if (!home?.startsWith(join(tmpdir(), `eidolon-test-home-${process.pid}-`))) {
   throw new Error(
     `Refusing to run: EIDOLON_HOME is ${home === undefined ? "unset" : JSON.stringify(home)}, not ` +
       "this run's isolated temp home. Run `pnpm test` (or `vitest run`) from the repo root.",

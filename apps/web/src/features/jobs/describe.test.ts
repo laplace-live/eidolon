@@ -1,8 +1,5 @@
-import { expect, test, vi } from "vitest";
-import { linguiMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-const { describeEvent, reasonText, stageName } = await import("./describe");
+import { expect, test } from "vitest";
+import { describeEvent, reasonText, stageName } from "./describe";
 
 test("a code becomes its sentence, naming the provider it is about", () => {
   expect(reasonText(null)).toBeNull();

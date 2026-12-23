@@ -1,8 +1,5 @@
-import { describe, expect, test, vi } from "vitest";
-import { linguiMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-const { MCP_HINT_TEXT, PROFILE_LABELS, STATUS_LABELS, visibleCommand } = await import("./labels");
+import { describe, expect, test } from "vitest";
+import { MCP_HINT_TEXT, PROFILE_LABELS, STATUS_LABELS, visibleCommand } from "./labels";
 
 const english = (labels: Readonly<Record<string, { readonly message?: string }>>) =>
   Object.fromEntries(Object.entries(labels).map(([code, label]) => [code, label.message]));

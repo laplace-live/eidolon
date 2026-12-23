@@ -1,10 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { TaskSnapshot, TaskStatus } from "@/lib/api";
-import { linguiMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-const { stoppedByTurningOff, tasksQuery } = await import("./queries");
+import { stoppedByTurningOff, tasksQuery } from "./queries";
 
 afterEach(() => {
   vi.restoreAllMocks();

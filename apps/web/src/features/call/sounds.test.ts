@@ -1,9 +1,6 @@
-import { expect, test, vi } from "vitest";
-import { linguiMacro } from "@/test/lingui-macro";
+import { expect, test } from "vitest";
 import { CALL_SOUNDS, MAX_CALL_SOUND_BYTES } from "../../../../bot/src/local/api.ts";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-const sounds = await import("./sounds");
+import * as sounds from "./sounds";
 
 test("the app bundles a file for every sound the server names, in its order, the default first", () => {
   expect(Object.keys(sounds.BUNDLED_SOUNDS)).toEqual([...CALL_SOUNDS]);

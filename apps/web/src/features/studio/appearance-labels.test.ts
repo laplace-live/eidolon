@@ -5,12 +5,9 @@ import {
   REACTIONS,
   STANCES,
 } from "@laplace.live/eidolon-sdk/avatar";
-import { expect, test, vi } from "vitest";
-import { linguiMacro } from "@/test/lingui-macro";
+import { expect, test } from "vitest";
 import { CHARACTER_MODEL_KINDS } from "../../../../bot/src/local/api.ts";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-const {
+import {
   GESTURE_LABELS,
   MODEL_KIND_LABELS,
   MOOD_LABELS,
@@ -18,7 +15,7 @@ const {
   motionCategoryLabel,
   NAME_PROBLEMS,
   STAGE_ERRORS,
-} = await import("./appearance-labels");
+} from "./appearance-labels";
 
 /** Each key's message, which must be there and its own. */
 function messages(

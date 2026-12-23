@@ -6,10 +6,6 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { AccountView } from "@/lib/api";
 import { type MountedRoot, mountFakeDom } from "@/test/fake-dom";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 
 const mockCall = vi.fn();
 vi.doMock("@/lib/api", async () => {

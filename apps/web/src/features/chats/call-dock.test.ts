@@ -7,10 +7,7 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { type CallPhase, IDLE, type PhaseEvent, reducePhase } from "@/features/call/phase";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 // Her picture's version store has no server snapshot.
 vi.doMock("@/components/avatar", () => ({ PersonaAvatar: () => null }));
 vi.doMock("@/features/call/avatar-view", () => ({ AvatarView: () => null }));

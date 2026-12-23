@@ -6,10 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 import { Router, type RouterOptions } from "wouter";
 import type { LocalChatSummary, PersonasResponse, Status } from "@/lib/api";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 vi.doMock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 
 const { personasQuery } = await import("@/components/settings-form/queries");

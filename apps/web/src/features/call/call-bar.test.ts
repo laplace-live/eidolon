@@ -8,11 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { Router, type RouterOptions } from "wouter";
 import { statusQuery } from "@/lib/query";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 import { type CallPhase, IDLE, type PhaseEvent, reducePhase } from "./phase";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 // Her picture's version store has no server snapshot, and the bar's picture isn't checked here.
 vi.doMock("@/components/avatar", () => ({ PersonaAvatar: () => null }));
 const { CallBar } = await import("./call-bar");

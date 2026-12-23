@@ -6,10 +6,7 @@ import { I18nProvider } from "@lingui/react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 // Its store has no server snapshot, and a phone's sheet isn't checked here.
 vi.doMock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 const { TitleStrip, traverse } = await import("./title-strip");

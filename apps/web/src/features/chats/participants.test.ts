@@ -1,14 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { avatarChanged } from "@/components/avatar/version";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
+import { ChatAvatar, groupAvatarRows } from "./participants";
 import type { ChatPersona } from "./persona";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-
-const { ChatAvatar, groupAvatarRows } = await import("./participants");
 
 function persona(id: string, fields: Partial<ChatPersona> = {}): ChatPersona {
   return {

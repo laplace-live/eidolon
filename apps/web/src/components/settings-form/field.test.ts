@@ -7,10 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { Router, type RouterOptions } from "wouter";
 import type { SettingRow } from "@/lib/api";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 vi.doMock("@/components/ui/select", () => ({
   Select: ({ children }: { readonly children?: ReactNode }) => createElement("div", null, children),
   SelectTrigger: ({ children }: { readonly children?: ReactNode }) =>

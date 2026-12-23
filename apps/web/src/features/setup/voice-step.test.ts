@@ -6,16 +6,12 @@ import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { Router, type RouterOptions } from "wouter";
+import { settingsQuery } from "@/components/settings-form/queries";
+import { accountsQuery } from "@/lib/accounts";
 import type { AccountView, SettingRow } from "@/lib/api";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-const { VoiceStep } = await import("./voice-step");
-const { settingsQuery } = await import("@/components/settings-form/queries");
-const { accountsQuery } = await import("@/lib/accounts");
+import { VoiceStep } from "./voice-step";
 
 const persona = { id: "milky-green", name: "明前奶绿", shortName: "奶绿" };
 

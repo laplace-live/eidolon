@@ -11,11 +11,8 @@ import { expect, test, vi } from "vitest";
 import { Route, Router, type RouterOptions, Switch } from "wouter";
 import { createBrowserHistory } from "@/lib/navigation";
 import { mountFakeDom } from "@/test/fake-dom";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
 let mobileViewport = false;
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 // Their stores have no server snapshot, and neither a phone's sheet nor the theme is checked here.
 vi.doMock("@/hooks/use-mobile", () => ({ useIsMobile: () => mobileViewport }));
 vi.doMock("@/components/preferences", () => ({

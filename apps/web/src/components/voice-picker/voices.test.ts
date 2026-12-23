@@ -1,9 +1,6 @@
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import type { Voice } from "@/lib/api";
-import { linguiMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-const { httpsOnly, nextPage, openingSource, voiceCount } = await import("./voices");
+import { httpsOnly, nextPage, openingSource, voiceCount } from "./voices";
 
 test("only https URLs load", () => {
   expect(httpsOnly("https://platform.r2.fish.audio/task/x.mp3")).toBe(

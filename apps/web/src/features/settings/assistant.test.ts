@@ -6,21 +6,17 @@ import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type FunctionComponent, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import { Router, type RouterOptions } from "wouter";
+import { SettingField } from "@/components/settings-form/field";
+import { PROVIDER_OFF_LABELS } from "@/components/settings-form/labels";
+import { settingsQuery } from "@/components/settings-form/queries";
 import type { AssistantStatus, SettingRow } from "@/lib/api";
 import type { EidolonDesktop } from "@/lib/desktop";
 import { statusQuery } from "@/lib/query";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-const { AssistantCard, KindsCard } = await import("./assistant");
-const { McpServersCard, mcpServersQuery, commandLine } = await import("./mcp-card");
-const { settingsQuery } = await import("@/components/settings-form/queries");
-const { PROVIDER_OFF_LABELS } = await import("@/components/settings-form/labels");
-const { SettingField } = await import("@/components/settings-form/field");
-const { CARDS } = await import("./sections");
+import { AssistantCard, KindsCard } from "./assistant";
+import { commandLine, McpServersCard, mcpServersQuery } from "./mcp-card";
+import { CARDS } from "./sections";
 
 const READY: AssistantStatus = {
   enabled: true,

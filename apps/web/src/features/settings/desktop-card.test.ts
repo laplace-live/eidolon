@@ -6,7 +6,7 @@ import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import type { ActiveCharacterModel, Status } from "@/lib/api";
 import type {
   CommandChange,
@@ -17,17 +17,9 @@ import type {
   Unavailable,
 } from "@/lib/desktop";
 import { statusQuery } from "@/lib/query";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-const { changeFailed, commandNote, companionNotes, loginItemNote } = await import(
-  "./desktop-notes"
-);
-const { companionQuery, DesktopCard, loginItemQuery, terminalCommandQuery } = await import(
-  "./desktop-card"
-);
-const { offersCompanion, offersSystemOptions } = await import("./sections");
+import { companionQuery, DesktopCard, loginItemQuery, terminalCommandQuery } from "./desktop-card";
+import { changeFailed, commandNote, companionNotes, loginItemNote } from "./desktop-notes";
+import { offersCompanion, offersSystemOptions } from "./sections";
 
 const REASONS: Readonly<Record<Unavailable, string>> = {
   background: "Background mode leaves this computer as it is.",

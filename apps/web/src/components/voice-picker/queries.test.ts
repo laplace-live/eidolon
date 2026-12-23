@@ -3,10 +3,7 @@
 import { focusManager, InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import type { AccountVoicesResponse, Voice } from "@/lib/api";
-import { linguiMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-const { ownVoicesQuery } = await import("./queries");
+import { ownVoicesQuery } from "./queries";
 
 const page = (...ids: string[]): AccountVoicesResponse => ({
   status: "ok",

@@ -11,13 +11,10 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { Router, type RouterOptions } from "wouter";
 import type { Status } from "@/lib/api";
 import type { EidolonDesktop } from "@/lib/desktop";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 import { type CallPhase, IDLE, type PhaseEvent, reducePhase } from "./phase";
 import type { CallTarget, CastMember } from "./target";
 import { EMPTY_TRANSCRIPT, reduceTranscript, type Transcript } from "./transcript";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 // Her picture's version store has no server snapshot, and her stage needs a browser.
 vi.doMock("@/components/avatar", () => ({ PersonaAvatar: () => null }));
 vi.doMock("./avatar-view", () => ({ AvatarView: () => null }));

@@ -6,17 +6,13 @@ import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { Router, type RouterOptions } from "wouter";
 import type { TaskSnapshot, TaskStatus } from "@/lib/api";
 import { formatClock } from "@/lib/format";
 import { statusQuery } from "@/lib/query";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-const { TaskCard } = await import("./task-card");
-const { chatTasksQuery } = await import("./queries");
+import { chatTasksQuery } from "./queries";
+import { TaskCard } from "./task-card";
 
 const CHAT = "chat-1";
 

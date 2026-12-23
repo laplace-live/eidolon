@@ -4,7 +4,6 @@ import { createElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { LocalChatSummary } from "@/lib/chats";
 import { type MountedRoot, mountFakeDom } from "@/test/fake-dom";
-import { linguiMacro } from "@/test/lingui-macro";
 
 let inDesktop = false;
 const playListeners = new Set<(chat: string, seq: number) => void>();
@@ -14,7 +13,6 @@ let serverChats: readonly LocalChatSummary[] = [];
 /** While set, a chat's read waits for it. */
 let reading: Promise<void> | null = null;
 
-vi.doMock("@lingui/core/macro", linguiMacro);
 vi.doMock("@/features/call/call-context", () => ({ useCallPresence: () => ({ up: false }) }));
 vi.doMock("@/features/companion/chat-facts", () => ({ tellCompanion: () => {} }));
 vi.doMock("@/lib/desktop", () => ({

@@ -9,13 +9,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { setDeveloperMode } from "@/lib/developer-mode";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 import type { ChatItem } from "./items";
 import type { ChatPersona } from "./persona";
 import { IDLE, type LiveState } from "./stream";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 // Her picture's version store has no server snapshot.
 vi.doMock("@/components/avatar", () => ({ PersonaAvatar: () => null }));
 

@@ -4,13 +4,9 @@ import type { ChatDisplay } from "@eidolon/chat";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test, vi } from "vitest";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-const { chainLimitChoices, DisplayField, WaitWhileTypingField } = await import("./chat-settings");
-const { DISPLAY_HELP } = await import("./labels");
+import { expect, test } from "vitest";
+import { chainLimitChoices, DisplayField, WaitWhileTypingField } from "./chat-settings";
+import { DISPLAY_HELP } from "./labels";
 
 function field(display: ChatDisplay | null, fallback: ChatDisplay): string {
   return renderToStaticMarkup(

@@ -16,15 +16,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { EidolonDesktop, PermissionsState } from "@/lib/desktop";
 import { type MountedRoot, mountFakeDom } from "@/test/fake-dom";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
 const CollapsibleCtx = createContext<{ open: boolean; toggle: () => void }>({
   open: false,
   toggle: () => {},
 });
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 vi.doMock("@/components/ui/collapsible", () => ({
   Collapsible: ({
     open,

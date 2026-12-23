@@ -7,10 +7,7 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 import type { AccountView, SettingRow } from "@/lib/api";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
 
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
 vi.doMock("@/features/call/call-context", () => ({ useCallPresence: () => ({ up: false }) }));
 vi.doMock("./avatar-picker", () => ({ AvatarPicker: () => null }));
 vi.doMock("./voice-choice", () => ({ VoiceChoice: () => null }));

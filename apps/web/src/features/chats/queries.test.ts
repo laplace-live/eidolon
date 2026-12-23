@@ -4,13 +4,11 @@ import { createElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ChatContents, LocalChatSummary } from "@/lib/chats";
 import { type MountedRoot, mountFakeDom } from "@/test/fake-dom";
-import { linguiMacro } from "@/test/lingui-macro";
 
 let listImpl: (signal?: AbortSignal) => Promise<readonly LocalChatSummary[]> = async () => [];
 let readImpl: (id: string, signal?: AbortSignal) => Promise<ChatContents>;
 let markImpl: (id: string, seq: number) => Promise<void> = async () => {};
 
-vi.doMock("@lingui/core/macro", linguiMacro);
 vi.doMock("@/lib/chats", async () => {
   const actual = await vi.importActual<typeof import("@/lib/chats")>("@/lib/chats");
   return {

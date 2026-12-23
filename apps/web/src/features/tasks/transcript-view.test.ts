@@ -2,13 +2,8 @@ import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test, vi } from "vitest";
-import { linguiMacro, linguiReactMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-vi.doMock("@lingui/react/macro", linguiReactMacro);
-
-const { Markdown, TranscriptLog } = await import("./transcript-view");
+import { describe, expect, test } from "vitest";
+import { Markdown, TranscriptLog } from "./transcript-view";
 
 function render(node: ReactNode): string {
   const i18n = setupI18n({ locale: "en", messages: { en: {} } });

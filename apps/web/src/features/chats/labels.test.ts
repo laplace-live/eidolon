@@ -1,8 +1,5 @@
-import { expect, test, vi } from "vitest";
-import { linguiMacro } from "@/test/lingui-macro";
-
-vi.doMock("@lingui/core/macro", linguiMacro);
-const { toolState } = await import("./labels");
+import { expect, test } from "vitest";
+import { toolState } from "./labels";
 
 test("her task tools each say what she is doing while they run", () => {
   const tools = ["start_task", "message_task", "answer_task", "stop_task", "check_task"];
