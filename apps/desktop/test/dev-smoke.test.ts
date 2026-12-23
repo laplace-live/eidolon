@@ -84,12 +84,13 @@ describe("the window watch's looks", () => {
   test.skipIf(process.platform === "win32")(
     "reads every look osascript printed before it stops, the last after it exits",
     async () => {
-      // A child of its own prints the last look once the stop's SIGTERM has ended it.
+      // A child of its own, there before the first look, prints the last once the stop's SIGTERM
+      // has ended it.
       standIn(
         join(folder, "osascript"),
         [
-          `echo '{"looks":1,"maxGapMs":0,"windows":3,"fresh":[]}' >&2`,
           `(while kill -0 $$ 2>/dev/null; do sleep 0.01; done; echo '{"looks":2,"maxGapMs":50,"windows":4,"fresh":[]}' >&2) &`,
+          `echo '{"looks":1,"maxGapMs":0,"windows":3,"fresh":[]}' >&2`,
           "exec sleep 30",
         ].join("\n"),
       );

@@ -331,6 +331,8 @@ function session(options: { idleMs?: number; glideMs?: number; now?: () => numbe
     unansweredMs: 60,
     glideMs: options.glideMs ?? 0,
   });
+  // Else a request still open ends, and logs, while a later file runs.
+  onTestFinished(() => hands.close());
   return { hands, executor, opened };
 }
 

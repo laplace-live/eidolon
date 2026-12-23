@@ -1,6 +1,6 @@
 // /api/local/skydive: what each route takes, the one session it holds, and the refusal it names
 // when the sign-in, macOS or the plan isn't ready.
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test } from "vitest";
 import { ChatGptAuth } from "../../src/local/chatgpt.ts";
 import { DryHands } from "../../src/local/hands/executor.ts";
 import { SkydiveHost } from "../../src/local/hands/host.ts";
@@ -33,6 +33,10 @@ function hostWith(
     });
     made.push(session);
     return session;
+  });
+  // Else a request still open ends, and logs, while a later file runs.
+  onTestFinished(() => {
+    for (const session of made) session.close();
   });
   return { host, made };
 }
