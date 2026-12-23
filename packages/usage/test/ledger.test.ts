@@ -1,6 +1,5 @@
 import "../../config/test/isolated-guard.ts";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataHome, resetSettings, withPersona } from "@eidolon/config";
 import { reportUsage, withUsageScope } from "@eidolon/providers";
@@ -31,115 +30,105 @@ const base = {
 
 describe("UsageLedger", () => {
   test("sums each day's spend by persona, provider, role and model", () => {
-    const dir = mkdtempSync(join(tmpdir(), "eidolon-ledger-"));
-    try {
-      const ledger = new UsageLedger(join(dir, "usage.db"));
-      const noon = at("2026-11-08T12:00:00");
-      ledger.record(
-        {
-          ...base,
-          at: noon,
-          units: { inputTokens: 10, outputTokens: 2 },
-          costUsd: 0.01,
-          costSource: "reported",
-        },
-        "alice",
-      );
-      ledger.record(
-        {
-          ...base,
-          at: noon + 1000,
-          units: { inputTokens: 5 },
-          costUsd: 0.02,
-          costSource: "estimated",
-        },
-        "alice",
-      );
-      ledger.record(
-        {
-          ...base,
-          role: "voice",
-          category: "tts",
-          provider: "cartesia",
-          model: "sonic-3.6",
-          at: noon,
-          units: { characters: 40, bytes: 120 },
-          costUsd: null,
-          costSource: "unpriced",
-        },
-        "bob",
-      );
-      const all = ledger.summarize();
-      expect(all.personas).toEqual(["alice", "bob"]);
-      expect(all.rows).toEqual([
-        {
-          day: "2026-11-08",
-          persona: "alice",
-          provider: "openrouter",
-          category: "llm",
-          role: "mind",
-          model: "m",
-          records: 2,
-          costUsd: 0.03,
-          estimatedUsd: 0.02,
-          unpriced: 0,
-          inputTokens: 15,
-          cachedTokens: 0,
-          outputTokens: 2,
-          characters: 0,
-          audioSeconds: 0,
-          searches: 0,
-          images: 0,
-        },
-        expect.objectContaining({
-          persona: "bob",
-          provider: "cartesia",
-          records: 1,
-          costUsd: 0,
-          unpriced: 1,
-          characters: 40,
-        }),
-      ]);
-      const bob = ledger.summarize({ persona: "bob" });
-      expect(bob.rows.map((row) => row.persona)).toEqual(["bob"]);
-      expect(bob.personas).toEqual(["alice", "bob"]);
-      expect(bob.providers).toEqual(["cartesia", "openrouter"]);
-      expect(ledger.summarize({ from: noon + 1, to: noon + 2000 }).rows[0]?.records).toBe(1);
-      expect(ledger.summarize({ to: noon }).rows).toEqual([]);
-      ledger.close();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const ledger = new UsageLedger(":memory:");
+    const noon = at("2026-11-08T12:00:00");
+    ledger.record(
+      {
+        ...base,
+        at: noon,
+        units: { inputTokens: 10, outputTokens: 2 },
+        costUsd: 0.01,
+        costSource: "reported",
+      },
+      "alice",
+    );
+    ledger.record(
+      {
+        ...base,
+        at: noon + 1000,
+        units: { inputTokens: 5 },
+        costUsd: 0.02,
+        costSource: "estimated",
+      },
+      "alice",
+    );
+    ledger.record(
+      {
+        ...base,
+        role: "voice",
+        category: "tts",
+        provider: "cartesia",
+        model: "sonic-3.6",
+        at: noon,
+        units: { characters: 40, bytes: 120 },
+        costUsd: null,
+        costSource: "unpriced",
+      },
+      "bob",
+    );
+    const all = ledger.summarize();
+    expect(all.personas).toEqual(["alice", "bob"]);
+    expect(all.rows).toEqual([
+      {
+        day: "2026-11-08",
+        persona: "alice",
+        provider: "openrouter",
+        category: "llm",
+        role: "mind",
+        model: "m",
+        records: 2,
+        costUsd: 0.03,
+        estimatedUsd: 0.02,
+        unpriced: 0,
+        inputTokens: 15,
+        cachedTokens: 0,
+        outputTokens: 2,
+        characters: 0,
+        audioSeconds: 0,
+        searches: 0,
+        images: 0,
+      },
+      expect.objectContaining({
+        persona: "bob",
+        provider: "cartesia",
+        records: 1,
+        costUsd: 0,
+        unpriced: 1,
+        characters: 40,
+      }),
+    ]);
+    const bob = ledger.summarize({ persona: "bob" });
+    expect(bob.rows.map((row) => row.persona)).toEqual(["bob"]);
+    expect(bob.personas).toEqual(["alice", "bob"]);
+    expect(bob.providers).toEqual(["cartesia", "openrouter"]);
+    expect(ledger.summarize({ from: noon + 1, to: noon + 2000 }).rows[0]?.records).toBe(1);
+    expect(ledger.summarize({ to: noon }).rows).toEqual([]);
+    ledger.close();
   });
 
   test("sums a day's web searches in their row, as each record counts them", () => {
-    const dir = mkdtempSync(join(tmpdir(), "eidolon-ledger-"));
-    try {
-      const ledger = new UsageLedger(join(dir, "usage.db"));
-      const noon = at("2026-11-17T12:00:00");
-      for (const offset of [0, 1000]) {
-        ledger.record(
-          {
-            ...base,
-            source: "task",
-            role: "search",
-            category: "search",
-            model: "exa",
-            at: noon + offset,
-            units: { inputTokens: 1500, outputTokens: 150, searches: 1 },
-            costUsd: 0.0073,
-            costSource: "reported",
-          },
-          "milky-green",
-        );
-      }
-      expect(ledger.summarize().rows).toEqual([
-        expect.objectContaining({ role: "search", model: "exa", records: 2, searches: 2 }),
-      ]);
-      ledger.close();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+    const ledger = new UsageLedger(":memory:");
+    const noon = at("2026-11-17T12:00:00");
+    for (const offset of [0, 1000]) {
+      ledger.record(
+        {
+          ...base,
+          source: "task",
+          role: "search",
+          category: "search",
+          model: "exa",
+          at: noon + offset,
+          units: { inputTokens: 1500, outputTokens: 150, searches: 1 },
+          costUsd: 0.0073,
+          costSource: "reported",
+        },
+        "milky-green",
+      );
     }
+    expect(ledger.summarize().rows).toEqual([
+      expect.objectContaining({ role: "search", model: "exa", records: 2, searches: 2 }),
+    ]);
+    ledger.close();
   });
 });
 

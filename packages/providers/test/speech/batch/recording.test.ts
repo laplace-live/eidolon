@@ -61,10 +61,12 @@ describe("recordingDurationMs", () => {
         name,
         null,
       ]);
+      const longer: number[] = [];
       for (let length = 0; length < bytes.length; length++) {
         const cut = recordingDurationMs(bytes.subarray(0, length), mime);
-        if (cut !== null) expect([name, length, cut <= full]).toEqual([name, length, true]);
+        if (cut !== null && cut > full) longer.push(length);
       }
+      expect([name, longer]).toEqual([name, []]);
     }
     const hidden = new Uint8Array([...mp3Frames(3), 0, ...mp3Frames(5000)]);
     expect(mp3DurationMs(hidden)).toBe(78);

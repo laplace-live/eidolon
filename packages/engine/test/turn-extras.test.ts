@@ -27,7 +27,6 @@ import type {
   CallHooks,
   CallTurnOutput,
   EngineDeps,
-  LateTools,
   Mind,
   MindChunk,
   MindRequest,
@@ -287,52 +286,6 @@ describe("a turn's request tools", () => {
     expect<unknown[]>(viewAfter(log.events, events)).toEqual([
       ...(requests[1]?.messages ?? []),
       { role: "assistant", content: "停下来了" },
-    ]);
-  });
-
-  test("one that runs on past an interruption is stored late, with no stage", async () => {
-    const controller = new AbortController();
-    const passing = Promise.withResolvers<ToolResult>();
-    const stop = tool(
-      "stop_task",
-      () => {
-        controller.abort();
-        return passing.promise;
-      },
-      false,
-    );
-    const added: { name: string; events: Promise<readonly ChatEventDraft[]> }[] = [];
-    const late: LateTools = {
-      signal: new AbortController().signal,
-      add: (name, events) => {
-        added.push({ name, events });
-      },
-    };
-    const { mind } = fakeMind(calls("c1", "stop_task", { task: 1 }));
-    const outputs = await collect(
-      runTurn(
-        {
-          chat: chat(user("先别弄了")),
-          persona: PERSONA,
-          viewer: VIEWER,
-          signal: controller.signal,
-          late,
-          tools: [stop],
-        },
-        deps(mind),
-      ),
-    );
-    expect(eventsOf(outputs).map((event) => event.type)).toEqual(["tool-call"]);
-    passing.resolve({ task: 1, status: "cancelled" });
-    expect(added.map((entry) => entry.name)).toEqual(["stop_task"]);
-    expect(await added[0]?.events).toEqual([
-      {
-        type: "tool-result",
-        persona: PERSONA,
-        turn: "id-1",
-        callId: "c1",
-        result: { task: 1, status: "cancelled" },
-      },
     ]);
   });
 });

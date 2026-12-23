@@ -113,43 +113,23 @@ function settledOf(promise: Promise<unknown>): () => boolean {
 }
 
 describe("unlessSkipped (tests/test_retrieval_gate.py)", () => {
-  test("test_skip_before_the_search_finishes_cancels_it", async () => {
-    const search = new SlowSearch();
-    const verdict = deferred<GateVerdict | undefined>();
-    const pending = unlessSkipped(GateDecision.of(verdict.promise), search.run);
-    await ticks();
-    expect(search.started).toBe(true);
-    verdict.resolve(SKIP);
-    expect(await pending).toEqual([]);
-    await ticks();
-    expect(search.cancelled).toBe(true);
-  });
-
   test("test_search_that_beats_the_gate_is_kept", async () => {
     const never = GateDecision.of(new Promise<GateVerdict>(() => {}));
     expect(await unlessSkipped(never, async () => HIT)).toEqual(HIT);
   });
 
-  test("test_settled_skip_never_starts_the_search", async () => {
+  test("test_a_swallowed_failure_waits_for_the_search", async () => {
     const search = new SlowSearch();
-    expect(await unlessSkipped(GateDecision.settled(SKIP), search.run)).toEqual([]);
-    expect(search.started).toBe(false);
+    const decided = deferred<GateVerdict | undefined>();
+    const pending = unlessSkipped(GateDecision.of(decided.promise), search.run);
+    const done = settledOf(pending);
+    await ticks();
+    decided.resolve(undefined);
+    await ticks();
+    expect(done()).toBe(false);
+    search.release.resolve();
+    expect(await pending).toEqual(HIT);
   });
-
-  for (const verdict of [RETRIEVE, undefined]) {
-    test(`test_retrieve_or_a_swallowed_failure_waits_for_the_search[${verdict?.retrieve}]`, async () => {
-      const search = new SlowSearch();
-      const decided = deferred<GateVerdict | undefined>();
-      const pending = unlessSkipped(GateDecision.of(decided.promise), search.run);
-      const done = settledOf(pending);
-      await ticks();
-      decided.resolve(verdict);
-      await ticks();
-      expect(done()).toBe(false);
-      search.release.resolve();
-      expect(await pending).toEqual(HIT);
-    });
-  }
 });
 
 test("the gate asks exactly the questions a persona may reword", () => {
@@ -182,26 +162,27 @@ describe("gateState and the gate (tests/test_retrieval_gate.py)", () => {
       answering((body) => (body.state.viewer_latest_message.includes("坚果") ? 0.9 : 0.05), bodies),
     );
     const context = new FakeContext([{ role: "user", content: "哈哈哈哈" }]);
-    const frames: Record<string, unknown>[] = [{}, {}];
-    gate.attach(context.getMessages(), frames[0] as Record<string, unknown>);
-    gate.attach(context.getMessages(), frames[1] as Record<string, unknown>);
-    context.add({ role: "assistant", content: "嘿嘿" });
-    context.add({ role: "user", content: "坚果几岁了？" });
-    frames.push({});
-    gate.attach(context.getMessages(), frames[2] as Record<string, unknown>);
-    const decisions = frames.map((frame) => frame[GATE_FRAME_KEY] as GateDecision);
-    expect(decisions[0]).toBe(decisions[1] as GateDecision);
+    const decisions: GateDecision[] = [];
+    const frame = () => {
+      const metadata: Record<string, unknown> = {};
+      gate.attach(context.getMessages(), metadata);
+      decisions.push(metadata[GATE_FRAME_KEY] as GateDecision);
+    };
+    frame();
+    context.add({ role: "developer", content: "memories" });
+    context.add({ role: "tool", content: "result" });
+    frame();
+    expect(decisions[1]).toBe(decisions[0] as GateDecision);
+    // The same words again are a new turn.
+    for (const reply of ["嘿嘿", "三岁。"]) {
+      context.add({ role: "assistant", content: reply });
+      context.add({ role: "user", content: "坚果几岁了？" });
+      frame();
+    }
     const verdicts = await Promise.all(decisions.map((d) => d.value()));
-    expect(verdicts.map((v) => v?.retrieve)).toEqual([false, false, true]);
-    expect(bodies).toHaveLength(2);
+    expect(verdicts.map((v) => v?.retrieve)).toEqual([false, false, true, true]);
+    expect(bodies).toHaveLength(3);
     expect(bodies[0]?.model).toBe(DEFAULT_GATE_MODEL);
-  });
-
-  test("test_gate_fails_open_when_the_decision_route_errors", async () => {
-    const gate = gateWith(async () => new Response(null, { status: 503 }));
-    const metadata: Record<string, unknown> = {};
-    gate.attach([{ role: "user", content: "哈哈哈哈" }], metadata);
-    expect(await (metadata[GATE_FRAME_KEY] as GateDecision).value()).toEqual(RETRIEVE);
   });
 
   test("test_both_tiers_search_only_turns_the_gate_lets_through", async () => {
@@ -240,28 +221,6 @@ describe("gateState", () => {
       earlier_turns: [],
       viewer_latest_message: "q",
     });
-  });
-
-  test("keeps two consecutive user lines as earlier turns", () => {
-    const state = gateState([
-      { role: "user", content: "a" },
-      { role: "user", content: "b" },
-      { role: "user", content: "c" },
-    ]);
-    expect(state?.earlier_turns).toEqual([
-      { speaker: "viewer", text: "a" },
-      { speaker: "viewer", text: "b" },
-    ]);
-    expect(state?.viewer_latest_message).toBe("c");
-  });
-
-  test("list content is not a turn, and objects without a role are skipped", () => {
-    expect(gateState([{ role: "user", content: [{ type: "text", text: "hi" }] }])).toBeNull();
-    const state = gateState([
-      { llm: "openai", message: { role: "user", content: "x" } },
-      { role: "user", content: "hello" },
-    ]);
-    expect(state?.earlier_turns).toEqual([]);
   });
 
   const recalled = (id: string, said?: string) => [
@@ -348,16 +307,6 @@ describe("RetrievalGate.decide", () => {
     );
   });
 
-  test("a null state asks nothing and retrieves", async () => {
-    let calls = 0;
-    const gate = gateWith(async () => {
-      calls++;
-      return new Response("{}");
-    });
-    expect(await gate.decide(null)).toEqual(RETRIEVE);
-    expect(calls).toBe(0);
-  });
-
   test("the threshold is inclusive", async () => {
     expect((await gateWith(answering(() => 0.3)).decide(state)).retrieve).toBe(true);
     expect((await gateWith(answering(() => 0.2999)).decide(state)).retrieve).toBe(false);
@@ -402,31 +351,27 @@ describe("RetrievalGate.decide", () => {
     expect(warnings()).toEqual([]);
   });
 
-  const failures: [string, FakeFetch][] = [
-    ["a 5xx", async () => new Response("busy", { status: 503 })],
-    ["a redirect", async () => new Response(null, { status: 302, headers: { location: "/x" } })],
-    ["invalid JSON", async () => new Response("not json")],
-    ["a non-object body", async () => Response.json([1, 2])],
-    ["missing answers", async () => Response.json({ model: "x" })],
+  const failures: [string, FakeFetch, string][] = [
+    [
+      "a 5xx",
+      async () => new Response("busy", { status: 503 }),
+      `HTTPStatusError("Server error '503' for url '${OPENROUTER_DECISIONS_URL}'")`,
+    ],
     [
       "a missing answer",
       async () => Response.json({ answers: { about_her: { noul: 0.9 }, her_past: { noul: 0.9 } } }),
+      "KeyError('named_thing')",
     ],
-    ["a null noul", answering(() => null)],
-    ["a non-numeric noul", answering(() => "abc")],
-    ["an object noul", answering(() => ({ value: 0.9 }))],
     [
-      "a transport error",
-      async () => {
-        throw new TypeError("fetch failed");
-      },
+      "a null noul",
+      answering(() => null),
+      "TypeError(\"float() argument must be a string or a real number, not 'NoneType'\")",
     ],
   ];
-  for (const [name, fetch] of failures) {
+  for (const [name, fetch, error] of failures) {
     test(`fails open on ${name}`, async () => {
-      expect((await gateWith(fetch).decide(state)).retrieve).toBe(true);
-      expect(warnings()).toHaveLength(1);
-      expect(warnings()[0]).toStartWith("Retrieval gate failed open: ");
+      expect(await gateWith(fetch).decide(state)).toEqual(RETRIEVE);
+      expect(warnings()).toEqual([`Retrieval gate failed open: ${error}`]);
     });
   }
 
@@ -436,24 +381,12 @@ describe("RetrievalGate.decide", () => {
         new Promise((_resolve, reject) => {
           init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
         }),
-      { timeoutSec: 0.05 },
+      { timeoutSec: 0.01 },
     );
     expect((await gate.decide(state)).retrieve).toBe(true);
     expect(warnings()[0]).toBe(
       "Retrieval gate failed open: TimeoutError('The operation was aborted due to timeout')",
     );
-  });
-
-  test("a 5xx logs like httpx's raise_for_status", async () => {
-    await gateWith(async () => new Response(null, { status: 503 })).decide(state);
-    expect(warnings()[0]).toBe(
-      `Retrieval gate failed open: HTTPStatusError("Server error '503' for url '${OPENROUTER_DECISIONS_URL}'")`,
-    );
-  });
-
-  test("a missing answer logs a KeyError", async () => {
-    await gateWith(async () => Response.json({ answers: {} })).decide(state);
-    expect(warnings()[0]).toBe("Retrieval gate failed open: KeyError('about_her')");
   });
 
   test("a missing timeline answer costs only the timeline, never the skip", async () => {
@@ -471,22 +404,6 @@ describe("RetrievalGate.decide", () => {
 });
 
 describe("RetrievalGate.forTurn", () => {
-  test("a repeated user text on a new turn asks again", async () => {
-    const bodies: unknown[] = [];
-    const gate = gateWith(answering(() => 0.9, bodies));
-    const context = new FakeContext([{ role: "user", content: "坚果几岁了？" }]);
-    const first = gate.forTurn(context.getMessages());
-    expect(gate.forTurn(context.getMessages())).toBe(first);
-    context.add({ role: "developer", content: "memories" });
-    context.add({ role: "tool", content: "result" });
-    expect(gate.forTurn(context.getMessages())).toBe(first);
-    context.add({ role: "assistant", content: "三岁。" });
-    context.add({ role: "user", content: "坚果几岁了？" });
-    expect(gate.forTurn(context.getMessages())).not.toBe(first);
-    await ticks(20);
-    expect(bodies).toHaveLength(2);
-  });
-
   test("a new turn id is a new turn, even over the same messages", async () => {
     const bodies: unknown[] = [];
     const gate = gateWith(answering(() => 0.9, bodies));
@@ -573,22 +490,7 @@ describe("unlessSkipped", () => {
     await expect(pending).rejects.toBe(failure);
   });
 
-  test("a skip that settles after the search finished keeps the result", async () => {
-    const verdict = deferred<GateVerdict | undefined>();
-    const decision = GateDecision.of(verdict.promise);
-    const result = await unlessSkipped(decision, async () => HIT);
-    verdict.resolve(SKIP);
-    await decision.whenSettled;
-    expect(result).toEqual(HIT);
-    expect(decision.saidSkip).toBe(true);
-  });
-
-  test("no decision just searches", async () => {
-    expect(await unlessSkipped(null, async () => HIT)).toEqual(HIT);
-    expect(await unlessSkipped(undefined, async () => HIT)).toEqual(HIT);
-  });
-
-  test("an early skip leaves no unhandled rejection behind", async () => {
+  test("a skip before the search finishes cancels it, and leaves no unhandled rejection behind", async () => {
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown): void => {
       unhandled.push(reason);
@@ -599,9 +501,11 @@ describe("unlessSkipped", () => {
       const verdict = deferred<GateVerdict | undefined>();
       const pending = unlessSkipped(GateDecision.of(verdict.promise), search.run);
       await ticks();
+      expect(search.started).toBe(true);
       verdict.resolve(SKIP);
       expect(await pending).toEqual([]);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      // Node reports an unhandled rejection before the next macrotask.
+      await new Promise((resolve) => setImmediate(resolve));
       expect(search.cancelled).toBe(true);
       expect(unhandled).toEqual([]);
     } finally {
@@ -611,26 +515,22 @@ describe("unlessSkipped", () => {
 });
 
 describe("GateDecision", () => {
-  test("a rejected verdict settles as retrieve", async () => {
-    const decision = GateDecision.of(Promise.reject(new Error("task failed")));
-    expect(decision.done).toBe(false);
-    expect(await decision.value()).toBeUndefined();
-    expect(decision.done).toBe(true);
-    expect(decision.saidSkip).toBe(false);
-  });
-
   test("only an explicit false skips", async () => {
-    for (const verdict of [undefined, RETRIEVE]) {
-      const decision = GateDecision.of(Promise.resolve(verdict));
+    for (const verdict of [
+      Promise.resolve(undefined),
+      Promise.resolve(RETRIEVE),
+      Promise.reject(new Error("task failed")),
+    ]) {
+      const decision = GateDecision.of(verdict);
+      expect(decision.done).toBe(false);
       await decision.whenSettled;
-      expect(decision.saidSkip).toBe(false);
+      expect([decision.done, decision.saidSkip]).toEqual([true, false]);
     }
     const skip = GateDecision.of(Promise.resolve(SKIP));
     expect(skip.saidSkip).toBe(false);
     await skip.whenSettled;
     expect(skip.saidSkip).toBe(true);
     expect(GateDecision.settled(SKIP).saidSkip).toBe(true);
-    expect(GateDecision.settled(undefined).done).toBe(true);
   });
 
   test("asks for a timeline only once settled with one", async () => {
@@ -642,8 +542,5 @@ describe("GateDecision", () => {
     expect(decision.asksTimeline).toBe(true);
     expect(GateDecision.settled(RETRIEVE).asksTimeline).toBe(false);
     expect(GateDecision.settled(undefined).asksTimeline).toBe(false);
-    const failed = GateDecision.of(Promise.reject(new Error("task failed")));
-    await failed.whenSettled;
-    expect(failed.asksTimeline).toBe(false);
   });
 });

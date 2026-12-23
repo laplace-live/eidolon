@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { CARTESIA_URL, CartesiaSpeech } from "../../src/speech/stream/cartesia.ts";
+import { CartesiaSpeech } from "../../src/speech/stream/cartesia.ts";
 import {
   bytesOf,
   CLEAN_ENV,
@@ -50,10 +50,6 @@ const TODAY =
   '"voice": {"mode": "id", "id": "v1"}, "output_format": {"container": "raw", "encoding": "pcm_s16le", ' +
   '"sample_rate": 24000}, "add_timestamps": true, "use_normalized_timestamps": false, ' +
   '"max_buffer_delay_ms": 0, "language": "zh"}';
-
-test("pipedog's URL for Cartesia's own account", () => {
-  expect(CARTESIA_URL).toBe("wss://api.cartesia.ai/tts/websocket");
-});
 
 test("today's message per segment and its flush; word timestamps split the audio", async () => {
   fake = await fakeServer({

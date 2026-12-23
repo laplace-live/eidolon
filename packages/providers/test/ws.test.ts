@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import {
   backoffMs,
@@ -14,12 +13,17 @@ import { type Listening, serveTcp, serveWs } from "./ws-server.ts";
 
 let server: Listening;
 const serverSaw: { code: number; reason: string }[] = [];
+/** Called as a handshake the server never answers comes in. */
+let stalled = () => {};
 
 beforeAll(async () => {
   server = await serveWs({
     async handshake({ url }) {
       if (url.pathname === "/deny") return new Response("bad key", { status: 401 });
-      if (url.pathname === "/slow") await delay(500);
+      if (url.pathname === "/stall") {
+        stalled();
+        await new Promise(() => {});
+      }
       return undefined;
     },
     open(ws, { url, headers }) {
@@ -95,9 +99,8 @@ test("an abort fails a handshake with its reason, and closes an open socket", as
   await expect(connectWs(url("/echo"), {}, AbortSignal.abort(reason))).rejects.toBe(reason);
 
   const midway = new AbortController();
-  const pending = connectWs(url("/slow"), {}, midway.signal);
-  setTimeout(() => midway.abort(reason), 50);
-  await expect(pending).rejects.toBe(reason);
+  stalled = () => midway.abort(reason);
+  await expect(connectWs(url("/stall"), {}, midway.signal)).rejects.toBe(reason);
 
   const call = new AbortController();
   const connection = await connectWs(url("/echo"), {}, call.signal);
@@ -106,7 +109,7 @@ test("an abort fails a handshake with its reason, and closes an open socket", as
   call.abort(reason);
   expect(await rest(connection)).toEqual([]);
   expect(connection.closeCode).toBe(1000);
-  await delay(20);
+  await vi.waitUntil(() => serverSaw.length > 0, { interval: 1 });
   expect(serverSaw).toEqual([{ code: 1000, reason: "" }]);
 });
 

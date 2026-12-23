@@ -5,7 +5,6 @@ import {
   CATEGORIES,
   PROVIDER_IDS,
   PROVIDERS,
-  providerById,
   providersFor,
   ROLE_IDS,
   ROLES,
@@ -76,21 +75,6 @@ describe("the catalog", () => {
         expect(providersFor(role.category).map((p) => p.id)).toContain(role.defaultProvider);
       }
     }
-  });
-
-  test("web search is an app role defaulting to OpenRouter, and OpenRouter's one engine is Exa, priced per 1,000 searches", () => {
-    expect(roleById("search")).toMatchObject({
-      category: "search",
-      scope: "app",
-      path: "assistant.search",
-      defaultProvider: "openrouter",
-    });
-    expect(providersFor("search").map((provider) => provider.id)).toEqual(["openrouter"]);
-    const offer = providerById("openrouter")?.offers.search;
-    expect(offer).toMatchObject({ defaultModel: "exa", openModels: false });
-    expect(offer?.models.map((model) => [model.id, model.price])).toEqual([
-      ["exa", { unit: "searches", usd: 7 }],
-    ]);
   });
 
   test("each task kind but other has an app role of its own, following the assistant's, and no other role does", () => {

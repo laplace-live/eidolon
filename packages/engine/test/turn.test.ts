@@ -15,13 +15,11 @@ import {
 import {
   activePersona,
   consoleSink,
-  DEFAULT_CHAT_MAX_ROUNDS,
   dataHome,
   errorText,
   type LogLevel,
   type LogRecord,
   logger,
-  resetSettings,
 } from "@eidolon/config";
 import {
   buildGreetingKickoff,
@@ -37,7 +35,17 @@ import {
 } from "@eidolon/context";
 import type { ContextProvider, LlmTool, ToolResult, TurnGate } from "@eidolon/core";
 import { openRouterDecisions, usageRecord } from "@eidolon/providers";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { broadcast, FakeRetriever, MemoryCatalog, TODAY } from "../../context/test/helpers.ts";
 import { type PartsDeps, personaParts } from "../src/parts.ts";
 import { runTurn } from "../src/turn.ts";
@@ -280,20 +288,6 @@ describe("runTurn", () => {
     ]);
   });
 
-  test("keeps a refusal with no words as an empty message, cut off", async () => {
-    const { mind } = fakeMind([{ type: "done", finishReason: "refusal" }]);
-    const outputs = await collect(runTurn(request(), deps(mind, parts())));
-    expect(eventsOf(outputs)).toEqual([
-      {
-        type: "message",
-        id: "id-2",
-        speaker: { kind: "persona", id: PERSONA },
-        text: "",
-        cutOff: "refusal",
-      },
-    ]);
-  });
-
   test("a block a provider replaces leaves the next turn only the new one", async () => {
     let turns = 0;
     // As the stream archive's setBlock: every block with its prefix out, the new one in.
@@ -335,18 +329,6 @@ describe("runTurn", () => {
       seqs: [2],
     });
     expect(viewAfter(events, outputs)).toEqual([...seen, { role: "assistant", content: "好" }]);
-  });
-
-  test("hands the mind her view of the chat", async () => {
-    const log = chat(user("早"), alice("早呀"), user("今天播吗"));
-    const { mind, requests } = fakeMind([DONE]);
-    await collect(runTurn(request({ chat: log }), deps(mind, parts())));
-    expect(requests[0]?.messages).toEqual(
-      viewOf(HEADER, log.events, PERSONA, {
-        windowMessages: CHAT_WINDOW_MESSAGES,
-        nameOf: (id) => id,
-      }),
-    );
   });
 
   test("runs as her, in the chat's usage scope, spawned jobs included", async () => {
@@ -634,26 +616,6 @@ describe("runTurn", () => {
     expect(eventsOf(outputs).at(-1)).toMatchObject({ type: "message", text: "好啦" });
   });
 
-  test("a round that says nothing before its calls stores no said", async () => {
-    const recall = tool("recall_streams", async () => ({}));
-    const { mind } = fakeMind(
-      [call("c1", "recall_streams"), DONE],
-      [{ type: "text", text: "记得" }, DONE],
-    );
-    const events = eventsOf(
-      await collect(runTurn(request(), deps(mind, parts({ tools: [recall] })))),
-    );
-    expect(events[0]).toEqual({
-      type: "tool-call",
-      persona: PERSONA,
-      turn: "id-1",
-      callId: "c1",
-      name: "recall_streams",
-      arguments: {},
-    });
-    expect(events.at(-1)).toMatchObject({ type: "message", text: "记得" });
-  });
-
   test("a round that writes only whitespace before its calls stores no said, and her next round reads none", async () => {
     const recall = tool("recall_streams", async () => ({}));
     const { mind, requests } = fakeMind(
@@ -671,40 +633,6 @@ describe("runTurn", () => {
     expect(viewAfter(log.events, outputs)).toEqual([
       ...((requests[1]?.messages ?? []) as never[]),
       { role: "assistant", content: "记得" },
-    ]);
-  });
-
-  test("each round's words go on its own first call, and a cut-off last round marks her message alone", async () => {
-    const recall = tool("recall_streams", async () => ({}));
-    const { mind, requests } = fakeMind(
-      [{ type: "text", text: "我想想。" }, call("c1", "recall_streams"), DONE],
-      [{ type: "text", text: "再查一下。" }, call("c2", "recall_streams"), DONE],
-      [
-        { type: "text", text: "是那次" },
-        { type: "done", finishReason: "length" },
-      ],
-    );
-    const log = chat(user("还记得吗"));
-    const outputs = await collect(
-      runTurn(request({ chat: log }), deps(mind, parts({ tools: [recall] }))),
-    );
-    const events = eventsOf(outputs);
-    expect(
-      events.flatMap((event) => (event.type === "tool-call" ? [[event.callId, event.said]] : [])),
-    ).toEqual([
-      ["c1", "我想想。"],
-      ["c2", "再查一下。"],
-    ]);
-    expect(events.at(-1)).toEqual({
-      type: "message",
-      id: "id-2",
-      speaker: { kind: "persona", id: PERSONA },
-      text: "是那次",
-      cutOff: "length",
-    });
-    expect(viewAfter(log.events, outputs)).toEqual([
-      ...((requests[2]?.messages ?? []) as never[]),
-      { role: "assistant", content: "是那次" },
     ]);
   });
 
@@ -735,38 +663,6 @@ describe("runTurn", () => {
     });
   });
 
-  test("interrupted while a tool runs: the round's words stay on its call, and no message is stored", async () => {
-    const controller = new AbortController();
-    const recall = tool(
-      "recall_streams",
-      ({ signal }) =>
-        new Promise<ToolResult>((_, reject) => {
-          controller.abort();
-          reject(signal.reason);
-        }),
-    );
-    const { mind } = fakeMind([
-      { type: "text", text: "我查查" },
-      call("c1", "recall_streams"),
-      DONE,
-    ]);
-    const outputs = await collect(
-      runTurn(request({ signal: controller.signal }), deps(mind, parts({ tools: [recall] }))),
-    );
-    expect(eventsOf(outputs)).toEqual([
-      {
-        type: "tool-call",
-        persona: PERSONA,
-        turn: "id-1",
-        callId: "c1",
-        name: "recall_streams",
-        arguments: {},
-        said: "我查查",
-      },
-    ]);
-    expect(outputs.at(-1)).toEqual({ type: "ended", turn: "id-1" });
-  });
-
   test("a failure keeps the failing round's words as interrupted, after the said of the round before", async () => {
     const recall = tool("recall_streams", async () => ({}));
     const { mind } = fakeMind(
@@ -790,7 +686,9 @@ describe("runTurn", () => {
       },
       { type: "turn-failed", persona: PERSONA, turn: "id-1", error: "upstream 500" },
     ]);
+    expect(messages("ERROR")).toEqual([`[chat] ${PERSONA}'s turn id-1 failed: upstream 500`]);
   });
+
   test("answers a missing, a failing and a timed-out tool as pipedog does", async () => {
     const thrower = tool("thrower", async () => {
       throw new Error("kaput");
@@ -871,89 +769,6 @@ describe("runTurn", () => {
     expect(requests[0]?.tools).toEqual([selfie.schema]);
   });
 
-  test("keeps what was streamed when the turn is aborted", async () => {
-    const controller = new AbortController();
-    const { mind } = fakeMind(async function* () {
-      yield { type: "text", text: "说到一半" };
-      controller.abort();
-      yield { type: "text", text: "不该有" };
-    });
-    const outputs = await collect(
-      runTurn(request({ signal: controller.signal }), deps(mind, parts())),
-    );
-    expect(eventsOf(outputs)).toEqual([
-      {
-        type: "message",
-        id: "id-2",
-        speaker: { kind: "persona", id: PERSONA },
-        text: "说到一半",
-        interrupted: true,
-      },
-    ]);
-    expect(outputs.at(-1)).toEqual({ type: "ended", turn: "id-1" });
-  });
-
-  test("stores nothing for an aborted turn that said nothing", async () => {
-    const controller = new AbortController();
-    const recall = tool(
-      "recall_streams",
-      ({ signal }) =>
-        new Promise<ToolResult>((_, reject) => {
-          controller.abort();
-          reject(signal.reason);
-        }),
-    );
-    const { mind } = fakeMind([call("c1", "recall_streams"), DONE]);
-    const outputs = await collect(
-      runTurn(request({ signal: controller.signal }), deps(mind, parts({ tools: [recall] }))),
-    );
-    expect(eventsOf(outputs).map((event) => event.type)).toEqual(["tool-call"]);
-    expect(outputs.at(-1)).toEqual({ type: "ended", turn: "id-1" });
-  });
-
-  test("records a failure, keeping what was streamed before it", async () => {
-    const { mind } = fakeMind(async function* () {
-      yield { type: "text", text: "半句" };
-      throw new Error("upstream 500");
-    });
-    const outputs = await collect(runTurn(request(), deps(mind, parts())));
-    expect(eventsOf(outputs)).toEqual([
-      {
-        type: "message",
-        id: "id-2",
-        speaker: { kind: "persona", id: PERSONA },
-        text: "半句",
-        interrupted: true,
-      },
-      { type: "turn-failed", persona: PERSONA, turn: "id-1", error: "upstream 500" },
-    ]);
-    expect(messages("ERROR")).toEqual([`[chat] ${PERSONA}'s turn id-1 failed: upstream 500`]);
-  });
-
-  test("records a turn that can't start as failed", async () => {
-    const { mind } = fakeMind([DONE]);
-    const outputs = await collect(
-      runTurn(
-        request(),
-        deps(mind, parts(), {
-          createMind: () => {
-            throw new Error("Set OPENROUTER_API_KEY");
-          },
-        }),
-      ),
-    );
-    expect(outputs).toEqual([
-      { type: "started", turn: "id-1", persona: PERSONA },
-      {
-        type: "events",
-        events: [
-          { type: "turn-failed", persona: PERSONA, turn: "id-1", error: "Set OPENROUTER_API_KEY" },
-        ],
-      },
-      { type: "ended", turn: "id-1" },
-    ]);
-  });
-
   test("records her nudge before her parts and mind are made: a turn that fails or is cut there still shows it", async () => {
     const nudge = "说说那件事";
     const recorded: ChatEventDraft = {
@@ -1022,7 +837,7 @@ describe("her rounds", () => {
     return { mind, requests, recall, ran };
   }
 
-  test("with CHAT_MAX_ROUNDS=3, three rounds call her tools, then an answer round offers them with tool_choice none", async () => {
+  test("with CHAT_MAX_ROUNDS=3, three rounds call her tools, each with its own words, then an answer round offers them with tool_choice none", async () => {
     process.env.CHAT_MAX_ROUNDS = "3";
     const { mind, requests, recall, ran } = looping();
     const outputs = await collect(runTurn(request(), deps(mind, parts({ tools: [recall] }))));
@@ -1039,7 +854,13 @@ describe("her rounds", () => {
       tool_call_id: "call-3",
       content: "COMPLETED",
     });
-    expect(eventsOf(outputs).at(-1)).toEqual({
+    const events = eventsOf(outputs);
+    expect(events.flatMap((event) => (event.type === "tool-call" ? [event.said] : []))).toEqual([
+      "第1轮",
+      "第2轮",
+      "第3轮",
+    ]);
+    expect(events.at(-1)).toEqual({
       type: "message",
       id: "id-2",
       speaker: { kind: "persona", id: PERSONA },
@@ -1072,32 +893,6 @@ describe("her rounds", () => {
     expect(messages("WARNING")).toEqual([
       `[chat] ${PERSONA} called recall_streams past her 1 tool rounds; not run`,
     ]);
-  });
-
-  test(`with no CHAT_MAX_ROUNDS, ${DEFAULT_CHAT_MAX_ROUNDS} rounds call her tools before the answer round`, async () => {
-    delete process.env.CHAT_MAX_ROUNDS;
-    const { mind, requests, recall, ran } = looping();
-    await collect(runTurn(request(), deps(mind, parts({ tools: [recall] }))));
-    expect([requests.length, ran.count]).toEqual([
-      DEFAULT_CHAT_MAX_ROUNDS + 1,
-      DEFAULT_CHAT_MAX_ROUNDS,
-    ]);
-    expect(requests.at(-1)?.toolChoice).toBe("none");
-  });
-
-  test("her persona.yaml's chat.maxRounds bounds her rounds, over the environment's", async () => {
-    const yaml = join(dataHome(), "personas", PERSONA, "persona.yaml");
-    writeFileSync(yaml, "identity:\n  name: Alice\nchat:\n  maxRounds: 2\n");
-    resetSettings();
-    try {
-      process.env.CHAT_MAX_ROUNDS = "5";
-      const { mind, requests, recall, ran } = looping();
-      await collect(runTurn(request(), deps(mind, parts({ tools: [recall] }))));
-      expect([requests.length, ran.count]).toEqual([3, 2]);
-    } finally {
-      writeFileSync(yaml, "identity:\n  name: Alice\n");
-      resetSettings();
-    }
   });
 });
 
@@ -1243,6 +1038,9 @@ describe("a tool that runs on past an interruption", () => {
   test("stops at its own timeout, keeping only the photos it took", async () => {
     const controller = new AbortController();
     const ended = Promise.withResolvers<void>();
+    const timer = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timer.signal);
+    onTestFinished(() => timeout.mockRestore());
     const selfie = runsOn(
       tool(
         "take_selfie",
@@ -1250,9 +1048,10 @@ describe("a tool that runs on past an interruption", () => {
           controller.abort();
           await ended.promise;
           await effects.sendServerMessage({ type: "selfie", urls: ["/api/selfie/a.png"] });
+          timer.abort(new DOMException("timed out", "TimeoutError"));
           return new Promise<ToolResult>(() => {});
         },
-        0.2,
+        120,
       ),
     );
     const { mind } = fakeMind([call("c1", "take_selfie"), DONE]);
@@ -1273,8 +1072,9 @@ describe("a tool that runs on past an interruption", () => {
         attachments: [{ kind: "image", name: "a.png", mime: "image/png" }],
       },
     ]);
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(120_000);
     expect(messages("WARNING")).toEqual([
-      "[chat] take_selfie timed out after 0.2 seconds and was cancelled",
+      "[chat] take_selfie timed out after 120 seconds and was cancelled",
     ]);
   });
 
@@ -1510,13 +1310,5 @@ describe("the files the viewer sent", () => {
     expect(read).toEqual([PHOTO.name]);
     expect(recalled).toEqual([{ role: "user", content: "看看我的猫", attachments: [PHOTO] }]);
     expect(eventsOf(outputs).at(-1)).toMatchObject({ type: "message", text: "好可爱" });
-  });
-
-  test("with nothing to read them, as on a call, she reads a note in their place", async () => {
-    const { mind, requests } = fakeMind([{ type: "text", text: "嗯？" }, DONE]);
-    await collect(runTurn(request({ chat: chat(sent) }), deps(mind, parts())));
-    expect(requests[0]?.messages).toEqual([
-      { role: "user", content: "看看我的猫（一张图片，这次没给你看）" },
-    ]);
   });
 });

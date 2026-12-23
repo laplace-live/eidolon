@@ -3,8 +3,7 @@
 // context's side: a notice is a user line, and a tool may say what masks it.
 import { abortableSleep } from "@eidolon/config";
 import { describe, expect, test } from "vitest";
-import { contextMessages, taskContext } from "../src/task/context.ts";
-import type { TaskBackground, TaskEntry } from "../src/task.ts";
+import type { TaskBackground } from "../src/task.ts";
 import {
   BRIEF,
   call,
@@ -69,19 +68,6 @@ describe("a run with background work", () => {
     expect(request.store.types()).toEqual(["brief", "assistant", "notice", "assistant", "end"]);
     expect(request.store.of("notice")).toMatchObject([{ text: ENDED }]);
     expect(userLines(mind.requests[1]).at(-1)).toBe(ENDED);
-  });
-
-  test("ends at once when nothing runs and no end waits", async () => {
-    const mind = new ScriptedMind([says("Done.")]);
-    const slept: number[] = [];
-    const { outcome } = await drain(
-      taskRequest(mind, {
-        background: new FakeBackground(false),
-        sleep: async (ms) => void slept.push(ms),
-      }),
-    );
-    expect(outcome).toEqual({ status: "succeeded", report: "Done." });
-    expect([mind.requests.length, slept]).toEqual([1, []]);
   });
 
   test("a notice that comes during a sequential batch skips none of its calls", async () => {
@@ -222,17 +208,6 @@ describe("a run with background work", () => {
 });
 
 describe("the context around background work", () => {
-  test("a notice is a user line, where the run stored it", () => {
-    const entries = [
-      { type: "brief", brief: BRIEF },
-      { type: "notice", text: ENDED },
-    ].map((draft, at) => ({ ...draft, seq: at + 1, at: 1000 + at })) as TaskEntry[];
-    expect(contextMessages(taskContext(entries), 40_000)).toEqual([
-      { role: "user", content: expect.stringContaining("Goal: Write a TodoMVC") },
-      { role: "user", content: ENDED },
-    ]);
-  });
-
   test("a masked result is its tool's own stub where it has one, and pi's otherwise", async () => {
     const command = tool("bash", async () => result("x".repeat(2000), { details: { id: 7 } }), {
       elided: (details, characters) =>

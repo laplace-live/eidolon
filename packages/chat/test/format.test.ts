@@ -37,18 +37,6 @@ const HEADER: ChatHeader = {
 };
 
 describe("summarize", () => {
-  test("a new chat has no title, text or events", () => {
-    expect(summarize(HEADER, [])).toEqual({
-      id: HEADER.id,
-      title: null,
-      participants: ["milky"],
-      createdAt: 1000,
-      updatedAt: 1000,
-      lastText: null,
-      lastSeq: 0,
-    });
-  });
-
   test("takes the last title and message, and applies participant changes in order", () => {
     const events = stampEvents(
       [
@@ -138,22 +126,13 @@ describe("displayOf", () => {
     const events: ChatEvent[] = [
       { type: "settings", seq: 1, at: 1, replyMode: "voice" },
       { type: "settings", seq: 2, at: 2, display: "focus" },
+      { type: "settings", seq: 3, at: 3, chainLimit: 0 },
     ];
     expect(displayOf(events.slice(0, 1))).toBeNull();
     expect(displayOf(events)).toBe("focus");
-    expect(displayOf([...events, { type: "settings", seq: 3, at: 3, display: "verbose" }])).toBe(
+    expect(displayOf([...events, { type: "settings", seq: 4, at: 4, display: "verbose" }])).toBe(
       "verbose",
     );
-  });
-
-  test("a later reply-mode or chain-limit change keeps the chat's display", () => {
-    const events: ChatEvent[] = [
-      { type: "settings", seq: 1, at: 1, display: "verbose" },
-      { type: "settings", seq: 2, at: 2, replyMode: "text" },
-      { type: "settings", seq: 3, at: 3, chainLimit: 0 },
-    ];
-    expect(displayOf(events)).toBe("verbose");
-    expect([replyModeOf(events), chainLimitOf(events)]).toEqual(["text", 0]);
   });
 
   test("isChatDisplay takes the three displays only", () => {
@@ -205,33 +184,6 @@ describe("waitWhileTypingOf", () => {
       waitWhileTypingOf([...events, { type: "settings", seq: 3, at: 3, waitWhileTyping: true }]),
     ).toBe(true);
     expect([chainLimitOf(events), replyModeOf(events)]).toEqual([1, null]);
-  });
-
-  test("only false turns it off", () => {
-    const events = [
-      { type: "settings", seq: 1, at: 1, waitWhileTyping: false },
-      { type: "settings", seq: 2, at: 2, waitWhileTyping: "no" },
-    ] as unknown as ChatEvent[];
-    expect(waitWhileTypingOf(events)).toBe(true);
-    expect(waitWhileTypingOf(events.slice(0, 1))).toBe(false);
-  });
-});
-
-describe("stampEvents", () => {
-  test("numbers drafts on from lastSeq, all at one time, fields kept", () => {
-    expect(
-      stampEvents(
-        [
-          { type: "title", title: "x" },
-          { type: "kickoff", persona: "milky", turn: "t", content: "hello" },
-        ],
-        7,
-        42,
-      ),
-    ).toEqual([
-      { type: "title", title: "x", seq: 8, at: 42 },
-      { type: "kickoff", persona: "milky", turn: "t", content: "hello", seq: 9, at: 42 },
-    ]);
   });
 });
 

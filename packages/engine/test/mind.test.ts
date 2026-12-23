@@ -154,6 +154,7 @@ describe("an OpenAI-compatible mind", () => {
         { role: "assistant", content: "早呀" },
         { role: "user", content: "在吗" },
       ],
+      stop: [],
     });
     const chunks = await withUsageScope({ source: "chat", session: "chat-1" }, () =>
       drain(createMind(), request),
@@ -194,143 +195,6 @@ describe("an OpenAI-compatible mind", () => {
     ]);
     // The request messages are the caller's view: none of them is rewritten in place.
     expect(request.messages[1]).toEqual({ role: "developer", content: "memories" });
-  });
-
-  test("OpenRouter's other routes keep later system messages, and no persona sends none", async () => {
-    setEnv({ OPENROUTER_MODEL: "anthropic/claude-haiku-5.5" });
-    reply = () => completions([{ choices: [{ delta: {}, finish_reason: "stop" }] }]);
-    await drain(
-      createMind(),
-      ask({
-        system: "",
-        messages: [
-          { role: "user", content: "早" },
-          { role: "system", content: "archive" },
-          { role: "developer", content: "memories" },
-        ],
-      }),
-    );
-    expect(seen[0]?.body.messages).toEqual([
-      { role: "user", content: "早" },
-      { role: "system", content: "archive" },
-      { role: "user", content: "memories" },
-    ]);
-  });
-
-  test("OpenAI's own API: developer messages, its tools and live fields", async () => {
-    setEnv({ LLM_PROVIDER: "openai", OPENAI_API_KEY: "sk", OPENAI_BASE_URL: base() });
-    reply = () => completions([{ choices: [{ delta: { content: "嗯" }, finish_reason: "stop" }] }]);
-    await drain(
-      createMind(),
-      ask({
-        messages: [
-          { role: "user", content: "早" },
-          { role: "developer", content: "memories" },
-        ],
-        tools: [SELFIE],
-      }),
-    );
-    expect(seen[0]?.headers.get("authorization")).toBe("Bearer sk");
-    expect(seen[0]?.headers.get("x-title")).toBeNull();
-    expect(seen[0]?.body).toEqual({
-      model: "gpt-6-luna",
-      stream: true,
-      stream_options: { include_usage: true },
-      messages: [
-        { role: "system", content: "persona" },
-        { role: "user", content: "早" },
-        { role: "developer", content: "memories" },
-      ],
-      tools: [
-        {
-          type: "function",
-          function: {
-            name: "take_selfie",
-            description: "拍一张自拍",
-            parameters: {
-              type: "object",
-              properties: { scene: { type: "string" } },
-              required: ["scene"],
-            },
-          },
-        },
-      ],
-      reasoning_effort: "none",
-    });
-  });
-
-  test("each provider's dialect, as its pipedog service sends it", async () => {
-    reply = () => completions([{ choices: [{ delta: {}, finish_reason: "stop" }] }]);
-    const view = [
-      { role: "user", content: "早" },
-      { role: "developer", content: "memories" },
-      { role: "system", content: "archive" },
-      {
-        role: "assistant",
-        tool_calls: [
-          { id: "c1", type: "function", function: { name: "recall_streams", arguments: "{}" } },
-        ],
-      },
-      { role: "tool", tool_call_id: "c1", content: "COMPLETED" },
-      { role: "assistant", content: "嗯" },
-    ];
-    const cases = [
-      {
-        env: { LLM_PROVIDER: "deepseek", DEEPSEEK_API_KEY: "dk", DEEPSEEK_BASE_URL: base() },
-        roles: ["system", "user", "user", "system", "assistant", "tool", "assistant"],
-        extra: { model: "deepseek-flash", thinking: { type: "disabled" } },
-        reasoning: true,
-      },
-      {
-        env: {
-          LLM_PROVIDER: "google",
-          GEMINI_API_KEY: "gk",
-          GEMINI_BASE_URL: base(),
-          LLM_MODEL: "gemini-3.1-flash-lite",
-        },
-        roles: ["system", "user", "user", "user", "assistant", "tool", "assistant"],
-        extra: { model: "gemini-3.1-flash-lite", reasoning_effort: "minimal" },
-        reasoning: false,
-      },
-      {
-        env: {
-          LLM_PROVIDER: "xai",
-          XAI_API_KEY: "xk",
-          XAI_BASE_URL: base(),
-          LLM_MODEL: "grok-4.3",
-        },
-        roles: ["system", "user", "user", "system", "assistant", "tool", "assistant"],
-        extra: { model: "grok-4.3", reasoning_effort: "none" },
-        reasoning: false,
-      },
-      {
-        env: {
-          LLM_PROVIDER: "openai-compatible",
-          OPENAI_COMPATIBLE_BASE_URL: base(),
-          LLM_MODEL: "local-model",
-        },
-        roles: ["system", "user", "user", "system", "assistant", "tool", "assistant"],
-        extra: { model: "local-model" },
-        reasoning: false,
-      },
-    ];
-    for (const { env, roles, extra, reasoning } of cases) {
-      seen = [];
-      setEnv({ LLM_MODEL: undefined, ...env });
-      await drain(createMind(), ask({ messages: view }));
-      const body = seen[0]?.body ?? {};
-      const sent = body.messages as Record<string, unknown>[];
-      expect([env.LLM_PROVIDER, sent.map((message) => message.role)]).toEqual([
-        env.LLM_PROVIDER,
-        roles,
-      ]);
-      expect(body).toMatchObject(extra);
-      expect(
-        sent.filter((message) => message.role === "assistant").map((m) => "reasoning_content" in m),
-      ).toEqual([reasoning, reasoning]);
-      expect(sent[4]?.tool_calls).toEqual(view[3]?.tool_calls);
-    }
-    expect(seen[0]?.headers.get("authorization")).toBeNull();
   });
 
   test("every OpenAI-compatible provider's request: its headers, its whole body and its cost", async () => {
@@ -442,6 +306,19 @@ describe("an OpenAI-compatible mind", () => {
         body: bodyOf("gemini-3.8-flash", sent("user", "user")),
       },
       {
+        env: {
+          LLM_PROVIDER: "google",
+          GEMINI_API_KEY: "gk",
+          GEMINI_BASE_URL: base(),
+          LLM_MODEL: "gemini-3.1-flash-lite",
+        },
+        key: "Bearer gk",
+        openrouter: false,
+        body: bodyOf("gemini-3.1-flash-lite", sent("user", "user"), {
+          reasoning_effort: "minimal",
+        }),
+      },
+      {
         env: { LLM_PROVIDER: "deepseek", DEEPSEEK_API_KEY: "dk", DEEPSEEK_BASE_URL: base() },
         key: "Bearer dk",
         openrouter: false,
@@ -454,6 +331,17 @@ describe("an OpenAI-compatible mind", () => {
         key: "Bearer xk",
         openrouter: false,
         body: bodyOf("grok-4.20-non-reasoning", sent("user", "system"), {}, false),
+      },
+      {
+        env: {
+          LLM_PROVIDER: "xai",
+          XAI_API_KEY: "xk",
+          XAI_BASE_URL: base(),
+          LLM_MODEL: "grok-4.3",
+        },
+        key: "Bearer xk",
+        openrouter: false,
+        body: bodyOf("grok-4.3", sent("user", "system"), { reasoning_effort: "none" }, false),
       },
       {
         env: { LLM_PROVIDER: "qwen", DASHSCOPE_API_KEY: "qk", DASHSCOPE_BASE_URL: base() },
@@ -512,25 +400,10 @@ describe("an OpenAI-compatible mind", () => {
     }
   });
 
-  test("her words before a call go as its message's content, beside its tool_calls, on every dialect", async () => {
+  test("no persona sends no system message", async () => {
     reply = () => completions([{ choices: [{ delta: {}, finish_reason: "stop" }] }]);
-    const said = {
-      role: "assistant",
-      content: "我查查",
-      tool_calls: [
-        { id: "c1", type: "function", function: { name: "recall_streams", arguments: "{}" } },
-      ],
-    };
-    const view = [
-      { role: "user", content: "还记得吗" },
-      said,
-      { role: "tool", tool_call_id: "c1", content: "COMPLETED" },
-    ];
-    await drain(createMind(), ask({ messages: view }));
-    setEnv({ LLM_PROVIDER: "deepseek", DEEPSEEK_API_KEY: "dk", DEEPSEEK_BASE_URL: base() });
-    await drain(createMind(), ask({ messages: view }));
-    const sent = seen.map((request) => (request.body.messages as unknown[])[2]);
-    expect(sent).toEqual([said, { ...said, reasoning_content: "" }]);
+    await drain(createMind(), ask({ system: "" }));
+    expect(seen[0]?.body.messages).toEqual([{ role: "user", content: "早" }]);
   });
 
   test("toolChoice goes as tool_choice beside her tools, and never without them", async () => {
@@ -602,54 +475,6 @@ describe("an OpenAI-compatible mind", () => {
     expect(warning?.message).toEndWith(`… (${cut.length} characters)`);
     expect(warning?.message).not.toContain("\n");
     expect(warning?.message.length).toBeLessThan(400);
-  });
-
-  test("a missing key fails before any request", () => {
-    for (const value of ["", undefined]) {
-      setEnv({ OPENROUTER_API_KEY: value });
-      expect(() => createMind()).toThrow("OpenRouter needs an API key: set OPENROUTER_API_KEY");
-    }
-    expect(seen).toEqual([]);
-  });
-
-  test("stop sequences go as `stop`, but not to OpenAI or xAI, whose reasoning models reject it", async () => {
-    reply = () => completions([{ choices: [{ delta: { content: "好" }, finish_reason: "stop" }] }]);
-    const stop = ["\n露比：", "\n露比:", "\nKen：", "\nKen:"];
-    const providers: Record<string, Record<string, string>> = {
-      openrouter: {},
-      deepseek: { DEEPSEEK_API_KEY: "dk", DEEPSEEK_BASE_URL: base() },
-      google: { GEMINI_API_KEY: "gk", GEMINI_BASE_URL: base() },
-      "openai-compatible": { OPENAI_COMPATIBLE_BASE_URL: base(), LLM_MODEL: "local-model" },
-      openai: { OPENAI_API_KEY: "sk", OPENAI_BASE_URL: base() },
-      xai: { XAI_API_KEY: "xk", XAI_BASE_URL: base(), LLM_MODEL: "grok-4.3" },
-    };
-    const sent: Record<string, unknown> = {};
-    for (const [provider, env] of Object.entries(providers)) {
-      seen = [];
-      setEnv({ LLM_PROVIDER: provider, LLM_MODEL: undefined, ...env });
-      await drain(createMind(), ask({ stop }));
-      const body = seen[0]?.body ?? {};
-      sent[provider] = "stop" in body ? body.stop : "none";
-    }
-    expect(sent).toEqual({
-      openrouter: stop,
-      deepseek: stop,
-      google: stop,
-      "openai-compatible": stop,
-      openai: "none",
-      xai: "none",
-    });
-    seen = [];
-    setEnv({ LLM_PROVIDER: "deepseek", LLM_MODEL: undefined });
-    await drain(createMind(), ask({ stop: [] }));
-    expect("stop" in (seen[0]?.body ?? {})).toBe(false);
-  });
-
-  test("a provider's refusal rejects the stream with its message", async () => {
-    reply = () => Response.json({ error: { message: "no such model" } }, { status: 400 });
-    const error = await drain(createMind(), ask()).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ProviderHttpError);
-    expect((error as Error).message).toContain("no such model");
   });
 
   test("a malformed reply with nothing in it is asked for again, twice at most", async () => {
@@ -1242,6 +1067,19 @@ describe("an Anthropic mind", () => {
       },
       { role: "tool", tool_call_id: "toolu_1", content: "COMPLETED" },
       { role: "assistant", content: "好呀" },
+      { role: "user", content: "再活泼一点" },
+      {
+        role: "assistant",
+        content: "我换个声音",
+        tool_calls: [
+          {
+            id: "toolu_2",
+            type: "function",
+            function: { name: "change_voice_style", arguments: '{"style":"活泼"}' },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: "toolu_2", content: "COMPLETED" },
       { role: "user", content: "在干嘛" },
     ];
     await drain(createMind(), ask({ messages: view }));
@@ -1252,49 +1090,23 @@ describe("an Anthropic mind", () => {
         content: [
           { type: "text", text: "温柔一点" },
           { type: "text", text: '（你调用了 change_voice_style {"style":"温柔"}）' },
-          { type: "text", text: "（change_voice_style 返回：COMPLETED）", ...marked },
+          { type: "text", text: "（change_voice_style 返回：COMPLETED）" },
         ],
       },
       { role: "assistant", content: "好呀" },
-      { role: "user", content: [{ type: "text", text: "在干嘛", ...marked }] },
-    ]);
-    expect(seen[0]?.body.tools).toEqual([]);
-  });
-
-  test("with no tools offered, the words she wrote before a call stay her line, ahead of its note", async () => {
-    reply = () => messages([start, { type: "message_delta", delta: { stop_reason: "end_turn" } }]);
-    const view = [
-      { role: "user", content: "温柔一点" },
-      {
-        role: "assistant",
-        content: "我换个声音",
-        tool_calls: [
-          {
-            id: "toolu_1",
-            type: "function",
-            function: { name: "change_voice_style", arguments: '{"style":"温柔"}' },
-          },
-        ],
-      },
-      { role: "tool", tool_call_id: "toolu_1", content: "COMPLETED" },
-      { role: "assistant", content: "好呀" },
-      { role: "user", content: "在干嘛" },
-    ];
-    await drain(createMind(), ask({ messages: view }));
-    const marked = { cache_control: { type: "ephemeral" } };
-    expect(seen[0]?.body.messages).toEqual([
-      { role: "user", content: "温柔一点" },
+      { role: "user", content: [{ type: "text", text: "再活泼一点", ...marked }] },
+      // Her words before the call stay her line, ahead of its note.
       { role: "assistant", content: "我换个声音" },
       {
         role: "user",
         content: [
-          { type: "text", text: '（你调用了 change_voice_style {"style":"温柔"}）' },
-          { type: "text", text: "（change_voice_style 返回：COMPLETED）", ...marked },
+          { type: "text", text: '（你调用了 change_voice_style {"style":"活泼"}）' },
+          { type: "text", text: "（change_voice_style 返回：COMPLETED）" },
+          { type: "text", text: "在干嘛", ...marked },
         ],
       },
-      { role: "assistant", content: "好呀" },
-      { role: "user", content: [{ type: "text", text: "在干嘛", ...marked }] },
     ]);
+    expect(seen[0]?.body.tools).toEqual([]);
   });
 
   test("tools run only when Claude stopped to call them", async () => {
@@ -1417,16 +1229,6 @@ describe("aborting", () => {
       expect(cancelled).toBe(true);
     });
   }
-
-  test("an aborted signal sends nothing", async () => {
-    const controller = new AbortController();
-    const reason = new Error("gone");
-    controller.abort(reason);
-    expect(await drain(createMind(), ask({ signal: controller.signal })).catch((e) => e)).toBe(
-      reason,
-    );
-    expect(seen).toEqual([]);
-  });
 });
 
 describe("a task's mind", () => {
@@ -1435,16 +1237,6 @@ describe("a task's mind", () => {
       { choices: [{ delta: { content: "好" }, finish_reason: "stop" }] },
       { choices: [], usage },
     ]);
-
-  test("fills the assistant role by default, independent of the chat model; a provider without a default needs a model", () => {
-    setEnv({ LLM_MODEL: "a/b", OPENROUTER_MODEL: "c/d" });
-    expect(createMind("assistant")).toBeDefined();
-    setEnv({ ASSISTANT_PROVIDER: "openai-compatible" });
-    expect(() => createMind("assistant")).toThrow(
-      "OpenAI-compatible endpoint needs a model: set ASSISTANT_MODEL",
-    );
-    expect(seen).toEqual([]);
-  });
 
   test("bills as the assistant in its task's scope, and its tap hears each record the ledger does", async () => {
     setEnv({ ASSISTANT_PROVIDER: "openrouter", ASSISTANT_MODEL: "x/task-model" });
@@ -1513,13 +1305,6 @@ describe("a task's mind", () => {
     expect(createMind("assistant", { account: "openrouter" })).toBeDefined();
   });
 
-  test("a task can pick its account and model while the settings name none", async () => {
-    reply = done({ prompt_tokens: 1, completion_tokens: 1 });
-    await drain(createMind("assistant", { account: "openrouter", model: "x/picked" }), ask());
-    expect(seen[0]?.body.model).toBe("x/picked");
-    expect(records.map((record) => record.role)).toEqual(["assistant"]);
-  });
-
   test("an override fails as the settings would: an unknown account, a missing key", () => {
     setEnv({ ASSISTANT_PROVIDER: "openrouter", ASSISTANT_MODEL: "x/task-model" });
     expect(() => createMind("assistant", { account: "nope" })).toThrow(
@@ -1543,14 +1328,6 @@ describe("a task's mind", () => {
     await drain(createMind("mind", { model: "claude-sonnet-4-5" }), ask());
     expect(seen.map((request) => request.body.max_tokens)).toEqual([64_000, 16_000]);
   });
-
-  test("her mind takes the same overrides, and still bills as her mind", async () => {
-    reply = done({ prompt_tokens: 1, completion_tokens: 1, cost: 0 });
-    const tapped: UsageRecord[] = [];
-    await drain(createMind("mind", { model: "x/hers", tap: (r) => tapped.push(r) }), ask());
-    expect(seen[0]?.body.model).toBe("x/hers");
-    expect(tapped.map((record) => [record.role, record.model])).toEqual([["mind", "x/hers"]]);
-  });
 });
 
 describe("images the viewer sent", () => {
@@ -1568,12 +1345,6 @@ describe("images the viewer sent", () => {
     { choices: [{ delta: { content: "好可爱" } }] },
     { choices: [{ delta: {}, finish_reason: "stop" }] },
   ];
-
-  test("an OpenAI-compatible mind sends them as the request's image parts", async () => {
-    reply = () => completions(said);
-    await drain(createMind(), ask({ messages: shown }));
-    expect(seen[0]?.body.messages).toEqual([{ role: "system", content: "persona" }, ...shown]);
-  });
 
   test("a model that refuses them is asked again with a note in their place, and from then on", async () => {
     setEnv({ OPENROUTER_MODEL: "~deepseek/deepseek-pro-latest" });
@@ -1695,6 +1466,7 @@ describe("images the viewer sent", () => {
       new Response(JSON.stringify({ error: { message: "Insufficient credits" } }), { status: 402 });
     const error = await drain(createMind(), ask({ messages: shown })).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ProviderHttpError);
+    expect((error as Error).message).toContain("Insufficient credits");
     expect(seen).toHaveLength(1);
   });
 

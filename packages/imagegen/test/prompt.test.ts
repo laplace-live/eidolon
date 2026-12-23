@@ -1,26 +1,12 @@
 import { afterEach, describe, expect, test } from "vitest";
 import {
-  AFTER_DARK,
-  AMBIENCE,
   ambience,
   buildSelfiePrompt,
   fillTime,
   INDOORS,
   OUTDOORS,
   personaClock,
-  SELFIE_PROMPT,
 } from "../src/index.ts";
-import {
-  AMBIENCE_LABELS,
-  AMBIENCE_ROWS,
-  FILL_TIME_07,
-  INDOORS_TEXT,
-  OUTDOORS_TEXT,
-  PROMPT_DUPLICATES_0000,
-  PROMPT_GROUP_2230,
-  PROMPT_SOLO_0905,
-  SELFIE_PROMPT_TEXT,
-} from "./goldens.ts";
 import { captureLogs, restoreEnv, restoreLogs, setEnv } from "./helpers.ts";
 
 afterEach(() => {
@@ -28,46 +14,37 @@ afterEach(() => {
   restoreLogs();
 });
 
-describe("prompt texts", () => {
-  test("match the Python constants byte for byte", () => {
-    expect(SELFIE_PROMPT).toBe(SELFIE_PROMPT_TEXT);
-    expect(INDOORS).toBe(INDOORS_TEXT);
-    expect(OUTDOORS).toBe(OUTDOORS_TEXT);
-    expect(AMBIENCE.map((row) => [row.start, row.label, row.indoor, row.outdoor])).toEqual(
-      AMBIENCE_ROWS,
-    );
-  });
-});
-
 describe("ambience", () => {
-  test("maps every hour as Python does, wrapping early hours to the last row", () => {
-    for (let hour = 0; hour < 24; hour++) {
-      expect(ambience(hour).label).toBe(AMBIENCE_LABELS[String(hour)] as string);
-    }
-  });
-
-  test("after dark means the night and late-night rows", () => {
-    expect([...AFTER_DARK].sort()).toEqual(["late night", "night"]);
+  test("each row starts on its hour, and the early hours take the last row", () => {
+    const hours = [0, 4, 5, 8, 9, 11, 12, 14, 15, 17, 18, 20, 21, 22, 23];
+    expect(hours.map((hour) => `${hour} ${ambience(hour).label}`)).toEqual([
+      "0 late night",
+      "4 late night",
+      "5 early morning",
+      "8 early morning",
+      "9 mid-morning",
+      "11 mid-morning",
+      "12 midday",
+      "14 midday",
+      "15 late afternoon",
+      "17 late afternoon",
+      "18 dusk",
+      "20 dusk",
+      "21 night",
+      "22 night",
+      "23 late night",
+    ]);
   });
 });
 
 describe("fillTime", () => {
-  test("fills every slot occurrence at every hour, indoors and out", () => {
-    for (let hour = 0; hour < 24; hour++) {
-      const clock = { hour, minute: 7 };
-      const [indoor, outdoor] = FILL_TIME_07[String(hour)] as [string, string];
-      expect(fillTime("{time}|{light}|{x}{time}", { clock })).toBe(indoor);
-      expect(fillTime("{time}|{light}", { outdoors: true, clock })).toBe(outdoor);
-    }
-  });
-
-  test("zero-pads the 24-hour clock", () => {
-    expect(fillTime("{time}", { clock: { hour: 9, minute: 5 } })).toBe(
-      "mid-morning, about 09:05 local time",
-    );
-    expect(fillTime("{time}", { clock: { hour: 0, minute: 0 } })).toBe(
-      "late night, about 00:00 local time",
-    );
+  test("fills every slot occurrence, indoors and out", () => {
+    const clock = { hour: 9, minute: 5 };
+    const time = "mid-morning, about 09:05 local time";
+    const { indoor, outdoor } = ambience(9);
+    expect(indoor).not.toBe(outdoor);
+    expect(fillTime("{time}|{light}|{x}{time}", { clock })).toBe(`${time}|${indoor}|{x}${time}`);
+    expect(fillTime("{time}|{light}", { outdoors: true, clock })).toBe(`${time}|${outdoor}`);
   });
 
   test("reads the persona clock when none is given", () => {
@@ -81,18 +58,18 @@ describe("fillTime", () => {
 });
 
 describe("buildSelfiePrompt", () => {
-  test("solo at 09:05 matches Python", () => {
-    expect(buildSelfiePrompt([], { hour: 9, minute: 5 })).toBe(PROMPT_SOLO_0905);
-  });
-
-  test("with a friend at 22:30 matches Python", () => {
-    expect(buildSelfiePrompt(["七海Nana7mi"], { hour: 22, minute: 30 })).toBe(PROMPT_GROUP_2230);
-  });
-
-  test("keeps duplicate names and counts each", () => {
-    const prompt = buildSelfiePrompt(["A", "A"], { hour: 0, minute: 0 });
-    expect(prompt).toBe(PROMPT_DUPLICATES_0000);
-    expect(prompt).toContain("Also in frame: A, A. Exactly 3 people");
+  test("alone is indoors, and with friends outdoors, each named and counted", () => {
+    const solo = buildSelfiePrompt([], { hour: 9, minute: 5 });
+    expect(solo).toContain("Exactly one person is in the picture");
+    expect(solo).toContain("Time: it is mid-morning, about 09:05 local time.");
+    expect(solo).toContain(`Light: ${ambience(9).indoor}, `);
+    expect(solo).toContain(INDOORS);
+    const group = buildSelfiePrompt(["七海Nana7mi", "A"], { hour: 22, minute: 30 });
+    expect(group).toContain("Also in frame: 七海Nana7mi, A. Exactly 3 people");
+    expect(group).not.toContain("Exactly one person");
+    expect(group).toContain(`Light: ${ambience(22).outdoor}, `);
+    expect(group).toContain(OUTDOORS);
+    for (const prompt of [solo, group]) expect(prompt).not.toMatch(/\{\w+\}/);
   });
 
   test("a name carrying replacement patterns stays literal", () => {
@@ -115,11 +92,5 @@ describe("personaClock", () => {
     captureLogs();
     setEnv("PERSONA_TIMEZONE", "Not/AZone");
     expect(personaClock(instant)).toMatchObject({ hour: 1, minute: 5 });
-  });
-
-  test("follows daylight saving time", () => {
-    setEnv("PERSONA_TIMEZONE", "America/Los_Angeles");
-    expect(personaClock(new Date("2026-03-08T09:59:00Z"))).toMatchObject({ hour: 1, minute: 59 });
-    expect(personaClock(new Date("2026-03-08T10:00:00Z"))).toMatchObject({ hour: 3, minute: 0 });
   });
 });

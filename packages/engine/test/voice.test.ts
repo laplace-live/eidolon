@@ -338,7 +338,7 @@ describe("a voice message from her", () => {
     });
   });
 
-  test("keeps her photos after the audio", async () => {
+  test("speaks her last round alone, the words before her call staying text on it, and keeps her photos after the audio", async () => {
     const selfie: LlmTool = {
       schema: { name: "take_selfie", description: "", properties: {}, required: [] },
       cancelOnInterruption: true,
@@ -347,31 +347,6 @@ describe("a voice message from her", () => {
         await effects.sendServerMessage({ type: "selfie", urls: ["/api/selfie/a.png"] });
         return { ok: true };
       },
-    };
-    const { mind } = fakeMind(
-      [{ type: "tool-calls", calls: [{ id: "c1", name: "take_selfie", arguments: {} }] }],
-      [{ type: "text", text: "拍好啦" }, DONE],
-    );
-    const { speech } = fakeSpeech();
-    const engine = deps(mind, speech, { parts: async () => ({ ...PARTS, tools: [selfie] }) });
-    const outputs = await collect(runTurn(voiceTurn(chat(header("vera"), user("自拍"))), engine));
-    expect(eventsOf(outputs).at(-1)).toMatchObject({
-      type: "message",
-      text: "拍好啦",
-      modality: "voice",
-      attachments: [
-        { kind: "audio", name: "mp3:拍好啦.mp3", mime: "audio/mpeg", durationMs: 1234 },
-        { kind: "image", name: "photo.png", mime: "image/png" },
-      ],
-    });
-  });
-
-  test("speaks her last round alone: the words before her call stay text on it, and the clip's transcript is that round's", async () => {
-    const selfie: LlmTool = {
-      schema: { name: "take_selfie", description: "", properties: {}, required: [] },
-      cancelOnInterruption: true,
-      timeoutSecs: null,
-      run: async () => ({ ok: true }),
     };
     const { mind } = fakeMind(
       [
@@ -387,7 +362,15 @@ describe("a voice message from her", () => {
     expect(spoken.map(({ text }) => text)).toEqual(["拍好啦"]);
     const events = eventsOf(outputs);
     expect(events[0]).toMatchObject({ type: "tool-call", said: "等我一下" });
-    expect(events.at(-1)).toMatchObject({ type: "message", text: "拍好啦", modality: "voice" });
+    expect(events.at(-1)).toMatchObject({
+      type: "message",
+      text: "拍好啦",
+      modality: "voice",
+      attachments: [
+        { kind: "audio", name: "mp3:拍好啦.mp3", mime: "audio/mpeg", durationMs: 1234 },
+        { kind: "image", name: "photo.png", mime: "image/png" },
+      ],
+    });
   });
 
   test("a reply whose last round says nothing keeps her photo with no voice, after her words on the call", async () => {
@@ -754,26 +737,6 @@ describe("a chat that answers in voice", () => {
       }),
     );
   }
-
-  test("a chat of one in auto asks only voice_moment, and her reply follows it", async () => {
-    const bodies: Body[] = [];
-    const { speech, spoken } = fakeSpeech();
-    const engine: ChatDeps = {
-      ...deps(fakeMind([{ type: "text", text: "我也想你" }, DONE]).mind, speech),
-      director: jev(0.9, bodies),
-    };
-    const { events } = await answer(header("vera"), [user("想你了")], engine);
-    expect(bodies.map((body) => Object.keys(body.questions))).toEqual([["voice_moment"]]);
-    expect(events.filter((event) => event.type === "decision")).toMatchObject([
-      {
-        replies: [{ persona: "vera", mode: "voice" }],
-        source: "single",
-        scores: { voice_moment: 0.9 },
-      },
-    ]);
-    expect(spoken.map(({ text }) => text)).toEqual(["我也想你"]);
-    expect(events.at(-1)).toMatchObject({ type: "message", text: "我也想你", modality: "voice" });
-  });
 
   test("a chat of one in auto writes while the director weighs voice_moment, and is spoken only if it chose voice", async () => {
     const run = async (noul: number) => {

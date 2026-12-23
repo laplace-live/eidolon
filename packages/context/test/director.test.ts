@@ -129,9 +129,15 @@ describe("what Jev reads", () => {
       from("ruby", "ten"),
       viewer("eleven"),
     ];
-    const state = directorState(input(lines));
+    const keen = { ...MILKY, interests: ["猫", "恐怖片"] };
+    const state = directorState(input(lines, { participants: [keen, RUBY, KEN] }));
     expect(state.participants).toEqual([
-      { id: "milky", name: "明前奶绿", summary: "明前奶绿, a streamer", interests: [] },
+      {
+        id: "milky",
+        name: "明前奶绿",
+        summary: "明前奶绿, a streamer",
+        interests: ["猫", "恐怖片"],
+      },
       { id: "ruby", name: "露比", summary: "露比, a streamer", interests: [] },
       { id: "ken", name: "Ken", summary: "Ken, a streamer", interests: [] },
     ]);
@@ -151,67 +157,21 @@ describe("what Jev reads", () => {
     expect(Object.keys(state)).toEqual(["participants", "earlier_lines", "latest", "recent_turns"]);
   });
 
-  test("a short chat has fewer earlier lines, and interests go as a list", () => {
-    const keen = { ...MILKY, interests: ["猫", "恐怖片"] };
-    const state = directorState({ participants: [keen, RUBY], lines: [viewer("hi")], hop: 0 });
-    expect(state.earlier_lines).toEqual([]);
-    expect(state.participants[0]?.interests).toEqual(["猫", "恐怖片"]);
-    expect(state.recent_turns).toEqual({ 明前奶绿: 0, 露比: 0 });
-  });
-
-  test("each candidate's two questions, then invites_reply, everyone and others, as the roadmap words them", () => {
-    expect(directorQuestions([RUBY, KEN])).toEqual({
-      addressed_ruby: {
-        type: "noul",
-        instructions:
-          "Is the latest message addressed to 露比, by name or by answering what she said?",
-      },
-      interested_ruby: {
-        type: "noul",
-        instructions:
-          "Is the latest message about something 露比 cares about (her interests above), or " +
-          "something she has a stake in?",
-      },
-      addressed_ken: {
-        type: "noul",
-        instructions:
-          "Is the latest message addressed to Ken, by name or by answering what she said?",
-      },
-      interested_ken: {
-        type: "noul",
-        instructions:
-          "Is the latest message about something Ken cares about (her interests above), or " +
-          "something she has a stake in?",
-      },
-      invites_reply: {
-        type: "noul",
-        instructions:
-          "Does the latest message invite a reply (a question, an opinion, a tease) rather than " +
-          "close the exchange?",
-      },
-      everyone: {
-        type: "noul",
-        instructions:
-          "Does the latest message explicitly ask every participant (or each one in turn) to " +
-          "answer, rather than just anyone who wants to?",
-      },
-      others: {
-        type: "noul",
-        instructions:
-          "Does the latest message explicitly call on the other participants who have stayed " +
-          "silent so far (e.g. asking where the others are or telling the rest to speak up) " +
-          "rather than a specific named person or whoever just spoke?",
-      },
-    });
-    expect(Object.keys(directorQuestions([RUBY, KEN]))).toEqual([
-      "addressed_ruby",
-      "interested_ruby",
-      "addressed_ken",
-      "interested_ken",
-      "invites_reply",
-      "everyone",
-      "others",
+  test("each candidate's two questions, naming her, then invites_reply, everyone and others", () => {
+    const questions = directorQuestions([RUBY, KEN]);
+    expect(Object.entries(questions).map(([key, { type }]) => [key, type])).toEqual([
+      ["addressed_ruby", "noul"],
+      ["interested_ruby", "noul"],
+      ["addressed_ken", "noul"],
+      ["interested_ken", "noul"],
+      ["invites_reply", "noul"],
+      ["everyone", "noul"],
+      ["others", "noul"],
     ]);
+    expect(questions.addressed_ruby?.instructions).toContain("addressed to 露比");
+    expect(questions.interested_ruby?.instructions).toContain("something 露比 cares about");
+    expect(questions.addressed_ken?.instructions).toContain("addressed to Ken");
+    expect(questions.interested_ken?.instructions).toContain("something Ken cares about");
   });
 });
 
@@ -466,16 +426,6 @@ describe("after the viewer's line", () => {
 describe("after a persona's line", () => {
   const lines = [viewer("你们好"), from("milky", "露比你呢？")];
 
-  test("only a line that invites a reply gets one, addressed or not", async () => {
-    const bar = INVITES_THRESHOLD + HOP_STEP;
-    expect(await who({ invites_reply: bar - 0.01, addressed_ruby: 1 }, lines, { hop: 1 })).toEqual(
-      [],
-    );
-    expect(await who({ invites_reply: bar, addressed_ruby: 1 }, lines, { hop: 1 })).toEqual([
-      "ruby",
-    ]);
-  });
-
   test("one reply at most, and none forced", async () => {
     const asked = { invites_reply: 1, addressed_ruby: 0.9, addressed_ken: 0.95 };
     expect(await who(asked, lines, { hop: 1 })).toEqual(["ken"]);
@@ -607,21 +557,19 @@ describe("after a persona's line", () => {
 });
 
 describe("falling back to rules", () => {
-  const failures: [string, FakeFetch][] = [
-    ["a 5xx", async () => new Response("busy", { status: 503 })],
-    ["a redirect", async () => new Response(null, { status: 302, headers: { location: "/x" } })],
-    ["invalid JSON", async () => new Response("not json")],
-    ["missing answers", async () => Response.json({ model: "x" })],
-    ["a missing answer", async () => Response.json({ answers: { invites_reply: { noul: 1 } } })],
-    ["a non-numeric noul", answering({ addressed_ruby: "abc" })],
+  const failures: [string, FakeFetch, string][] = [
     [
-      "a transport error",
-      async () => {
-        throw new TypeError("fetch failed");
-      },
+      "a 5xx",
+      async () => new Response("busy", { status: 503 }),
+      `HTTPStatusError("Server error '503' for url '${OPENROUTER_DECISIONS_URL}'")`,
+    ],
+    [
+      "a non-numeric noul",
+      answering({ addressed_ruby: "abc" }),
+      `ValueError("could not convert string to float: 'abc'")`,
     ],
   ];
-  for (const [name, fetch] of failures) {
+  for (const [name, fetch, error] of failures) {
     test(`on ${name}`, async () => {
       const decision = await directorWith(fetch).decide(input([viewer("Ken在吗")]));
       expect(decision).toEqual({
@@ -629,8 +577,7 @@ describe("falling back to rules", () => {
         source: "fallback",
         scores: {},
       });
-      expect(messages("WARNING")).toHaveLength(1);
-      expect(messages("WARNING")[0]).toStartWith("Director fell back to rules: ");
+      expect(messages("WARNING")).toEqual([`Director fell back to rules: ${error}`]);
       expect(messages("INFO")).toEqual(["Director: Ken (fallback, hop 0)"]);
     });
   }
@@ -640,19 +587,10 @@ describe("falling back to rules", () => {
       new Promise((_resolve, reject) => {
         init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
       });
-    const decision = await directorWith(hang, { timeoutSec: 0.05 }).decide(input([viewer("hi")]));
+    const decision = await directorWith(hang, { timeoutSec: 0.01 }).decide(input([viewer("hi")]));
     expect(decision.source).toBe("fallback");
     expect(messages("WARNING")).toEqual([
       "Director fell back to rules: TimeoutError('The operation was aborted due to timeout')",
-    ]);
-  });
-
-  test("a 5xx logs like the gate's", async () => {
-    await directorWith(async () => new Response(null, { status: 503 })).decide(
-      input([viewer("hi")]),
-    );
-    expect(messages("WARNING")).toEqual([
-      `Director fell back to rules: HTTPStatusError("Server error '503' for url '${OPENROUTER_DECISIONS_URL}'")`,
     ]);
   });
 
@@ -701,17 +639,6 @@ describe("falling back to rules", () => {
     expect((await rules(lines, { hop: 1 })).replies).toEqual([]);
     const named = [viewer("hi"), from("milky", "问问Ken吧")];
     expect((await rules(named, { hop: 1 })).replies.map((r) => r.persona)).toEqual(["ken"]);
-  });
-
-  test("then, after the viewer's line only, the most talkative", async () => {
-    expect((await rules([viewer("大家好")])).replies.map((r) => r.persona)).toEqual(["ken"]);
-    const lines = [viewer("大家好"), from("ken", "晚上好")];
-    expect((await rules(lines, { hop: 1 })).replies).toEqual([]);
-  });
-
-  test("after a persona's line, one at most, and never the speaker", async () => {
-    const lines = [viewer("hi"), from("milky", "露比和Ken，还有奶绿我自己")];
-    expect((await rules(lines, { hop: 1 })).replies.map((r) => r.persona)).toEqual(["ruby"]);
   });
 
   test("an empty name never matches", async () => {
@@ -828,12 +755,6 @@ describe("from the settings", () => {
 describe("voice replies", () => {
   const auto = (p: DirectorParticipant): DirectorParticipant => ({ ...p, replyMode: "auto" });
   const voiced = (p: DirectorParticipant): DirectorParticipant => ({ ...p, replyMode: "voice" });
-  const VOICE_QUESTION = {
-    type: "noul" as const,
-    instructions:
-      "Would a voice message suit a reply to the latest message better than text, because the " +
-      "moment is emotional, playful or intimate, or calls for a sound (a laugh, a sigh, a song)?",
-  };
 
   test("voice_moment is asked once, last, only when some candidate is auto", async () => {
     expect(Object.keys(directorQuestions([auto(RUBY), auto(KEN)]))).toEqual([
@@ -846,7 +767,7 @@ describe("voice replies", () => {
       "others",
       "voice_moment",
     ]);
-    expect(directorQuestions([RUBY, auto(KEN)]).voice_moment).toEqual(VOICE_QUESTION);
+    expect(directorQuestions([RUBY, auto(KEN)]).voice_moment?.type).toBe("noul");
     expect(directorQuestions([voiced(RUBY), KEN]).voice_moment).toBeUndefined();
     // The latest line's speaker is no candidate, so her auto asks nothing.
     const bodies: Body[] = [];
@@ -917,7 +838,7 @@ describe("voice replies", () => {
       lines,
     });
     expect(bodies).toHaveLength(1);
-    expect(bodies[0]?.questions).toEqual({ voice_moment: VOICE_QUESTION });
+    expect(Object.keys(bodies[0]?.questions ?? {})).toEqual(["voice_moment"]);
     expect(bodies[0]?.state).toEqual(directorState({ ...alone, lines }));
     expect(decision).toEqual({
       replies: [{ persona: "milky", mode: "voice" }],

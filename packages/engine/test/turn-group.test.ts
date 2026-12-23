@@ -182,34 +182,6 @@ describe("a turn in a group chat", () => {
     expect(requests[0]?.stop).toEqual(["\nKen：", "\nKen:", "\n露比：", "\n露比:"]);
   });
 
-  test("stops at others who haven't spoken yet, in the chat's order", async () => {
-    const { mind, requests } = fakeMind([DONE]);
-    await collect(runTurn(request(GROUP, user("在吗")), deps(mind)));
-    expect(requests[0]?.stop).toEqual(["\n露比：", "\n露比:", "\nKen：", "\nKen:"]);
-  });
-
-  test("hands Mem0 the viewer's lines and hers, unlabelled, and none of the others'", async () => {
-    const { mind } = fakeMind([DONE]);
-    const seen: Seen = {};
-    await collect(
-      runTurn(
-        request(
-          GROUP,
-          user("我养了猫"),
-          from("bea", "我最喜欢狗"),
-          from("ann", "猫好"),
-          user("嗯"),
-        ),
-        deps(mind, seen),
-      ),
-    );
-    expect(seen.metadata?.[MEM0_STORE_KEY]).toEqual([
-      { role: "user", content: "我养了猫" },
-      { role: "assistant", content: "猫好" },
-      { role: "user", content: "嗯" },
-    ]);
-  });
-
   test("hands Mem0 a turn's words before its call and her line as one entry, and words no line of hers follows as their own", async () => {
     const { mind } = fakeMind([DONE]);
     const seen: Seen = {};

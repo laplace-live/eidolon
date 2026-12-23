@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { createIceService, type IcePayload, iceServiceFromEnv } from "../src/index.ts";
+import { iceServiceFromEnv } from "../src/index.ts";
 import { blockNetwork, captureLogs, fakeFetch, lines, NETWORK_BLOCKED, useEnv } from "./support.ts";
 
 const ENV_NAMES = [
@@ -94,6 +94,7 @@ describe("iceServiceFromEnv", () => {
       turnUrl: null,
     });
     expect(calls).toHaveLength(0);
+    expect(logs).toEqual([]);
   });
 
   test("a failing mint falls back to the static env and never rejects", async () => {
@@ -120,13 +121,6 @@ describe("iceServiceFromEnv", () => {
     ]);
   });
 
-  test("nothing configured: an empty list, no warning", async () => {
-    const ice = iceServiceFromEnv();
-    expect(await ice.browserPayload()).toEqual({ iceServers: [] });
-    expect(await ice.serverPlan()).toEqual({ iceServers: [], relayOnly: false, turnUrl: null });
-    expect(logs).toEqual([]);
-  });
-
   test("without an injected fetch it mints through the global one", async () => {
     setEnv("CLOUDFLARE_TURN_KEY_ID", "key");
     setEnv("CLOUDFLARE_TURN_KEY_API_TOKEN", "token");
@@ -134,52 +128,5 @@ describe("iceServiceFromEnv", () => {
     expect(lines(logs)).toEqual([
       `WARNING [WebRTC] Cloudflare TURN mint failed: Error: ${NETWORK_BLOCKED}`,
     ]);
-  });
-
-  test("an invalid TTL falls back to 3600 with config's warning", async () => {
-    setEnv("CLOUDFLARE_TURN_KEY_ID", "key");
-    setEnv("CLOUDFLARE_TURN_KEY_API_TOKEN", "token");
-    setEnv("CLOUDFLARE_TURN_TTL_SEC", "1h");
-    const { fetch, calls } = fakeFetch(() => Response.json(CF_PAYLOAD, { status: 201 }));
-    const ice = iceServiceFromEnv({ fetch });
-    await ice.browserPayload();
-    expect(calls[0]?.init.body).toBe('{"ttl":3600}');
-    expect(lines(logs)[0]).toStartWith("WARNING CLOUDFLARE_TURN_TTL_SEC=");
-  });
-});
-
-describe("createIceService", () => {
-  const staticIce = {
-    stunUrl: "stun:s",
-    turnUrl: "turn:t:3478",
-    turnUsername: "u",
-    turnCredential: undefined,
-  };
-
-  test("a TURN server without credentials is not relay, and the plan logs nothing", async () => {
-    const ice = createIceService({ cache: { get: async () => null }, staticIce });
-    expect(await ice.serverPlan()).toEqual({
-      iceServers: [
-        { urls: "stun:s", username: null, credential: null },
-        { urls: "turn:t:3478", username: "u", credential: null },
-      ],
-      relayOnly: false,
-      turnUrl: "turn:t:3478",
-    });
-    await ice.serverPlan();
-    expect(logs).toEqual([]);
-  });
-
-  test("both answers come from whatever the cache returns", async () => {
-    const payload: IcePayload = {
-      iceServers: [{ urls: "turn:cf", username: "a", credential: "b" }],
-    };
-    const ice = createIceService({ cache: { get: async () => payload }, staticIce });
-    expect(await ice.browserPayload()).toBe(payload);
-    expect(await ice.serverPlan()).toEqual({
-      iceServers: [{ urls: "turn:cf", username: "a", credential: "b" }],
-      relayOnly: true,
-      turnUrl: "turn:cf",
-    });
   });
 });

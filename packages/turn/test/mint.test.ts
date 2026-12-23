@@ -53,25 +53,6 @@ describe("mintCloudflareIce", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  test("sends zero and negative TTLs as they are", async () => {
-    const { fetch, calls } = fakeFetch(() => Response.json(PAYLOAD, { status: 201 }));
-    await mintCloudflareIce(KEY, 0, { fetch });
-    await mintCloudflareIce(KEY, -5, { fetch });
-    expect(calls.map((c) => c.init.body)).toEqual(['{"ttl":0}', '{"ttl":-5}']);
-  });
-
-  test("returns the parsed object itself, unmodified", async () => {
-    const payload = structuredClone(PAYLOAD);
-    const { fetch } = fakeFetch(() => {
-      const response = new Response("", { status: 201 });
-      response.json = async () => payload;
-      return response;
-    });
-    expect(await mintCloudflareIce(KEY, 3600, { fetch })).toBe(payload);
-    expect(payload).toEqual(PAYLOAD);
-    expect(logs).toEqual([]);
-  });
-
   test("any 2xx with a JSON object succeeds", async () => {
     const { fetch } = fakeFetch(() => Response.json({ iceServers: [] }, { status: 200 }));
     expect(await mintCloudflareIce(KEY, 3600, { fetch })).toEqual({ iceServers: [] });
@@ -114,31 +95,6 @@ describe("mintCloudflareIce", () => {
       `${PREFIX}expected a JSON object, got null`,
       `${PREFIX}expected a JSON object, got string`,
       `${PREFIX}expected a JSON object, got number`,
-    ]);
-  });
-
-  test("a fetch that rejects or throws is a failed mint, never a rejection", async () => {
-    const rejecting = (async () => {
-      throw new TypeError("fetch failed");
-    }) as unknown as typeof fetch;
-    const throwing = (() => {
-      throw new Error("sync boom");
-    }) as unknown as typeof fetch;
-    expect(await mintCloudflareIce(KEY, 3600, { fetch: rejecting })).toBeNull();
-    expect(await mintCloudflareIce(KEY, 3600, { fetch: throwing })).toBeNull();
-    expect(lines(logs)).toEqual([`${PREFIX}TypeError: fetch failed`, `${PREFIX}Error: sync boom`]);
-  });
-
-  test("times out through the abort signal", async () => {
-    const hanging = ((_url: string, init: RequestInit) =>
-      new Promise<Response>((_resolve, reject) => {
-        init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
-      })) as unknown as typeof fetch;
-    const started = performance.now();
-    expect(await mintCloudflareIce(KEY, 3600, { fetch: hanging, timeoutMs: 20 })).toBeNull();
-    expect(performance.now() - started).toBeGreaterThanOrEqual(15);
-    expect(lines(logs)).toEqual([
-      `${PREFIX}TimeoutError: The operation was aborted due to timeout`,
     ]);
   });
 

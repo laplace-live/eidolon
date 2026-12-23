@@ -107,7 +107,7 @@ test("a final is finalized only when it answers this turn's finalize", async () 
   await stt.close();
 });
 
-test("an empty answer acknowledges only a finalize this client sent, once", async () => {
+test("an empty answer acknowledges only a finalize this client sent, two before either is answered getting one each", async () => {
   const stt = await open();
   const events = watch(stt);
   const peer = await server.connection();
@@ -118,25 +118,6 @@ test("an empty answer acknowledges only a finalize this client sent, once", asyn
   peer.send(results("先", { is_final: true }));
   await heard("先");
   stt.finalize();
-  await peer.next();
-  empty();
-  empty();
-  peer.send(results("好", { is_final: true }));
-  await heard("好");
-  expect(events.seen).toEqual([
-    { type: "final", text: "先", finalized: false },
-    { type: "finalized" },
-    { type: "final", text: "好", finalized: true },
-  ]);
-  await stt.close();
-});
-
-test("two finalizes sent before either is answered get an acknowledgement each", async () => {
-  const stt = await open();
-  const events = watch(stt);
-  const peer = await server.connection();
-  const empty = () => peer.send(results("", { is_final: true, from_finalize: true }));
-  stt.finalize();
   stt.finalize();
   await peer.next();
   await peer.next();
@@ -145,8 +126,9 @@ test("two finalizes sent before either is answered get an acknowledgement each",
   // One more than it sent.
   empty();
   peer.send(results("好", { is_final: true }));
-  await events.until((event) => event.type === "final");
+  await heard("好");
   expect(events.seen).toEqual([
+    { type: "final", text: "先", finalized: false },
     { type: "finalized" },
     { type: "finalized" },
     { type: "final", text: "好", finalized: true },

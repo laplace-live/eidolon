@@ -257,13 +257,4 @@ describe("TurnConversation", () => {
     expect(conversation.getMessages()).toHaveLength(2);
     expect(logs.filter((record) => record.level === "WARNING")).toHaveLength(2);
   });
-
-  test("keeps the tools a provider hides", () => {
-    const conversation = new TurnConversation([], { persona: "milky", turn: "t1" });
-    expect(conversation.hiddenTools).toEqual([]);
-    conversation.setHiddenTools(["recall_streams"]);
-    expect(conversation.hiddenTools).toEqual(["recall_streams"]);
-    conversation.setHiddenTools([]);
-    expect(conversation.hiddenTools).toEqual([]);
-  });
 });

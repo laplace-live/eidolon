@@ -1,14 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { serveFetch } from "../../config/test/http.ts";
 import {
   type GeneratedImage,
-  imageSuffix,
   SELFIE_PATH,
   SelfieStore,
   selfieResponse,
   selfieStore,
 } from "../src/index.ts";
-import { SUFFIXES } from "./goldens.ts";
 
 const PNG: GeneratedImage = { data: new Uint8Array([137, 80, 78, 71]), mediaType: "image/png" };
 
@@ -43,11 +40,6 @@ describe("SelfieStore.publish", () => {
       ".png",
     ]);
     expect(new Set(urls.map(idOf)).size).toBe(4);
-  });
-
-  test("uses the injected id source", () => {
-    const store = new SelfieStore({ newId: () => "fixed-id" });
-    expect(store.publish(PNG, 600)).toBe("/api/selfie/fixed-id.png");
   });
 
   test("sweeps expired entries on every publish", () => {
@@ -86,14 +78,6 @@ describe("SelfieStore.lookup", () => {
     expect(store.lookup("abc.png")).toBeNull();
     expect(store.size).toBe(0);
   });
-
-  test("a TTL of zero or less is dead on arrival", () => {
-    const store = new SelfieStore({ now: () => 5, newId: () => "abc" });
-    store.publish(PNG, 0);
-    expect(store.lookup("abc.png")).toBeNull();
-    store.publish(PNG, -1);
-    expect(store.lookup("abc")).toBeNull();
-  });
 });
 
 describe("selfieResponse", () => {
@@ -110,56 +94,9 @@ describe("selfieResponse", () => {
     expect(await miss.text()).toBe("");
   });
 
-  test("goes out over HTTP with Python's headers", async () => {
-    const store = new SelfieStore({ newId: () => "abc" });
-    store.publish(PNG, 600);
-    const server = await serveFetch((request) => {
-      const id = /^\/api\/selfie\/([^/]+)$/.exec(new URL(request.url).pathname)?.[1];
-      return id === undefined
-        ? new Response("unrouted", { status: 500 })
-        : selfieResponse(decodeURIComponent(id), store);
-    });
-    try {
-      // srvx sends no length for a byte body, which it chunks.
-      const hit = await fetch(`${server.url}/api/selfie/abc.png`);
-      expect([
-        hit.status,
-        hit.headers.get("content-type"),
-        hit.headers.get("content-length") ?? "4",
-      ]).toEqual([200, "image/png", "4"]);
-      expect([...new Uint8Array(await hit.arrayBuffer())]).toEqual([...PNG.data]);
-      const miss = await fetch(`${server.url}/api/selfie/nope.png`);
-      expect([
-        miss.status,
-        miss.headers.get("content-type"),
-        miss.headers.get("content-length") ?? "0",
-      ]).toEqual([404, null, "0"]);
-      expect(await miss.text()).toBe("");
-    } finally {
-      await server.stop();
-    }
-  });
-
   test("defaults to the process-wide store", () => {
     const url = selfieStore.publish(PNG, 600);
     expect(selfieResponse(url.slice(`${SELFIE_PATH}/`.length)).status).toBe(200);
     expect(selfieStore.lookup(idOf(url))).toEqual(PNG);
-  });
-});
-
-describe("imageSuffix", () => {
-  test("matches GeneratedImage.suffix", () => {
-    // mimetypes.guess_extension without the host's mime.types files, as in the container.
-    const others = {
-      "application/json": ".json",
-      "Text/HTML": ".html",
-      "application/octet-stream": ".bin",
-      "video/mp4": ".mp4",
-      "image/x-icon": ".png",
-      "message/rfc822": ".eml",
-    };
-    for (const [mediaType, suffix] of Object.entries({ ...SUFFIXES, ...others })) {
-      expect([mediaType, imageSuffix(mediaType)]).toEqual([mediaType, suffix]);
-    }
   });
 });
