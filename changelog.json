@@ -2,6 +2,43 @@
   "schema": 1,
   "releases": [
     {
+      "date": "2026-12-23T22:25:30.506Z",
+      "versions": {
+        "laplace-eidolon": "0.31.1",
+        "@laplace.live/eidolon": "0.31.1",
+        "laplace-eidolon-desktop": "0.20.1"
+      },
+      "items": [
+        {
+          "kind": "fix",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Leave Claude room to think before her reply is cut off"
+        },
+        {
+          "kind": "fix",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Look past streams up before she says she can't remember them"
+        },
+        {
+          "kind": "fix",
+          "packages": [
+            "@laplace.live/eidolon",
+            "laplace-eidolon",
+            "laplace-eidolon-desktop"
+          ],
+          "text": "Retry a transcript chunk when the model's thinking uses up its whole reply"
+        }
+      ]
+    },
+    {
       "date": "2026-12-22T19:59:23.625Z",
       "versions": {
         "laplace-eidolon": "0.31.0",

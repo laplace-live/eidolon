@@ -1,5 +1,13 @@
 # @laplace.live/eidolon
 
+## 0.31.1
+
+### Patch Changes
+
+- bad7ae8: Leave Claude room to think before her reply is cut off
+- bad7ae8: Look past streams up before she says she can't remember them
+- bad7ae8: Retry a transcript chunk when the model's thinking uses up its whole reply
+
 ## 0.31.0
 
 ### Minor Changes
