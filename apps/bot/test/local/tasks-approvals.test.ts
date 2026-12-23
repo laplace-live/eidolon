@@ -21,6 +21,7 @@ import type { PermissionLevel } from "@eidolon/chat";
 import { dataHome } from "@eidolon/config";
 import { ProviderHttpError } from "@eidolon/providers";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { cutWaits } from "../../../../packages/config/test/cut-waits.ts";
 import { STEER_PREFIX } from "../../src/local/api.ts";
 import { type Considering, consider } from "../../src/local/tasks/actions.ts";
 import type { TaskManager } from "../../src/local/tasks/manager.ts";
@@ -32,7 +33,6 @@ import {
   bash,
   call,
   calls,
-  cutWaits,
   ELSEWHERE,
   gone,
   held,

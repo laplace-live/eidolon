@@ -93,8 +93,7 @@ jobs:
 
       # As release.yml installs: no build step needs a package's install script, and one could
       # rewrite the electron-builder the signing step runs with the secrets.
-      - id: install
-        timeout-minutes: 10
+      - timeout-minutes: 10
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       # Stages this target's backend in apps/desktop/.stage, then builds main, the preload and the

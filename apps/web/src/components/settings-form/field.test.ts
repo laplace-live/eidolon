@@ -7,7 +7,7 @@ import { OFF_PROVIDER } from "@/lib/providers";
 import { markup } from "@/test/app";
 import { desktopApp } from "@/test/desktop";
 import { showSelects } from "@/test/parts";
-import { settingRows } from "@/test/settings";
+import { settingRow } from "@/test/settings";
 import { SettingField } from "./field";
 
 beforeEach(showSelects);
@@ -22,11 +22,9 @@ function field(
 ): string {
   const client = new QueryClient();
   client.setQueryData(accountsQuery.queryKey, { accounts: [] });
-  const found = settingRows({ [path]: row }).find((entry) => entry.path === path);
-  if (found === undefined) throw new Error(`missing setting ${path}`);
   return markup(
     createElement(SettingField, {
-      row: found,
+      row: settingRow(path, row),
       provider,
       draft: "",
       error: null,

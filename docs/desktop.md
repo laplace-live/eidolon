@@ -1598,9 +1598,9 @@ with an environment of its own, the backend suite runs there too. From the repos
 node apps/desktop/scripts/test-on-electron.ts [paths] [vitest flags]
 ```
 
-It runs Vitest's `node` project, or the paths given in it, on the binary `require("electron")`
+It runs Vitest's `node` projects, or the paths given in them, on the binary `require("electron")`
 names from `apps/desktop` (downloaded on the first run), as Node (`ELECTRON_RUN_AS_NODE=1`), and
-exits with Vitest's code. `desktop.yml`'s `electron-node` job runs the whole project there on macOS,
+exits with Vitest's code. `desktop.yml`'s `electron-node` job runs them whole there on macOS,
 and on Windows the `node`-project tests of `ts.yml`'s Windows job ([In CI](#in-ci)). Two things
 differ on that Node. `process.execPath` is the Electron binary, which starts its GUI unless the
 child's environment carries `ELECTRON_RUN_AS_NODE`: a test that spawns `process.execPath` with an
@@ -1913,7 +1913,7 @@ Steps 5 to 8 run side by side: each has a home, a profile and ports of its own, 
 app. Each check runs once the step it needs succeeded, so one that fails hides none of the others.
 
 The Electron lane is `desktop.yml`'s own `electron-node` job, beside the builds: `test-on-electron.ts`
-on the whole `node` project on macOS, and on Windows on the `node`-project tests of `ts.yml`'s Windows
+on the whole `node` projects on macOS, and on Windows on the `node`-project tests of `ts.yml`'s Windows
 job, with its filters. A tag's upload waits for it, while signing doesn't, and it receives no signing
 secret.
 

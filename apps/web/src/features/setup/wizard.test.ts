@@ -1,7 +1,7 @@
 import { DEFAULT_PERSONA, IDENTITY_DEFAULTS } from "@eidolon/config";
 import { describe, expect, test } from "vitest";
 import type { SettingRow } from "@/lib/api";
-import { account, hers, settingRows } from "@/test/settings";
+import { account, hers, settingRow as row, settingRows } from "@/test/settings";
 import { HEALTHY, withoutKeys } from "@/test/status";
 import { LOCAL_ROUTES } from "../../../../bot/src/local/api.ts";
 import {
@@ -27,10 +27,6 @@ import {
   targetUsesRealtime,
   voiceProvider,
 } from "./wizard";
-
-/** The one row at `path`, as `patch` has it. */
-const row = (path: string, patch: Partial<SettingRow> = {}) =>
-  settingRows({ [path]: patch }).find((each) => each.path === path)!;
 
 const keyed = { key: { value: null, source: "account" as const } };
 

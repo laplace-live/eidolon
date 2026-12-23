@@ -24,7 +24,7 @@ import { hintFrom, originOf, readServerInfo, readToken } from "../../src/main/at
 import { BACKGROUND_LINE, FAKE_MEDIA_DEVICE } from "../../src/main/background.ts";
 import { COMPANION_LINES } from "../../src/main/companion.ts";
 import { appEnv } from "./env.ts";
-import { type Fakes, type FakesOptions, startFakes } from "./fakes.ts";
+import { type Fakes, startFakes } from "./fakes.ts";
 import { type FocusWatch, watchFocus } from "./focus.ts";
 import { Processes, type Started, within } from "./processes.ts";
 
@@ -88,8 +88,8 @@ export interface Run {
 }
 
 /** Where runs go: RUNNER_TEMP on a CI runner, else the OS's temporary folder. */
-export function runsFolder(env: NodeJS.ProcessEnv = process.env): string {
-  return env.RUNNER_TEMP || tmpdir();
+export function runsFolder(): string {
+  return process.env.RUNNER_TEMP || tmpdir();
 }
 
 export function makeRun(label: string, parent: string = runsFolder()): Run {
@@ -390,7 +390,6 @@ export interface SmokeOptions {
   readonly argv?: readonly string[];
   /** On macOS, put live.laplace.eidolon's preferences back as they were: a packaged run writes them. */
   readonly restoresPreferences?: boolean;
-  readonly fakes?: FakesOptions;
 }
 
 export interface Smoke {
@@ -447,13 +446,12 @@ export async function startSmoke({
   label,
   argv = process.argv.slice(2),
   restoresPreferences = false,
-  fakes: fakesOptions,
 }: SmokeOptions): Promise<Smoke & { finish(): Promise<number>; abortSync(): void }> {
   const args = parseSmokeArgs(argv);
   const run = makeRun(label);
   const canary = `eidolon-smoke-canary-${randomBytes(9).toString("hex")}`;
   process.env[CANARY_NAME] = canary;
-  const fakes = await startFakes(fakesOptions);
+  const fakes = await startFakes();
   const env = appEnv({ homes: run, fakes, background: !args.headful });
   const processes = new Processes();
   const checks = new Checks();

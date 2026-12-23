@@ -29,14 +29,15 @@ const exclude = [
 function shared(
   name: string,
   include: string[],
-  alias: Record<string, string> = {},
+  alias?: Record<string, string>,
 ): TestProjectInlineConfiguration[] {
   const alone = globSync(include, { cwd: root, exclude: ["**/node_modules/**"] })
     .filter((file) =>
       /\bvi\.(?:mock|doMock|resetModules)\(/.test(readFileSync(resolve(root, file), "utf8")),
     )
     .map((file) => file.replaceAll("\\", "/"));
-  const base = { extends: true as const, resolve: { alias } };
+  // Without a `resolve` the project shares the root's Vite server, and every module it transforms.
+  const base = { extends: true as const, resolve: alias && { alias } };
   return [
     {
       ...base,

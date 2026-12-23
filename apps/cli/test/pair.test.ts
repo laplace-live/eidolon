@@ -8,10 +8,11 @@ import { dataHome } from "@eidolon/config";
 import { lockInfoPath } from "@eidolon/config/lock";
 import { SubspaceStore } from "@eidolon/subspace";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { cutWaits } from "../../../packages/config/test/cut-waits.ts";
 import { pairMain, startHeadlessServer } from "../src/pair.ts";
 import { probeRunningLocalServer, subspaceMain } from "../src/subspace.ts";
 import { type FakeRun, fakeLocalServer } from "./fake_local_server.ts";
-import { captureIo, cutWait } from "./helpers.ts";
+import { captureIo } from "./helpers.ts";
 
 const FAKE_SERVER = join(import.meta.dirname, "fake_local_server.ts");
 const infoPath = () => lockInfoPath("local-server");
@@ -22,7 +23,7 @@ beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), "cli-pair-"));
   mkdirSync(dirname(infoPath()), { recursive: true });
   // Between two looks for a server that is starting.
-  cutWait(200, 5);
+  cutWaits((ms) => (ms === 200 ? 5 : ms));
 });
 afterEach(() => {
   vi.restoreAllMocks();

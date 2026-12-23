@@ -10,9 +10,10 @@ import type { AddressInfo, Socket } from "node:net";
 import { crc32, deflateSync } from "node:zlib";
 
 export const GREETING = "晚上好呀，今天也来陪我聊天啦？";
-/** A line whose answer streams REPLY's two parts, `replyHoldMs` apart. */
+/** A line whose answer streams REPLY's two parts, REPLY_HOLD_MS apart. */
 export const CHAT_MESSAGE = "今天过得怎么样？";
 export const REPLY = ["还不错哦，", "刚刚在看猫猫视频。"] as const;
+export const REPLY_HOLD_MS = 2000;
 /** Her answer to a line that carries files or images. */
 export const FILES_REPLY = "看到啦，故事也读完了。";
 /** What the fake hearing hears: a voice message's upload, and a call's first segment. */
@@ -102,13 +103,9 @@ export interface ChatRequest {
   readonly tools?: readonly { readonly function?: { readonly name?: unknown } }[];
 }
 
-/** One streamed reply: when it started, sent its first part and ended, and whether it ran out. */
+/** One streamed reply. */
 export interface StreamRecord {
-  readonly model: string;
   readonly texts: readonly string[];
-  readonly startedAt: number;
-  firstAt: number | null;
-  endedAt: number | null;
   /** Its request went away before the stream ended: the turn was stopped. */
   cancelled: boolean;
 }
@@ -122,11 +119,6 @@ export interface RealtimeSession {
   /** Transcripts sent, VOICE_TRANSCRIPT at the first commit and whatever say() sent. */
   readonly heard: string[];
   closed: boolean;
-}
-
-export interface FakesOptions {
-  /** Between REPLY's two parts; 2000 ms by default. */
-  readonly replyHoldMs?: number;
 }
 
 /** A hold on a kind of request, which release() lets go of, or the request's going away. */
@@ -428,8 +420,6 @@ export interface Fakes {
   readonly url: string;
   /** The one key they answer. */
   readonly key: string;
-  /** Between REPLY's two parts, in ms; a smoke may change it between turns. */
-  replyHoldMs: number;
   /** The folder her start_task call for TASK_LINE names; until a smoke sets one, she greets. */
   taskFolder: string | null;
   /** How many requests `route` answered, with the key. */
@@ -454,7 +444,7 @@ export interface Fakes {
 }
 
 /** Starts the fakes on 127.0.0.1, on a free port. */
-export async function startFakes({ replyHoldMs = 2000 }: FakesOptions = {}): Promise<Fakes> {
+export async function startFakes(): Promise<Fakes> {
   const key = `desktop-smoke-${randomBytes(12).toString("hex")}`;
   const answered = new Map<string, number>();
   const refused: string[] = [];
@@ -484,10 +474,6 @@ export async function startFakes({ replyHoldMs = 2000 }: FakesOptions = {}): Pro
     return false;
   };
 
-  const knobs: { replyHoldMs: number; taskFolder: string | null } = {
-    replyHoldMs,
-    taskFolder: null,
-  };
   let url = "";
 
   const server = createServer((request, response) => {
@@ -501,18 +487,7 @@ export async function startFakes({ replyHoldMs = 2000 }: FakesOptions = {}): Pro
       return url;
     },
     key,
-    get replyHoldMs() {
-      return knobs.replyHoldMs;
-    },
-    set replyHoldMs(ms: number) {
-      knobs.replyHoldMs = ms;
-    },
-    get taskFolder() {
-      return knobs.taskFolder;
-    },
-    set taskFolder(folder: string | null) {
-      knobs.taskFolder = folder;
-    },
+    taskFolder: null,
     count: (name) => answered.get(name) ?? 0,
     counts: () => Object.fromEntries(answered),
     refused,
@@ -538,31 +513,24 @@ export async function startFakes({ replyHoldMs = 2000 }: FakesOptions = {}): Pro
 
   async function stream(response: ServerResponse, request: ChatRequest): Promise<void> {
     const model = typeof request.model === "string" ? request.model : "fake-chat";
-    const { texts, call } = answerTo(request, knobs.taskFolder);
-    const record: StreamRecord = {
-      model,
-      texts,
-      startedAt: Date.now(),
-      firstAt: null,
-      endedAt: null,
-      cancelled: false,
-    };
+    const { texts, call } = answerTo(request, fakes.taskFolder);
+    const record: StreamRecord = { texts, cancelled: false };
     streams.push(record);
     const gone = goneOf(response);
     let open = true;
+    let ended = false;
     void gone.then(() => {
       open = false;
-      if (record.endedAt === null) record.cancelled = true;
+      if (!ended) record.cancelled = true;
     });
     response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
     for (const [i, content] of texts.entries()) {
       if (i > 0) {
-        await Promise.race([new Promise((done) => setTimeout(done, knobs.replyHoldMs)), gone]);
+        await Promise.race([new Promise((done) => setTimeout(done, REPLY_HOLD_MS)), gone]);
       }
       if (!open) return;
       const delta = i === 0 ? { role: "assistant", content } : { content };
       response.write(chunk(model, delta, null));
-      if (i === 0) record.firstAt = Date.now();
     }
     if (!open) return;
     if (call !== null) {
@@ -580,7 +548,7 @@ export async function startFakes({ replyHoldMs = 2000 }: FakesOptions = {}): Pro
     response.write(
       `data: ${JSON.stringify({ id: "chatcmpl-desktop-smoke", choices: [], usage: UNPRICED })}\n\n`,
     );
-    record.endedAt = Date.now();
+    ended = true;
     response.end("data: [DONE]\n\n");
   }
 
@@ -638,7 +606,7 @@ export async function startFakes({ replyHoldMs = 2000 }: FakesOptions = {}): Pro
           await stream(response, chat);
           return;
         }
-        const { texts } = answerTo(chat, knobs.taskFolder);
+        const { texts } = answerTo(chat, fakes.taskFolder);
         completion("chatcmpl-desktop-smoke", texts.join(""));
         return;
       }

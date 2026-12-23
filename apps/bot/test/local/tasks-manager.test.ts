@@ -14,6 +14,7 @@ import {
 import { acquireLock } from "@eidolon/config/lock";
 import { ProviderHttpError, type UsageRecord } from "@eidolon/providers";
 import { describe, expect, test, vi } from "vitest";
+import { cutWaits } from "../../../../packages/config/test/cut-waits.ts";
 import { STEER_PREFIX } from "../../src/local/api.ts";
 import type { TaskManager } from "../../src/local/tasks/manager.ts";
 import { deferred } from "../fakes.ts";
@@ -22,7 +23,6 @@ import {
   bash,
   call,
   calls,
-  cutWaits,
   ELSEWHERE,
   held,
   ORIGIN,

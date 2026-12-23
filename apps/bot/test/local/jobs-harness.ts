@@ -27,7 +27,7 @@ export interface FakeCli {
   readonly argv: ArgvBuilder;
 }
 
-/** With `shell`, one says what a scenario only prints: it starts ten times faster than Node. */
+/** With `shell`, one says what a scenario only prints (jobs-scripted.ts). */
 export function fakeCli({ shell = false } = {}): FakeCli {
   const cli: FakeCli = {
     scenario: "ok",

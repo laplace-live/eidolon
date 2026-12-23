@@ -1,7 +1,6 @@
 // Hosts, managers and a stand-in for the Relay. Each undoes itself once its test ends.
 import "../../config/test/isolated-guard.ts";
 import { createSocket, type SocketType, type Socket as Udp } from "node:dgram";
-import { mkdtempSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import {
   type AddressInfo,
@@ -9,11 +8,11 @@ import {
   type Server,
   type Socket,
 } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { onTestFinished, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
+import { cutWaits as cutWaitsBy } from "../../config/test/cut-waits.ts";
+import { tempDir as newTempDir } from "../../config/test/temp-dir.ts";
 import {
   ClientAuthSchema,
   computeRelayControlProof,
@@ -37,11 +36,7 @@ import {
   utf8Encode,
 } from "../src/index.ts";
 
-export function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "subspace-"));
-  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
+export const tempDir = () => newTempDir("subspace-");
 
 export function stopLater<T extends { stop(): unknown }>(running: T): T {
   onTestFinished(async () => {
@@ -73,12 +68,7 @@ export const REDIALS = { 500: 20, 900: 20, 1620: 20, 2916: 20, 5249: 20, 9448: 2
 
 /** Has timers of exactly these milliseconds run after others instead. */
 export function cutWaits(waits: Readonly<Record<number, number>>): void {
-  const real = globalThis.setTimeout;
-  const cut = (run: () => void, ms = 0, ...args: []) => real(run, waits[ms] ?? ms, ...args);
-  const spy = vi
-    .spyOn(globalThis, "setTimeout")
-    .mockImplementation(cut as unknown as typeof setTimeout);
-  onTestFinished(() => spy.mockRestore());
+  cutWaitsBy((ms) => waits[ms] ?? ms);
 }
 
 export async function listen(server: Server): Promise<number> {
@@ -157,10 +147,10 @@ export async function directHost(deps: Partial<SubspaceHostDeps> = {}) {
 }
 
 /** A host signed in to `relay`. */
-export function relayHost(relay: { readonly url: string }, deps: Partial<SubspaceHostDeps> = {}) {
+export function relayHost(relay: { readonly url: string }) {
   const store = new SubspaceStore(tempDir());
   store.saveRelayAuth(signedIn(relay.url));
-  return { store, host: newHost({ relayUrl: () => relay.url, ...deps, store }) };
+  return { store, host: newHost({ relayUrl: () => relay.url, store }) };
 }
 
 export function newManager(deps: Partial<SubspaceManagerDeps> = {}): SubspaceManager {
@@ -174,6 +164,9 @@ export function newManager(deps: Partial<SubspaceManagerDeps> = {}): SubspaceMan
     }),
   );
 }
+
+export const get = (manager: SubspaceManager, path: string) =>
+  manager.proxyToActive(new Request(`http://127.0.0.1${path}`), path);
 
 export function savedServer(fields: Partial<SubspaceSavedServer>): SubspaceSavedServer {
   return {

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { TaskPending } from "@eidolon/assistant";
 import { dataHome, jsRuntime } from "@eidolon/config";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { cutWaits } from "../../../../packages/config/test/cut-waits.ts";
 import { ensureDataHome } from "../../src/local/write.ts";
 import { deferred } from "../fakes.ts";
 import {
@@ -15,7 +16,6 @@ import {
   asksOver,
   call,
   calls,
-  cutWaits,
   gone,
   held,
   ORIGIN,

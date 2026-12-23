@@ -10,6 +10,11 @@ export function standIn(path: string, body: string): string {
   return path;
 }
 
+/** A stand-in login shell: `body` plays the rc files, then the dump runs under /bin/sh. */
+export function loginShell(path: string, body: string): string {
+  return standIn(path, `[ "$1" = -ilc ] || exit 64\n${body}\nexec /bin/sh -c "$2"`);
+}
+
 /** A stand-in powershell.exe, which checks it was given an encoded script, keeps it and runs `body`. */
 export function powershell(
   path: string,

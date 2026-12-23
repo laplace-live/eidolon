@@ -14,7 +14,7 @@ import {
 import { describe, expect, test } from "vitest";
 import type { SettingRow } from "@/lib/api";
 import { defaultModel, roleById } from "@/lib/providers";
-import { settingRows } from "@/test/settings";
+import { settingRow as row, settingRows } from "@/test/settings";
 import {
   appendPath,
   cardSections,
@@ -39,11 +39,6 @@ import {
   visibleRows,
 } from "./controls";
 
-const row = (path: string, extra: Partial<SettingRow> = {}): SettingRow => {
-  const found = settingRows({ [path]: extra }).find((setting) => setting.path === path);
-  if (!found) throw new Error(`no setting ${path}`);
-  return found;
-};
 const control = (path: string) => controlFor(row(path));
 
 /** What a draft saves, or the locale key of what is wrong with it. */

@@ -5,6 +5,7 @@ import {
   answerSdp,
   cutWaits,
   directHost,
+  get,
   hold,
   newHost,
   newManager,
@@ -18,9 +19,6 @@ import {
 const callActive = { code: "call-active" };
 /** Milliseconds, less than the 5 s after which a timer has the host asked anyway. */
 const beforeTimer = 4_000;
-
-const get = (manager: SubspaceManager, path: string) =>
-  manager.proxyToActive(new Request(`http://127.0.0.1${path}`), path);
 
 /** A manager with a call open on its active server. */
 async function onCall(

@@ -30,10 +30,11 @@ import {
   type UsageRecord,
 } from "@eidolon/providers";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { cutWaits } from "../../../packages/config/test/cut-waits.ts";
 import { call, calls, says } from "../../../packages/engine/test/task-fakes.ts";
 import { ArgparseExit } from "../src/argparse.ts";
 import { parseTaskArgs, taskMain } from "../src/task.ts";
-import { blockNetwork, captureIo, captureLogs, cutWait, setEnv } from "./helpers.ts";
+import { blockNetwork, captureIo, captureLogs, setEnv } from "./helpers.ts";
 
 blockNetwork();
 
@@ -579,7 +580,7 @@ describe("laplace-task", () => {
   });
 
   test("a retried reply starts on a line of its own", async () => {
-    cutWait(1_000, 0);
+    cutWaits((ms) => (ms === 1_000 ? 0 : ms));
     const mind = scripted([
       // Words, then no finish reason: a failed attempt, which the loop retries.
       [{ type: "text", text: "I'll create index.html." }],

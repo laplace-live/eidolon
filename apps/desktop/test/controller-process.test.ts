@@ -6,6 +6,7 @@ import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { cutWaits } from "../../../packages/config/test/cut-waits.ts";
 import { isAlive } from "../src/main/attach.ts";
 import { BackendController, type BackendState, type ReadyState } from "../src/main/controller.ts";
 import { createForwarder, type Forwarder } from "../src/main/forwarder.ts";
@@ -67,14 +68,6 @@ function app(path: string, init: RequestInit = {}): Request {
   const request = new Request(`eidolon-app://app${path}`, init);
   Object.defineProperty(request, "initiatorOrigin", { value: "eidolon-app://app" });
   return request;
-}
-
-/** Cuts the controller's 500 ms between two probes short. */
-function probeQuickly(): void {
-  const wait = globalThis.setTimeout;
-  const quick = (run: () => void, ms?: number, ...args: []) =>
-    wait(run, ms === 500 ? 10 : ms, ...args);
-  vi.spyOn(globalThis, "setTimeout").mockImplementation(quick as typeof setTimeout);
 }
 
 function forwarderFor(controller: BackendController): Forwarder {
@@ -148,7 +141,8 @@ test("our own backend: listens, takes the Bearer, restarts on its port with the 
 });
 
 test("attached to a terminal's server: a restart started outside the app is a grace period, then the new server", async () => {
-  probeQuickly();
+  // The controller's wait between two probes.
+  cutWaits((ms) => (ms === 500 ? 10 : ms));
   const terminal = await terminalServer(0);
   const { port } = JSON.parse(readFileSync(join(home, "locks", "4273f434b594.info"), "utf8"));
   const controller = new BackendController({

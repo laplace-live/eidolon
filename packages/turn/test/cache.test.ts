@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { CloudflareIceCache, type IcePayload } from "../src/index.ts";
-import { blockNetwork, captureLogs, deferred, fakeFetch, lines } from "./support.ts";
+import { blockNetwork, captureLogs, fakeFetch, lines } from "./support.ts";
 
 const KEY = { keyId: "k", apiToken: "t" };
 const PAYLOADS: Readonly<Record<string, IcePayload>> = {
@@ -93,7 +93,7 @@ describe("CloudflareIceCache", () => {
   });
 
   test("concurrent callers share one mint", async () => {
-    const gate = deferred<Response>();
+    const gate = Promise.withResolvers<Response>();
     const { fetch, calls } = fakeFetch(() => gate.promise);
     const cache = new CloudflareIceCache({ key: KEY, ttlSec: 3600, fetch, now: () => 0 });
     const pending = [cache.get(), cache.get(), cache.get()];
@@ -111,7 +111,7 @@ describe("CloudflareIceCache", () => {
   test("callers during a failing refresh share the stale payload, then the next call retries", async () => {
     let clock = 0;
     const answers = [Response.json(PAYLOADS.A, { status: 201 })];
-    const gate = deferred<Response>();
+    const gate = Promise.withResolvers<Response>();
     const { fetch, calls } = fakeFetch(() => answers.shift() ?? gate.promise);
     const cache = new CloudflareIceCache({ key: KEY, ttlSec: 3600, fetch, now: () => clock });
     const stale = await cache.get();

@@ -20,7 +20,7 @@ import {
   startupEnvironment,
 } from "../src/main/environment.ts";
 import { type RegistryValue, registryScript } from "../src/main/registry-environment.ts";
-import { standIn, powershell as standInPowershell } from "./stand-in.ts";
+import { loginShell, powershell as standInPowershell } from "./stand-in.ts";
 
 const SOON = { interval: 5, timeout: 10_000 };
 let directory: string;
@@ -32,13 +32,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-/** A stand-in login shell: `body` plays the rc files, then the dump runs under /bin/sh. */
-function shell(name: string, body: string): string {
-  return standIn(
-    join(directory, name),
-    `[ "$1" = -ilc ] || exit 64\n${body}\nexec /bin/sh -c "$2"`,
-  );
-}
+const shell = (name: string, body: string) => loginShell(join(directory, name), body);
 
 /** A stand-in powershell.exe, which runs `body` on the launch environment, so on its PATH's tools. */
 function powershell(body: string): { readonly powershell: string; readonly script: () => string } {

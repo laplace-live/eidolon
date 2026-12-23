@@ -3,19 +3,17 @@
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { consoleSink, installSettings, logger, pyRepr, resetSettings } from "@eidolon/config";
 import type { EmbeddingModel } from "@eidolon/providers";
-import { afterEach, beforeEach, describe, expect, onTestFinished, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { tempDir } from "../../config/test/temp-dir.ts";
 import { buildOnce } from "../../retrieval/test/helpers.ts";
 import { ingestStreams, type ProgressEvent } from "../src/index.ts";
 import { cancelMidRebuild } from "./forced_exit.ts";
@@ -252,8 +250,7 @@ describe("skip types", () => {
   });
 
   test("knowledge.archive.skipTypes: [] is the default, none drops nothing", () => {
-    const home = mkdtempSync(join(tmpdir(), "skip-types-"));
-    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const home = tempDir("skip-types-");
     const savedHome = process.env.EIDOLON_HOME;
     const savedPersona = process.env.EIDOLON_PERSONA;
     const savedTypes = process.env.INGEST_SKIP_TYPES;

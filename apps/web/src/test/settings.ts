@@ -19,6 +19,13 @@ export function settingRows(
   }));
 }
 
+/** The one row at `path`, with `extra`. */
+export function settingRow(path: string, extra: Partial<SettingRow> = {}): SettingRow {
+  const found = settingRows({ [path]: extra }).find((setting) => setting.path === path);
+  if (found === undefined) throw new Error(`no setting ${path}`);
+  return found;
+}
+
 /** A row the persona's own settings.yaml sets. */
 export const hers = (value: string): Partial<SettingRow> => ({ value, source: "persona" });
 

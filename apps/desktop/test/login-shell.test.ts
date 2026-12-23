@@ -15,7 +15,7 @@ import {
   parseLoginShellOutput,
   readLoginShell,
 } from "../src/main/login-shell.ts";
-import { standIn } from "./stand-in.ts";
+import { loginShell } from "./stand-in.ts";
 
 const MODULE = join(import.meta.dirname, "../src/main/login-shell.ts");
 const DELIMITER = "_EIDOLON_SHELL_ENV_DELIMITER_";
@@ -46,13 +46,7 @@ function exited(pid: number): boolean {
   }
 }
 
-/** A stand-in login shell: `body` plays the rc files, then the dump runs under /bin/sh. */
-function shell(name: string, body: string): string {
-  return standIn(
-    join(directory, name),
-    `[ "$1" = -ilc ] || exit 64\n${body}\nexec /bin/sh -c "$2"`,
-  );
-}
+const shell = (name: string, body: string) => loginShell(join(directory, name), body);
 
 describe("loginShellCandidates", () => {
   function account(read: () => { shell: string | null }): void {

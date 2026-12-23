@@ -1,12 +1,12 @@
 // The arithmetic of measure.ts.
 
 /** Fish's PCM as the bot asks for it: 44.1 kHz, signed 16-bit, mono. */
-export const SAMPLE_RATE = 44_100;
+const SAMPLE_RATE = 44_100;
 const BYTES_PER_MS = (SAMPLE_RATE * 2) / 1000;
 
 /** The suggested threshold's margin over the largest gap inside a burst (README, "The margin"). */
-export const MARGIN_FLOOR_MS = 100;
-export const MARGIN_RATIO = 0.5;
+const MARGIN_FLOOR_MS = 100;
+const MARGIN_RATIO = 0.5;
 
 /** One audio message: when it came, in ms from the run's start, and its PCM bytes. */
 export interface Arrival {
@@ -51,7 +51,7 @@ export interface Stats {
   readonly max: number;
 }
 
-export interface FlushSummary {
+interface FlushSummary {
   /** From 1. */
   readonly flush: number;
   readonly messages: number;
@@ -69,14 +69,14 @@ export interface FlushSummary {
   readonly wavSeconds: number;
 }
 
-export interface Suggestion {
+interface Suggestion {
   readonly largestGapMs: number;
   readonly roundedMs: number;
   readonly marginMs: number;
   readonly idleMs: number;
 }
 
-export interface Projection {
+interface Projection {
   readonly idleMs: number;
   /** Silence before each flush after the first, had each gone `idleMs` after the last's audio. */
   readonly boundaryMs: readonly number[];
@@ -113,25 +113,25 @@ export interface PipelinedSummary {
 const round1 = (value: number) => Math.round(value * 10) / 10;
 const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
 
-export function stats(values: readonly number[]): Stats | null {
+function stats(values: readonly number[]): Stats | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const rank = (q: number) => round1(sorted[Math.ceil(q * sorted.length) - 1] as number);
   return { n: sorted.length, p50: rank(0.5), p90: rank(0.9), p99: rank(0.99), max: rank(1) };
 }
 
-export function msOf(bytes: number): number {
+function msOf(bytes: number): number {
   return bytes / BYTES_PER_MS;
 }
 
 const totalBytes = (arrivals: readonly Arrival[]) => arrivals.reduce((n, a) => n + a.bytes, 0);
 
-export function gapsOf(arrivals: readonly Arrival[]): number[] {
+function gapsOf(arrivals: readonly Arrival[]): number[] {
   return arrivals.slice(1).map((arrival, i) => round1(arrival.t - (arrivals[i] as Arrival).t));
 }
 
 /** The largest gap rounded up to 10 ms, plus the larger of the floor and half of it. */
-export function suggest(largestGapMs: number): Suggestion {
+function suggest(largestGapMs: number): Suggestion {
   const roundedMs = Math.ceil(largestGapMs / 10) * 10;
   const marginMs = Math.max(MARGIN_FLOOR_MS, Math.ceil((roundedMs * MARGIN_RATIO) / 10) * 10);
   return { largestGapMs, roundedMs, marginMs, idleMs: roundedMs + marginMs };
@@ -141,7 +141,7 @@ export function suggest(largestGapMs: number): Suggestion {
  * The silence before each message when messages play back to back from the first one's arrival,
  * none before it arrives.
  */
-export function playout(arrivals: readonly Arrival[]): number[] {
+function playout(arrivals: readonly Arrival[]): number[] {
   let cursor = arrivals[0]?.t ?? 0;
   return arrivals.map((arrival) => {
     const silence = Math.max(0, arrival.t - cursor);
@@ -154,7 +154,7 @@ export function playout(arrivals: readonly Arrival[]): number[] {
  * The serial run replayed as G5 would send it: each flush `idleMs` after the last one's final
  * audio, its audio at the offsets measured from its own send.
  */
-export function project(flushes: readonly FlushRecord[], idleMs: number): Projection {
+function project(flushes: readonly FlushRecord[], idleMs: number): Projection {
   const shifted: Arrival[] = [];
   const firsts = new Set<number>();
   let send = 0;

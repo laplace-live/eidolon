@@ -11,7 +11,7 @@ import {
   setLogLevel,
   spawnProcess,
 } from "@eidolon/config";
-import { afterAll, beforeAll, onTestFinished, vi } from "vitest";
+import { afterAll, beforeAll } from "vitest";
 
 export const FIX = join(import.meta.dirname, "fixtures");
 
@@ -26,17 +26,6 @@ export function blockNetwork(): void {
   afterAll(() => {
     globalThis.fetch = real;
   });
-}
-
-/** Makes every timer of `ms` fire after `cut` until the test ends: for a wait no option sets. */
-export function cutWait(ms: number, cut: number): void {
-  const real = globalThis.setTimeout;
-  const timer = (run: (...args: unknown[]) => void, after?: number, ...args: unknown[]) =>
-    real(run, after === ms ? cut : after, ...args);
-  const spy = vi
-    .spyOn(globalThis, "setTimeout")
-    .mockImplementation(timer as unknown as typeof setTimeout);
-  onTestFinished(() => spy.mockRestore());
 }
 
 export async function golden<T>(name: string): Promise<T> {

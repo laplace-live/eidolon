@@ -6,6 +6,7 @@ import {
   cutWaits,
   directHost,
   freePort,
+  get,
   newManager,
   REDIALS,
   signedIn,
@@ -19,9 +20,6 @@ beforeEach(() => {
   vi.stubEnv("EIDOLON_SUBSPACE_AUTH_URL", "");
 });
 afterEach(() => vi.unstubAllEnvs());
-
-const get = (manager: SubspaceManager, path: string) =>
-  manager.proxyToActive(new Request(`http://127.0.0.1${path}`), path);
 
 function writeStored(manager: SubspaceManager, file: string, text: string): void {
   mkdirSync(manager.store.dir, { recursive: true });
