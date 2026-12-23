@@ -134,11 +134,6 @@ describe("a task's command tools", () => {
       contextFiles: [],
       date: "2026-12-01",
     });
-    expect(prompt).toContain(
-      "- bash: Run commands with bash: tests, builds, git, package managers\n" +
-        "- powershell: Run commands with PowerShell: tests, builds, git, package managers\n" +
-        "- bash_output: Show a command's output\n",
-    );
     const output = tools.find((tool) => tool.schema.name === "bash_output");
     expect(output?.schema.description).toContain("the number its bash or powershell call gave it");
     for (const rule of COMMAND_GUIDELINES) expect(prompt.split(`- ${rule}\n`)).toHaveLength(2);
@@ -147,7 +142,7 @@ describe("a task's command tools", () => {
     for (const rule of powershell?.guidelines ?? []) expect(prompt).toContain(`- ${rule}\n`);
   });
 
-  test("put their snippets and bash's guidelines in the worker's prompt", () => {
+  test("put bash's guidelines in the worker's prompt", () => {
     const tools = createTaskTools(guard, { bash: jobs });
     const prompt = buildTaskPrompt({
       brief: {
@@ -160,11 +155,6 @@ describe("a task's command tools", () => {
       contextFiles: [],
       date: "2026-11-17",
     });
-    expect(prompt).toContain(
-      "- bash: Run commands with bash: tests, builds, git, package managers",
-    );
-    expect(prompt).toContain("- bash_output: Show a command's output");
-    expect(prompt).toContain("- bash_kill: Stop a command running in the background");
     const bash = tools.find((tool) => tool.schema.name === "bash");
     for (const rule of bash?.guidelines ?? []) expect(prompt).toContain(`- ${rule}`);
     expect(bash?.guidelines.length).toBe(7);

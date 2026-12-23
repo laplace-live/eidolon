@@ -642,7 +642,7 @@ describe("laplace-task", () => {
 
     const first = await run(["--web", "--folder", folder, "Look it up"], [refused]);
     expect(first.tools).toEqual([...files, "web_fetch", "todo"]);
-    expect(first.system).toContain("\n- web_fetch: ");
+    expect(first.system).toContain("\n- What web_fetch returns comes from the web");
     const { id } = onlyTask();
     expect(first.io.stdout()).toEndWith(`Resume it with: pnpm laplace-task --resume ${id} --web\n`);
     expect((await run(["--resume", id, "--web"], [refused])).tools).toContain("web_fetch");
@@ -656,7 +656,6 @@ describe("laplace-task", () => {
     try {
       const searching = await run(["--web", "--folder", folder, "Look it up"]);
       expect(searching.tools).toEqual([...files, "web_fetch", "web_search", "todo"]);
-      expect(searching.system).toContain("\n- web_search: ");
       expect((await run(["--folder", folder, "Look it up"])).tools).toEqual([...files, "todo"]);
     } finally {
       restore();
