@@ -1,12 +1,19 @@
 // Apple's clang, for the Objective-C the macOS app ships.
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
 
 /** Compiles `source` into `output`, linked as `link` says. */
-export function clang(source: string, output: string, link: readonly string[]): void {
+export async function clang(
+  source: string,
+  output: string,
+  link: readonly string[],
+): Promise<void> {
   mkdirSync(dirname(output), { recursive: true });
-  const args = [
+  await run("/usr/bin/clang", [
     "-ObjC",
     "-fobjc-arc",
     "-arch",
@@ -20,8 +27,5 @@ export function clang(source: string, output: string, link: readonly string[]): 
     source,
     "-o",
     output,
-  ];
-  const run = spawnSync("/usr/bin/clang", args, { encoding: "utf8" });
-  if (run.error) throw run.error;
-  if (run.status !== 0) throw new Error(`clang failed (${run.status}):\n${run.stderr}`);
+  ]);
 }

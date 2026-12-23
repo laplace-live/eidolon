@@ -42,9 +42,11 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
-  # Every run's: a dispatch's inputs checked before any job that signs or writes is started.
+  # Every run's but a pull request's, which has none: a dispatch's inputs checked before any job
+  # that signs or writes is started.
   inputs:
     name: Inputs
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -71,18 +73,24 @@ jobs:
           UPDATE_TEST: ${{ inputs.update_test }}
           RELEASE_INDEX: ${{ inputs.release_index }}
 
-  # The backend's Vitest `node` project on Electron's Node, beside the macOS leg rather than
-  # inside it: neither PR packaging nor signed notarization waits four minutes on the suite, and no
-  # signing secret reaches the runner that runs the tests.
+  # The backend's Vitest `node` projects on Electron's Node, whole on macOS, and on Windows what
+  # ts.yml's windows job runs of them. Beside the builds rather than inside them: neither packaging
+  # nor notarization waits on the tests, and no signing secret reaches a runner that runs them.
   electron-node:
-    name: Electron's Node
+    name: Electron's Node, ${{ matrix.os }}
     needs: inputs
+    # A job whose `needs` was skipped is skipped too, unless its `if` names a status function.
     if: >-
-      github.event_name == 'pull_request'
-      || (github.event_name == 'push' && github.ref_type == 'tag')
-      || (github.event_name == 'workflow_dispatch' && !(inputs.release_index || inputs.update_test))
-    runs-on: macos-latest
-    timeout-minutes: 35
+      !cancelled() && (
+        github.event_name == 'pull_request'
+        || (needs.inputs.result == 'success' && !(inputs.release_index || inputs.update_test))
+      )
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -92,26 +100,64 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
-        timeout-minutes: 5
-
       - uses: actions/setup-node@v7
         timeout-minutes: 5
         with:
           node-version: 24
 
+      # On Windows RUNNER_TEMP is on D:, much the faster drive.
+      - timeout-minutes: 5
+        run: |
+          echo "COREPACK_HOME=$RUNNER_TEMP/corepack" >> "$GITHUB_ENV"
+          corepack enable pnpm
+
       - timeout-minutes: 10
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: The backend's tests on Electron's Node
-        timeout-minutes: 30
+      # Once, before the runs below would each start to.
+      - name: Download Electron
+        timeout-minutes: 5
+        working-directory: apps/desktop
+        run: node -e 'require("electron")'
+
+      - name: The backend's tests
+        if: runner.os == 'macOS'
         run: node apps/desktop/scripts/test-on-electron.ts
+
+      - parallel:
+          - name: Whole files
+            if: runner.os == 'Windows'
+            run: >-
+              node apps/desktop/scripts/test-on-electron.ts packages/config/test/which.test.ts
+              packages/config/test/process.test.ts packages/config/test/pypath.test.ts
+              apps/eidolon/test/launcher.test.ts apps/bot/test/local/jobs-runner.test.ts
+
+          - name: The assistant's Windows tests
+            if: runner.os == 'Windows'
+            run: >-
+              node apps/desktop/scripts/test-on-electron.ts packages/assistant/test/shell.test.ts
+              packages/assistant/test/mcp-stdio.test.ts packages/assistant/test/eidolon-command.test.ts
+              packages/assistant/test/path.test.ts packages/assistant/test/bash-windows.test.ts
+              packages/assistant/test/powershell.test.ts packages/assistant/test/codemode.test.ts
+              packages/ingest/test/limit.test.ts
+              -t "Windows|its children, when the host exits without closing it"
+
+          - name: The relay's stop messages
+            if: runner.os == 'Windows'
+            run: >-
+              node apps/desktop/scripts/test-on-electron.ts apps/cli/test/cli.test.ts
+              -t relayStopMessages
 
   # Unsigned: a pull request, or a dispatch that only builds. No secret reaches these runners.
   build:
     name: ${{ matrix.target }}
     needs: inputs
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !(inputs.sign || inputs.release_index || inputs.update_test))
+    if: >-
+      !cancelled() && (
+        github.event_name == 'pull_request'
+        || (github.event_name == 'workflow_dispatch' && needs.inputs.result == 'success'
+          && !(inputs.sign || inputs.release_index || inputs.update_test))
+      )
     strategy:
       fail-fast: false
       matrix:

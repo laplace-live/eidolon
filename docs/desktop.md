@@ -78,7 +78,7 @@ apps/desktop/
 | Command | What it runs |
 | --- | --- |
 | `pnpm dev:desktop` | `scripts/dev.ts`: watch-builds main, the preload and the shell pages, serves `apps/web` from Vite on `127.0.0.1:5173`, and runs the unpackaged app with `--eidolon-dev-server`, its backend from source. It builds `apps/web/dist` first when there is none, since that backend won't start without one. Arguments after it go to Electron, such as `--user-data-dir=<folder>` |
-| `pnpm build:desktop` | `scripts/build.ts`: stages this machine's backend in `apps/desktop/.stage/<target>/eidolon` ([The payload](#the-payload)), then Vite-builds `apps/desktop/dist`: main as one ES module with every dependency but `electron` inlined, the preload as CommonJS (a sandboxed preload can't be a module), and the shell pages |
+| `pnpm build:desktop` | `scripts/build.ts`: stages this machine's backend in `apps/desktop/.stage/<target>/eidolon` ([The payload](#the-payload)), with the macOS natives compiled beside it, then Vite-builds `apps/desktop/dist`: main as one ES module with every dependency but `electron` inlined, the preload as CommonJS (a sandboxed preload can't be a module), and the shell pages |
 | `pnpm package:desktop` | `scripts/package.ts`: electron-builder on `dist/` and this machine's stage, into `apps/desktop/.out`, unsigned, at version `0.0.0-dev` ([Packaging](#packaging)). Arguments after it go to electron-builder, such as `-c.compression=store` |
 | `pnpm smoke:desktop:dev` | `scripts/dev-smoke.ts`, the dev smoke, on macOS: builds `apps/web/dist` and `apps/desktop/dist` (`--no-build` runs on what is there), then walks the unpackaged app under Playwright on a temporary home and profile with its providers faked, in background mode unless `--headful`, a line per step ([The dev smoke](#the-dev-smoke)). `--keep` keeps its screenshots and results after a pass |
 | `pnpm smoke:desktop` | `scripts/smoke.ts`, the packaged smoke: the app `package:desktop` left in `apps/desktop/.out`, on a temporary home and profile with its providers faked, in background mode unless `--headful`, driven through its backend's API; on Windows it installs the NSIS setup first and uninstalls it after ([The packaged smoke](#the-packaged-smoke)). It never builds or packages |
@@ -1600,13 +1600,13 @@ node apps/desktop/scripts/test-on-electron.ts [paths] [vitest flags]
 
 It runs Vitest's `node` project, or the paths given in it, on the binary `require("electron")`
 names from `apps/desktop` (downloaded on the first run), as Node (`ELECTRON_RUN_AS_NODE=1`), and
-exits with Vitest's code. `desktop.yml` runs the whole project there on macOS, and on Windows the
-`node`-project tests of `ts.yml`'s Windows job ([In CI](#in-ci)). Two things differ on that Node.
-`process.execPath` is the Electron binary, which starts its GUI unless the child's environment
-carries `ELECTRON_RUN_AS_NODE`: a test that spawns `process.execPath` with an environment of its
-own merges `jsRuntime().env` into it, as the app's own spawns do. And a `Date` keeps its local hours
-when `TZ` changes at run time, so a test of another time zone runs in a child process started in
-it. Only there, off Windows, does `packages/assistant/test/mcp-node-shim.test.ts` start MCP
+exits with Vitest's code. `desktop.yml`'s `electron-node` job runs the whole project there on macOS,
+and on Windows the `node`-project tests of `ts.yml`'s Windows job ([In CI](#in-ci)). Two things
+differ on that Node. `process.execPath` is the Electron binary, which starts its GUI unless the
+child's environment carries `ELECTRON_RUN_AS_NODE`: a test that spawns `process.execPath` with an
+environment of its own merges `jsRuntime().env` into it, as the app's own spawns do. And a `Date`
+keeps its local hours when `TZ` changes at run time, so a test of another time zone runs in a child
+process started in it. Only there, off Windows, does `packages/assistant/test/mcp-node-shim.test.ts` start MCP
 servers as `node` and `npx` through the [node shim](#the-node-shim)'s launchers. There
 `packages/assistant/test/codemode.test.ts` runs codemode's scripts on the Electron binary as
 Node, the checkout's bootstrap type-stripped: their `import()` goes through the vm module's
@@ -1643,12 +1643,12 @@ every check passed.
 Both build on the kit in `scripts/smoke/`, which `test/smoke-kit.test.ts` covers without Electron:
 
 - **`fakes.ts`:** loopback stand-ins on `node:http` for every provider the app reaches, ported from
-  `local-smoke.ts`'s: her mind's streamed chat completions, with a hold between and after a
-  reply's parts, and her tool calls for a selfie and for a task (`start_task`, in a folder the smoke
-  names), whose worker they play too, one command and then its report; the retrieval gate's and the
-  director's decisions; embeddings, with a hold; OpenAI's speech, transcriptions and realtime
-  transcription sessions, for a voice message and a call; OpenRouter's images, for a selfie; and the
-  model listings. They answer one key, and count what they answer by route.
+  `local-smoke.ts`'s: her mind's streamed chat completions, with a hold between a reply's parts, and
+  her tool calls for a selfie and for a task (`start_task`, in a folder the smoke names), whose
+  worker they play too, one command and then its report; the retrieval gate's and the director's
+  decisions; embeddings, with a hold; OpenAI's speech, transcriptions and realtime transcription
+  sessions, for a voice message and a call; OpenRouter's images, for a selfie; and the model
+  listings. They answer one key, and count what they answer by route.
 - **`env.ts`:** the app's environment, which takes only the OS's own variables from the smoke's,
   never a credential, setting or provider URL (`local-smoke.ts`'s drop list), then adds the fakes'
   accounts, the run's homes and the test switches: no `.env`, no login shell, background mode
@@ -1873,44 +1873,51 @@ unsigned for a pull request or a dispatch and signed for a tag or a `sign` dispa
 platform with its secrets alone ([Secrets](#secrets)):
 
 1. **The checks before anything installs:** a tag's ([Releasing](#releasing)), or a dispatch's
-   inputs ([Dispatches](#dispatches)), the latter in `desktop.yml`'s `inputs` job.
+   inputs ([Dispatches](#dispatches)), the latter in `desktop.yml`'s `inputs` job, which a pull
+   request's run skips.
 2. **Install:** `pnpm install --frozen-lockfile --ignore-scripts`, as `release.yml` installs: no
-   build step needs a package's install script, and the signing step must follow none.
+   build step needs a package's install script, and the signing step must follow none. pnpm itself
+   comes from corepack, kept in `RUNNER_TEMP`: on Windows that is the runner's faster drive, where
+   setting pnpm up takes 4 s instead of 30.
 3. **Build:** `pnpm build:desktop` stages the runner's backend and builds `dist/`.
 4. **Package:** unsigned, `pnpm package:desktop -c.compression=store -c.nsis.differentialPackage=false`
-   (plus `--mac dmg --arm64` on macOS, since dev runs upload no zip), at `0.0.0-dev`, ad hoc on
-   macOS (stored uncompressed) and never with a keychain identity, an NSIS setup on Windows at
-   level-1 7z compression (`ELECTRON_BUILDER_COMPRESSION_LEVEL=1`) without a differential blockmap,
-   which packs and installs faster than level-9 LZMA2 or a stored 650 MB setup. From a tag or a
+   (plus `--mac dir --arm64` on macOS: the app alone, whose DMG step 8 makes), at `0.0.0-dev`, ad
+   hoc on macOS and never with a keychain identity, an NSIS setup on Windows at level-1 7z
+   compression (`ELECTRON_BUILDER_COMPRESSION_LEVEL=1`) without a differential blockmap, which packs
+   and installs faster than level-9 LZMA2 or a stored 650 MB setup. From a tag or a
    `sign` dispatch, signed instead: electron-builder with the release overlay and that leg's secrets
    ([Secrets](#secrets)), then [the signed build's checks](#the-signed-builds-checks).
 5. **The stage test,** with `EIDOLON_REQUIRE_STAGE=1`, so a stage that is missing or stale fails
    instead of skipping; run after packaging, it also holds the app's payload and macOS signing list
    to the stage.
-6. **The Electron lane,** through `test-on-electron.ts`: the whole `node` project in `desktop.yml`'s
-   parallel `electron-node` job on macOS (gating `upload` on tag pushes without blocking signing or
-   receiving signing secrets), and on Windows inside `desktop-build.yml` for the `node`-project
-   tests of `ts.yml`'s Windows job, with its filters.
-7. **The packaged smoke,** in background mode, within 20 minutes, installing and uninstalling the
+6. **The packaged smoke,** in background mode, within 20 minutes, installing and uninstalling the
    NSIS setup on Windows. When it fails, its `results.json`, the profile's logs and the launches'
    output are uploaded as `<OS>-smoke-desktop`, kept 7 days: never the run's home, which holds
    `local-token`.
-8. **`--use-system-ca` on the packaged binary:** `scripts/system-ca.ts` puts a throwaway CA in the
+7. **`--use-system-ca` on the packaged binary:** `scripts/system-ca.ts` puts a throwaway CA in the
    runner's machine trust store (the System keychain through `sudo -n security` on macOS,
    LocalMachine's Root through `certutil` on Windows), serves https on loopback with a certificate
    it signed, and checks that the packaged binary in node mode reaches it with `--use-system-ca`
    and not without, from the backend and from a job the backend runs. Then it deletes the CA, while
    macOS keeps its admin trust entry, orphaned: removing that waits on a dialog no runner answers.
    It runs only where `CI=true`, and refuses anywhere else: it changes the machine's trust store.
+8. **The DMG** of an unsigned macOS build, from the packaged app (`--prepackaged`). Dev builds make no
+   zip, which only updates read.
 9. **The installers:** unsigned, the DMG and the NSIS setup, uploaded as `<OS>-installers-dev` and
-   kept 14 days; not the macOS zip, which only updates read. Signed, once every check passed, the
-   installers, the zip, the blockmaps and `latest*.yml` (`compression-level: 0`, since they are
-   already compressed): a tag's as `<OS>-installers` for the upload (which uploads the immutable
+   kept 14 days. Signed, once every check passed, the installers, the zip, the blockmaps and
+   `latest*.yml`: a tag's as `<OS>-installers` for the upload (which uploads the immutable
    `v<version>/` installers and final links in parallel), a `sign` dispatch's as
    `<OS>-installers-signed-unreleased`.
 
-Each check runs once the step it needs succeeded, so one that fails hides none of the others. A
-push to a pull request cancels the run it replaces, a tag's run is never cancelled, and a dispatch
+Steps 5 to 8 run side by side: each has a home, a profile and ports of its own, and none changes the
+app. Each check runs once the step it needs succeeded, so one that fails hides none of the others.
+
+The Electron lane is `desktop.yml`'s own `electron-node` job, beside the builds: `test-on-electron.ts`
+on the whole `node` project on macOS, and on Windows on the `node`-project tests of `ts.yml`'s Windows
+job, with its filters. A tag's upload waits for it, while signing doesn't, and it receives no signing
+secret.
+
+A push to a pull request cancels the run it replaces, a tag's run is never cancelled, and a dispatch
 neither waits nor cancels. A pull request's run and an unsigned dispatch sign nothing, and send
 nothing anywhere but the run's own artifacts.
 

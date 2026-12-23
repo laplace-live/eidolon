@@ -2,15 +2,15 @@ import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { buildMacNotify, macNotifyOutput } from "../scripts/build-mac-notify.ts";
 
-test("skips compilation outside macOS", () => {
-  expect(buildMacNotify("linux")).toBeNull();
-  expect(buildMacNotify("win32")).toBeNull();
+test("skips compilation outside macOS", async () => {
+  expect(await buildMacNotify("linux")).toBeNull();
+  expect(await buildMacNotify("win32")).toBeNull();
 });
 
 test.skipIf(process.platform !== "darwin")(
   "builds mac_notify.node, which runs safely in plain Node without a bundle identifier and lets Node exit",
-  () => {
-    expect(buildMacNotify()).toBe(macNotifyOutput());
+  async () => {
+    expect(await buildMacNotify()).toBe(macNotifyOutput());
     const script = `
       const { createRequire } = require("node:module");
       const addon = createRequire(process.env.ADDON_PATH)(process.env.ADDON_PATH);

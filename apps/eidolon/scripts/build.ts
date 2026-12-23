@@ -387,12 +387,12 @@ export interface Staged {
  * Writes the package into `root`, replacing what was there: PACK_DIR for npm, a payload folder for
  * the desktop app.
  */
-export async function stage(root: string): Promise<Staged> {
+export async function stage(root: string, manifest = packageManifest()): Promise<Staged> {
   // The sources are this checkout's, whatever the shell exports.
   delete process.env.EIDOLON_APP_ROOT;
-  const manifest = packageManifest();
   rmSync(root, { recursive: true, force: true });
   mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   const bundles = await bundle(root);
   checkImports(bundles.imports, manifest);
   const web = await buildWeb(inPackage(root, webDist));
@@ -408,7 +408,6 @@ export async function stage(root: string): Promise<Staged> {
   );
   cpSync(join(HERE, "README.md"), join(root, "README.md"));
   for (const file of ["LICENSE", "NOTICE"]) cpSync(join(ROOT, file), join(root, file));
-  writeFileSync(join(root, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   return { manifest, bundles };
 }
 
