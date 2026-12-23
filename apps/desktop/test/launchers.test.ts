@@ -107,8 +107,8 @@ interface LaunchOptions {
 }
 
 /**
- * A launcher run from `cwd` with pnpm's store and caches in `home`: the exit code or signal it
- * ended with, what it printed, and the marks its postinstalls left.
+ * A launcher run from `cwd` with pnpm's caches in `home`: the exit code or signal it ended with,
+ * what it printed, and the marks its postinstalls left.
  */
 async function launch(
   name: string,
@@ -123,6 +123,8 @@ async function launch(
       ...launchEnv(home),
       EIDOLON_TEST_MARKS: marks,
       pnpm_config_fetch_retries: "0",
+      // One store: a new one starts as 256 empty folders, which took 15 s to delete in a full run.
+      pnpm_config_store_dir: join(scratch, "store"),
       ...env,
     },
   });
