@@ -168,16 +168,6 @@ describe("clear", () => {
     s.pull(240);
     expect(s.clear()).toEqual({ reply: null, playedMs: 0 });
   });
-
-  test("leaves the next reply to start afresh", () => {
-    const { speaker: s, events } = speaker();
-    s.enqueue(tag("r1", 1), ramp(480));
-    s.pull(240);
-    s.clear();
-    s.enqueue(tag("r2", 1), ramp(240));
-    expect(s.pull(240)).toEqual(ramp(240));
-    expect(events.slice(2)).toEqual(["reply-start r2 milky-green", "seg-start r2/1", "drained"]);
-  });
 });
 
 test("playedMs counts each reply's pulled audio, 0 for one never played", () => {

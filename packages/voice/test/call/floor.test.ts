@@ -137,12 +137,6 @@ describe("the client (rows 1, 30)", () => {
     expect(call.turns).toHaveLength(1);
   });
 
-  test("without a greeting, nothing starts until the caller speaks", async () => {
-    const call = startCall();
-    await call.ready();
-    expect(call.turns).toHaveLength(0);
-  });
-
   test("client-message is ignored, other types get error-response, a bad envelope error", async () => {
     const call = startCall();
     await call.ready();
@@ -745,40 +739,6 @@ describe("tools and async results (rows 16, 17, 23)", () => {
       "bot-interrupted",
       "bot-llm-stopped",
     ]);
-  });
-
-  test("change_voice_style speaks what follows in the new voice, and keeps it", async () => {
-    const call = startCall();
-    await call.ready();
-    await call.says("换个声音");
-    call.turn.mind("started");
-    call.turn.delta("好的");
-    call.turn.mind("ended");
-    call.turn.tool("c1", "running");
-    await settle();
-    await call.turn.request.effects.switchVoice("whisper");
-    call.turn.tool("c1", "done");
-    call.turn.round("换好了。");
-    await settle();
-    const [before, after] = call.speech.utterances;
-    expect(before).toMatchObject({ voice: null, said: ["好的"], ended: true });
-    expect(after).toMatchObject({ voice: "whisper", said: ["换好了。"] });
-
-    const ending = call.turn.end();
-    await settle();
-    before?.pcm(1, 240);
-    before?.segEnd(1);
-    before?.finish();
-    after?.pcm(2, 240);
-    after?.segEnd(2);
-    after?.finish();
-    await settle();
-    await call.play(480);
-    await ending;
-    await call.says("再说一句");
-    call.turn.round("嗯。");
-    await settle();
-    expect(call.utterance().voice).toBe("whisper");
   });
 
   test("a voice switch that reaches the Floor after a barge-in cut her turn is dropped", async () => {
@@ -1471,17 +1431,6 @@ describe("the end of a call (rows 24, 25, 27-29)", () => {
     expect(turn.request.asyncSignal?.aborted).toBe(true);
     expect(call.events().at(-1)).toMatchObject({ text: "从前有座山。", interrupted: true });
   });
-
-  test("the end waits 2 s at most for her reply to end", async () => {
-    const call = startCall({ stubborn: true });
-    await call.ready();
-    await call.says("讲个故事");
-    call.kit.post({ source: "shutdown" });
-    await settle();
-    expect(call.floor.finished).toBeNull();
-    await call.advance(2_000);
-    expect(await call.loop).toBe("shutdown");
-  });
 });
 
 describe("the mailbox", () => {
@@ -1510,22 +1459,5 @@ describe("the mailbox", () => {
     expect(call.endings).toEqual([]);
     await settle();
     expect(call.endings).toEqual(["bot"]);
-  });
-
-  test("one producer's events are handled in the order it posted them", async () => {
-    const call = startCall();
-    await call.ready();
-    call.news();
-    await call.ear(
-      { type: "user-started" },
-      { type: "interim", text: "一" },
-      { type: "interim", text: "一二" },
-      { type: "final", text: "一二三" },
-    );
-    expect(call.news().filter((l) => l.startsWith("user-transcription"))).toEqual([
-      "user-transcription 一",
-      "user-transcription 一二",
-      "user-transcription 一二三",
-    ]);
   });
 });

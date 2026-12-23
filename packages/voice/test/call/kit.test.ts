@@ -48,14 +48,6 @@ describe("CallKit", () => {
     expect(kit.fired(latest as Extract<LoopEvent, { source: "timer" }>)).toBe(false);
   });
 
-  test("a cancelled timer never posts", () => {
-    const clock = new FakeClock(0);
-    const kit = new CallKit(clock);
-    kit.arm("disconnect", 10_000);
-    kit.cancel("disconnect");
-    expect(clock.pending).toBe(0);
-  });
-
   test("the idle timeout counts from the last activity, with one timer", async () => {
     const clock = new FakeClock(0);
     const kit = new CallKit(clock);

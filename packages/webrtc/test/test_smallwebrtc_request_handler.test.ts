@@ -74,23 +74,18 @@ describe("TestHandlePatchRequest", () => {
       }),
     );
 
-  test("test_empty_candidate_forwarded_as_none", async () => {
-    // A single empty-string marker becomes a `null` candidate, not an error.
-    expect(await patch([["", "0", 0]])).toEqual({ status: 200, body: { status: "success" } });
-    expect(added).toEqual([null]);
-  });
-
   test("test_mixed_real_and_empty_candidates_across_mids", async () => {
     // Real candidates parse normally; empty markers become `null`, matching Firefox's batch of
     // real candidates followed by a per-mid end-of-candidates marker for audio (mid 0), video
     // (mid 1), and data (mid 3).
-    await patch([
+    const result = await patch([
       [REAL_CANDIDATE_SDP, "0", 0],
       ["", "0", 0],
       [REAL_CANDIDATE_SDP, "1", 1],
       ["", "1", 1],
       ["", "3", 3],
     ]);
+    expect(result).toEqual({ status: 200, body: { status: "success" } });
     expect(added).toHaveLength(5);
     for (const [candidate, expectedMid, expectedMline] of [
       [added[0], "0", 0],

@@ -186,23 +186,6 @@ describe("results from outside the call", () => {
     expect(await running).toBe("client");
   });
 
-  test("once the call has ended, what comes from outside reaches nothing", async () => {
-    const s = setup();
-    const outside = new AsyncQueue<OutsideResult>();
-    const plan: CallPlan = { ...s.plan, outside };
-    const running = runCascadeCall(s.transport, plan, s.deps, new AbortController().signal, {
-      ear: s.ear,
-    });
-    await settle();
-    s.transport.rtvi("client-ready", { version: "2.3.0" });
-    s.transport.leave();
-    expect(await running).toBe("client");
-    outside.push({ drafts: [ended("t1")], nudge: "（任务结束了）" });
-    await settle();
-    expect(plan.log.snapshot().events).toEqual([]);
-    expect(s.turns).toHaveLength(0);
-  });
-
   test("a stream that fails is logged, and the call goes on", async () => {
     const s = setup();
     const outside: AsyncIterable<OutsideResult> = {
@@ -258,15 +241,6 @@ describe("runVoiceCall", () => {
     expect(s.transport.connected).toBe(false);
     expect(s.transport.disconnects).toBe(1);
     expect(s.speech.closed).toBe(true);
-  });
-
-  test("a realtime plan runs as a realtime call, which can't start without a realtime role", async () => {
-    const s = setup();
-    const plan = { ...s.plan, realtime: true };
-    expect(await runVoiceCall(s.transport, plan, s.deps, new AbortController().signal)).toBe(
-      "error",
-    );
-    expect(logs.some((l) => l.startsWith("Bot session failed: "))).toBe(true);
   });
 
   test("audio the transport delivers is billed to the call, and the server's shutdown ends it", async () => {

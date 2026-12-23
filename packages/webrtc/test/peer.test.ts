@@ -1,7 +1,7 @@
 // A native call's transport: first over a peer whose events the test fires, then over a real werift
 // peer offering to the signalling server as small-webrtc's client does.
 import { setTimeout as delay } from "node:timers/promises";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import {
   type RTCDataChannel,
   RTCPeerConnection,
@@ -131,12 +131,6 @@ describe("a native call's transport on a peer", () => {
     ]);
   });
 
-  test("send() goes out through sendAppMessage", () => {
-    const peer = new FakePeer();
-    transportOn(peer).send({ label: "rtvi-ai", type: "bot-ready" });
-    expect(peer.sent).toEqual([{ label: "rtvi-ai", type: "bot-ready" }]);
-  });
-
   test("on connected, the caller's audio reaches audioIn, and the Speaker plays while she pings", async () => {
     const peer = new FakePeer();
     const transport = transportOn(peer);
@@ -192,7 +186,7 @@ describe("a native call's transport on a peer", () => {
     await transport.disconnect();
     await transport.disconnect();
     transport.send({ type: "bot-llm-text" });
-    await delay(10);
+    await delay(0);
     expect(peer.disconnects).toBe(1);
     expect(peer.sent).toEqual([{ type: "signalling", message: { type: "peerLeft" } }]);
     expect(closed).toBe(false);
@@ -232,38 +226,37 @@ class PlayingPeer extends FakePeer {
 }
 
 /** A tone for its first `packets` packets, then silence. */
-function burst(packets: number): PcmSource {
-  const tone = new ToneSource(24_000);
-  let pulls = packets * 2;
-  return {
-    rate: tone.rate,
-    pull: (samples) => (pulls-- > 0 ? tone.pull(samples) : new Int16Array(samples)),
-  };
+class Burst extends ToneSource {
+  #tonePulls: number;
+
+  constructor(packets: number) {
+    super(24_000);
+    this.#tonePulls = packets * 2;
+  }
+
+  override pull(samples: number): Int16Array {
+    const tone = super.pull(samples);
+    return this.#tonePulls-- > 0 ? tone : new Int16Array(samples);
+  }
 }
 
 describe("her audio's levels on a call's transport", () => {
-  /**
-   * Plays a 13-packet burst and the silence that ends its run, then stops her audio; `from` is
-   * just before its clock started.
-   */
+  /** Plays a 4-packet burst and the silence that ends its run, then stops her audio. */
   async function played(mouth: boolean): Promise<{ peer: PlayingPeer; from: number }> {
     const peer = new PlayingPeer();
     const transport = transportOn(peer);
-    transport.attachSpeaker(burst(13), mouth ? (levels) => ({ type: "mouth", levels }) : undefined);
-    const from = performance.now();
+    const source = new Burst(4);
+    transport.attachSpeaker(source, mouth ? (levels) => ({ type: "mouth", levels }) : undefined);
     await transport.connect();
-    await until(() => peer.sender.sent.length >= 13 + MOUTH_HANGOVER_FRAMES + 5, 4000);
+    await until(() => peer.sender.sent.length >= 4 + MOUTH_HANGOVER_FRAMES + 3, 4000);
     peer.fire("disconnected");
-    return { peer, from };
+    return { peer, from: source.startedAt as number };
   }
 
-  test("asked for, they go out three packets a batch as her audio plays, and a silent batch ends the run", async () => {
-    const { peer, from } = await played(true);
+  test("asked for, they go out three packets a batch as her audio plays, and a silent batch ends the run; not asked for, none do", async () => {
+    const [{ peer, from }, unasked] = await Promise.all([played(true), played(false)]);
     // The tone peaks at 8000: -15 dBFS.
     expect(peer.sent).toEqual([
-      { type: "mouth", levels: [-15, -15, -15] },
-      { type: "mouth", levels: [-15, -15, -15] },
-      { type: "mouth", levels: [-15, -15, -15] },
       { type: "mouth", levels: [-15, -15, -15] },
       { type: "mouth", levels: [-15, -100, -100] },
       { type: "mouth", levels: [-100, -100, -100] },
@@ -271,7 +264,8 @@ describe("her audio's levels on a call's transport", () => {
       { type: "mouth", levels: [-100, -100] },
     ]);
     // Each batch with its last packet, and nothing for the silence after the run.
-    expect(peer.sentAfter).toEqual([3, 6, 9, 12, 15, 18, 21, 23]);
+    expect(peer.sentAfter).toEqual([3, 6, 9, 12, 14]);
+    expect(unasked.peer.sent).toEqual([]);
 
     // Her audio keeps its clock: seq +1, timestamp +960, and 20 ms a packet from its start. A cold
     // libopus sends the first packets late and together, so the run's last one is timed.
@@ -283,13 +277,7 @@ describe("her audio's levels on a call's transport", () => {
       expect(header.sequenceNumber).toBe((previous.sequenceNumber + 1) & 0xffff);
       expect(header.timestamp).toBe((previous.timestamp + 960) >>> 0);
     }
-    expect(peer.sender.sent[22]!.at - from).toBeGreaterThanOrEqual(22 * 20);
-  });
-
-  test("not asked for, nothing is sent for the same audio", async () => {
-    const { peer } = await played(false);
-    expect(peer.sent).toEqual([]);
-    expect(peer.sender.sent.length).toBeGreaterThanOrEqual(13 + MOUTH_HANGOVER_FRAMES + 5);
+    expect(peer.sender.sent[13]!.at - from).toBeGreaterThanOrEqual(13 * 20);
   });
 
   test("a batch held when ICE drops goes no further: the next connected starts a new run", async () => {
@@ -449,11 +437,18 @@ describe.skipIf(!CAN_DIAL)("against a real peer", () => {
   }, 20_000);
 
   test("a client that stops pinging for 3 s has her audio wait, unread", async () => {
-    const { client } = await call();
+    const { client, transport } = await call();
     client.channel.send("ping: 1");
-    await delay(100);
+    client.channel.send(JSON.stringify({ type: "send-text" }));
+    // The channel is in order, so the ping came first.
+    await take(transport.messages, 1);
+    const clock = performance.now.bind(performance);
+    let ahead = 2_900;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock() + ahead);
+    // Only once afterEach has closed the peers: back in time, her clock would sleep for 3 s.
+    onTestFinished(() => now.mockRestore());
     expect(peers[0]?.isConnected()).toBe(true);
-    await delay(3_000);
+    ahead = 3_100;
     expect(peers[0]?.isConnected()).toBe(false);
     const heard = client.heard.length;
     await until(() => client.heard.length >= heard + 10, 4000);

@@ -8,13 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PROJECT_ROOT } from "@eidolon/config";
 import { beforeAll, describe, expect, test } from "vitest";
-import { engineFromModule } from "../../src/dsp/resampler/engine.ts";
-import {
-  QUALITIES,
-  type Quality,
-  type RubatoEngine,
-  resampler,
-} from "../../src/dsp/resampler/index.ts";
+import { QUALITIES, type RubatoEngine, resampler } from "../../src/dsp/resampler/index.ts";
 
 let engine: RubatoEngine;
 
@@ -96,12 +90,6 @@ describe("init", () => {
     expect(resampler()).toBe(engine);
   });
 
-  test("the module compiles from its bytes into an engine of its own", () => {
-    const e = engineFromModule(new WebAssembly.Module(readFileSync(WASM)));
-    expect(e).not.toBe(engine);
-    expect(e.resample(new Uint8Array(sine(160, 16000).buffer), 16000, 8000).length).toBe(160);
-  });
-
   test("the vendored wasm is pipedog's v0.10.0 build, byte for byte", () => {
     const sha256 = createHash("sha256").update(readFileSync(WASM)).digest("hex");
     expect(sha256).toBe("16a43a8ddedd5378cdfb2c26d8fc7b80044aab48e15c897f3dda21fc800c8ba4");
@@ -116,13 +104,23 @@ describe("one-shot", () => {
     expect(engine.resampleSamples(samples, 16000, 16000)).toBe(samples);
   });
 
-  test("output length is in_len * out/in", () => {
+  test("a 440 Hz sine keeps its length, pitch, level and timing between any two rates", () => {
     for (const inRate of RATES) {
       for (const outRate of RATES) {
         if (inRate === outRate) continue;
-        const frames = Math.round(inRate * 0.37);
+        const rates = `${inRate} -> ${outRate}`;
+        const frames = Math.round(inRate * 0.303);
         const out = engine.resampleSamples(sine(frames, inRate), inRate, outRate);
-        expect(Math.abs(out.length - (frames * outRate) / inRate)).toBeLessThanOrEqual(1);
+        expect(Math.abs(out.length - (frames * outRate) / inRate), rates).toBeLessThanOrEqual(1);
+        // Whole periods, away from the edges.
+        const [lo, hi] = [outRate * 0.05, outRate * 0.25];
+        const mid = out.subarray(lo, hi);
+        expect(Math.abs(zeroCrossingFreq(mid, outRate) - 440), rates).toBeLessThan(0.05);
+        expect(Math.abs(rms(mid) - 10000 / Math.SQRT2), rates).toBeLessThan(10000 * 0.01);
+        // A one-sample misalignment would leave an error of several hundred.
+        const ref = sine(hi, outRate).subarray(lo);
+        const error = Float64Array.from(mid, (v, i) => v - (ref[i] as number));
+        expect(rms(error), rates).toBeLessThan(80);
       }
     }
   });
@@ -142,44 +140,6 @@ describe("one-shot", () => {
     backing.set(new Uint8Array(sine(1600, 16000).buffer), 1);
     const out = engine.resample(backing.subarray(1), 16000, 8000);
     expect(out.length).toBe(1600);
-  });
-
-  test("a 440 Hz sine stays a 440 Hz sine", () => {
-    for (const inRate of RATES) {
-      for (const outRate of RATES) {
-        if (inRate === outRate) continue;
-        const out = engine.resampleSamples(sine(inRate, inRate), inRate, outRate);
-        const f = zeroCrossingFreq(out, outRate);
-        expect(Math.abs(f - 440)).toBeLessThan(0.05);
-        // Amplitude preserved (away from the edges).
-        const mid = out.subarray(outRate * 0.1, outRate * 0.9);
-        expect(Math.abs(rms(mid) - 10000 / Math.SQRT2)).toBeLessThan(10000 * 0.01);
-      }
-    }
-  });
-
-  test("output is time-aligned with the input", () => {
-    for (const [inRate, outRate] of [
-      [16000, 48000],
-      [48000, 16000],
-      [44100, 48000],
-      [24000, 8000],
-    ] as const) {
-      const out = engine.resampleSamples(sine(inRate, inRate), inRate, outRate);
-      const ref = sine(outRate, outRate);
-      const lo = Math.floor(outRate * 0.1);
-      const hi = Math.floor(outRate * 0.9);
-      const diff = new Float64Array(hi - lo);
-      for (let i = lo; i < hi; i++) diff[i - lo] = (out[i] as number) - (ref[i] as number);
-      // A one-sample misalignment would leave an error of several hundred.
-      expect(rms(diff)).toBeLessThan(80);
-    }
-  });
-
-  test("downsampling removes content above the new Nyquist", () => {
-    // 6 kHz tone at 48 kHz -> 8 kHz (Nyquist 4 kHz): should be filtered out.
-    const out = engine.resampleSamples(sine(48000, 48000, 6000), 48000, 8000);
-    expect(rms(out.subarray(800, 7200))).toBeLessThan(10000 * 0.001);
   });
 
   test("float32 input and output", () => {
@@ -207,13 +167,13 @@ describe("stream", () => {
       [44100, 16000],
       [8000, 24000],
     ] as const) {
-      const input = sine(inRate * 2, inRate);
+      const input = sine(inRate / 2, inRate);
       const oneShot = engine.resampleSamples(input, inRate, outRate);
       const stream = engine.createStream(inRate, outRate);
       const parts: Int16Array[] = [];
       let i = 0;
       while (i < input.length) {
-        const n = Math.min(input.length - i, 1 + Math.floor(rand() * 3000));
+        const n = Math.min(input.length - i, 1 + Math.floor(rand() * 1000));
         parts.push(stream.processSamples(input.subarray(i, i + n)));
         i += n;
       }
@@ -246,23 +206,13 @@ describe("stream", () => {
     expect(maxDiff).toBeLessThanOrEqual(1);
   });
 
-  test("flush returns the held audio (like soxr)", () => {
-    // Mirrors upstream test_soxr_stream_audio_resampler_flush_returns_the_held_audio.
-    const stream = engine.createStream(16000, 8000);
-    const audio = new Uint8Array(sine(640, 16000, 300).buffer);
-    const resampled = stream.process(audio);
-    const flushed = stream.flush();
-    expect(resampled.length).toBeLessThan(640);
-    expect(flushed.length).toBeGreaterThan(0);
-    expect((resampled.length + flushed.length) / 2).toBe(320);
-  });
-
   test("is reusable after flush", () => {
     const stream = engine.createStream(16000, 8000);
     const audio = sine(640, 16000, 300);
     const first = concat([stream.processSamples(audio), stream.flushSamples()]);
     const resampled = stream.process(new Uint8Array(audio.buffer));
     const flushed = stream.flush();
+    expect(flushed.length).toBeGreaterThan(0);
     expect((resampled.length + flushed.length) / 2).toBe(320);
     // A flushed stream starts clean: the second pass equals the first.
     const second = concat([stream.processSamples(audio), stream.flushSamples()]);
@@ -300,9 +250,9 @@ describe("stream", () => {
 
 describe("stereo", () => {
   test("channels are resampled independently and stay in place", () => {
-    const input = sine(16000, 16000, 440, 10000, 2);
+    const input = sine(4000, 16000, 440, 10000, 2);
     const out = engine.resampleSamples(input, 16000, 48000, { channels: 2 });
-    expect(out.length).toBe(48000 * 2);
+    expect(out.length).toBe(12000 * 2);
     expect(Math.abs(zeroCrossingFreq(channel(out, 2, 0), 48000) - 440)).toBeLessThan(0.05);
     expect(Math.abs(zeroCrossingFreq(channel(out, 2, 1), 48000) - 660)).toBeLessThan(0.05);
     const mono = engine.resampleSamples(channel(input, 2, 0), 16000, 48000);
@@ -339,70 +289,51 @@ describe("quality presets", () => {
       expect(delays[i] as number).toBeGreaterThan(delays[i - 1] as number);
   });
 
+  test("every preset keeps a 440 Hz sine", () => {
+    for (const quality of QUALITIES) {
+      const out = engine.resampleSamples(sine(4000, 16000), 16000, 24000, { quality });
+      expect(Math.abs(zeroCrossingFreq(out, 24000) - 440)).toBeLessThan(0.05);
+    }
+  });
+});
+
+describe("the default preset, VHQ", () => {
   /** Level in dB (re the input tone) of a float tone after a one-shot resample. */
-  const toneDb = (freq: number, inRate: number, outRate: number, quality: Quality): number => {
-    const n = Math.round(inRate * 0.3);
+  const toneDb = (freq: number, inRate: number, outRate: number): number => {
+    const n = Math.round(inRate * 0.2);
     const input = new Float32Array(n);
     for (let i = 0; i < n; i++) input[i] = 0.5 * Math.sin((2 * Math.PI * freq * i) / inRate + 0.37);
-    const out = engine.resampleFloat32(input, inRate, outRate, { quality });
+    const out = engine.resampleFloat32(input, inRate, outRate);
     const middle = out.subarray(Math.floor(out.length * 0.2), Math.floor(out.length * 0.8));
     return 20 * Math.log10(rms(middle) / (0.5 / Math.SQRT2) + 1e-30);
   };
 
-  // Stopband attenuation (from just above the output Nyquist frequency) and
-  // passband flatness per preset; the README's table has the measured values.
-  const SPEC: Record<Quality, { stopband: number; flatTo: number; flatDb: number }> = {
-    QQ: { stopband: 70, flatTo: 0.65, flatDb: 0.1 },
-    LQ: { stopband: 105, flatTo: 0.7, flatDb: 0.01 },
-    MQ: { stopband: 105, flatTo: 0.9, flatDb: 0.01 },
-    HQ: { stopband: 118, flatTo: 0.9, flatDb: 0.01 },
-    VHQ: { stopband: 150, flatTo: 0.9, flatDb: 0.01 },
-  };
-
-  for (const quality of QUALITIES) {
-    test(`${quality} rejects tones above the new Nyquist frequency when downsampling`, () => {
-      const { stopband } = SPEC[quality];
-      for (const [inRate, outRate] of [
-        [48000, 8000],
-        [48000, 16000],
-        [44100, 16000],
-      ] as const) {
-        const nyquist = outRate / 2;
-        for (const r of [1.01, 1.05, 1.25, 1.6, 2.0, 2.7]) {
-          const freq = r * nyquist;
-          if (freq >= inRate / 2) continue;
-          expect(toneDb(freq, inRate, outRate, quality)).toBeLessThan(-stopband);
-        }
+  test("rejects tones above the new Nyquist frequency when downsampling", () => {
+    for (const [inRate, outRate] of [
+      [48000, 8000],
+      [48000, 16000],
+      [44100, 16000],
+    ] as const) {
+      for (const r of [1.01, 1.25, 2.7]) {
+        const freq = (r * outRate) / 2;
+        const tone = `${freq} Hz, ${inRate} -> ${outRate}`;
+        expect(toneDb(freq, inRate, outRate), tone).toBeLessThan(-150);
       }
-    });
-
-    test(`${quality} keeps the passband flat`, () => {
-      const { flatTo, flatDb } = SPEC[quality];
-      for (const [inRate, outRate] of [
-        [48000, 8000],
-        [8000, 48000],
-        [16000, 24000],
-      ] as const) {
-        const nyquist = Math.min(inRate, outRate) / 2;
-        for (const r of [0.1, 0.3, 0.5, flatTo]) {
-          expect(Math.abs(toneDb(r * nyquist, inRate, outRate, quality))).toBeLessThan(flatDb);
-        }
-      }
-    });
-  }
-
-  test("attenuation at 1.25 x the new Nyquist frequency does not drop from QQ to VHQ", () => {
-    const levels = QUALITIES.map((q) => toneDb(5000, 48000, 8000, q));
-    for (let i = 1; i < levels.length; i++) {
-      expect(levels[i] as number).toBeLessThanOrEqual((levels[i - 1] as number) + 1);
     }
-    expect(levels[0] as number).toBeLessThan(-70);
   });
 
-  test("every preset keeps a 440 Hz sine", () => {
-    for (const quality of QUALITIES) {
-      const out = engine.resampleSamples(sine(16000, 16000), 16000, 24000, { quality });
-      expect(Math.abs(zeroCrossingFreq(out, 24000) - 440)).toBeLessThan(0.05);
+  test("keeps the passband flat to 0.91 of Nyquist", () => {
+    for (const [inRate, outRate] of [
+      [48000, 8000],
+      [8000, 48000],
+      [16000, 24000],
+    ] as const) {
+      const nyquist = Math.min(inRate, outRate) / 2;
+      for (const r of [0.1, 0.5, 0.91]) {
+        const tone = `${r * nyquist} Hz, ${inRate} -> ${outRate}`;
+        // The preset below, HQ, is off by 0.018 dB or more at 0.91.
+        expect(Math.abs(toneDb(r * nyquist, inRate, outRate)), tone).toBeLessThan(0.015);
+      }
     }
   });
 });

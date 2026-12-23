@@ -77,6 +77,8 @@ export const PASS_THROUGH_RULES = {
 export class ToneSource implements PcmSource {
   readonly rate: number;
   readonly pulls: number[] = [];
+  /** At its first pull, which comes as its clock starts. */
+  startedAt: number | null = null;
   #n = 0;
 
   constructor(rate: number) {
@@ -84,6 +86,7 @@ export class ToneSource implements PcmSource {
   }
 
   pull(samples: number): Int16Array {
+    this.startedAt ??= performance.now();
     this.pulls.push(samples);
     return Int16Array.from({ length: samples }, () =>
       Math.round(8000 * Math.sin((2 * Math.PI * 440 * this.#n++) / this.rate)),

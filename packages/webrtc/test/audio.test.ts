@@ -171,10 +171,9 @@ describe("AudioOut", () => {
       expect(header.sequenceNumber).toBe((previous.sequenceNumber + 1) & 0xffff);
       expect(header.timestamp).toBe((previous.timestamp + 960) >>> 0);
     }
-    // Paced at 20 ms a packet from the clock's start, which it never drifts from: a first packet
-    // its timer sent late (13 ms, with every core busy) leaves the rest on time, 80 ms less that.
-    const first = sender.sent[0]!.at;
-    expect(sender.sent[4]!.at - first).toBeGreaterThanOrEqual(60);
+    // Paced at 20 ms a packet from the clock's start, not from the first packet, which a busy
+    // machine sends late.
+    expect(sender.sent[4]!.at - source.startedAt!).toBeGreaterThanOrEqual(80);
     expect(sender.replaced).toBe(1);
   });
 
@@ -220,10 +219,10 @@ describe("AudioOut", () => {
     stop();
     const before = sender.sent.length;
     const last = sender.sent[before - 1]!;
-    // Measured, not 300: Node's timers count whole milliseconds of libuv's cached loop time, so a
-    // delay(300) can end a fraction of a millisecond early by performance.now().
+    // Measured, not 60: Node's timers count whole milliseconds of libuv's cached loop time, so a
+    // delay(60) can end a fraction of a millisecond early by performance.now().
     const pausedFrom = performance.now();
-    await delay(300);
+    await delay(60);
     const paused = performance.now() - pausedFrom;
     out.play(new ToneSource(24_000), () => true);
     await until(() => sender.sent.length > before, 4000);

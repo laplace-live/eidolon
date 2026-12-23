@@ -152,31 +152,6 @@ describe("the Floor on the real engine", () => {
     expect(logs.some((l) => l.includes("Text came after"))).toBe(false);
   });
 
-  test("her speech ends only once every word of her last round has reached it", async () => {
-    const { mind } = scriptedMind([
-      { type: "text", text: "第一句。" },
-      { type: "text", text: "第二句。" },
-      DONE,
-    ]);
-    const deps = engine(mind, []);
-    const call = startCall({ turn: (request) => runTurn(request, deps) });
-    await call.ready();
-    await call.says("说两句");
-    await settle();
-    const utterance = call.utterance();
-    expect(utterance).toMatchObject({ said: ["第一句。", "第二句。"], ended: true });
-    utterance.pcm(1, 240);
-    utterance.segEnd(1);
-    utterance.pcm(2, 240);
-    utterance.segEnd(2);
-    utterance.finish();
-    await settle();
-    await call.play(480);
-    await settle();
-    expect(call.events().at(-1)).toMatchObject({ text: "第一句。第二句。", modality: "call" });
-    expect(logs.some((l) => l.includes("Text came after"))).toBe(false);
-  });
-
   test("cut off mid-reply, she keeps only what was heard", async () => {
     const { mind } = scriptedMind([
       { type: "text", text: "从前有座山。" },

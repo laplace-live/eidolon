@@ -143,13 +143,13 @@ describe("the signalling server", () => {
     test("a restart's trickled candidates reach the peer it builds, however slow the plan", async () => {
       // A browser restarting (restart_pc) PATCHes its new candidates under the old pc_id until the
       // answer arrives, so the restart must not wait on a plan it never uses.
-      let planDelay = 0;
+      let planned: Promise<void> = Promise.resolve();
       const connections: Peer[] = [];
       const restarting = createSignallingServerWith(
         {
           ice: {
             serverPlan: async () => {
-              await new Promise((resolve) => setTimeout(resolve, planDelay));
+              await planned;
               return { iceServers: [], relayOnly: false, turnUrl: null };
             },
           },
@@ -181,11 +181,15 @@ describe("the signalling server", () => {
         second.createDataChannel("chat");
         await offered(second);
         const { bare, candidates } = strip(second.localDescription!.sdp);
-        planDelay = 2000;
+        const replaced = connections[0]!.pc;
+        planned = new Promise(() => {});
         const restart = restarting.offer(
           admission({ sdp: bare, type: "offer", pc_id: pcId, restart_pc: true }),
         );
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        await until(() => {
+          const { pc } = connections[0]!;
+          return pc !== replaced && pc.remoteDescription !== null;
+        });
         const patch = await restarting.patch(
           JSON.stringify({
             pc_id: pcId,

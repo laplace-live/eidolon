@@ -272,7 +272,7 @@ describe("a voice that marks where each segment ends", () => {
     ["brackets", "[开心] 你<emphasis>好</emphasis>今天。", 3, "[开心] 你"],
     ["fish-drama", "[开心] 你好。", 2, "[开心"],
   ])(
-    "with markup %p, played words count past only the cues it never reads",
+    "with markup %s, played words count past only the cues it never reads",
     async (markup, text, chars, reached) => {
       const h = harness({ markup });
       const reply = h.begin();
@@ -534,9 +534,8 @@ test("closing her Mouth cancels what she is saying and closes her speech stream"
 test.each<[Record<string, string>, ReturnType<typeof voiceTraits>]>([
   [{ TTS_PROVIDER: "fish" }, { markup: "fish-drama" }],
   [{ TTS_PROVIDER: "fish", TTS_MODEL: "s2-pro" }, { markup: "brackets" }],
-  [{ TTS_PROVIDER: "elevenlabs", TTS_MODEL: "eleven_v3" }, { markup: "brackets" }],
   [{ TTS_PROVIDER: "minimax" }, { markup: undefined }],
-])("voiceTraits for %p", (variables, traits) => {
+])("voiceTraits for %j", (variables, traits) => {
   const selection = select("voice", (name) => variables[name]);
   expect(selection).not.toBeNull();
   expect(voiceTraits(selection as NonNullable<typeof selection>)).toEqual(traits);

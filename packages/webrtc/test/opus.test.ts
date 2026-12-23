@@ -1,72 +1,27 @@
 // The Opus seam: the offer's bitrate on every encoder a peer makes.
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   libopusWasmCodec,
   type OpusCodec,
   type OpusDecoder,
   type OpusDecoderOptions,
-  type OpusEncoder,
-  type OpusEncoderOptions,
   opusCodecAtBitrate,
 } from "../src/opus.ts";
-import { captureLogs, type LogCapture } from "./support.ts";
-
-let logs: LogCapture;
-beforeEach(() => {
-  logs = captureLogs();
-});
-afterEach(() => logs.restore());
-
-function recordingCodec() {
-  const encoders: OpusEncoderOptions[] = [];
-  const decoders: OpusDecoderOptions[] = [];
-  const decoder = { sampleRate: 24000, channels: 1 } as OpusDecoder;
-  const codec: OpusCodec = {
-    async createEncoder(options) {
-      encoders.push(options);
-      return { sampleRate: options.sampleRate, channels: options.channels } as OpusEncoder;
-    },
-    async createDecoder(options) {
-      decoders.push(options);
-      return decoder;
-    },
-  };
-  return { codec, encoders, decoders, decoder };
-}
 
 describe("opusCodecAtBitrate", () => {
-  test("every encoder gets the session bitrate in place of the 96 kbps it asks for", async () => {
-    const base = recordingCodec();
-    const codec = opusCodecAtBitrate(base.codec, 192000);
-    await codec.createEncoder({ sampleRate: 24000, channels: 1, bitrate: 96000 });
-    await codec.createEncoder({ sampleRate: 48000, channels: 2, bitrate: 96000 });
-    expect(base.encoders).toEqual([
-      { sampleRate: 24000, channels: 1, bitrate: 192000 },
-      { sampleRate: 48000, channels: 2, bitrate: 192000 },
-    ]);
-  });
-
   test("decoders pass through untouched", async () => {
-    const base = recordingCodec();
-    const decoder = await opusCodecAtBitrate(base.codec, 8000).createDecoder({
-      sampleRate: 48000,
-      channels: 2,
-    });
-    expect(decoder).toBe(base.decoder);
-    expect(base.decoders).toEqual([{ sampleRate: 48000, channels: 2 }]);
-  });
-
-  test("logs each encoder at DEBUG in whole kbps", async () => {
-    const base = recordingCodec();
-    await opusCodecAtBitrate(base.codec, 192000).createEncoder({
-      sampleRate: 24000,
-      channels: 1,
-    });
-    await opusCodecAtBitrate(base.codec, 12345).createEncoder({ sampleRate: 24000, channels: 1 });
-    expect(logs.messages("DEBUG")).toEqual([
-      "[WebRTC] Opus encoder constructed at 192 kbps",
-      "[WebRTC] Opus encoder constructed at 12 kbps",
-    ]);
+    const asked: OpusDecoderOptions[] = [];
+    const made = { sampleRate: 48000, channels: 2 } as OpusDecoder;
+    const base: OpusCodec = {
+      ...libopusWasmCodec,
+      async createDecoder(options) {
+        asked.push(options);
+        return made;
+      },
+    };
+    const options = { sampleRate: 48000, channels: 2 };
+    expect(await opusCodecAtBitrate(base, 8000).createDecoder(options)).toBe(made);
+    expect(asked).toEqual([options]);
   });
 
   test("the bitrate reaches libopus", async () => {

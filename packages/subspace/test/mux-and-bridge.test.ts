@@ -1,6 +1,6 @@
-import { createSocket } from "node:dgram";
 import { networkInterfaces } from "node:os";
-import { describe, expect, test, vi } from "vitest";
+import { setTimeout as sleep } from "node:timers/promises";
+import { describe, expect, onTestFinished, test } from "vitest";
 import {
   acceptHostHandshake,
   ClientCallBridgePool,
@@ -20,6 +20,7 @@ import {
   utf8Decode,
   utf8Encode,
 } from "../src/index.ts";
+import { answerSdp, cutWaits, soon, udpSocket } from "./harness.ts";
 
 async function wiredMuxPair(
   onHttpRequest: NonNullable<ConstructorParameters<typeof MuxEndpoint>[0]["host"]>["onHttpRequest"],
@@ -209,10 +210,8 @@ describe("MuxEndpoint", () => {
         body: null,
       });
       // Sender stops after sending the 4 MiB initial window before consumer reads.
-      await vi.waitFor(() => {
-        expect(hostBodyFrames).toBe(STREAM_WINDOW / MAX_MUX_CHUNK);
-      });
-      await new Promise((r) => setTimeout(r, 25));
+      await soon(() => expect(hostBodyFrames).toBe(STREAM_WINDOW / MAX_MUX_CHUNK));
+      await sleep(25);
       expect(hostBodyFrames).toBe(STREAM_WINDOW / MAX_MUX_CHUNK);
       expect(clientCreditFrames).toBe(0);
 
@@ -291,9 +290,7 @@ describe("MuxEndpoint", () => {
       const sseReader = sseRes.body!.getReader();
       expect(utf8Decode((await sseReader.read()).value!)).toBe("data: hello\n\n");
       await sseReader.cancel();
-      await vi.waitFor(() => {
-        expect(idleCancelled).toBe(true);
-      });
+      await soon(() => expect(idleCancelled).toBe(true));
 
       // An errored request body rejects request() immediately even before RES_HEAD arrives.
       const failingBody = new ReadableStream<Uint8Array>({
@@ -372,9 +369,7 @@ describe("MuxEndpoint", () => {
         error: { code: "payload-too-large" },
       });
       expect(hostSignalAborted).toBe(false);
-      await vi.waitFor(() => {
-        expect(cancelledOnClient).toBe(true);
-      });
+      await soon(() => expect(cancelledOnClient).toBe(true));
       expect(producedChunks).toBeLessThan(48);
     } finally {
       clientMux.close();
@@ -430,9 +425,7 @@ describe("MuxEndpoint", () => {
       expect(utf8Decode((await reader.read()).value!)).toBe("data: open\n\n");
 
       // REQ_STOP must cancel the client upload BEFORE the SSE response finishes!
-      await vi.waitFor(() => {
-        expect(cancelledOnClient).toBe(true);
-      });
+      await soon(() => expect(cancelledOnClient).toBe(true));
       releaseResponse!();
       expect((await reader.read()).done).toBe(true);
     } finally {
@@ -494,9 +487,7 @@ describe("MuxEndpoint", () => {
       });
 
       // Wait until the 4 MiB upload window saturates.
-      await vi.waitFor(() => {
-        expect(enqueued).toBeGreaterThanOrEqual(32);
-      });
+      await soon(() => expect(enqueued).toBeGreaterThanOrEqual(32));
       const beforeSpoof = enqueued;
 
       // Spoof a RES_BODY credit frame on stream 1: must NOT unblock REQ_BODY upload window.
@@ -504,7 +495,7 @@ describe("MuxEndpoint", () => {
       wrongDir[0] = MUX_FRAME.RES_BODY;
       new DataView(wrongDir.buffer).setUint32(1, 2 * 1024 * 1024, false);
       await clientMux.handleFrame(encodeMuxFrame(MUX_FRAME.STREAM_CREDIT, 1, wrongDir));
-      await new Promise((r) => setTimeout(r, 25));
+      await sleep(25);
       expect(enqueued).toBe(beforeSpoof);
 
       unblockHostRead!();
@@ -521,11 +512,32 @@ describe("MuxEndpoint", () => {
 
   test("a ping that times out while its frame is still being sent rejects only for its caller", async () => {
     // A slow link: the PING frame takes longer to leave than the ping waits for its PONG.
-    const slow = new MuxEndpoint({
-      sendFrame: () => new Promise((resolve) => setTimeout(resolve, 60)),
-    });
-    await expect(slow.ping(10)).rejects.toThrow("Subspace ping timeout");
+    const slow = new MuxEndpoint({ sendFrame: () => sleep(20) });
+    await expect(slow.ping(1)).rejects.toThrow("Subspace ping timeout");
     slow.close();
+  });
+
+  test("a RELAY_UPDATE that comes before its handler waits for it, and one whose handler throws breaks nothing", async () => {
+    const update = { url: "https://relay.example.test", relayHostId: "host_abc123" };
+    const updated = async () => {
+      const mux = new MuxEndpoint({ sendFrame: async () => {} });
+      await mux.handleFrame(
+        encodeMuxFrame(MUX_FRAME.RELAY_UPDATE, 0, utf8Encode(JSON.stringify(update))),
+      );
+      return mux;
+    };
+    let received: unknown = null;
+    (await updated()).setOnRelayUpdate((payload) => {
+      received = payload;
+    });
+    expect(received).toEqual(update);
+
+    const throwing = await updated();
+    expect(() =>
+      throwing.setOnRelayUpdate(() => {
+        throw new Error("boom");
+      }),
+    ).not.toThrow();
   });
 });
 
@@ -545,6 +557,8 @@ describe("WebRTC SDP rewrite & UDP call bridge", () => {
 
   test("extracts host UDP port and rewrites candidates cleanly for Direct and Relay", () => {
     expect(extractHostUdpPort(SAMPLE_SDP)).toBe(45678);
+    // Never the public address, which the host only has through its router.
+    expect(extractHostUdpCandidate(SAMPLE_SDP)).toEqual({ address: "127.0.0.1", port: 45678 });
 
     const relaySdp = rewriteSdpAnswer(SAMPLE_SDP, { localPort: 55100, mode: "relay" });
     expect(relaySdp).toContain("c=IN IP4 127.0.0.1");
@@ -574,132 +588,84 @@ describe("WebRTC SDP rewrite & UDP call bridge", () => {
     ).toBe(true);
   });
 
-  test("forwards UDP datagrams bidirectionally over encrypted mux between browser loopback and host loopback", async () => {
-    const hostEcho = createSocket("udp4");
-    await new Promise<void>((resolve) => hostEcho.bind(0, "127.0.0.1", () => resolve()));
-    const hostPort = hostEcho.address().port;
-    hostEcho.on("message", (msg, rinfo) => {
-      const reply = Buffer.from(`echo:${msg.toString("utf8")}`);
-      hostEcho.send(reply, rinfo.port, rinfo.address);
-    });
-
+  /** A call from a browser here to a host's peer at `address`, which echoes what it gets. */
+  async function startCall(
+    address?: string,
+    events?: ConstructorParameters<typeof ClientCallBridgePool>[0],
+  ) {
+    const peer = await udpSocket(address);
+    peer.on("message", (msg, from) => peer.send(`echo:${msg}`, from.port, from.address));
+    const hostPort = peer.address().port;
     const { clientMux, hostMux } = await wiredMuxPair(async () => ({
       status: 404,
       statusText: "Not Found",
       headers: [],
       body: null,
     }));
-    const pool = new ClientCallBridgePool();
-    const browserSock = createSocket("udp4");
-    await new Promise<void>((resolve) => browserSock.bind(0, "127.0.0.1", () => resolve()));
-
-    try {
-      const sdp = SAMPLE_SDP.replaceAll("45678", String(hostPort));
-      const fakeOfferRes = new Response(JSON.stringify({ pc_id: "pc-test-1", sdp }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-      const adapted = await pool.adaptOfferResponse(fakeOfferRes, clientMux, { mode: "relay" });
-      const adaptedJson = (await adapted.json()) as { sdp: string };
-      const bridgePort = extractHostUdpPort(adaptedJson.sdp);
-      expect(bridgePort).toBeNumber();
-      expect(bridgePort).not.toBe(hostPort);
-
-      const echoed = new Promise<string>((resolve) => {
-        browserSock.once("message", (msg) => resolve(msg.toString("utf8")));
-      });
-      // Give host side a tick to process CALL_UDP_OPEN and bind its UDP socket.
-      await new Promise((r) => setTimeout(r, 25));
-      browserSock.send(Buffer.from("opus-packet"), bridgePort!, "127.0.0.1");
-      expect(await echoed).toBe("echo:opus-packet");
-      expect(pool.activeCount).toBe(1);
-
-      // Sending a DTLS close alert (>=13 bytes, byte[0] === 21) schedules bridge teardown.
-      const dtlsAlert = new Uint8Array(15);
-      dtlsAlert[0] = 21;
-      browserSock.send(dtlsAlert, bridgePort!, "127.0.0.1");
-      await vi.waitFor(() => {
-        expect(pool.activeCount).toBe(0);
-      });
-
-      // Closed mux during adaptOfferResponse rejects cleanly without adding a bridge.
-      clientMux.close();
-      await expect(
-        pool.adaptOfferResponse(
-          new Response(JSON.stringify({ pc_id: "pc-closed", sdp }), { status: 200 }),
-          clientMux,
-          { mode: "relay" },
-        ),
-      ).rejects.toThrow("Subspace tunnel is closed");
-      expect(pool.activeCount).toBe(0);
-    } finally {
+    const pool = new ClientCallBridgePool(events);
+    onTestFinished(() => {
       pool.closeAll();
-      browserSock.close();
-      hostEcho.close();
       clientMux.close();
       hostMux.close();
-    }
+    });
+    const sdp = answerSdp(hostPort, address);
+    const adapt = (mode: "direct" | "relay", mux = clientMux) =>
+      pool.adaptOfferResponse(Response.json({ pc_id: "pc-1", sdp }), mux, { mode });
+    return { pool, clientMux, hostPort, sdp, adapt };
+  }
+
+  /** What a browser gets back for `text` through the bridge that `answer` names. */
+  async function browserOf(answer: Response) {
+    const { sdp } = (await answer.json()) as { sdp: string };
+    const bridgePort = extractHostUdpPort(sdp)!;
+    const socket = await udpSocket();
+    const send = (data: Uint8Array | string) => socket.send(data, bridgePort, "127.0.0.1");
+    const ask = async (text: string) => {
+      const answered = new Promise<string>((resolve) => {
+        socket.once("message", (msg) => resolve(String(msg)));
+      });
+      send(text);
+      return await answered;
+    };
+    return { bridgePort, send, ask };
+  }
+
+  /** A plaintext, epoch-0 DTLS alert. */
+  const dtlsAlert = (level: number, description: number) =>
+    Uint8Array.from([21, ...new Array(12).fill(0), level, description]);
+  /** Milliseconds from an alert to the bridge closing. */
+  const alertWait = { 200: 20 };
+
+  test("forwards UDP datagrams bidirectionally over encrypted mux between browser loopback and host loopback", async () => {
+    cutWaits(alertWait);
+    const { pool, clientMux, hostPort, adapt } = await startCall();
+    const browser = await browserOf(await adapt("relay"));
+    expect(browser.bridgePort).toBeNumber();
+    expect(browser.bridgePort).not.toBe(hostPort);
+    expect(await browser.ask("opus-packet")).toBe("echo:opus-packet");
+    expect(pool.activeCount).toBe(1);
+
+    // A DTLS close_notify ends the call, and its bridge soon after.
+    browser.send(dtlsAlert(0, 0));
+    await soon(() => expect(pool.activeCount).toBe(0));
+
+    // Closed mux during adaptOfferResponse rejects cleanly without adding a bridge.
+    clientMux.close();
+    await expect(adapt("relay")).rejects.toThrow("Subspace tunnel is closed");
+    expect(pool.activeCount).toBe(0);
   });
 
   test("ignores epoch-0 warning DTLS alerts while closing on fatal/close_notify alerts", async () => {
-    const hostEcho = createSocket("udp4");
-    await new Promise<void>((resolve) => hostEcho.bind(0, "127.0.0.1", () => resolve()));
-    const hostPort = hostEcho.address().port;
-    hostEcho.on("message", (msg, rinfo) => {
-      hostEcho.send(Buffer.from(`echo:${msg.toString("utf8")}`), rinfo.port, rinfo.address);
-    });
+    cutWaits(alertWait);
+    const { pool, adapt } = await startCall();
+    const browser = await browserOf(await adapt("relay"));
+    browser.send(dtlsAlert(1, 100));
+    await sleep(80);
+    expect(pool.activeCount).toBe(1);
+    expect(await browser.ask("still-alive")).toBe("echo:still-alive");
 
-    const { clientMux, hostMux } = await wiredMuxPair(async () => ({
-      status: 404,
-      statusText: "Not Found",
-      headers: [],
-      body: null,
-    }));
-    const pool = new ClientCallBridgePool();
-    const browserSock = createSocket("udp4");
-    await new Promise<void>((resolve) => browserSock.bind(0, "127.0.0.1", () => resolve()));
-
-    try {
-      const sdp = SAMPLE_SDP.replaceAll("45678", String(hostPort));
-      const adapted = await pool.adaptOfferResponse(
-        new Response(JSON.stringify({ pc_id: "pc-warn-alert", sdp }), { status: 200 }),
-        clientMux,
-        { mode: "relay" },
-      );
-      const { sdp: rewritten } = (await adapted.json()) as { sdp: string };
-      const bridgePort = extractHostUdpPort(rewritten)!;
-
-      // Plaintext epoch-0 DTLS warning alert (level=1, desc=100) must NOT tear down the bridge
-      // even well past DTLS_ALERT_CLOSE_DELAY_MS (200 ms).
-      const warnAlert = new Uint8Array(15);
-      warnAlert[0] = 21;
-      warnAlert[13] = 1;
-      warnAlert[14] = 100;
-      browserSock.send(warnAlert, bridgePort, "127.0.0.1");
-      await new Promise((r) => setTimeout(r, 260));
-      expect(pool.activeCount).toBe(1);
-      const stillAlive = new Promise<string>((resolve) => {
-        browserSock.once("message", (msg) => resolve(msg.toString("utf8")));
-      });
-      browserSock.send(Buffer.from("still-alive"), bridgePort, "127.0.0.1");
-      expect(await stillAlive).toBe("echo:still-alive");
-
-      // Fatal alert (level=2) on epoch 0 DOES tear down the bridge.
-      const fatalAlert = new Uint8Array(15);
-      fatalAlert[0] = 21;
-      fatalAlert[13] = 2;
-      fatalAlert[14] = 40;
-      browserSock.send(fatalAlert, bridgePort, "127.0.0.1");
-      await vi.waitFor(() => {
-        expect(pool.activeCount).toBe(0);
-      });
-    } finally {
-      pool.closeAll();
-      browserSock.close();
-      hostEcho.close();
-      clientMux.close();
-      hostMux.close();
-    }
+    browser.send(dtlsAlert(2, 40));
+    await soon(() => expect(pool.activeCount).toBe(0));
   });
 
   test("forwards UDP datagrams to non-loopback host interface IP advertised in SDP candidate", async (ctx) => {
@@ -711,58 +677,10 @@ describe("WebRTC SDP rewrite & UDP call bridge", () => {
       return;
     }
 
-    const hostEcho = createSocket("udp4");
-    await new Promise<void>((resolve) => hostEcho.bind(0, lanIp, () => resolve()));
-    const hostPort = hostEcho.address().port;
-    hostEcho.on("message", (msg, rinfo) => {
-      hostEcho.send(Buffer.from(`echo:${msg.toString("utf8")}`), rinfo.port, rinfo.address);
-    });
-
-    const { clientMux, hostMux } = await wiredMuxPair(async () => ({
-      status: 404,
-      statusText: "Not Found",
-      headers: [],
-      body: null,
-    }));
-    const pool = new ClientCallBridgePool();
-    const browserSock = createSocket("udp4");
-    await new Promise<void>((resolve) => browserSock.bind(0, "127.0.0.1", () => resolve()));
-
-    try {
-      const lanSdp = [
-        "v=0",
-        "o=- 1 1 IN IP4 127.0.0.1",
-        "s=-",
-        "t=0 0",
-        "m=audio 9 UDP/TLS/RTP/SAVPF 111",
-        `c=IN IP4 ${lanIp}`,
-        `a=candidate:1 1 udp 2122260223 ${lanIp} ${hostPort} typ host generation 0`,
-        "a=end-of-candidates",
-        "",
-      ].join("\r\n");
-      expect(extractHostUdpCandidate(lanSdp)).toEqual({ address: lanIp, port: hostPort });
-
-      const adapted = await pool.adaptOfferResponse(
-        new Response(JSON.stringify({ pc_id: "pc-lan-1", sdp: lanSdp }), { status: 200 }),
-        clientMux,
-        { mode: "relay" },
-      );
-      const { sdp: rewritten } = (await adapted.json()) as { sdp: string };
-      const bridgePort = extractHostUdpPort(rewritten)!;
-
-      const echoed = new Promise<string>((resolve) => {
-        browserSock.once("message", (msg) => resolve(msg.toString("utf8")));
-      });
-      await new Promise((r) => setTimeout(r, 25));
-      browserSock.send(Buffer.from("lan-opus"), bridgePort, "127.0.0.1");
-      expect(await echoed).toBe("echo:lan-opus");
-    } finally {
-      pool.closeAll();
-      browserSock.close();
-      hostEcho.close();
-      clientMux.close();
-      hostMux.close();
-    }
+    const { hostPort, sdp, adapt } = await startCall(lanIp);
+    expect(extractHostUdpCandidate(sdp)).toEqual({ address: lanIp, port: hostPort });
+    const browser = await browserOf(await adapt("relay"));
+    expect(await browser.ask("lan-opus")).toBe("echo:lan-opus");
   });
 
   test("extracts zoned link-local IPv6 candidates preserving zone case and accepts unzoned rinfo replies", async (ctx) => {
@@ -793,158 +711,57 @@ describe("WebRTC SDP rewrite & UDP call bridge", () => {
       return;
     }
 
-    const scopedHostIp = linkLocal.entry.address.includes("%")
-      ? linkLocal.entry.address
-      : `${linkLocal.entry.address}%${linkLocal.ifName}`;
-    const hostEcho = createSocket("udp6");
-    await new Promise<void>((resolve, reject) => {
-      hostEcho.once("error", reject);
-      hostEcho.bind(0, scopedHostIp, () => resolve());
-    });
-    const hostPort = hostEcho.address().port;
-    hostEcho.on("message", (msg, rinfo) => {
-      const replyTarget = rinfo.address.includes("%")
-        ? rinfo.address
-        : `${rinfo.address}%${linkLocal.ifName}`;
-      hostEcho.send(Buffer.from(`echo:${msg.toString("utf8")}`), rinfo.port, replyTarget);
-    });
+    const zoned = (address: string) =>
+      address.includes("%") ? address : `${address}%${linkLocal.ifName}`;
+    const scopedHostIp = zoned(linkLocal.entry.address);
+    const peer = await udpSocket(scopedHostIp, "udp6");
+    peer.on("message", (msg, from) => peer.send(`echo:${msg}`, from.port, zoned(from.address)));
 
     const receivedFromHost: string[] = [];
     const bridge = openHostUdpBridge(
-      hostPort,
+      peer.address().port,
       {
         sendDatagram: (data) => receivedFromHost.push(Buffer.from(data).toString("utf8")),
         close: () => {},
       },
       scopedHostIp,
-    );
+    )!;
     expect(bridge).not.toBeNull();
-
-    try {
-      await new Promise((r) => setTimeout(r, 25));
-      bridge!.sendToHost(utf8Encode("v6-zone"));
-      await vi.waitFor(() => {
-        expect(receivedFromHost).toContain("echo:v6-zone");
-      });
-    } finally {
-      bridge?.close();
-      hostEcho.close();
-    }
+    onTestFinished(() => bridge.close());
+    bridge.sendToHost(utf8Encode("v6-zone"));
+    await soon(() => expect(receivedFromHost).toContain("echo:v6-zone"));
   });
 
   test("does not fire onBridgeClosed when replacing an existing bridge for the same pc_id", async () => {
-    const hostEcho = createSocket("udp4");
-    await new Promise<void>((resolve) => hostEcho.bind(0, "127.0.0.1", () => resolve()));
-    const hostPort = hostEcho.address().port;
-
-    const { clientMux, hostMux } = await wiredMuxPair(async () => ({
-      status: 404,
-      statusText: "Not Found",
-      headers: [],
-      body: null,
-    }));
     const events: string[] = [];
-    const pool = new ClientCallBridgePool({
+    const { pool, adapt } = await startCall(undefined, {
       onCallOpened: (pcId) => events.push(`open:${pcId}`),
       onBridgeClosed: (pcId, closedByAlert) => events.push(`close:${pcId}:${closedByAlert}`),
     });
-
-    try {
-      const sdp = [
-        "v=0",
-        "o=- 1 1 IN IP4 127.0.0.1",
-        "s=-",
-        "t=0 0",
-        "m=audio 9 UDP/TLS/RTP/SAVPF 111",
-        "c=IN IP4 127.0.0.1",
-        `a=candidate:1 1 udp 2122260223 127.0.0.1 ${hostPort} typ host generation 0`,
-        "a=end-of-candidates",
-        "",
-      ].join("\r\n");
-
-      const first = await pool.adaptOfferResponse(
-        new Response(JSON.stringify({ pc_id: "pc-replace", sdp }), { status: 200 }),
-        clientMux,
-        { mode: "direct" },
-      );
-      expect(first.status).toBe(200);
-      const second = await pool.adaptOfferResponse(
-        new Response(JSON.stringify({ pc_id: "pc-replace", sdp }), { status: 200 }),
-        clientMux,
-        { mode: "direct" },
-      );
-      expect(second.status).toBe(200);
-      expect(events).toEqual(["open:pc-replace", "open:pc-replace"]);
-
-      pool.closeAll();
-      expect(events).toEqual(["open:pc-replace", "open:pc-replace", "close:pc-replace:false"]);
-    } finally {
-      pool.closeAll();
-      hostEcho.close();
-      clientMux.close();
-      hostMux.close();
-    }
+    expect((await adapt("direct")).status).toBe(200);
+    expect((await adapt("direct")).status).toBe(200);
+    expect(events).toEqual(["open:pc-1", "open:pc-1"]);
+    pool.closeAll();
+    expect(events).toEqual(["open:pc-1", "open:pc-1", "close:pc-1:false"]);
   });
 
   test("keeps the existing bridge open if opening a replacement bridge throws", async () => {
-    const hostEcho = createSocket("udp4");
-    await new Promise<void>((resolve) => hostEcho.bind(0, "127.0.0.1", () => resolve()));
-    const hostPort = hostEcho.address().port;
-
-    const { clientMux, hostMux } = await wiredMuxPair(async () => ({
-      status: 404,
-      statusText: "Not Found",
-      headers: [],
-      body: null,
-    }));
-    const closedEvents: string[] = [];
-    const pool = new ClientCallBridgePool({
-      onBridgeClosed: (pcId, closedByAlert) => closedEvents.push(`${pcId}:${closedByAlert}`),
+    const closed: string[] = [];
+    const { pool, clientMux, adapt } = await startCall(undefined, {
+      onBridgeClosed: (pcId, closedByAlert) => closed.push(`${pcId}:${closedByAlert}`),
     });
+    expect((await adapt("direct")).status).toBe(200);
+    expect(pool.hasBridge("pc-1")).toBe(true);
 
-    try {
-      const sdp = [
-        "v=0",
-        "o=- 1 1 IN IP4 127.0.0.1",
-        "s=-",
-        "t=0 0",
-        "m=audio 9 UDP/TLS/RTP/SAVPF 111",
-        "c=IN IP4 127.0.0.1",
-        `a=candidate:1 1 udp 2122260223 127.0.0.1 ${hostPort} typ host generation 0`,
-        "a=end-of-candidates",
-        "",
-      ].join("\r\n");
-
-      const first = await pool.adaptOfferResponse(
-        new Response(JSON.stringify({ pc_id: "pc-replace-fail", sdp }), { status: 200 }),
-        clientMux,
-        { mode: "direct" },
-      );
-      expect(first.status).toBe(200);
-      expect(pool.hasBridge("pc-replace-fail")).toBe(true);
-
-      const failingMux = Object.create(clientMux, {
-        openCallChannel: {
-          value: () => {
-            throw new Error("channel open failed");
-          },
+    const failingMux = Object.create(clientMux, {
+      openCallChannel: {
+        value: () => {
+          throw new Error("channel open failed");
         },
-      }) as typeof clientMux;
-      await expect(
-        pool.adaptOfferResponse(
-          new Response(JSON.stringify({ pc_id: "pc-replace-fail", sdp }), { status: 200 }),
-          failingMux,
-          { mode: "direct" },
-        ),
-      ).rejects.toThrow("channel open failed");
-
-      expect(pool.hasBridge("pc-replace-fail")).toBe(true);
-      expect(closedEvents).toEqual([]);
-    } finally {
-      pool.closeAll();
-      hostEcho.close();
-      clientMux.close();
-      hostMux.close();
-    }
+      },
+    }) as typeof clientMux;
+    await expect(adapt("direct", failingMux)).rejects.toThrow("channel open failed");
+    expect(pool.hasBridge("pc-1")).toBe(true);
+    expect(closed).toEqual([]);
   });
 });

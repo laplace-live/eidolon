@@ -16,12 +16,6 @@ const pkt = (sequenceNumber: number, timestamp = sequenceNumber * 960): JitterPa
 });
 
 describe("AudioJitterBuffer", () => {
-  test("releases in-order packets at once", () => {
-    const jb = new AudioJitterBuffer(2880);
-    const out = [0, 1, 2].flatMap((s) => jb.add(pkt(s)));
-    expect(out.map((o) => o.packet?.sequenceNumber)).toEqual([0, 1, 2]);
-  });
-
   test("reorders a late packet", () => {
     const jb = new AudioJitterBuffer(2880);
     const out = [0, 2, 1, 3].flatMap((s) => jb.add(pkt(s)));

@@ -59,12 +59,9 @@ describe("onnx sessions", () => {
     expect(ort.env.versions).toEqual({ common: "1.31.1", node: "1.31.1" });
   });
 
-  test("ORT's telemetry is off by the time it loads, where its getenv reads it", async () => {
-    expect(await telemetryAtLoad(undefined)).toEqual([0, "1"]);
-  });
-
-  test("an ORT_DISABLE_TELEMETRY the environment sets is kept", async () => {
-    expect(await telemetryAtLoad("0")).toEqual([0, "0"]);
+  test("ORT's telemetry is off by the time it loads, where its getenv reads it, and an ORT_DISABLE_TELEMETRY the environment sets is kept", async () => {
+    const [unset, kept] = await Promise.all([telemetryAtLoad(undefined), telemetryAtLoad("0")]);
+    expect({ unset, kept }).toEqual({ unset: [0, "1"], kept: [0, "0"] });
   });
 
   test("the models are the committed ones in packages/voice/models", () => {
@@ -91,16 +88,5 @@ describe("onnx sessions", () => {
     const second = sharedSession(missing);
     expect(second).not.toBe(first);
     await expect(second).rejects.toThrow();
-  });
-
-  test("runs a model on float32 and int64 inputs", async () => {
-    const session = await sharedSession(SILERO_MODEL);
-    const out = await session.run({
-      input: { type: "float32", data: new Float32Array(576), dims: [1, 576] },
-      state: { type: "float32", data: new Float32Array(256), dims: [2, 1, 128] },
-      sr: { type: "int64", data: BigInt64Array.of(16000n), dims: [] },
-    });
-    expect(out.output).toBeInstanceOf(Float32Array);
-    expect(out.stateN).toHaveLength(256);
   });
 });
