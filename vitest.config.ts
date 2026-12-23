@@ -16,6 +16,8 @@ const exclude = [
   "**/dist/**",
   "apps/eidolon/pack/**",
   "packages/sdk/pack/**",
+  // The owner's real corpus: minutes of work, and no other machine has it.
+  ...(process.env.EIDOLON_REQUIRE_PARITY === "1" ? [] : ["**/*_real.test.ts"]),
 ];
 
 /**

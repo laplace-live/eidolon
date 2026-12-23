@@ -196,12 +196,12 @@ The real-data test files (`packages/ingest/test/*_real.test.ts`,
 `apps/cli/test/ingest_facts_real.test.ts`, and `packages/retrieval/test/write_real.test.ts`) check
 the code against the real corpus in `EIDOLON_REAL_HOME` (default: `EIDOLON_HOME`, else
 `~/.laplace/eidolon`) and never write there: they write to temporary folders, work on a clone of
-the embedding cache, and fake every paid request, so they cost nothing. Without the corpus they
-skip quietly; `EIDOLON_REQUIRE_PARITY=1` turns each skip into a failure. Some compare against
-digests their fixtures store, covering only the files those digests list; the rest compare against
-the real files themselves (a re-rendered transcript against its `.md`, a rebuilt table against the
-real index, a re-saved sidecar against the original) or one code path against another (the
-pipeline's dry run against the plan it emits).
+the embedding cache, and fake every paid request, so they cost nothing. They take minutes, so
+they run only under `EIDOLON_REQUIRE_PARITY=1`, and then fail without the corpus. Some compare
+against digests their fixtures store, covering only the files those digests list; the rest compare
+against the real files themselves (a re-rendered transcript against its `.md`, a rebuilt table
+against the real index, a re-saved sidecar against the original) or one code path against another
+(the pipeline's dry run against the plan it emits).
 
 ## What keeps it working
 
@@ -264,6 +264,18 @@ pipeline's dry run against the plan it emits).
   skips `vitest.config.ts` and its `isolated-home.ts` setup, exposing the real data home; any test
   that deletes inside the data home imports `packages/config/test/isolated-guard.ts` first
   (`isolated-guard.test.ts` enforces it).
+- **Test files share processes, so a test undoes what it changes.** A worker runs one file after
+  another and keeps the modules it has loaded (`isolate: false`), since loading them again for each
+  file took a third of a run.
+  - `isolated-home.ts` gives each file its own data home, the environment and folder its process
+    started with, real timers, and no stubbed globals. The rest is the test's to undo: a module's
+    own state, a listener on `process`, a field set on a shared object.
+  - A file with `vi.mock`, `vi.doMock` or `vi.resetModules` in it runs in a process of its own
+    (`vitest.config.ts`'s `*-alone` projects) and loads everything again, so prefer a spy or an
+    argument.
+  - A helper registers no hook as it loads: only the first file to import it would get it. Its
+    functions call `onTestFinished`.
+  - Flushing a file to disk does nothing in a test: it took a fifth of the local app's tests.
 - **Production sharp ownership:** `normalizeImage` (`apps/bot/src/images.ts`) relies on `apps/bot`'s
   own `sharp` dependency (`apps/bot/Dockerfile` prunes unused native binaries).
 - **werift uses `iceUseDefaultStunServer: false` in `packages/webrtc/src/peer.ts` plus three

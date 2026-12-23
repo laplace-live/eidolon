@@ -1,8 +1,8 @@
 // A setup file of every test file (vitest.config.ts). Personas resolve from the repo's templates and
 // an empty data home, never the developer's own, and tasks find none of the developer's shared
-// skills; the parity tests that need the real index read it from EIDOLON_REAL_HOME. Files share
-// processes, so each starts from the environment and folder its process started with, on real
-// timers and globals, and with a data home no other file has touched.
+// skills; the real-data tests find the owner's home in EIDOLON_REAL_HOME. Files share processes, so
+// each starts from the environment and folder its process started with, on real timers and globals,
+// and with a data home no other file has touched.
 import fs, { rmSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
@@ -43,7 +43,8 @@ process.env.EIDOLON_SHARED_SKILLS = join(
 delete process.env.EIDOLON_PERSONA;
 delete process.env.EIDOLON_APP_ROOT;
 
-afterAll(() => rmSync(home, { recursive: true, force: true }));
+// Windows refuses to remove a folder while a process that just ended still holds it.
+afterAll(() => rmSync(home, { recursive: true, force: true, maxRetries: 10 }));
 
 /** Flushing a file takes a Mac about 7 ms, a fifth of the local app's tests, and no test cuts the power. */
 async function skipFlushes(): Promise<void> {
