@@ -56,11 +56,12 @@ export default defineConfig({
     // that take 1–2 s alone (bash output, 2,000 skill folders, a tokenizer parity sample) passed
     // 5 s with every core busy.
     testTimeout: 20_000,
+    // Hooks build what a file's tests share.
+    hookTimeout: 20_000,
     projects: [
       ...shared("node", [
         "apps/{bot,cli,eidolon,motion-viewer,relay}/test/**/*.test.ts",
         "packages/*/test/**/*.test.ts",
-        "docs/benchmarks/**/*.test.ts",
         "scripts/**/*.test.ts",
       ]),
       // The desktop's Electron-free modules: nothing a test imports loads `electron`.

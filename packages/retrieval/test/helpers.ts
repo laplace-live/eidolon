@@ -178,7 +178,7 @@ export function buildOnce(build: (dir: string) => Promise<void>): Built {
     } finally {
       logger.setSink(consoleSink);
     }
-  }, 20_000);
+  });
   afterAll(() => removeIndex(dir));
   return {
     get dir() {
