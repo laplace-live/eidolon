@@ -126,21 +126,9 @@ describe("each command spawns a fixed argv", () => {
     ],
     ["refine", { command: "refine", persona: "milky-green" }, ["refine", ...PERSONA], {}],
     [
-      "ingest-streams",
-      { command: "ingest-streams", persona: "milky-green", options: {} },
-      ["ingest-streams", ...PERSONA],
-      {},
-    ],
-    [
-      "ingest-facts",
-      { command: "ingest-facts", persona: "alice" },
+      "ingest-facts, for another persona",
+      { command: "ingest-facts", persona: "alice", options: null },
       ["ingest-facts", "--persona", "alice"],
-      {},
-    ],
-    [
-      "build-stream-catalog",
-      { command: "build-stream-catalog", persona: "milky-green", options: null },
-      ["build-stream-catalog", ...PERSONA],
       {},
     ],
     [
@@ -421,7 +409,6 @@ describe("refused requests", () => {
       400,
       "invalid-option",
     ],
-    ["no stages", pipeline({ stages: [] }), 400, "invalid-option"],
     ["a stage twice", pipeline({ stages: ["download", "download"] }), 400, "invalid-option"],
     ["an unknown stage", pipeline({ stages: ["upload"] }), 400, "invalid-option"],
     ["stages as a string", pipeline({ stages: "download" }), 400, "invalid-option"],

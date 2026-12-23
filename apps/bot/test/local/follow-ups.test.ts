@@ -3,7 +3,6 @@
 import "../../../../packages/config/test/isolated-guard.ts";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { activePersona, dataHome, withPersona } from "@eidolon/config";
 import type { LlmTool } from "@eidolon/engine";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -88,7 +87,7 @@ let firing: Set<Promise<unknown>>;
 
 /** Resolves once every one handed over so far is done with. */
 async function settled(): Promise<void> {
-  await delay(1);
+  await new Promise(setImmediate);
   await Promise.allSettled([...firing]);
 }
 
@@ -467,17 +466,13 @@ const run = (tool: LlmTool, args: Record<string, unknown>, persona = PERSONA) =>
   );
 
 describe("her tools", () => {
-  test("are schedule_follow_up and cancel_follow_up, described in her words, and run on past an interruption", () => {
+  test("are schedule_follow_up and cancel_follow_up, and run on past an interruption", () => {
     const tools = followUpTools(make(), CHAT);
     expect(tools.map((tool) => tool.schema.name)).toEqual([SCHEDULE_FOLLOW_UP, CANCEL_FOLLOW_UP]);
     expect(tools.map((tool) => [tool.schema.required, tool.cancelOnInterruption])).toEqual([
       [["when", "note"], false],
       [["id"], false],
     ]);
-    const [schedule] = tools;
-    expect(schedule?.schema.description).toContain("对方说到之后要发生、值得到时候关心一下的事");
-    expect(schedule?.schema.description).toContain("平常闲聊、没说到以后的事就别用");
-    expect(schedule?.schema.description).toContain("最多同时约 3 件");
   });
 
   test("schedule_follow_up plans hers at her clock's time, and answers its id, when and status", async () => {

@@ -26,7 +26,7 @@ import type {
   TaskEntryDraft,
 } from "@eidolon/engine";
 import { reportUsage, type UsageRecord } from "@eidolon/providers";
-import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, onTestFinished, vi } from "vitest";
 import { call, calls, says, userLines } from "../../../../packages/engine/test/task-fakes.ts";
 import {
   TaskManager,
@@ -266,6 +266,21 @@ export function taskBench(permissions: AssistantSettings["permissions"]): TaskBe
   });
 
   return bench;
+}
+
+/**
+ * Runs `cut` on every setTimeout's delay, for a wait of the source's no option sets: until the test
+ * ends and its managers have stopped, or the spy it returns is restored.
+ */
+export function cutWaits(cut: (ms: number) => number) {
+  const real = globalThis.setTimeout;
+  const cutting = (run: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) =>
+    real(run, cut(ms), ...args);
+  const spy = vi
+    .spyOn(globalThis, "setTimeout")
+    .mockImplementation(cutting as unknown as typeof setTimeout);
+  onTestFinished(() => spy.mockRestore());
+  return spy;
 }
 
 /** Polls `check` until it holds, failing after `ms`. */

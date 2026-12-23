@@ -22,6 +22,7 @@ import {
   bash,
   call,
   calls,
+  cutWaits,
   ELSEWHERE,
   held,
   ORIGIN,
@@ -313,6 +314,7 @@ describe("its run", () => {
   });
 
   test("keeps task.json in step: within a second while it streams, at once when it ends", async () => {
+    const second = cutWaits((ms) => (ms > 500 && ms <= 1000 ? ms / 50 : ms));
     const open = deferred();
     bench.minds.script("Steps", [
       calls([
@@ -323,12 +325,14 @@ describe("its run", () => {
     ]);
     const tasks = await bench.booted();
     const { id } = await tasks.start({ goal: "Steps", folder: folder("steps") }, ORIGIN);
-    await until(async () => (await onDisk(id))?.files.written.length === 1, 3000);
+    await until(async () => (await onDisk(id))?.todo !== undefined, 3000);
     expect(await onDisk(id)).toMatchObject({
       status: "running",
       files: { written: [join(folder("steps"), "a.txt")] },
       todo: [{ text: "Write a.txt", status: "done" }],
     });
+    // Whole again, so an end that waited for its second would come too late.
+    second.mockRestore();
     open.resolve();
     await reach(tasks, id, "succeeded");
     await until(async () => (await onDisk(id))?.status === "succeeded", 500);
