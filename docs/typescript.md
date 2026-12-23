@@ -268,8 +268,8 @@ against the real index, a re-saved sidecar against the original) or one code pat
   another and keeps the modules it has loaded (`isolate: false`), since loading them again for each
   file took a third of a run.
   - `isolated-home.ts` gives each file its own data home, the environment and folder its process
-    started with, real timers, and no stubbed globals. The rest is the test's to undo: a module's
-    own state, a listener on `process`, a field set on a shared object.
+    started with, real timers, and no stubbed globals. The rest is the test's to undo: a temp folder, a
+    module's own state, a listener on `process`, a field set on a shared object.
   - A file with `vi.mock`, `vi.doMock` or `vi.resetModules` in it runs in a process of its own
     (`vitest.config.ts`'s `*-alone` projects) and loads everything again, so prefer a spy or an
     argument.
