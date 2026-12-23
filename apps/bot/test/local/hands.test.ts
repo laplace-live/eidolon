@@ -3,7 +3,7 @@
 // calls a request done once Skydive goes quiet. The batches are as a live session sent them.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import type { HandsOutcome, HandsView } from "../../src/local/api.ts";
 import { ChatGptAuth } from "../../src/local/chatgpt.ts";
 import { actionOf, Cursor, type HandsAction } from "../../src/local/hands/commands.ts";
@@ -561,9 +561,13 @@ describe("the session", () => {
   });
 
   test("each move waits for the overlay's cursor to glide there; a click where it is doesn't", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { hands, executor } = session({ glideMs: 60 });
     const started = performance.now();
-    await hear(
+    const heard = hear(
       hands,
       batch(1, [
         { type: "computer.move", x: 400, y: 225 },
@@ -571,10 +575,13 @@ describe("the session", () => {
         { type: "computer.click", x: 900, y: 500 },
       ]),
     );
-    const [move, click, far] = executor.ran;
-    expect((move?.at ?? 0) - started).toBeGreaterThanOrEqual(55);
-    expect((click?.at ?? 0) - (move?.at ?? 0)).toBeLessThan(40);
-    expect((far?.at ?? 0) - (click?.at ?? 0)).toBeGreaterThanOrEqual(55);
+    await vi.advanceTimersByTimeAsync(120);
+    await heard;
+    expect(executor.ran.map(({ action, at }) => [action.kind, at - started])).toEqual([
+      ["move", 60],
+      ["click", 60],
+      ["click", 120],
+    ]);
   });
 
   test("a request begins with Stop where the page shows it, before anything runs", async () => {

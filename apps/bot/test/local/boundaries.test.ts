@@ -5,7 +5,7 @@
 import "../../../../packages/config/test/isolated-guard.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import {
   ERROR_CODES,
   JOB_COMMANDS,
@@ -48,18 +48,17 @@ function workspaces(): Map<string, Workspace> {
   return found;
 }
 
-/** Every workspace file main.ts loads, and every specifier it meets on the way. */
-function importGraph(entry: string): { files: Set<string>; specifiers: Set<string> } {
+/** Every workspace file `entry` loads, with the specifiers each names. */
+function importGraph(entry: string): Map<string, readonly string[]> {
   const packages = workspaces();
-  const files = new Set<string>();
-  const specifiers = new Set<string>();
+  const graph = new Map<string, readonly string[]>();
   const queue = [entry];
   while (queue.length > 0) {
     const file = queue.pop() as string;
-    if (files.has(file)) continue;
-    files.add(file);
-    for (const specifier of scan(file)) {
-      specifiers.add(specifier);
+    if (graph.has(file)) continue;
+    const specifiers = scan(file);
+    graph.set(file, specifiers);
+    for (const specifier of specifiers) {
       let target: string | null = null;
       if (specifier.startsWith(".")) {
         target = resolve(dirname(file), specifier);
@@ -74,7 +73,7 @@ function importGraph(entry: string): { files: Set<string>; specifiers: Set<strin
       if (target !== null && existsSync(target) && statSync(target).isFile()) queue.push(target);
     }
   }
-  return { files, specifiers };
+  return graph;
 }
 
 function sources(dir: string): string[] {
@@ -84,9 +83,14 @@ function sources(dir: string): string[] {
 }
 
 describe("production never loads the local app", () => {
+  let production: Map<string, readonly string[]>;
+  let reached: string[];
+  beforeAll(() => {
+    production = importGraph(join(BOT_SRC, "main.ts"));
+    reached = [...production.keys()].map((file) => relative(ROOT, file));
+  });
+
   test("main.ts reaches the engine and the chat format, but none of local/, ingest, the assistant, cli, apps/web, apps/desktop or the chat store", () => {
-    const { files, specifiers } = importGraph(join(BOT_SRC, "main.ts"));
-    const reached = [...files].map((file) => relative(ROOT, file));
     expect(reached).toContain("apps/bot/src/server.ts");
     expect(reached).toContain("packages/runtime/src/index.ts");
     expect(reached).toContain("packages/memory/src/admin.ts");
@@ -110,25 +114,25 @@ describe("production never loads the local app", () => {
     );
     expect(forbidden).toEqual([]);
     expect(
-      [...specifiers].filter(
-        (s) =>
-          /^@eidolon\/(ingest|assistant|cli|subspace|relay)(\/|$)/.test(s) ||
-          /^@laplace\.live\/eidolon-sdk(\/|$)/.test(s) ||
-          /^@eidolon\/chat\/(jsonl|contract)$/.test(s) ||
-          s.includes("/local"),
-      ),
+      [...production.values()]
+        .flat()
+        .filter(
+          (s) =>
+            /^@eidolon\/(ingest|assistant|cli|subspace|relay)(\/|$)/.test(s) ||
+            /^@laplace\.live\/eidolon-sdk(\/|$)/.test(s) ||
+            /^@eidolon\/chat\/(jsonl|contract)$/.test(s) ||
+            s.includes("/local"),
+        ),
     ).toEqual([]);
   });
 
   test("main.ts reaches the voice engine only through runtime, and the turn engine through it or the chat endpoint", () => {
-    const { files } = importGraph(join(BOT_SRC, "main.ts"));
-    const reached = [...files].map((file) => relative(ROOT, file));
     expect(reached).toContain("packages/runtime/src/native/engine.ts");
     expect(reached).toContain("packages/engine/src/index.ts");
     const importers = (pattern: RegExp): string[] =>
-      [...files]
-        .filter((file) => scan(file).some((s) => pattern.test(s)))
-        .map((file) => relative(ROOT, file))
+      [...production]
+        .filter(([, specifiers]) => specifiers.some((s) => pattern.test(s)))
+        .map(([file]) => relative(ROOT, file))
         .filter(
           (file) =>
             !file.startsWith("packages/runtime/src/") && !file.startsWith("packages/voice/src/"),
@@ -220,9 +224,9 @@ describe("the SPA's leaves", () => {
   });
 
   test("@eidolon/chat's main entry reaches only its own modules, never the JSONL store", () => {
-    const { files, specifiers } = importGraph(join(ROOT, "packages/chat/src/index.ts"));
-    expect([...specifiers].filter((specifier) => !specifier.startsWith("./"))).toEqual([]);
-    expect([...files].map((file) => relative(ROOT, file)).toSorted()).toEqual([
+    const graph = importGraph(join(ROOT, "packages/chat/src/index.ts"));
+    expect([...graph.values()].flat().filter((s) => !s.startsWith("./"))).toEqual([]);
+    expect([...graph.keys()].map((file) => relative(ROOT, file)).toSorted()).toEqual([
       "packages/chat/src/async_tool.ts",
       "packages/chat/src/format.ts",
       "packages/chat/src/index.ts",

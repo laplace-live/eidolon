@@ -646,9 +646,8 @@ describe("references and the avatar", () => {
       "content-security-policy": "default-src 'none'; sandbox",
       "cache-control": "no-store",
     });
-    expect(Buffer.from(await response.arrayBuffer())).toEqual(
-      readFileSync(join(personaTemplateDir(MILKY), "references/outfits/day.png")),
-    );
+    const picture = readFileSync(join(personaTemplateDir(MILKY), "references/outfits/day.png"));
+    expect(picture.equals(await response.bytes())).toBe(true);
     // Planted by hand under an image's name: never served as what it says it is.
     write(`personas/${MILKY}/references/outfits/fake.png`, "<svg/>");
     const fake = await call("GET", `/personas/${MILKY}/references/outfits/fake.png`);

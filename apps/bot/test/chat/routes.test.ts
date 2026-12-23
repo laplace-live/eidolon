@@ -21,7 +21,17 @@ import { dataHome, resetSettings } from "@eidolon/config";
 import type { MindChunk, PersonaParts } from "@eidolon/engine";
 import { ProviderConfigError } from "@eidolon/providers";
 import sharp from "sharp";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { fixture, webmOpus } from "../../../../packages/providers/test/speech/batch/recordings.ts";
 import { type BotAccess, createBotApp } from "../../src/app.ts";
 import { ChatFiles } from "../../src/chat/files.ts";
@@ -31,7 +41,7 @@ import {
   createChatEndpoint,
 } from "../../src/chat/routes.ts";
 import { ChatSigner, MIN_CHAT_SECRET_LENGTH } from "../../src/chat/sig.ts";
-import { normalizeImage } from "../../src/images.ts";
+import * as images from "../../src/images.ts";
 import { type BotServer, startBotServer } from "../../src/server.ts";
 import {
   allowedOffer,
@@ -64,12 +74,6 @@ const HEADER: ChatHeader = {
   participants: [MILKY],
 };
 const GROUP: ChatHeader = { ...HEADER, participants: [MILKY, BEA] };
-
-// The real one, counted: what a request makes ready is the work it costs.
-vi.mock("../../src/images.ts", async (actual) => {
-  const images = await actual<typeof import("../../src/images.ts")>();
-  return { ...images, normalizeImage: vi.fn(images.normalizeImage) };
-});
 
 // Lines from moments ago, as a browser would send: an hour apart, her view would note the gap.
 const RECENT = Date.now();
@@ -259,20 +263,18 @@ describe("with EIDOLON_CHAT_SECRET unset, as production runs today", () => {
     ]);
   });
 
-  for (const secret of [undefined, "short"]) {
-    test(`every chat route answers as an unknown route does (secret ${secret ?? "unset"})`, async () => {
-      if (secret === undefined) delete process.env.EIDOLON_CHAT_SECRET;
-      else process.env.EIDOLON_CHAT_SECRET = secret;
-      bot = await startBotServer({ host: "127.0.0.1", port: 0, verbose: 0 }, productionDeps());
-      for (const [path, init] of requests) {
-        const unknown = path.replace("/api/chat/", "/api/nope/");
-        const got = await respond(path, init());
-        expect([path, got]).toEqual([path, await respond(unknown, init())]);
-        expect([path, got.status]).toEqual([path, init().method === "OPTIONS" ? 200 : 404]);
-      }
-      expect(logs.lines().filter((line) => line.includes("[chat] Installed"))).toEqual([]);
-    });
-  }
+  test("with a secret too short to sign, every chat route answers as an unknown route does, and it is reported once", async () => {
+    process.env.EIDOLON_CHAT_SECRET = "short";
+    bot = await startBotServer({ host: "127.0.0.1", port: 0, verbose: 0 }, productionDeps());
+    for (const [path, init] of requests) {
+      const unknown = path.replace("/api/chat/", "/api/nope/");
+      const got = await respond(path, init());
+      expect([path, got]).toEqual([path, await respond(unknown, init())]);
+      expect([path, got.status]).toEqual([path, init().method === "OPTIONS" ? 200 : 404]);
+    }
+    expect(logs.lines().filter((line) => line.includes("[chat] Installed"))).toEqual([]);
+    expect(logs.lines().filter((line) => line.includes("EIDOLON_CHAT_SECRET"))).toHaveLength(1);
+  });
 });
 
 describe("startBotServer with the secret", () => {
@@ -426,22 +428,6 @@ describe("POST /api/chat/turn", () => {
     const none = await postTurn(url, { chat: { header: HEADER, events: [emptied] }, text: "嗨" });
     expect(await errorOf(none)).toEqual([400, "bad-request"]);
     expect([record.minds.length, resolved.length]).toEqual([0, 0]);
-  });
-
-  test("who is in the chat, and its settings, hold past the window's 120 events", async () => {
-    const { url, record } = await start({ engine: { canSpeak: true } });
-    const state = [
-      { seq: 1, at: 1001, type: "participants", removed: [BEA] },
-      { seq: 2, at: 1002, type: "settings", replyMode: "voice" },
-    ];
-    const newer = Array.from({ length: 120 }, (_, i) => user(i + 3, "嗯"));
-    const lines = await linesOf(
-      await postTurn(url, { chat: { header: GROUP, events: [...state, ...newer] }, text: "在吗" }),
-    );
-    expect(record.decisions.map((d) => d.participants.map((p) => [p.id, p.replyMode]))).toEqual([
-      [[MILKY, "voice"]],
-    ]);
-    expect(eventsIn(lines).at(-1)).toMatchObject({ type: "message", modality: "voice" });
   });
 
   test("a chain limit past 3, or default 5, is cut to 3 hops", async () => {
@@ -1112,8 +1098,8 @@ describe("the files a line carries", () => {
       ...user(i + 1, `第${i}张`),
       attachments: [{ kind: "image", name: nameOf(dot, "png"), mime: "image/png" }],
     }));
-    const made = vi.mocked(normalizeImage);
-    made.mockClear();
+    const made = vi.spyOn(images, "normalizeImage");
+    onTestFinished(() => made.mockRestore());
     const [first] = dots as [Uint8Array<ArrayBuffer>];
     await linesOf(
       await postForm(url, form(events, { text: "还记得吗", seen: Array(20).fill(first) })),
@@ -1191,28 +1177,5 @@ describe("the files a line carries", () => {
     }
     expect(record.minds).toEqual([]);
     expect(resolved).toEqual(["good-token", "good-token"]);
-  });
-
-  test("the window keeps the files a line of the viewer's names, and drops what a line doesn't take", async () => {
-    const { url, record } = await start();
-    const named = { kind: "image", name: nameOf(PNG, "png"), mime: "image/png" };
-    const odd = { kind: "audio", name: `${"a".repeat(64)}.mp3`, mime: "audio/mpeg" };
-    await linesOf(
-      await postTurn(url, {
-        chat: {
-          header: HEADER,
-          events: [
-            { ...user(1, "这张"), attachments: [named] },
-            { ...user(2, "那张"), attachments: [named, odd] },
-          ],
-        },
-        text: "嗯",
-      }),
-    );
-    expect(record.minds[0]?.messages.slice(-3)).toEqual([
-      { role: "user", content: "这张（一张图片，这次没给你看）" },
-      { role: "user", content: "那张" },
-      { role: "user", content: "嗯" },
-    ]);
   });
 });

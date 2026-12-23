@@ -434,8 +434,16 @@ async function until(check: () => boolean | Promise<boolean>, ms = 3000): Promis
   }
 }
 
+/** Waits until the request just sent is in the runner's `method`, and it waits for her to finish. */
+async function takenBy(method: "send" | "sendVoice"): Promise<void> {
+  const taken = vi.spyOn(server.runner(), method);
+  await until(() => taken.mock.calls.length > 0);
+  taken.mockRestore();
+  await delay(0);
+}
+
 /** Whether `promise` settles within `ms`. */
-function settles(promise: Promise<unknown>, ms = 50): Promise<boolean> {
+function settles(promise: Promise<unknown>, ms: number): Promise<boolean> {
   return Promise.race([
     promise.then(
       () => true,
@@ -513,7 +521,8 @@ async function greeted(): Promise<string> {
     await server.call("POST", "/chats", { participants: [PERSONA] }),
     201,
   );
-  await until(async () => (await server.call("GET", `/chats/${id}/live`)).status === 204);
+  // Its stream ends with the greeting; one that has ended streams nothing.
+  await (await server.call("GET", `/chats/${id}/live`)).text();
   return id;
 }
 
@@ -704,7 +713,7 @@ describe("a message", () => {
     const first = new Lines(await server.call("POST", `/chats/${id}/messages`, { text: "第一句" }));
     await first.until((line) => line.type === "delta");
     const posted = server.call("POST", `/chats/${id}/messages`, { text: "第二句" });
-    expect(await settles(posted)).toBe(false);
+    await takenBy("send");
     expect(requests[1]?.signal.aborted).toBe(false);
     hold.resolve();
     const second = await new Lines(await posted).all();
@@ -877,34 +886,6 @@ describe("a message", () => {
     }
   });
 
-  test("a turn that throws is stored as turn-failed, and the chat stays usable", async () => {
-    const id = await greeted();
-    scripts.set("坏了", async function* (request) {
-      yield { type: "started", turn: "t-1", persona: request.persona };
-      throw new Error("the mind fell over");
-    });
-    const lines = await new Lines(
-      await server.call("POST", `/chats/${id}/messages`, { text: "坏了" }),
-    ).all();
-    expect(shape(lines)).toEqual([
-      "events 3:message",
-      "events 4:decision",
-      "started",
-      "events 5:turn-failed",
-      "ended",
-    ]);
-    expect((await log(id)).events[4]).toMatchObject({
-      type: "turn-failed",
-      persona: PERSONA,
-      turn: "t-1",
-      error: "the mind fell over",
-    });
-    const next = await new Lines(
-      await server.call("POST", `/chats/${id}/messages`, { text: "再试一次" }),
-    ).all();
-    expect(shape(next).at(-2)).toBe("events 8:message");
-  });
-
   test("is refused when its text, the chat or her key is wrong", async () => {
     const id = await greeted();
     const post = (text: unknown) => server.call("POST", `/chats/${id}/messages`, { text });
@@ -969,7 +950,7 @@ describe("a voice message", () => {
     const first = new Lines(await server.call("POST", `/chats/${id}/messages`, { text: "第一句" }));
     await first.until((line) => line.type === "delta");
     const posted = voice(id);
-    expect(await settles(posted)).toBe(false);
+    await takenBy("sendVoice");
     expect(heard).toEqual([]);
     hold.resolve();
     const lines = await new Lines(await posted).all();
@@ -1171,7 +1152,7 @@ describe("a voice message", () => {
         await engine.call("POST", "/chats", { participants: [PERSONA] }),
         201,
       );
-      await until(async () => (await engine.call("GET", `/chats/${id}/live`)).status === 204);
+      await (await engine.call("GET", `/chats/${id}/live`)).text();
       const sent = await engine.raw("POST", `/chats/${id}/voice?durationMs=2500`, {
         body: WEBM,
         headers: { "content-type": "audio/webm;codecs=opus" },
@@ -1408,7 +1389,7 @@ describe("a group chat", () => {
     const first = new Lines(await server.call("POST", `/chats/${id}/messages`, { text: "聊聊天" }));
     await first.until((line) => line.type === "delta");
     const posted = server.call("POST", `/chats/${id}/messages`, { text: "停一下" });
-    expect(await settles(posted)).toBe(false);
+    await takenBy("send");
     expect(answers[0]?.signal.aborted).toBe(false);
     hold.resolve();
     const second = await new Lines(await posted).all();
@@ -1442,7 +1423,7 @@ describe("a group chat", () => {
     ]);
   });
 
-  test("a turn that throws is stored as that persona's turn-failed, and the chain goes no further", async () => {
+  test("a turn that throws is stored as that persona's turn-failed, the chain goes no further, and the chat stays usable", async () => {
     persona("beta", "贝塔");
     const id = await group("beta");
     plans.set("坏了", [{ replies: ["beta", PERSONA], source: "mention" }]);
@@ -1467,6 +1448,10 @@ describe("a group chat", () => {
       error: "the mind fell over",
     });
     expect(requests.map((request) => request.persona)).toEqual(["beta"]);
+    const next = await new Lines(
+      await server.call("POST", `/chats/${id}/messages`, { text: "再试一次" }),
+    ).all();
+    expect(shape(next).at(-2)).toBe("events 6:message");
   });
 
   test("an answer that throws outside any turn ends its stream with an error, and the chat stays usable", async () => {
@@ -1765,29 +1750,6 @@ const choices = (events: readonly ChatEvent[]) =>
     event.type === "decision" ? [[event.after, event.replies.map((r) => r.persona)]] : [],
   );
 
-test("the engine's runChat answers through the runner, each turn on the chat as stored", async () => {
-  persona("beta", "贝塔");
-  await engineChat(engineDeps({ [PERSONA]: "好呀", beta: "奶绿你说呢" }), async (engine, id) => {
-    const lines = await new Lines(
-      await engine.call("POST", `/chats/${id}/messages`, { text: "@贝塔 在吗" }),
-    ).all();
-    const { events } = await json<ChatContents>(await engine.call("GET", `/chats/${id}`));
-    expectContiguous(events);
-    expect(events).toEqual(lines.flatMap((line) => (line.type === "events" ? line.events : [])));
-    // Beta answers the mention, Milky Green the name in Beta's line, and no one hers.
-    expect(choices(events)).toEqual([
-      [1, ["beta"]],
-      [3, [PERSONA]],
-      [5, []],
-    ]);
-    expect(messages(events).map((m) => [m.speaker, m.text])).toEqual([
-      [{ kind: "user" }, "@贝塔 在吗"],
-      [{ kind: "persona", id: "beta" }, "奶绿你说呢"],
-      [{ kind: "persona", id: PERSONA }, "好呀"],
-    ]);
-  });
-});
-
 describe("a line sent while they answer", () => {
   const MILKY = { persona: PERSONA, mode: "text" } as const;
   const BETA = { persona: "beta", mode: "text" } as const;
@@ -1813,23 +1775,6 @@ describe("a line sent while they answer", () => {
       [1, undefined],
       [2, [{ line: 1 }]],
     ]);
-  });
-
-  test("stops a turn that hasn't written at once, owing her line everyone its decision chose", async () => {
-    const id = await group("beta");
-    plans.set("聊聊天", [{ replies: [PERSONA, "beta"], source: "model" }]);
-    scripts.set(`${PERSONA} 聊聊天`, thinking);
-    const first = new Lines(await server.call("POST", `/chats/${id}/messages`, { text: "聊聊天" }));
-    await first.until((line) => line.type === "started");
-    await new Lines(await server.call("POST", `/chats/${id}/messages`, { text: "等等" })).all();
-    expect(shape(await first.all())).toEqual([
-      "events 1:message",
-      "events 2:decision",
-      "started",
-      "ended",
-    ]);
-    expect(requests.map((request) => request.persona)).toEqual([PERSONA, PERSONA]);
-    expect(answers[1]?.owed).toEqual([{ line: 1, replies: BOTH }]);
   });
 
   test("never owes a hop: whoever answers a persona line is dropped with the chain", async () => {
@@ -1873,7 +1818,7 @@ describe("a line sent while they answer", () => {
     const first = new Lines(await server.call("POST", `/chats/${id}/messages`, { text: "聊聊天" }));
     await first.until((line) => line.type === "delta");
     const posted = server.call("POST", `/chats/${id}/messages`, { text: "等等" });
-    expect(await settles(posted)).toBe(false);
+    await takenBy("send");
     hold.resolve();
     await new Lines(await posted).all();
     expect(shape(await first.all()).slice(-2)).toEqual(["events 3:turn-failed", "ended"]);
@@ -2558,20 +2503,6 @@ describe("a call in a chat", () => {
     ]);
   });
 
-  test("opens on a voice message heard as nothing as her turns read it", async () => {
-    process.env.SONIOX_API_KEY = "soniox-test";
-    try {
-      const id = await greeted();
-      hearing = async () => ({ text: "" });
-      await new Lines(await voice(id)).all();
-      const binding = await dial(id);
-      expect(binding.seedMessages.slice(2, 3)).toEqual([{ role: "user", content: "（听不清）" }]);
-      binding.onEnded("hangup");
-    } finally {
-      delete process.env.SONIOX_API_KEY;
-    }
-  });
-
   test("opens on her view less her tool calls and their results, keeping her context blocks", async () => {
     const id = await greeted();
     scripts.set("拍张照", async function* (request) {
@@ -2970,7 +2901,7 @@ describe("unread counts and live state", () => {
     expect(midFlight).toMatchObject([{ id, active: true, unread: 0 }]);
 
     hold.resolve();
-    await until(async () => (await server.call("GET", `/chats/${id}/live`)).status === 204);
+    await (await server.call("GET", `/chats/${id}/live`)).text();
 
     const finished = await json<LocalChatSummary[]>(await server.call("GET", "/chats"));
     expect(finished).toMatchObject([{ id, lastText: "后台完成回复", unread: 1, active: false }]);

@@ -593,15 +593,14 @@ describe("yt-dlp", () => {
     const missing = buildStatus(app, deps).ytDlp;
     expect(missing.state).toBe("unavailable");
 
-    const script = write("tools/yt-dlp", "#!/bin/sh\necho 2026.11.01\n");
-    chmodSync(script, 0o755);
-    setEnv("YT_DLP_PATH", script);
+    // Node stands in for it: macOS scans a script just written before it first runs, for 300 ms.
+    setEnv("YT_DLP_PATH", process.execPath);
     const own = fakeApp();
     expect(buildStatus(own, deps).ytDlp).toEqual({ state: "installed", tag: "" });
     // Within the minute the lookup is kept: the next poll after --version answers has the tag.
     await until(() => {
       const ytDlp = buildStatus(own, deps).ytDlp;
-      return ytDlp.state === "installed" && ytDlp.tag === "2026.11.01";
+      return ytDlp.state === "installed" && ytDlp.tag === process.version;
     });
   });
 });

@@ -1,19 +1,13 @@
 // /api/local/credentials: keys are written 0600 from the first byte, and no key, name or malformed
 // body ever comes back in a response or a log line.
 import "../../../../packages/config/test/isolated-guard.ts";
-import * as fs from "node:fs";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataHome, envOptional } from "@eidolon/config";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { type CapturedLogs, captureLogs } from "../fakes.ts";
+import { spyOnFs } from "../spy-fs.ts";
 import { type Booted, bootFixture, cleanUpBoot } from "./harness.ts";
-
-// An ES module's exports can't be spied on in place: every importer gets this openSync instead.
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  return { ...actual, openSync: vi.fn(actual.openSync) };
-});
 
 let booted: Booted;
 let logs: CapturedLogs;
@@ -76,8 +70,7 @@ describe("GET credentials", () => {
 
 describe("PUT credentials", () => {
   test("creates credentials.json 0600 from its first byte, merges, and null removes", async () => {
-    const opened = vi.mocked(fs.openSync);
-    opened.mockClear();
+    const opened = spyOnFs("openSync");
     const first = await answer(
       await api("PUT", "/credentials", { SONIOX_API_KEY: " sk-one ", FISH_API_KEY: "sk-two" }),
       ["sk-one", "sk-two"],
@@ -131,7 +124,7 @@ describe("PUT credentials", () => {
       ]);
       expect([status, body.error.code]).toEqual([400, code]);
     }
-    expect(fs.existsSync(file())).toBe(false);
+    expect(existsSync(file())).toBe(false);
   });
 
   test("a body that isn't JSON is bad-json, echoing none of it", async () => {

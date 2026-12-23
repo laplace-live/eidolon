@@ -254,25 +254,22 @@ describe("GET /api/local/personas/:id/notification-avatar", () => {
   });
 
   test("falls back to silhouette when an avatar exceeds MAX_SENT_IMAGE_PIXELS", async () => {
-    const oversized = await sharp({
-      create: {
-        width: 8500,
-        height: 8500,
-        channels: 3,
-        background: { r: 220, g: 40, b: 40 },
-      },
-    })
-      .png({ compressionLevel: 1 })
-      .toBuffer();
-    saveAvatar(MILKY, "avatar.png", oversized);
-
-    const res = await fetch(`${booted.base}/api/local/personas/${MILKY}/notification-avatar`, {
-      headers: { Authorization: `Bearer ${booted.token.secret}` },
-    });
-    expect(res.status).toBe(200);
-    const decoded = await decodeRgba(new Uint8Array(await res.arrayBuffer()));
-    // Neutral silhouette head is light grey rather than the uploaded image's red.
-    expect(pixelAt(decoded, 128, 95)[0]).toBeGreaterThan(200);
-    expect(pixelAt(decoded, 128, 95)[1]).toBeGreaterThan(200);
+    // SVGs: libvips counts their pixels as any image's, and a line of text makes 64 million.
+    const red = (width: number) =>
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="8000"><rect width="100%" height="100%" fill="#dc2828"/></svg>`,
+      );
+    saveAvatar(MILKY, "avatar.png", red(8000));
+    saveAvatar("peer-one", "avatar.png", red(8001));
+    const head = async (persona: string) => {
+      const res = await fetch(`${booted.base}/api/local/personas/${persona}/notification-avatar`, {
+        headers: { Authorization: `Bearer ${booted.token.secret}` },
+      });
+      expect(res.status).toBe(200);
+      return pixelAt(await decodeRgba(new Uint8Array(await res.arrayBuffer())), 128, 95);
+    };
+    expect(await head(MILKY)).toEqual([220, 40, 40, 255]);
+    // The silhouette's head is light grey.
+    expect(await head("peer-one")).toEqual([244, 244, 245, 255]);
   });
 });

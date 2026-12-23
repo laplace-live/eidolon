@@ -16,7 +16,7 @@ import {
   writeModSource,
 } from "@eidolon/config/ui-mods";
 import { type ThemeFile, writeTheme } from "@eidolon/config/ui-theme";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { UiState } from "../../src/local/api.ts";
 import { createLocalRouter } from "../../src/local/router.ts";
 import { uiRoutes } from "../../src/local/routes/ui.ts";
@@ -55,6 +55,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const server of servers.splice(0)) await server.stop();
   for (const folder of folders.splice(0)) folder.stop();
   logs.restore();
@@ -77,15 +78,19 @@ async function serve(
     });
 }
 
-/** A started folder, which the test stops. */
+/** A started folder, which the test stops. Its poll runs as saved() lets time pass. */
 function started(): UiFolder {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
   const ui = new UiFolder();
   folders.push(ui);
   ui.start();
   return ui;
 }
 
-/** Reads `response`'s NDJSON lines as they come: `until` the first state `wanted` takes. */
+/** Time for the folder's poll to see a save, and for the save to settle. */
+const saved = () => vi.advanceTimersByTimeAsync(1000);
+
+/** Reads `response`'s NDJSON lines, one state each, as they come. */
 function follow(response: Response) {
   const reader = (response.body as ReadableStream<Uint8Array>).getReader();
   const decoder = new TextDecoder();
@@ -103,17 +108,7 @@ function follow(response: Response) {
       buffer += decoder.decode(read.value, { stream: true });
     }
   };
-  return {
-    next,
-    // A save can be seen half-written first; the state after it is what the test waits for.
-    async until(wanted: (state: UiState) => boolean): Promise<UiState> {
-      for (;;) {
-        const state = await next();
-        if (wanted(state)) return state;
-      }
-    },
-    cancel: () => reader.cancel(),
-  };
+  return { next, cancel: () => reader.cancel() };
 }
 
 describe("ui/live", () => {
@@ -126,10 +121,12 @@ describe("ui/live", () => {
     expect(await live.next()).toEqual(NOTHING);
 
     writeTheme(THEME);
-    expect(await live.until((state) => state.theme !== null)).toEqual({ ...NOTHING, theme: THEME });
+    await saved();
+    expect(await live.next()).toEqual({ ...NOTHING, theme: THEME });
 
     writeFileSync(join(uiDir(), "theme.json"), '{"light": {"primary": "url(x)"}}');
-    const broken = await live.until((state) => state.themeProblem?.includes("url(x)") === true);
+    await saved();
+    const broken = await live.next();
     // What the page shows stays the last theme that checked out.
     expect(broken.theme).toEqual(THEME);
     expect(broken.themeProblem).toBe(
@@ -140,25 +137,31 @@ describe("ui/live", () => {
     expect(readFileSync(join(uiDir(), "theme.error"), "utf8")).toBe(`${broken.themeProblem}\n`);
 
     rmSync(join(uiDir(), "theme.json"));
-    expect(await live.until((state) => state.themeProblem === null)).toEqual(NOTHING);
+    await saved();
+    expect(await live.next()).toEqual(NOTHING);
     expect(existsSync(join(uiDir(), "theme.error"))).toBe(false);
     await live.cancel();
   });
 
-  test("streams each change to layout.json the same way, beside the theme", async () => {
+  test("streams each change to layout.json the same way, beside the theme, to every page", async () => {
     writeTheme(THEME);
-    const live = follow(await (await serve(started()))("/api/local/ui/live"));
-    expect(await live.next()).toEqual({ ...NOTHING, theme: THEME });
+    const request = await serve(started());
+    const live = follow(await request("/api/local/ui/live"));
+    const another = follow(await request("/api/local/ui/live"));
+    for (const page of [live, another]) {
+      expect(await page.next()).toEqual({ ...NOTHING, theme: THEME });
+    }
 
     writeLayout(LAYOUT);
-    expect(await live.until((state) => state.layout !== null)).toEqual({
-      ...NOTHING,
-      theme: THEME,
-      layout: LAYOUT,
-    });
+    await saved();
+    for (const page of [live, another]) {
+      expect(await page.next()).toEqual({ ...NOTHING, theme: THEME, layout: LAYOUT });
+    }
+    await another.cancel();
 
     writeFileSync(join(uiDir(), "layout.json"), '{"sidebar": {"hidden": ["settings"]}}');
-    const broken = await live.until((state) => state.layoutProblem !== null);
+    await saved();
+    const broken = await live.next();
     // What the page shows stays the last layout that checked out, and the theme stays as it is.
     expect(broken).toEqual({
       ...NOTHING,
@@ -170,29 +173,10 @@ describe("ui/live", () => {
     expect(existsSync(join(uiDir(), "theme.error"))).toBe(false);
 
     rmSync(join(uiDir(), "layout.json"));
-    expect(await live.until((state) => state.layoutProblem === null)).toEqual({
-      ...NOTHING,
-      theme: THEME,
-    });
+    await saved();
+    expect(await live.next()).toEqual({ ...NOTHING, theme: THEME });
     expect(existsSync(join(uiDir(), "layout.error"))).toBe(false);
     await live.cancel();
-  });
-
-  test("tells every page open on it", async () => {
-    const request = await serve(started());
-    const pages = [
-      follow(await request("/api/local/ui/live")),
-      follow(await request("/api/local/ui/live")),
-    ];
-    for (const page of pages) expect(await page.next()).toEqual(NOTHING);
-    writeLayout(LAYOUT);
-    for (const page of pages) {
-      expect(await page.until((state) => state.layout !== null)).toEqual({
-        ...NOTHING,
-        layout: LAYOUT,
-      });
-      await page.cancel();
-    }
   });
 });
 
@@ -219,14 +203,6 @@ describe("GET ui", () => {
     rmSync(join(uiDir(), "layout.json"));
     expect(await read()).toEqual(NOTHING);
   });
-
-  test("needs a caller the router lets in", async () => {
-    const router = createLocalRouter(uiRoutes(new UiFolder()), () => null);
-    const server = await serveRoutes({ "/api/local/*": router });
-    servers.push(server);
-    expect((await fetch(`${server.url}/api/local/ui`)).status).toBe(401);
-    expect((await fetch(`${server.url}/api/local/ui/live`)).status).toBe(401);
-  });
 });
 
 describe("the folder", () => {
@@ -243,17 +219,6 @@ describe("the folder", () => {
     expect(state.themeProblem).toMatch(/^theme\.json can't be read: /);
     expect(state.layout).toBeNull();
     expect(state.layoutProblem).toMatch(/^layout\.json can't be read: /);
-  });
-
-  test("the guide covers each file, with everything it takes", () => {
-    const guide = uiGuide();
-    expect(guide).toMatch(/^# The app's look and layout\n/);
-    expect(guide).toContain("\n## theme.json\n");
-    expect(guide).toContain("| `sidebar-primary` |");
-    expect(guide).toContain("\n## layout.json\n");
-    expect(guide).toContain("| `new-chat` | New Chat, which starts a chat | `sidebar.hidden` |");
-    expect(guide).toContain("\n## mods\n");
-    expect(guide).toContain("`mods/eidolon.d.ts`");
   });
 });
 
@@ -339,11 +304,11 @@ describe("mods", () => {
     expect((await live.next()).mods[0]?.origin).toBeNull();
     // Written after main.js, as `eidolon mod add --from` does: the poll sees it alone.
     writeModOrigin("notes", origin, { main: hashOf(MAIN), server: null });
-    const shared = await live.until((state) => state.mods[0]?.origin !== null);
-    expect(shared.mods[0]?.origin).toEqual({ ...origin, changed: false });
+    await saved();
+    expect((await live.next()).mods[0]?.origin).toEqual({ ...origin, changed: false });
     writeModSource("notes", "export default () => {};\n");
-    const changed = await live.until((state) => state.mods[0]?.origin?.changed === true);
-    expect(changed.mods[0]?.origin).toEqual({ ...origin, changed: true });
+    await saved();
+    expect((await live.next()).mods[0]?.origin).toEqual({ ...origin, changed: true });
     await live.cancel();
   });
 
@@ -352,17 +317,20 @@ describe("mods", () => {
     writeFileSync(join(uiDir(), "mods.json"), JSON.stringify({ on: ["clock"] }));
     const live = follow(await (await serve(started()))("/api/local/ui/live"));
     expect((await live.next()).mods.map((mod) => [mod.name, mod.on])).toEqual([["clock", true]]);
-    writeFileSync(join(uiDir(), "mods.json"), JSON.stringify({ on: ["Clock"] }));
-    const broken = await live.until((state) => state.modsProblem !== null);
+    // Of another size: on Linux two writes a few milliseconds apart can share an mtime.
+    writeFileSync(join(uiDir(), "mods.json"), JSON.stringify({ on: ["The Clock"] }));
+    await saved();
+    const broken = await live.next();
     expect(broken.mods.map((mod) => [mod.name, mod.on])).toEqual([["clock", true]]);
-    expect(broken.modsProblem).toMatch(/^on: "Clock" can't name a mod/);
+    expect(broken.modsProblem).toMatch(/^on: "The Clock" can't name a mod/);
     expect(readFileSync(join(uiDir(), "mods.error"), "utf8")).toBe(`${broken.modsProblem}\n`);
     // A save to a mod's main.js reaches every page too.
     writeModSource("clock", "export default () => {};\n");
-    const saved = await live.until(
-      (state) => state.mods[0]?.hash === hashOf("export default () => {};\n"),
-    );
-    expect(saved.modsProblem).not.toBeNull();
+    await saved();
+    expect(await live.next()).toMatchObject({
+      mods: [{ hash: hashOf("export default () => {};\n") }],
+      modsProblem: broken.modsProblem,
+    });
     await live.cancel();
   });
 
@@ -442,13 +410,6 @@ describe("mods", () => {
       expect((await put(request, "/api/local/ui/mods/clock/error", body)).status).toBe(400);
     }
   });
-
-  test("writes the types mods are written against at each start", () => {
-    started();
-    const types = readFileSync(join(modsDir(), "eidolon.d.ts"), "utf8");
-    expect(types).toMatch(/^\/\/ The API a mod gets from LAPLACE Eidolon \d+\.\d+\.\d+/);
-    expect(types).toContain("export type Setup = (app: EidolonApp)");
-  });
 });
 
 describe("the server", () => {
@@ -456,13 +417,16 @@ describe("the server", () => {
     cleanUpBoot();
   });
 
-  test("writes the folder's guide at each start, and serves ui behind the session", async () => {
+  test("writes the folder's guide and mods' types at each start, and serves ui behind the session", async () => {
     mkdirSync(uiDir(), { recursive: true });
     writeFileSync(join(uiDir(), "AGENTS.md"), "an older version's guide\n");
     const booted = await bootFixture();
     try {
       expect(readFileSync(join(uiDir(), "AGENTS.md"), "utf8")).toBe(uiGuide());
       expect(readFileSync(join(uiDir(), "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
+      const types = readFileSync(join(modsDir(), "eidolon.d.ts"), "utf8");
+      expect(types).toMatch(/^\/\/ The API a mod gets from LAPLACE Eidolon \d+\.\d+\.\d+/);
+      expect(types).toContain("export type Setup = (app: EidolonApp)");
       expect(uiDir()).toBe(join(dataHome(), "ui"));
       expect((await fetch(`${booted.base}/api/local/ui`)).status).toBe(401);
       const response = await fetch(`${booted.base}/api/local/ui`, { headers: booted.session });

@@ -124,7 +124,7 @@ describe("the offer route", () => {
 
   test("calls the whole group only in a group, with no realtime persona", async () => {
     signalling.offers = [];
-    const runner = new ChatRunner({ root: ROOT(), answer: silent });
+    const runner = new ChatRunner({ root: ROOT(), answer: silent, holdMs: 0 });
     const id = await groupChat(runner);
     const one = await runner.create([ANN]);
     const target = { chatId: id, persona: ANN, group: true };
@@ -151,7 +151,7 @@ describe("the offer route", () => {
 
   test("a group offer binds the session to the whole chat, its call-started marked group", async () => {
     signalling.offers = [];
-    const runner = new ChatRunner({ root: ROOT(), answer: silent });
+    const runner = new ChatRunner({ root: ROOT(), answer: silent, holdMs: 0 });
     const id = await groupChat(runner);
     const answered = await offerChatCall(runner, signalling, admission, {
       chatId: id,
@@ -175,7 +175,7 @@ describe("the offer route", () => {
 
 describe("a group call's binding", () => {
   test("stores each line as whose it is, each decision against the line as the chat numbered it, and her photo as hers", async () => {
-    const runner = new ChatRunner({ root: ROOT(), answer: silent });
+    const runner = new ChatRunner({ root: ROOT(), answer: silent, holdMs: 0 });
     const id = await groupChat(runner);
     const call = await runner.startGroupCall(id, ANN);
     const client = { sendServerMessage: async () => {} };
@@ -223,7 +223,7 @@ describe("a group call's binding", () => {
   });
 
   test("a whole group call: the director picks who answers, and the chat stores it all", async () => {
-    const runner = new ChatRunner({ root: ROOT(), answer: silent });
+    const runner = new ChatRunner({ root: ROOT(), answer: silent, holdMs: 0 });
     const id = await groupChat(runner);
     const call = await runner.startGroupCall(id, ANN);
 

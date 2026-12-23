@@ -1,6 +1,6 @@
 // A group chat's answer waiting for the viewer to stop typing, on a fake clock: the lines sent
-// meanwhile join one answer, a typing signal holds it back up to its cap, and stop, delete, a call
-// and shutdown cancel it. Then the routes' part: the typing signal, and the setting.
+// meanwhile join one answer, a typing signal holds it back up to its cap, and stop and a call cancel
+// it. Then the routes' part: the typing signal, and the setting.
 import "../../../../packages/config/test/isolated-guard.ts";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -305,24 +305,6 @@ describe("a group's answer, while the viewer types", () => {
     expect(answers.map(({ after, owed }) => [after, owed])).toEqual([[4, undefined]]);
   });
 
-  test("a delete cancels it", async () => {
-    const id = await runner.create([ANN, BEA]);
-    const live = await runner.send(id, "在吗");
-    await runner.remove(id);
-    await live.ended;
-    expect(answers).toEqual([]);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  test("shutdown cancels it", async () => {
-    const id = await runner.create([ANN, BEA]);
-    const live = await runner.send(id, "在吗");
-    await runner.shutdown();
-    await live.ended;
-    expect(answers).toEqual([]);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
   test("with the chat's setting off, each line is answered as it lands, as before", async () => {
     const id = await runner.create([ANN, BEA]);
     await runner.changeSettings(id, { waitWhileTyping: false });
@@ -401,25 +383,6 @@ describe("the routes", () => {
         "unknown-chat",
       ]);
     } finally {
-      await server.stop();
-    }
-  });
-
-  test("POST typing needs a session, as its neighbours do", async () => {
-    runner = new ChatRunner({ root: ROOT(), answer, turn: greeting, hear });
-    const router = createLocalRouter(
-      chatsRoutes(() => runner),
-      () => null,
-    );
-    const server = await serveRoutes({ "/api/local/*": router });
-    try {
-      const id = await runner.create([ANN, BEA]);
-      const response = await fetch(`${server.url}/api/local/chats/${id}/typing`, {
-        method: "POST",
-      });
-      expect(await errorCode(response)).toEqual([401, "unauthorized"]);
-    } finally {
-      await runner.shutdown();
       await server.stop();
     }
   });

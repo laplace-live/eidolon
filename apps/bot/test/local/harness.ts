@@ -18,12 +18,8 @@ import {
 import type { MemoryAdmin } from "@eidolon/memory";
 import type { AnyCallBinding } from "@eidolon/runtime";
 import { PROOF_HEADER } from "../../src/local/api.ts";
-import {
-  type BootIo,
-  bootLocal,
-  type LocalModules,
-  type LocalServer,
-} from "../../src/local/boot.ts";
+import { bootLocal, type LocalModules, type LocalServer } from "../../src/local/boot.ts";
+import type { BootIo } from "../../src/local/process-io.ts";
 import type { ListeningMessage } from "../../src/local/supervisor.ts";
 import { type LocalToken, loadLocalToken, sessionCookieName } from "../../src/local/token.ts";
 import { ANSWER } from "../fakes.ts";

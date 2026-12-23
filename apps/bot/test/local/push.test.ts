@@ -487,9 +487,9 @@ describe("the notifier in the server", () => {
     };
 
     const chat = await chats.create([PERSONA]);
-    await vi.waitFor(() => said("你好呀"));
+    await vi.waitFor(() => said("你好呀"), { interval: 5 });
     await advance();
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await vi.waitFor(() => expect(sent).toHaveLength(1), { interval: 5 });
     expect(sent[0]?.notice).toEqual({
       kind: "message",
       chat,
@@ -505,7 +505,7 @@ describe("the notifier in the server", () => {
     await advance();
     await (await chats.send(chat, "再说一句", [])).ended;
     await advance();
-    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    await vi.waitFor(() => expect(sent).toHaveLength(2), { interval: 5 });
     expect(sent[1]?.notice).toMatchObject({ seq: await said("这句还没读"), body: "这句还没读" });
   });
 

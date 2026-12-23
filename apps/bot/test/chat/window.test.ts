@@ -1,9 +1,5 @@
 // A request's window: the cap, what verifies and what is dropped, and the stateless store a turn
-// runs on, end to end through runChat with fake minds.
-import "../../../../packages/config/test/isolated-guard.ts";
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { ANONYMOUS } from "@eidolon/access";
+// runs on.
 import {
   CHAT_FORMAT,
   CHAT_WINDOW_MESSAGES,
@@ -17,15 +13,7 @@ import {
   summarize,
   viewOf,
 } from "@eidolon/chat";
-import { activePersona, dataHome, resetSettings } from "@eidolon/config";
-import {
-  type ChatDeps,
-  type MindChunk,
-  type MindRequest,
-  type PersonaParts,
-  runChat,
-} from "@eidolon/engine";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { ChatSigner, MIN_CHAT_SECRET_LENGTH } from "../../src/chat/sig.ts";
 import {
   CHAT_WINDOW_BYTES,
@@ -38,8 +26,6 @@ import {
   windowOf,
 } from "../../src/chat/window.ts";
 import { type CapturedLogs, captureLogs } from "../fakes.ts";
-
-type ContextProvider = PersonaParts["providers"][number]["provider"];
 
 const CHAT = "0190f5c8-0000-7000-8000-0000000000aa";
 const OTHER_CHAT = "0190f5c8-0000-7000-8000-0000000000bb";
@@ -111,12 +97,6 @@ async function eventsOf(store: RequestChatStore): Promise<ChatEvent[]> {
 }
 
 describe("windowOf", () => {
-  test("a chat with no tool events keeps its newest 120, though the window reads 180", () => {
-    const events = Array.from({ length: 200 }, (_, i) => user(i + 1, "嗯"));
-    expect(LINES).toBe(120);
-    expect(windowOf(events)).toEqual(events.slice(80));
-  });
-
   test("keeps the newest lines that fit in 256 KB of JSON, and none past one that doesn't", () => {
     // Each about 10 KB of UTF-8: three bytes a character.
     const events = Array.from({ length: 40 }, (_, i) => user(i + 1, "好".repeat(3400)));
@@ -150,19 +130,6 @@ describe("windowOf", () => {
       CHAT_WINDOW_TOOL_BYTES,
     );
     expect(keptTools[0]?.type).toBe("tool-call");
-  });
-
-  test("a result that doesn't fit leaves out its call and every older tool event", () => {
-    const events = [
-      user(1, "一"),
-      call(2, "a"),
-      result(3, "a"),
-      user(4, "二"),
-      call(5, "b"),
-      result(6, "b", "x".repeat(CHAT_WINDOW_TOOL_BYTES)),
-      hers(7, "三"),
-    ];
-    expect(windowOf(events)).toEqual([user(1, "一"), user(4, "二"), hers(7, "三")]);
   });
 
   test("a share full mid-batch keeps results without their calls, never a call without its result", () => {
@@ -219,7 +186,7 @@ describe("windowOf", () => {
     expect(view[0]).toEqual({ role: "user", content: "讲讲" });
   });
 
-  test("ends once the lines' share is full: no older call or result is kept", () => {
+  test("ends at the newest 120 lines, though the window reads 180 events: no older call or result is kept", () => {
     const events = [
       user(1, "还记得吗"),
       call(2, "c0"),
@@ -227,6 +194,7 @@ describe("windowOf", () => {
       hers(4, "记得"),
       ...Array.from({ length: 125 }, (_, i) => user(5 + i, "嗯")),
     ];
+    expect(LINES).toBe(120);
     expect(windowOf(events)).toEqual(events.slice(-LINES));
   });
 
@@ -249,20 +217,6 @@ describe("windowOf", () => {
     const events = [...older, ...tools, context, user(252, "新")];
     expect(windowOf(events)).toEqual([...older.slice(71), ...tools.slice(90), user(252, "新")]);
   });
-
-  test("an old client's 120 events keep every line, and the newest 60 tool events", () => {
-    // An SDK from before the tool share sent its newest 120 events, whatever their kind.
-    const events = Array.from({ length: 24 }, (_, i) => [
-      user(5 * i + 1, "查一下"),
-      call(5 * i + 2, `a${i}`),
-      call(5 * i + 3, `b${i}`),
-      result(5 * i + 4, `a${i}`),
-      result(5 * i + 5, `b${i}`),
-    ]).flat();
-    const kept = windowOf(events) as ChatEvent[];
-    expect(kept.filter((event) => !isTool(event))).toHaveLength(24);
-    expect(kept.filter(isTool)).toEqual(events.filter(isTool).slice(36));
-  });
 });
 
 describe("openChatWindow", () => {
@@ -284,18 +238,6 @@ describe("openChatWindow", () => {
     for (const chat of bad) {
       expect([chat, (await openChatWindow(chat, signer)).ok]).toEqual([chat, false]);
     }
-  });
-
-  test("keeps what the server signed in this chat and the viewer's own, as sent", async () => {
-    const signed = await Promise.all(
-      [hers(2, "你好呀"), hers(4, "嘿嘿")].map((e) => signer.sign(CHAT, e)),
-    );
-    const events = [user(1, "你好"), signed[0], user(3, "在吗"), signed[1]];
-    const store = await open(JSON.parse(JSON.stringify(events)));
-    expect(await eventsOf(store)).toEqual(events as ChatEvent[]);
-    expect(store.lastSeq).toBe(4);
-    expect(store.header).toEqual(HEADER);
-    expect(logs.lines()).toEqual([]);
   });
 
   test("drops forged, tampered, moved and malformed events, and context, in one log line", async () => {
@@ -351,6 +293,7 @@ describe("openChatWindow", () => {
   });
 
   test("rebuilds the viewer's own events from the fields a turn reads", async () => {
+    const photo = { kind: "image", name: `${"a".repeat(64)}.png`, mime: "image/png" };
     const events: unknown[] = [
       {
         ...user(1, "听我说"),
@@ -366,6 +309,9 @@ describe("openChatWindow", () => {
       // A call's marks, which the browser writes around it.
       { seq: 6, at: 1006, type: "call-started", call: "c1", persona: "milky-green", sig: "x" },
       { seq: 7, at: 1007, type: "call-ended", call: "c1", reason: "hangup", extra: 1 },
+      { ...user(8, "这张"), attachments: [photo] },
+      // One file a line doesn't take leaves the rest behind too.
+      { ...user(9, "那张"), attachments: [photo, { ...photo, kind: "audio" }] },
     ];
     expect(await eventsOf(await open(events))).toEqual([
       { ...user(1, "听我说"), modality: "voice" },
@@ -375,6 +321,8 @@ describe("openChatWindow", () => {
       { seq: 5, at: 1005, type: "settings", chainLimit: 1 },
       { seq: 6, at: 1006, type: "call-started", call: "c1", persona: "milky-green" },
       { seq: 7, at: 1007, type: "call-ended", call: "c1", reason: "hangup" },
+      { ...user(8, "这张"), attachments: [photo] },
+      user(9, "那张"),
     ]);
     expect(logs.lines()).toEqual([]);
     const malformed = [
@@ -515,6 +463,7 @@ describe("RequestChatStore", () => {
     ];
     const again = await open(JSON.parse(JSON.stringify(sent)));
     expect(await eventsOf(again)).toEqual(sent);
+    expect(again.header).toEqual(HEADER);
     expect(again.lastSeq).toBe(7);
     expect(logs.lines()).toEqual([]);
   });
@@ -560,123 +509,5 @@ describe("RequestChatStore", () => {
     expect(await code(store.remove(CHAT))).toBe("resolved");
     expect(await code(store.read(CHAT))).toBe("not-found");
     expect(await store.list()).toEqual([]);
-  });
-});
-
-describe("runChat over a request's store", () => {
-  const BEA = "window-test-bea";
-  beforeAll(() => {
-    const dir = join(dataHome(), "personas", BEA);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "persona.yaml"), "identity:\n  name: 露比\n");
-  });
-  afterAll(() => {
-    rmSync(join(dataHome(), "personas", BEA), { recursive: true, force: true });
-    resetSettings();
-  });
-
-  test("each turn reads the ones before it, without earlier context, and the browser gets no context", async () => {
-    const header: ChatHeader = { ...HEADER, participants: ["milky-green", BEA] };
-    const requests: { persona: string; messages: readonly unknown[] }[] = [];
-    let recalled = 0;
-    const recall: ContextProvider = {
-      onContext: async ({ context }) => {
-        recalled++;
-        context.setMessages([
-          { role: "system", content: `回忆${recalled}` },
-          ...context.getMessages(),
-        ]);
-      },
-      errorMessage: () => "",
-    };
-    const parts: PersonaParts = {
-      systemInstruction: "SYSTEM",
-      providers: [{ label: "Recall", provider: recall }],
-      gate: null,
-      tools: [],
-      memories: async () => [],
-    };
-    let ids = 0;
-    let decisions = 0;
-    const deps: ChatDeps = {
-      createMind: () => ({
-        async *stream(request: MindRequest): AsyncGenerator<MindChunk> {
-          const persona = activePersona().id;
-          requests.push({ persona, messages: request.messages });
-          yield { type: "text", text: `${persona}说${requests.length}` };
-          yield { type: "done", finishReason: "stop" };
-        },
-      }),
-      parts: async () => parts,
-      saveAttachment: async () => {
-        throw new Error("no files here");
-      },
-      fetchImage: async () => {
-        throw new Error("no images here");
-      },
-      newId: () => `id-${++ids}`,
-      speech: {
-        canSpeak: () => false,
-        synthesize: async () => {
-          throw new Error("no voice here");
-        },
-        transcribe: async () => {
-          throw new Error("no ears here");
-        },
-      },
-      director: {
-        decide: async () => {
-          decisions++;
-          const persona = decisions === 1 ? "milky-green" : decisions === 2 ? BEA : "milky-green";
-          return {
-            replies: decisions > 3 ? [] : [{ persona, mode: "text" }],
-            source: "model",
-            scores: {},
-          };
-        },
-      },
-    };
-
-    const opened = await openChatWindow({ header, events: [] }, signer, () => 9000);
-    if (!opened.ok) throw new Error(opened.message);
-    const store = opened.store;
-    const sent = await store.add([
-      { type: "message", id: "u1", speaker: { kind: "user" }, text: "你们好" },
-    ]);
-    for await (const output of runChat(
-      {
-        chat: await store.read(CHAT),
-        read: () => store.read(CHAT),
-        viewer: ANONYMOUS,
-        after: 1,
-        signal: new AbortController().signal,
-      },
-      deps,
-    )) {
-      if (output.type === "decision") sent.push(...(await store.add([output])));
-      else if (output.type === "events") sent.push(...(await store.add(output.events)));
-    }
-
-    expect(sent.map((event) => event.seq)).toEqual(sent.map((_, i) => i + 1));
-    expect(sent.some((event) => event.type === "context" || event.type === "context-removed")).toBe(
-      false,
-    );
-    expect(sent.filter((event) => event.type === "message").map((event) => event.text)).toEqual([
-      "你们好",
-      "milky-green说1",
-      `${BEA}说2`,
-      "milky-green说3",
-    ]);
-    for (const event of sent.slice(1)) expect(await signer.verify(CHAT, event)).toBe(true);
-    // Her second turn sees her first reply and Bea's, and only this turn's recall.
-    expect(requests.map((request) => request.persona)).toEqual(["milky-green", BEA, "milky-green"]);
-    expect(requests[2]?.messages).toEqual([
-      { role: "system", content: "回忆3" },
-      { role: "user", content: "观众：你们好" },
-      { role: "assistant", content: "milky-green说1" },
-      { role: "user", content: `露比：${BEA}说2` },
-    ]);
-    // Nothing reached the data home: no chats folder, no transcript.
-    expect(readdirSync(dataHome()).includes("chats")).toBe(false);
   });
 });

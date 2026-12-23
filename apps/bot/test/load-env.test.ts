@@ -26,9 +26,13 @@ beforeAll(() => {
   );
   writeFileSync(
     join(app, "src", "probe.ts"),
-    'import "./load-env.ts";\nconsole.log("probe=" + (process.env.EIDOLON_DOTENV_PROBE ?? "unset"));\n',
+    'import "./load-env.ts";\nconst { EIDOLON_PROBE_NEW: added, EIDOLON_PROBE_SET: set } = process.env;\n' +
+      'console.log("probe=" + JSON.stringify({ added, set }));\n',
   );
-  writeFileSync(join(app, ".env"), "EIDOLON_DOTENV_PROBE=from-dotenv\n");
+  writeFileSync(
+    join(app, ".env"),
+    "EIDOLON_PROBE_NEW=from-dotenv\nEIDOLON_PROBE_SET=from-dotenv\n",
+  );
   symlinkSync(join(import.meta.dirname, "..", "node_modules"), join(app, "node_modules"));
 });
 
@@ -38,27 +42,30 @@ afterAll(() => {
   rmSync(app, { recursive: true, force: true });
 });
 
-async function probe(env: Record<string, string>): Promise<string | undefined> {
+/** The .env's two variables once load-env.ts ran, where the environment sets the second too. */
+async function probe(env: Record<string, string> = {}): Promise<unknown> {
   expect(findDotenv(join(app, "src"))).toBe(join(app, ".env"));
   const child = spawnProcess([process.execPath, join(app, "src", "probe.ts")], {
     cwd: app,
-    env: { ...jsRuntime().env, PATH: process.env.PATH ?? "", EIDOLON_HOME: dataHome(), ...env },
+    env: {
+      ...jsRuntime().env,
+      PATH: process.env.PATH ?? "",
+      EIDOLON_HOME: dataHome(),
+      EIDOLON_PROBE_SET: "from-env",
+      ...env,
+    },
     stdout: "pipe",
     stderr: "pipe",
   });
   const [out, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
   expect(code).toBe(0);
-  return /^probe=(.*)$/m.exec(out)?.[1];
+  return JSON.parse(/^probe=(.*)$/m.exec(out)?.[1] ?? "null");
 }
 
 test("load-env.ts applies the .env it finds above it, over the environment", async () => {
-  expect(await probe({})).toBe("from-dotenv");
-  expect(await probe({ EIDOLON_DOTENV_PROBE: "from-env" })).toBe("from-dotenv");
+  expect(await probe()).toEqual({ added: "from-dotenv", set: "from-dotenv" });
 });
 
 test("EIDOLON_NO_DOTENV=1 skips the .env: the process environment is all there is", async () => {
-  expect(await probe({ EIDOLON_NO_DOTENV: "1" })).toBe("unset");
-  expect(await probe({ EIDOLON_NO_DOTENV: "1", EIDOLON_DOTENV_PROBE: "from-env" })).toBe(
-    "from-env",
-  );
+  expect(await probe({ EIDOLON_NO_DOTENV: "1" })).toEqual({ set: "from-env" });
 });
