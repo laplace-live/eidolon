@@ -6,6 +6,7 @@ import { build } from "vite";
 import { describe, expect, test } from "vitest";
 import { scan } from "../../bot/test/local/scan.ts";
 import { shellPages } from "../scripts/vite-common.ts";
+import { shellPageStrings } from "../src/main/pages.ts";
 import {
   escapeHtml,
   lastLines,
@@ -19,29 +20,12 @@ import {
   STDERR_LINES,
   shellRoute,
 } from "../src/main/shell-pages.ts";
+import { STRINGS } from "../src/main/strings.ts";
 import { shellBridge } from "../src/preload/bridges.ts";
 
 const SHELL = resolve(import.meta.dirname, "../src/shell");
 
-const EN: ShellPageStrings = {
-  lang: "en",
-  starting: "Starting LAPLACE Eidolon…",
-  waiting: "Waiting for LAPLACE Eidolon's server…",
-  tryAgain: "Try Again",
-  showLogs: "Show Logs",
-  quit: "Quit",
-  details: "Details",
-};
-
-const ZH: ShellPageStrings = {
-  lang: "zh-Hans",
-  starting: "正在启动 LAPLACE Eidolon…",
-  waiting: "正在等待 LAPLACE Eidolon 的服务器…",
-  tryAgain: "重试",
-  showLogs: "显示日志",
-  quit: "退出",
-  details: "详情",
-};
+const EN = shellPageStrings("en", STRINGS.en);
 
 const FAILURE: ShellFailure = {
   title: "LAPLACE Eidolon Couldn't Start",
@@ -74,30 +58,18 @@ const styles = (html: string) =>
 const PAGES: ShellPageName[] = ["loading", "failed", "waiting"];
 
 describe("the shell pages", () => {
-  test("fill every placeholder, in either language, and say which it is", () => {
-    for (const strings of [EN, ZH]) {
-      for (const page of PAGES) {
-        const { html } = render(page, strings);
-        expect(html, page).not.toContain("{{");
-        expect(html, page).toContain(`<html lang="${strings.lang}">`);
-      }
-      expect(render("loading", strings).html).toContain(escapeHtml(strings.starting));
-      expect(render("waiting", strings).html).toContain(escapeHtml(strings.waiting));
-      const failed = render("failed", strings).html;
-      for (const label of [strings.tryAgain, strings.showLogs, strings.quit, strings.details]) {
-        expect(failed).toContain(escapeHtml(label));
-      }
-    }
-  });
-
-  test("each has the strip the window drags by, and nothing but its status or card below it", () => {
+  test("have the strip the window drags by, fill every placeholder, and say their language", () => {
     for (const page of PAGES) {
-      const { html } = render(page, EN);
-      expect(html).toContain('<div class="drag" aria-hidden="true"></div>');
-      expect(html.match(/<main>/g)).toHaveLength(1);
+      const { html } = render(page, shellPageStrings("zh-Hans", STRINGS["zh-Hans"]));
+      expect(html, page).toContain('<div class="drag" aria-hidden="true"></div>');
+      expect(html, page).not.toContain("{{");
+      expect(html, page).toContain('<html lang="zh-Hans">');
     }
-    for (const page of ["loading", "waiting"] as const) {
-      expect(render(page, EN).html).toMatch(/<p class="status" role="status">[^<]+<\/p>/);
+    expect(render("loading", EN).html).toContain("Starting LAPLACE Eidolon…");
+    expect(render("waiting", EN).html).toContain("Waiting for LAPLACE Eidolon&#39;s server…");
+    const failed = render("failed", EN).html;
+    for (const label of ["Try Again", "Show Logs", "Quit", "Details"]) {
+      expect(failed).toContain(`>${label}</`);
     }
   });
 

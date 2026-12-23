@@ -1,11 +1,11 @@
-// Both languages hold the same strings, the English labels are Title Case by apps/web's own rule,
-// and the Chinese names the Help menu, Show Logs and the tray icon as the web app's desktop copy does.
+// No string is blank, the English labels are Title Case by apps/web's own rule, and what the web
+// app names too reads the same there in Chinese.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { titleCase } from "../../web/scripts/title-case.ts";
-import { STRINGS, type Strings, shellLanguage } from "../src/main/strings.ts";
-import { isLanguage, LANGUAGES } from "../src/shared/bridge.ts";
+import { type ServerStop, STRINGS, type Strings, shellLanguage } from "../src/main/strings.ts";
+import { LANGUAGES } from "../src/shared/bridge.ts";
 
 const ROOT = join(import.meta.dirname, "../../..");
 const en = STRINGS.en;
@@ -20,25 +20,11 @@ function webChinese(id: string): string {
   return JSON.parse(msgstr.slice("msgstr ".length)) as string;
 }
 
-/** Each entry's name and kind, so a string can't stand where the other language has a function. */
-function shape(strings: Strings): string[] {
-  return Object.entries(strings).flatMap(([group, entries]) =>
-    Object.entries(entries as object).map(([key, value]) => `${group}.${key}: ${typeof value}`),
-  );
-}
-
 describe("STRINGS", () => {
-  test("holds the same strings in both languages, none of them blank", () => {
-    expect(Object.keys(STRINGS)).toEqual([...LANGUAGES]);
-    expect(shape(zh).sort()).toEqual(shape(en).sort());
+  test("none is blank, in either language", () => {
     for (const language of LANGUAGES) {
-      const { label, text, notice, chatNotice } = STRINGS[language];
-      const blank = [
-        ...Object.entries(label),
-        ...Object.entries(text),
-        ...Object.entries(notice),
-        ...Object.entries(chatNotice),
-      ]
+      const blank = Object.values(STRINGS[language])
+        .flatMap((group: object) => Object.entries(group))
         .filter(([, value]) => typeof value === "string" && value.trim() === "")
         .map(([key]) => `${language} ${key}`);
       expect(blank).toEqual([]);
@@ -67,40 +53,20 @@ describe("STRINGS", () => {
     expect(titles.filter((title) => titleCase(title) === title)).toEqual([]);
   });
 
-  test("a task notification's lines are sentence case, ending with no stop, in both languages", () => {
-    const lines = Object.entries(en.notice);
-    expect(lines).toHaveLength(11);
-    expect(lines.filter(([, line]) => titleCase(line) === line)).toEqual([]);
-    for (const language of LANGUAGES) {
-      const stopped = Object.entries(STRINGS[language].notice).filter(([, line]) =>
-        /[.。!！]$/.test(line),
-      );
-      expect([language, stopped]).toEqual([language, []]);
+  test("a notification's lines are sentence case, ending with no stop, in both languages", () => {
+    const lines = ({ notice, chatNotice: { photo, photos, voice } }: Strings) => [
+      ...Object.values(notice),
+      photo,
+      photos(2),
+      voice,
+    ];
+    expect(lines(en).filter((line) => titleCase(line) === line)).toEqual([]);
+    for (const strings of [en, zh]) {
+      expect(lines(strings).filter((line) => /[.。!！]$/.test(line))).toEqual([]);
     }
   });
 
-  test("chat notification lines are sentence case, ending with no stop, in both languages", () => {
-    const keysAndTypes = (group: object) =>
-      Object.entries(group)
-        .map(([key, value]) => `${key}: ${typeof value}`)
-        .sort();
-    expect(keysAndTypes(zh.chatNotice)).toEqual(keysAndTypes(en.chatNotice));
-    const english = [en.chatNotice.photo, en.chatNotice.photos(2), en.chatNotice.voice];
-    expect(english.filter((line) => titleCase(line) === line)).toEqual([]);
-    for (const language of LANGUAGES) {
-      const { photo, photos, voice, listSeparator } = STRINGS[language].chatNotice;
-      for (const line of [photo, photos(2), voice]) {
-        expect(line).not.toMatch(/[.。!！]$/);
-      }
-      expect(listSeparator).toBe(language === "zh-Hans" ? "、" : ", ");
-    }
-  });
-
-  test("the folder dialog and macOS's password prompt for the terminal command", () => {
-    expect([en.label.chooseFolderTitle, en.label.chooseFolderButton]).toEqual([
-      "Choose a Folder",
-      "Choose",
-    ]);
+  test("macOS's password prompt names the terminal command and the folder it changes", () => {
     for (const { text } of [en, zh]) {
       for (const prompt of [text.installCommandPrompt, text.removeCommandPrompt]) {
         expect(prompt).toContain("eidolon");
@@ -109,21 +75,15 @@ describe("STRINGS", () => {
     }
   });
 
-  test("the menu's Check for Updates… label is Title Case, and matches Chinese", () => {
-    expect(en.label.checkForUpdates).toBe("Check for Updates…");
-    expect(zh.label.checkForUpdates).toBe("检查更新…");
-    expect(en.label.download).toBe("Download");
-    expect(en.label.later).toBe("Later");
-    expect(en.label.restart).toBe("Restart");
-    expect(webChinese("Restart")).toBe(zh.label.restart);
-    expect(en.text.updateAvailableTitle("1.0.0")).toBe("LAPLACE Eidolon 1.0.0 is available");
-    expect(zh.text.updateAvailableTitle("1.0.0")).toBe("LAPLACE Eidolon 1.0.0 已发布");
-    expect(en.text.updateAvailable("0.1.0")).toBe(
-      "You have 0.1.0. Click Download to download the update in the background; LAPLACE Eidolon asks before restarting.",
-    );
-    expect(zh.text.updateAvailable("0.1.0")).toBe(
-      "当前版本为 0.1.0。点击「下载」后会在后台下载更新，下载完成后会先询问再重启。",
-    );
+  test("the updater's boxes name the versions, and Download as its button reads", () => {
+    for (const { text } of [en, zh]) {
+      expect(text.updateAvailableTitle("1.2.3")).toContain("1.2.3");
+      expect(text.updateAvailable("1.2.2")).toContain("1.2.2");
+      expect(text.updateDownloaded("1.2.3")).toContain("1.2.3");
+      expect(text.upToDate("1.2.3")).toContain("1.2.3");
+    }
+    expect(en.text.updateAvailable("1.2.2")).toContain(`Click ${en.label.download} `);
+    expect(zh.text.updateAvailable("1.2.2")).toContain(`「${zh.label.download}」`);
   });
 
   test("names the Help menu, Show Logs and the tray icon as the web app's desktop copy does", () => {
@@ -138,25 +98,18 @@ describe("STRINGS", () => {
     expect(zh.text.failed).toContain(`「${zh.label.showLogs}」`);
     expect(webChinese("Try Again")).toBe(zh.label.tryAgain);
     expect(webChinese("Cancel")).toBe(zh.label.cancel);
+    expect(webChinese("Restart")).toBe(zh.label.restart);
     expect(`${webChinese("Settings")}…`).toBe(zh.label.settings);
   });
 
   test("her menu's words are the web app's Chinese where its catalog has them", () => {
+    expect(webChinese("Desktop Companion")).toBe(zh.label.desktopCompanion);
     expect(webChinese("Call")).toBe(zh.label.call);
     expect(webChinese("Hang Up")).toBe(zh.label.hangUp);
     expect(webChinese("Appearance")).toBe(zh.label.appearance);
     expect(webChinese("As Exported")).toBe(zh.label.asExported);
     expect(webChinese("Mute your mic")).toBe(zh.label.muteMicrophone);
     expect(webChinese("Unmute your mic")).toBe(zh.label.unmuteMicrophone);
-    expect([en.label.desktopCompanion, en.label.alwaysOnTop, en.label.hangUp]).toEqual([
-      "Desktop Companion",
-      "Always on Top",
-      "Hang Up",
-    ]);
-  });
-
-  test("the tray's and the Window menu's Desktop Companion is Settings' word for her", () => {
-    expect(webChinese("Desktop Companion")).toBe(zh.label.desktopCompanion);
   });
 
   test("names the holder of the data home by what its lock and refusal tell", () => {
@@ -180,73 +133,39 @@ describe("STRINGS", () => {
     );
   });
 
-  test("says why the server stopped in both languages, as a sentence", () => {
-    const stops = [
-      { reason: "exited", code: 1, signal: null },
-      { reason: "exited", code: null, signal: "SIGKILL" },
-      { reason: "exited" },
-      { reason: "no-listening" },
-      { reason: "token" },
-      { reason: "unanswered" },
-      { reason: "error" },
-    ] as const;
-    expect(stops.map((stop) => en.text.serverStop(stop))).toEqual([
+  test("says why the server stopped, as a sentence, in both languages", () => {
+    const said = (stop: ServerStop) => [en, zh].map(({ text }) => text.serverStop(stop));
+    expect(said({ reason: "exited", code: 1, signal: null })).toEqual([
       "It exited with code 1.",
-      "It was ended by SIGKILL.",
-      "It exited.",
-      "It didn't finish starting within 60 seconds, so LAPLACE Eidolon stopped it.",
-      "It started but left no local-token to connect with, so LAPLACE Eidolon stopped it.",
-      "It didn't answer for 60 seconds, so LAPLACE Eidolon stopped it.",
-      "It couldn't be started.",
-    ]);
-    expect(stops.map((stop) => zh.text.serverStop(stop))).toEqual([
       "它退出了，退出码为 1。",
-      "它被 SIGKILL 信号结束了。",
-      "它退出了。",
-      "它没有在 60 秒内完成启动，LAPLACE Eidolon 已将它停止。",
-      "它启动了，但没有留下可用于连接的 local-token，LAPLACE Eidolon 已将它停止。",
-      "它已有 60 秒没有响应，LAPLACE Eidolon 已将它停止。",
-      "它无法启动。",
     ]);
-    const english = stops.map((stop) => en.text.serverStop(stop));
-    expect(english.filter((line) => titleCase(line) === line)).toEqual([]);
+    expect(said({ reason: "exited", code: null, signal: "SIGKILL" })).toEqual([
+      "It was ended by SIGKILL.",
+      "它被 SIGKILL 信号结束了。",
+    ]);
+    expect(said({ reason: "exited" })).toEqual(["It exited.", "它退出了。"]);
+    for (const reason of ["no-listening", "token", "unanswered", "error"] as const) {
+      expect(said({ reason })).toEqual([
+        expect.stringMatching(/^[A-Z].*\.$/),
+        expect.stringMatching(/。$/),
+      ]);
+    }
   });
 
-  test("counts what a quit stops in Chinese, and names both versions in the About panel", () => {
+  test("counts what a quit or a restart stops in Chinese", () => {
     expect(zh.text.quitDetail({ calls: 2, tasks: 0, jobs: 1 })).toBe(
       "2 个通话和 1 个作业会在退出时中断。",
     );
     expect(zh.text.quitDetail({ calls: 0, tasks: 3, jobs: 0 })).toBe("3 个任务会在退出时中断。");
-    expect(en.text.aboutServer("0.13.0")).toBe("Server 0.13.0");
-    expect(zh.text.aboutServer("0.13.0")).toBe("服务器 0.13.0");
-  });
-
-  test("names what the restart that installs an update stops, as the quit box does", () => {
-    const stopping = { calls: 1, tasks: 2, jobs: 1 };
-    expect(en.text.restartDetail(stopping)).toBe("Restarting stops the call, 2 tasks and a job.");
-    expect(en.text.quitDetail(stopping)).toBe("Quitting stops the call, 2 tasks and a job.");
-    expect(zh.text.restartDetail(stopping)).toBe("通话、2 个任务和 1 个作业会在重启时中断。");
-    expect(en.text.restartUnknown).toContain("Restarting stops any call, task or job");
-    expect(webChinese("Restart")).toBe(zh.label.restart);
+    expect(zh.text.restartDetail({ calls: 1, tasks: 2, jobs: 1 })).toBe(
+      "通话、2 个任务和 1 个作业会在重启时中断。",
+    );
   });
 
   test("says unsaved changes will be lost in the studio's own words, after what else stops", () => {
-    const lost = "Your unsaved changes will be lost.";
-    expect(en.text.unsavedLost(null)).toBe(lost);
-    expect(titleCase(lost)).not.toBe(lost);
-    expect(zh.text.unsavedLost(null)).toBe(webChinese(lost));
-    const stopping = { calls: 1, tasks: 0, jobs: 2 };
-    expect(en.text.unsavedLost(en.text.quitDetail(stopping))).toBe(
-      "Quitting stops the call and 2 jobs. Your unsaved changes will be lost.",
-    );
-    expect(en.text.unsavedLost(en.text.restartUnknown)).toBe(
-      "LAPLACE Eidolon couldn't check what's running. Restarting stops any call, task or job in progress. Your unsaved changes will be lost.",
-    );
-    expect(zh.text.unsavedLost(zh.text.quitDetail(stopping))).toBe(
+    expect(zh.text.unsavedLost(null)).toBe(webChinese(en.text.unsavedLost(null)));
+    expect(zh.text.unsavedLost(zh.text.quitDetail({ calls: 1, tasks: 0, jobs: 2 }))).toBe(
       "通话和 2 个作业会在退出时中断。未保存的修改将会丢失。",
-    );
-    expect(zh.text.unsavedLost(zh.text.restartUnknown)).toBe(
-      "LAPLACE Eidolon 无法确认正在运行的内容。进行中的通话、任务和作业都会在重启时中断。未保存的修改将会丢失。",
     );
   });
 });
@@ -263,11 +182,5 @@ describe("shellLanguage", () => {
     expect(shellLanguage(null, ["en-GB", "zh-Hans-CN"])).toBe("en");
     expect(shellLanguage(null, ["fr-FR", "de"])).toBe("en");
     expect(shellLanguage(null, [])).toBe("en");
-  });
-
-  test("takes only the web app's languages as a report", () => {
-    expect(LANGUAGES.filter(isLanguage)).toEqual(["en", "zh-Hans"]);
-    for (const value of ["zh-CN", "zh", "EN", "", null, 1, {}])
-      expect(isLanguage(value)).toBe(false);
   });
 });

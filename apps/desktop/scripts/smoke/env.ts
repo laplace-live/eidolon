@@ -6,7 +6,7 @@ import { CREDENTIALS, LEGACY_SETTING_ENVS, SETTINGS } from "@eidolon/config";
 import { PROVIDERS } from "../../../../packages/providers/src/catalog.ts";
 
 /** The variables a login gives every process, which Electron, the backend and its tools read. */
-export const OS_NAMES: { readonly posix: readonly string[]; readonly win32: readonly string[] } = {
+const OS_NAMES: { readonly posix: readonly string[]; readonly win32: readonly string[] } = {
   posix: ["HOME", "USER", "TMPDIR", "PATH", "LANG"],
   // Node, Electron, the NSIS setup and Git for Windows read these; an Explorer launch has them all.
   win32: [
@@ -57,7 +57,7 @@ export const DROPPED_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /** Never passed on from the smoke's environment: a dropped name, any EIDOLON_* or ELECTRON_*. */
-export function isDropped(name: string): boolean {
+function isDropped(name: string): boolean {
   const upper = name.toUpperCase();
   return DROPPED_NAMES.has(upper) || upper.startsWith("EIDOLON_") || upper.startsWith("ELECTRON_");
 }

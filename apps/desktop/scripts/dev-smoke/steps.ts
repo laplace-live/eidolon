@@ -42,7 +42,7 @@ export class Step {
 }
 
 /** A step's line: every check's detail after a pass; after a failure, what failed and why. */
-export function stepLine(checks: readonly Check[], error: string | null): string {
+function stepLine(checks: readonly Check[], error: string | null): string {
   const failed = checks.filter((check) => !check.pass);
   if (failed.length === 0 && error === null) {
     return checks.map((check) => check.detail || check.name).join("; ");

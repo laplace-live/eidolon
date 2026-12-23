@@ -29,7 +29,9 @@ const secret = readFileSync(join(home, "local-token"), "utf8").trim();
 const sign = (message) => createHmac("sha256", secret).update(message, "utf8").digest("base64url");
 const info = join(home, "locks", "4273f434b594.info");
 const version = process.env.FAKE_VERSION ?? "0.0.0-fake";
-const statusDelay = Number(process.env.FAKE_STATUS_DELAY_MS ?? 0);
+const starts = readFileSync(join(home, "runs.ndjson"), "utf8").trim().split("\\n").length;
+/** The home's first server never answers its status, which ends with it. */
+const holdsStatus = process.env.FAKE_HOLDS_FIRST_STATUS === "1" && starts === 1;
 const json = (response, body) =>
   response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
 const server = createServer((request, response) => {
@@ -49,11 +51,10 @@ const server = createServer((request, response) => {
   }) + "\\n");
   if (request.method === "POST" && url.pathname === "/api/local/restart") {
     json(response, { ok: true });
-    setTimeout(() => stop(75), 100);
+    setTimeout(() => stop(75), 20);
   } else if (url.pathname === "/api/local/status") {
-    const answer = () => json(response, { pid: process.pid, version, activeCalls: 0, assistant: { running: 0 } });
-    if (statusDelay > 0) setTimeout(answer, statusDelay);
-    else answer();
+    if (holdsStatus) return;
+    json(response, { pid: process.pid, version, activeCalls: 0, assistant: { running: 0 } });
   } else if (url.pathname === "/api/local/jobs") {
     json(response, []);
   } else {

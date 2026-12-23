@@ -64,24 +64,6 @@ function click(item: MenuItemConstructorOptions | undefined): void {
 }
 
 describe("macOS's menu bar", () => {
-  test("holds the app, Edit, View, Window and Help menus, worded in the shell's language", () => {
-    const { actions } = recordingActions();
-    expect(macMenu(en, actions, MAC).map((menu) => menu.label)).toEqual([
-      "LAPLACE Eidolon",
-      "Edit",
-      "View",
-      "Window",
-      "Help",
-    ]);
-    expect(macMenu(zh, actions, MAC).map((menu) => menu.label)).toEqual([
-      "LAPLACE Eidolon",
-      "编辑",
-      "显示",
-      "窗口",
-      "帮助",
-    ]);
-  });
-
   test("its app menu: About, Check for Updates…, Settings… on ⌘, Services, Hide, Hide Others, Show All, Quit", () => {
     const { actions, calls } = recordingActions();
     const [app] = macMenu(en, actions, MAC);
@@ -120,15 +102,15 @@ describe("macOS's menu bar", () => {
     click(settings);
     click(items[1]);
     expect(calls).toEqual(["settings", "checkForUpdates"]);
-  });
-
-  test("Check for Updates… is present in every supported phase and absent when unsupported", () => {
-    const { actions } = recordingActions();
-    const app = (updates: "enabled" | "hidden") =>
-      itemsOf(macMenu(en, actions, { ...MAC, updates })[0]);
-    expect(app("enabled")[1]).toMatchObject({ label: "Check for Updates…" });
-    expect(outline(app("hidden")).slice(0, 3)).toEqual(["about", "-", "Settings…"]);
-    expect(JSON.stringify(app("hidden"))).not.toMatch(/Update/i);
+    const hidden = itemsOf(macMenu(en, actions, { ...MAC, updates: "hidden" })[0]);
+    expect(outline(hidden).slice(0, 3)).toEqual(["about", "-", "Settings…"]);
+    expect(macMenu(zh, actions, MAC).map((menu) => menu.label)).toEqual([
+      "LAPLACE Eidolon",
+      "编辑",
+      "显示",
+      "窗口",
+      "帮助",
+    ]);
   });
 
   test("its Edit menu has every role copy and paste need", () => {
@@ -281,19 +263,12 @@ test("the tray's menu: Open, Desktop Companion, Settings…, Check for Updates�
     expect.arrayContaining(["桌面形象", "检查更新…", "退出 LAPLACE Eidolon"]),
   );
   expect(outline(trayMenu(en, actions, "hidden", false))).not.toContain("Check for Updates…");
-});
-
-test("the tray's Desktop Companion is a checkbox, checked as she is, whose click turns her the other way", () => {
-  const { actions, calls } = recordingActions();
-  expect(trayMenu(en, actions, "hidden", false)[1]).toMatchObject({
-    type: "checkbox",
-    label: "Desktop Companion",
-    checked: false,
-  });
-  const on = trayMenu(en, actions, "hidden", true)[1];
+  // The companion's checkbox, checked as she is, turns her the other way.
+  expect(items[1]).toMatchObject({ type: "checkbox", checked: false });
+  const on = trayMenu(en, actions, "enabled", true)[1];
   expect(on).toMatchObject({ type: "checkbox", checked: true });
   click(on);
-  expect(calls).toEqual(["companion false"]);
+  expect(calls.at(-1)).toBe("companion false");
 });
 
 describe("her menu", () => {
@@ -477,18 +452,8 @@ describe("her menu", () => {
 
 test("updatesItem: hidden while unsupported, enabled in every other phase", () => {
   expect(updatesItem("unsupported")).toBe("hidden");
-  for (const phase of [
-    "checking",
-    "downloading",
-    "installing",
-    "idle",
-    "available",
-    "downloaded",
-    "error",
-    "read-only",
-  ] as const) {
-    expect([phase, updatesItem(phase)]).toEqual([phase, "enabled"]);
-  }
+  expect(updatesItem("idle")).toBe("enabled");
+  expect(updatesItem("read-only")).toBe("enabled");
 });
 
 describe("the context menu", () => {

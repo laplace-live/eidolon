@@ -5,12 +5,12 @@ import { win32 } from "node:path";
 import { powershellJson, windowsArgs } from "./packaged.ts";
 
 /** Where electron-builder's per-user setup writes its uninstall entry. */
-export const UNINSTALL_KEY = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+const UNINSTALL_KEY = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
 /** The uninstaller the setup leaves in the install folder. */
 export const UNINSTALLER = "Uninstall LAPLACE Eidolon.exe";
 
 /** The pipeline that lists LAPLACE Eidolon's uninstall entries for this user. */
-export const ENTRIES_SCRIPT = `Get-ChildItem -Path '${UNINSTALL_KEY}' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath } | Where-Object { $_.DisplayName -like 'LAPLACE Eidolon*' } | Select-Object DisplayName,DisplayVersion,UninstallString`;
+const ENTRIES_SCRIPT = `Get-ChildItem -Path '${UNINSTALL_KEY}' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath } | Where-Object { $_.DisplayName -like 'LAPLACE Eidolon*' } | Select-Object DisplayName,DisplayVersion,UninstallString`;
 
 export interface UninstallEntry {
   readonly DisplayName?: string;

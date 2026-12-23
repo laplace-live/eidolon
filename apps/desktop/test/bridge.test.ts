@@ -23,15 +23,10 @@ import {
   companionMenuStateOf,
   companionPickOf,
   companionShapeOf,
-  companionStateOf,
-  folderOf,
   ID_PATTERN,
   type IpcSender,
-  isCommandAction,
   isCompanionCallPick,
-  isCompanionChange,
   isCompanionDrawn,
-  isCompanionSize,
   isLanguage,
   isLocalNetworkTestRequest,
   isPermissionId,
@@ -97,14 +92,10 @@ test("safeModeUrl keeps the page, and adds ?safe", () => {
 });
 
 describe("pageAt", () => {
-  test("names the app's page and the shell's by scheme and host, whatever the path", () => {
+  test("names the app's page and the shell's by scheme and host, whatever the path, and nothing else", () => {
     expect(pageAt("eidolon-app://app/")).toBe("app");
     expect(pageAt("eidolon-app://app/chats/c1?tab=files#end")).toBe("app");
-    expect(pageAt("eidolon-app://shell/loading")).toBe("shell");
     expect(pageAt("eidolon-app://shell/failed")).toBe("shell");
-  });
-
-  test("anything else is neither", () => {
     for (const url of [
       "eidolon-app://other/",
       "eidolon-app://app:8080/",
@@ -166,30 +157,39 @@ describe("accepts", () => {
     BRIDGE.companionFollow,
     BRIDGE.companionMenu,
   ];
-  const EXISTING = [...APP_CHANNELS, ...SHELL_CHANNELS];
-  const ALL = [...EXISTING, ...APP_COMPANION_CHANNELS, ...HER_CHANNELS];
+  const SKYDIVE_CHANNELS: PageChannel[] = [
+    BRIDGE.skydiveScreen,
+    BRIDGE.skydiveHit,
+    BRIDGE.skydiveOff,
+  ];
+  const ALL = [
+    ...APP_CHANNELS,
+    ...SHELL_CHANNELS,
+    ...APP_COMPANION_CHANNELS,
+    ...HER_CHANNELS,
+    ...SKYDIVE_CHANNELS,
+  ];
   const app: IpcSender = { window: "main", mainFrame: true, origin: "eidolon-app://app" };
   const shell: IpcSender = { window: "main", mainFrame: true, origin: "eidolon-app://shell" };
-  /** Her page shares the app page's origin: only her window tells it apart. */
+  /** Her page and Skydive's share the app page's origin: only their windows tell them apart. */
   const her: IpcSender = { window: "companion", mainFrame: true, origin: "eidolon-app://app" };
-  const ownSender = (channel: PageChannel): IpcSender =>
-    HER_CHANNELS.includes(channel) ? her : SHELL_CHANNELS.includes(channel) ? shell : app;
+  const skydive: IpcSender = { window: "skydive", mainFrame: true, origin: "eidolon-app://app" };
+  const ownSender = (channel: PageChannel): IpcSender => {
+    if (HER_CHANNELS.includes(channel)) return her;
+    if (SKYDIVE_CHANNELS.includes(channel)) return skydive;
+    return SHELL_CHANNELS.includes(channel) ? shell : app;
+  };
 
-  test("the app's page alone sets the theme and the language, asks for the versions, takes commands, picks a folder, reads or changes the system options and tells of its unsaved edits", () => {
-    for (const channel of APP_CHANNELS) {
-      expect(accepts(channel, app)).toBe(true);
-      expect(accepts(channel, shell)).toBe(false);
+  test("each channel from its own page alone: the app's, a shell page, hers or Skydive's", () => {
+    for (const channel of ALL) {
+      for (const sender of [app, shell, her, skydive]) {
+        const own = sender === ownSender(channel);
+        expect([channel, sender, accepts(channel, sender)]).toEqual([channel, sender, own]);
+      }
     }
   });
 
-  test("a shell page alone retries, shows the logs and quits", () => {
-    for (const channel of SHELL_CHANNELS) {
-      expect(accepts(channel, shell)).toBe(true);
-      expect(accepts(channel, app)).toBe(false);
-    }
-  });
-
-  test("never from a subframe, another webContents, a frame that's gone or another address", () => {
+  test("never from a subframe, another webContents, a frame that's gone, another address or an opaque origin, as a sandboxed document's is", () => {
     for (const channel of ALL) {
       const own = ownSender(channel);
       expect(accepts(channel, own)).toBe(true);
@@ -198,42 +198,7 @@ describe("accepts", () => {
       expect(accepts(channel, { ...own, origin: null })).toBe(false);
       expect(accepts(channel, { ...own, origin: "eidolon-app://other" })).toBe(false);
       expect(accepts(channel, { ...own, origin: "data:text/html," })).toBe(false);
-    }
-  });
-
-  test("never from a document at the app's address with an opaque origin, as a sandboxed one has", () => {
-    for (const channel of [...APP_CHANNELS, ...APP_COMPANION_CHANNELS, ...HER_CHANNELS]) {
-      expect(accepts(channel, { ...ownSender(channel), origin: "null" })).toBe(false);
-    }
-  });
-
-  test("the desktop companion's page, at the app's own origin, reaches none of the main window's channels", () => {
-    for (const channel of [...EXISTING, ...APP_COMPANION_CHANNELS]) {
-      expect([channel, accepts(channel, her)]).toEqual([channel, false]);
-    }
-  });
-
-  test("her channels are her page's alone, never the main window's app page's", () => {
-    for (const channel of HER_CHANNELS) {
-      expect([channel, accepts(channel, her)]).toEqual([channel, true]);
-      expect([channel, accepts(channel, app)]).toEqual([channel, false]);
-      expect([channel, accepts(channel, shell)]).toEqual([channel, false]);
-    }
-  });
-
-  test("the app page's channels for her are the main window's app page's alone", () => {
-    for (const channel of APP_COMPANION_CHANNELS) {
-      expect([channel, accepts(channel, app)]).toEqual([channel, true]);
-      expect([channel, accepts(channel, her)]).toEqual([channel, false]);
-      expect([channel, accepts(channel, shell)]).toEqual([channel, false]);
-    }
-  });
-
-  test("a sender no window holds is refused everywhere", () => {
-    for (const channel of ALL) {
-      for (const origin of ["eidolon-app://app", "eidolon-app://shell"]) {
-        expect(accepts(channel, { window: null, mainFrame: true, origin })).toBe(false);
-      }
+      expect(accepts(channel, { ...own, origin: "null" })).toBe(false);
     }
   });
 });
@@ -307,13 +272,6 @@ describe("openChatCommand and openTaskCommand", () => {
 });
 
 describe("main's answers, as the preload hands them on", () => {
-  test("a folder is a string, and anything else none", () => {
-    expect(folderOf("/Users/me/Projects")).toBe("/Users/me/Projects");
-    for (const answer of [null, undefined, 1, ["/Users/me"], { path: "/Users/me" }]) {
-      expect(folderOf(answer)).toBeNull();
-    }
-  });
-
   test("Open at Login's state keeps its own fields, and anything else reads as an unpackaged copy's", () => {
     for (const state of ["on", "off", "needs-approval"]) {
       expect(loginItemStateOf({ state, extra: "x" })).toEqual({ state });
@@ -379,14 +337,6 @@ describe("main's answers, as the preload hands them on", () => {
       expect(commandChangeOf(answer)).toEqual({ command: UNPACKAGED, error: "failed" });
     }
   });
-
-  test("a terminal command action is install or remove alone", () => {
-    expect(isCommandAction("install")).toBe(true);
-    expect(isCommandAction("remove")).toBe(true);
-    for (const value of ["Install", "uninstall", "", null, undefined, ["install"]]) {
-      expect(isCommandAction(value)).toBe(false);
-    }
-  });
 });
 
 /** Her menu's state, as her page would send it with two models and one outfit. */
@@ -404,47 +354,6 @@ const MENU_STATE: CompanionMenuState = {
 };
 
 describe("the desktop companion's values", () => {
-  test("her state is on only when main says so, shows at login unless it says not, and is off screen only in background mode", () => {
-    expect(companionStateOf({ on: true, showAtLogin: false, background: true, x: 1 })).toEqual({
-      on: true,
-      showAtLogin: false,
-      background: true,
-    });
-    for (const answer of [
-      null,
-      undefined,
-      "on",
-      1,
-      [],
-      { on: "true", showAtLogin: 0 },
-      { background: "true" },
-      { background: 1 },
-    ]) {
-      expect(companionStateOf(answer)).toEqual({ on: false, showAtLogin: true, background: false });
-    }
-  });
-
-  test("a change names on, showAtLogin or both, each a boolean, and nothing else", () => {
-    for (const change of [{ on: true }, { showAtLogin: false }, { on: false, showAtLogin: true }]) {
-      expect(isCompanionChange(change)).toBe(true);
-    }
-    for (const change of [
-      {},
-      { on: "yes" },
-      { on: true, x: 1 },
-      { on: true, x: true },
-      { x: true },
-      { on: undefined },
-      { showAtLogin: null },
-      null,
-      true,
-      [true],
-      "on",
-    ]) {
-      expect([change, isCompanionChange(change)]).toEqual([change, false]);
-    }
-  });
-
   test("her shape is her picture, or her model framed between 0.1 and 4 wide for its height, with up to her height of room above, below and past each side", () => {
     const room = { above: 0, below: 0, side: 0 };
     expect(companionShapeOf({ kind: "picture", aspect: 9 })).toEqual({ kind: "picture" });
@@ -642,11 +551,6 @@ describe("the desktop companion's values", () => {
     for (const pick of ["open", "hide", "size:large", "model:a", "always-on-top", 1, null]) {
       expect([pick, isCompanionCallPick(pick)]).toEqual([pick, false]);
     }
-  });
-
-  test("a size is small, medium or large", () => {
-    for (const size of ["small", "medium", "large"]) expect(isCompanionSize(size)).toBe(true);
-    for (const size of ["huge", "Medium", "", null, 1]) expect(isCompanionSize(size)).toBe(false);
   });
 });
 

@@ -200,7 +200,7 @@ function recorder(file: string, imports: Map<string, Set<string>>, inlined: Map<
  * into the package at `root`, and the launcher, one file each: entries built together would share
  * chunks.
  */
-export async function bundle(root: string): Promise<Bundles> {
+async function bundle(root: string): Promise<Bundles> {
   const builds: [entry: string, file: string][] = [
     [join(ROOT, "apps/bot/src/local/main.ts"), ENTRIES.app],
     [serverEntry(), relative(root, inPackage(root, serverEntry))],
@@ -362,7 +362,7 @@ export function notices(dist: readonly Bundled[], web: readonly Bundled[]): stri
 }
 
 /** Copies the repository's files under `from`, so an untracked index or picture never ships. */
-export function copyTracked(from: string, to: string): void {
+function copyTracked(from: string, to: string): void {
   const dir = relative(ROOT, from);
   const listed = spawnSync("git", ["ls-files", "-z", "--", dir], {
     cwd: ROOT,
@@ -377,11 +377,17 @@ export function copyTracked(from: string, to: string): void {
   }
 }
 
+/** What a stage wrote: the published package.json, and what the bundles hold. */
+export interface Staged {
+  readonly manifest: Manifest;
+  readonly bundles: Bundles;
+}
+
 /**
  * Writes the package into `root`, replacing what was there: PACK_DIR for npm, a payload folder for
  * the desktop app.
  */
-export async function stage(root: string): Promise<Manifest> {
+export async function stage(root: string): Promise<Staged> {
   // The sources are this checkout's, whatever the shell exports.
   delete process.env.EIDOLON_APP_ROOT;
   const manifest = packageManifest();
@@ -403,7 +409,7 @@ export async function stage(root: string): Promise<Manifest> {
   cpSync(join(HERE, "README.md"), join(root, "README.md"));
   for (const file of ["LICENSE", "NOTICE"]) cpSync(join(ROOT, file), join(root, file));
   writeFileSync(join(root, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-  return manifest;
+  return { manifest, bundles };
 }
 
 /** `npm pack` of PACK_DIR into apps/eidolon/; returns the tarball's path. */
@@ -421,7 +427,7 @@ function pack(): string {
 }
 
 if (import.meta.main) {
-  const manifest = await stage(PACK_DIR);
+  const { manifest } = await stage(PACK_DIR);
   // pnpm publish packs the folder by the checkout's .gitignore, whose dist/ would leave the bundles
   // out, unless the folder has an .npmignore of its own.
   writeFileSync(join(PACK_DIR, ".npmignore"), "");

@@ -3,11 +3,7 @@
 // PATH where only they offer node; then staged as the payload holds them, started by the backend's
 // own cross-spawn as it starts an MCP server. launchers.test.ts runs the POSIX ones, and the packaged
 // smoke both on the app's own binary. Windows only.
-import {
-  type SpawnSyncOptionsWithStringEncoding,
-  type SpawnSyncReturns,
-  spawnSync,
-} from "node:child_process";
+import { type ChildProcess, type SpawnOptions, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -28,19 +24,16 @@ import {
   withVariables,
 } from "../scripts/smoke/packaged.ts";
 import { BACKEND_RUNTIME_ARGS } from "../src/main/controller.ts";
+import { type Ended, ended } from "./ended.ts";
 
 const WINDOWS = process.platform === "win32";
 /** pnpm dlx's first install of a package, on a cold CI runner. */
 const TIMEOUT_MS = 120_000;
 /** The cross-spawn packages/assistant's StdioTransport starts an MCP server with. */
-const { spawnSync: crossSpawnSync } = createRequire(
+const { spawn: crossSpawn } = createRequire(
   join(import.meta.dirname, "../../../packages/assistant/package.json"),
 )("cross-spawn") as {
-  spawnSync(
-    command: string,
-    args: readonly string[],
-    options: SpawnSyncOptionsWithStringEncoding,
-  ): SpawnSyncReturns<string>;
+  spawn(command: string, args: readonly string[], options: SpawnOptions): ChildProcess;
 };
 // What cmd.exe acts on when it reads a word once more than it was escaped for: a quote in it ends
 // the quoting that kept & | < > ^ ( ) from cmd.exe. The marker would show it ran one.
@@ -115,21 +108,22 @@ describe.runIf(WINDOWS)("the node shim's .cmd launchers, on this Node", () => {
     name: string,
     args: readonly string[],
     vars: Record<string, string> = env,
-  ): SpawnSyncReturns<string> {
+  ): Promise<Ended> {
     const launcher = scriptRun(
       join(LAUNCHER_SOURCES, `${name}.cmd`),
       args,
       "win32",
       process.env.ComSpec,
     );
-    return spawnSync(launcher.command, launcher.args, {
-      cwd: scratch,
-      encoding: "utf8",
-      env: vars,
-      timeout: TIMEOUT_MS,
-      windowsHide: true,
-      windowsVerbatimArguments: launcher.windowsVerbatimArguments,
-    });
+    return ended(
+      spawn(launcher.command, launcher.args, {
+        cwd: scratch,
+        env: vars,
+        timeout: TIMEOUT_MS,
+        windowsHide: true,
+        windowsVerbatimArguments: launcher.windowsVerbatimArguments,
+      }),
+    );
   }
 
   test("the PATH they run on offers no node but theirs", () => {
@@ -138,10 +132,10 @@ describe.runIf(WINDOWS)("the node shim's .cmd launchers, on this Node", () => {
 
   test(
     "node runs EIDOLON_NODE as Node, with the backend's runtime flags",
-    () => {
+    async () => {
       const script =
         "JSON.stringify([process.execPath, process.execArgv, process.env.ELECTRON_RUN_AS_NODE])";
-      const ran = run("node", ["-p", script]);
+      const ran = await run("node", ["-p", script]);
       expect([ran.status, ran.stderr]).toEqual([0, ""]);
       const [execPath, execArgv, runAsNode] = JSON.parse(ran.stdout);
       // Node counts -p and its script among execArgv.
@@ -156,13 +150,15 @@ describe.runIf(WINDOWS)("the node shim's .cmd launchers, on this Node", () => {
 
   test(
     "pnpm and pnpx run the checkout's pnpm, at apps/desktop's pin",
-    () => {
+    async () => {
       const { devDependencies } = JSON.parse(
         readFileSync(join(LAUNCHER_SOURCES, "..", "package.json"), "utf8"),
       );
-      const pnpm = run("pnpm", ["--version"]);
+      const [pnpm, pnpx] = await Promise.all([
+        run("pnpm", ["--version"]),
+        run("pnpx", [`file:${pkg}`, "x"]),
+      ]);
       expect([pnpm.status, lines(pnpm.stdout)], pnpm.stderr).toEqual([0, [devDependencies.pnpm]]);
-      const pnpx = run("pnpx", [`file:${pkg}`, "x"]);
       expect([pnpx.status, lines(pnpx.stdout)], pnpx.stderr).toEqual([0, ['["x"]']]);
     },
     TIMEOUT_MS,
@@ -170,8 +166,8 @@ describe.runIf(WINDOWS)("the node shim's .cmd launchers, on this Node", () => {
 
   test(
     "npx runs a package's command through pnpm dlx, the command's output alone on stdout",
-    () => {
-      const ran = run("npx", ["-y", `file:${pkg}`, "--flag", "two words"]);
+    async () => {
+      const ran = await run("npx", ["-y", `file:${pkg}`, "--flag", "two words"]);
       expect([ran.status, lines(ran.stdout)], ran.stderr).toEqual([0, ['["--flag","two words"]']]);
     },
     TIMEOUT_MS,
@@ -179,28 +175,27 @@ describe.runIf(WINDOWS)("the node shim's .cmd launchers, on this Node", () => {
 
   test(
     "each refuses to run without EIDOLON_NODE, saying why",
-    () => {
+    async () => {
       const { EIDOLON_NODE: _, ...unnamed } = env;
-      for (const name of POSIX_LAUNCHERS) {
-        const ran = run(name, ["--version"], unnamed);
-        expect([
-          name,
-          ran.status,
-          ran.stdout,
-          lines(ran.stderr).map((line) => line.trim()),
-        ]).toEqual([
+      const refusals = POSIX_LAUNCHERS.map(async (name) => {
+        const { status, stdout, stderr } = await run(name, ["--version"], unnamed);
+        return [name, status, stdout, lines(stderr).map((line) => line.trim())];
+      });
+      expect(await Promise.all(refusals)).toEqual(
+        POSIX_LAUNCHERS.map((name) => [
           name,
           1,
           "",
           [`${name}: EIDOLON_NODE isn't set: Eidolon sets it for the MCP servers it starts`],
-        ]);
-      }
+        ]),
+      );
     },
     TIMEOUT_MS,
   );
 });
 
-describe.runIf(WINDOWS)("the staged launchers, started by the backend's cross-spawn", () => {
+const STAGED = "the staged launchers, started by the backend's cross-spawn";
+describe.runIf(WINDOWS)(STAGED, { concurrent: true }, () => {
   let scratch = "";
   let cwd = "";
   /** A script, and a package whose command is one, printing what they were given. */
@@ -254,21 +249,15 @@ describe.runIf(WINDOWS)("the staged launchers, started by the backend's cross-sp
   });
 
   /** `command` with `args`, as StdioTransport starts a server: by cross-spawn, from `cwd`. */
-  function start(command: string, args: readonly string[]): SpawnSyncReturns<string> {
-    return crossSpawnSync(command, args, {
-      cwd,
-      env,
-      encoding: "utf8",
-      timeout: TIMEOUT_MS,
-      windowsHide: true,
-    });
+  function start(command: string, args: readonly string[]): Promise<Ended> {
+    return ended(crossSpawn(command, args, { cwd, env, timeout: TIMEOUT_MS, windowsHide: true }));
   }
 
   // cross-spawn escapes a .cmd's words for both its cmd.exe line and node.cmd's %*.
   test(
     "node gets every word as it was given, and cmd.exe runs none",
-    () => {
-      const ran = start("node", [printer, ...WORDS]);
+    async () => {
+      const ran = await start("node", [printer, ...WORDS]);
       expect(
         [ran.status, lines(ran.stdout), existsSync(join(cwd, "marker.txt"))],
         ran.stderr,
@@ -280,8 +269,8 @@ describe.runIf(WINDOWS)("the staged launchers, started by the backend's cross-sp
   // npx's command, pnpm's cmd-shim, runs the bare node that is node.cmd: three reads of its words.
   test(
     "npx -y -p <folder> <bin> runs it through pnpm's cmd-shim and node.cmd, with the same words",
-    () => {
-      const ran = start("npx", ["-y", "-p", pkg, "eidolon-words", ...WORDS]);
+    async () => {
+      const ran = await start("npx", ["-y", "-p", pkg, "eidolon-words", ...WORDS]);
       expect(
         [ran.status, lines(ran.stdout), existsSync(join(cwd, "marker.txt"))],
         ran.stderr,
@@ -292,8 +281,8 @@ describe.runIf(WINDOWS)("the staged launchers, started by the backend's cross-sp
 
   test(
     "npx ends with npx.ts's non-zero exit code when it fails",
-    () => {
-      const ran = start("npx", ["-c", "echo hi"]);
+    async () => {
+      const ran = await start("npx", ["-c", "echo hi"]);
       expect([ran.status, ran.stdout, lines(ran.stderr)]).toEqual([
         1,
         "",

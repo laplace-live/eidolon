@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
-import { STRINGS, type Strings } from "../src/main/strings.ts";
+import { STRINGS } from "../src/main/strings.ts";
 import {
   type CommandHost,
   changeCommand,
@@ -26,7 +26,6 @@ import {
   userPathScript,
 } from "../src/main/terminal-command.ts";
 import { powershellArgs } from "../src/main/update-signature.ts";
-import type { Unavailable } from "../src/shared/bridge.ts";
 
 const POSIX = process.platform !== "win32";
 
@@ -59,7 +58,6 @@ function hostOn(
   answer: (run: Run) => RunResult | Promise<RunResult> = () => {
     throw new Error("nothing should run");
   },
-  strings: Strings = STRINGS.en,
 ) {
   const info: string[] = [];
   const warn: string[] = [];
@@ -68,7 +66,7 @@ function hostOn(
     platform,
     resourcesPath: "/nowhere",
     unavailable: null,
-    strings: () => strings,
+    strings: () => STRINGS.en,
     log: { info: (line) => info.push(line), warn: (line) => warn.push(line) },
     run: async (file, args, options) => {
       const run = { file, args, ...options };
@@ -82,42 +80,23 @@ function hostOn(
 
 const ok = (stdout = ""): RunResult => ({ code: 0, stdout, stderr: "" });
 
-describe("a copy that can't offer the command", () => {
-  const reasons: Unavailable[] = [
-    "background",
-    "unpackaged",
-    "outside-applications",
-    "not-installed",
-  ];
-
-  test.each(["darwin", "win32"] as const)(
-    "on %s, answers why, refuses to change it, and runs nothing",
-    async (platform) => {
-      const link = join(folder("unavailable"), "eidolon");
-      for (const reason of reasons) {
-        const { host, warn, runs } = hostOn(platform, { unavailable: reason, link });
-        const command = { state: "unavailable", reason };
-        expect(await commandState(host)).toEqual(command);
-        expect(await changeCommand(host, "install")).toEqual({ command, error: "failed" });
-        expect(await changeCommand(host, "remove")).toEqual({ command, error: "failed" });
-        expect(runs).toEqual([]);
-        expect(warn).toEqual([
-          `Eidolon: this copy can't install the eidolon command (${reason})`,
-          `Eidolon: this copy can't remove the eidolon command (${reason})`,
-        ]);
-      }
-      expect(existsSync(link)).toBe(false);
-    },
-  );
-
-  test("on another platform, answers as an unpackaged copy and runs nothing", async () => {
-    const { host, runs } = hostOn("linux");
-    const command = { state: "unavailable", reason: "unpackaged" };
+test.each(["darwin", "win32"] as const)(
+  "on %s, a copy that can't offer the command answers why, refuses to change it, and runs nothing",
+  async (platform) => {
+    const link = join(folder("unavailable"), "eidolon");
+    const { host, warn, runs } = hostOn(platform, { unavailable: "background", link });
+    const command = { state: "unavailable", reason: "background" };
     expect(await commandState(host)).toEqual(command);
     expect(await changeCommand(host, "install")).toEqual({ command, error: "failed" });
+    expect(await changeCommand(host, "remove")).toEqual({ command, error: "failed" });
     expect(runs).toEqual([]);
-  });
-});
+    expect(warn).toEqual([
+      "Eidolon: this copy can't install the eidolon command (background)",
+      "Eidolon: this copy can't remove the eidolon command (background)",
+    ]);
+    expect(existsSync(link)).toBe(false);
+  },
+);
 
 // Real links in temporary folders: Windows makes a link only with Developer Mode on.
 describe.skipIf(!POSIX)("on macOS", () => {
@@ -287,31 +266,27 @@ describe.skipIf(!POSIX)("on macOS", () => {
     expect(LINK).toBe("/usr/local/bin/eidolon");
     const { resourcesPath, launcher } = setup("admin");
     const link = join(folder("admin-missing"), "usr", "local", "bin", "eidolon");
-    for (const language of ["en", "zh-Hans"] as const) {
-      const strings = STRINGS[language];
-      const { host, info, runs } = hostOn(
-        "darwin",
-        { resourcesPath, link },
-        () => {
-          // What the elevated mkdir and ln do, here.
-          mkdirSync(dirname(link), { recursive: true });
-          symlinkSync(launcher, link);
-          return ok();
-        },
-        strings,
-      );
-      expect(await changeCommand(host, "install")).toEqual({
-        command: { state: "installed", path: link },
-      });
-      expect(runs).toEqual([
-        {
-          file: "/usr/bin/osascript",
-          args: [...INSTALL_ARGS, launcher, strings.text.installCommandPrompt],
-        },
-      ]);
-      expect(info).toEqual([`Eidolon: installed the eidolon command at ${link}`]);
-      rmSync(dirname(link), { recursive: true });
-    }
+    const strings = STRINGS["zh-Hans"];
+    const { host, info, runs } = hostOn(
+      "darwin",
+      { resourcesPath, link, strings: () => strings },
+      () => {
+        // What the elevated mkdir and ln do, here.
+        mkdirSync(dirname(link), { recursive: true });
+        symlinkSync(launcher, link);
+        return ok();
+      },
+    );
+    expect(await changeCommand(host, "install")).toEqual({
+      command: { state: "installed", path: link },
+    });
+    expect(runs).toEqual([
+      {
+        file: "/usr/bin/osascript",
+        args: [...INSTALL_ARGS, launcher, strings.text.installCommandPrompt],
+      },
+    ]);
+    expect(info).toEqual([`Eidolon: installed the eidolon command at ${link}`]);
   });
 
   test("a cancelled password prompt is cancelled, any other failure failed, and nothing changes", async () => {

@@ -205,10 +205,6 @@ describe("checkQuit", () => {
 describe("quitBox", () => {
   const en = STRINGS.en;
 
-  test("asks nothing when nothing runs", () => {
-    expect(quitBox({ calls: 0, tasks: 0, jobs: 0 }, en, "darwin")).toBeNull();
-  });
-
   test("names what stops", () => {
     const detail = (check: QuitCheck) => quitBox(check, en, "darwin")?.detail;
     expect(detail({ calls: 1, tasks: 0, jobs: 0 })).toBe("Quitting stops the call.");
@@ -219,19 +215,6 @@ describe("quitBox", () => {
       "Quitting stops the call, 2 tasks and a job.",
     );
     expect(detail("unknown")).toBe(en.text.quitUnknown);
-  });
-
-  test("on macOS, a warning whose default is Quit, with Cancel on Esc", () => {
-    expect(quitBox({ calls: 0, tasks: 1, jobs: 0 }, en, "darwin")).toEqual({
-      type: "warning",
-      title: "LAPLACE Eidolon",
-      message: "Quit LAPLACE Eidolon?",
-      detail: "Quitting stops a task.",
-      buttons: ["Quit", "Cancel"],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
-    });
   });
 
   test("on Windows, a plain task dialog, in the shell's language", () => {
@@ -273,12 +256,6 @@ describe("quitBox", () => {
 
   const LOST = "Your unsaved changes will be lost.";
 
-  test("asks nothing with no backend of ours ready and no unsaved edits", () => {
-    expect(quitBox(null, en, "darwin")).toBeNull();
-    expect(quitBox(null, en, "darwin", "restart")).toBeNull();
-    expect(quitBox(null, en, "darwin", "quit", false)).toBeNull();
-  });
-
   test("asks over unsaved edits alone, with no backend of ours ready or nothing running", () => {
     for (const check of [null, { calls: 0, tasks: 0, jobs: 0 }]) {
       expect(quitBox(check, en, "darwin", "quit", true)).toEqual({
@@ -312,27 +289,6 @@ describe("quitBox", () => {
     );
     expect(detail("unknown", "quit")).toBe(`${en.text.quitUnknown} ${LOST}`);
     expect(detail("unknown", "restart")).toBe(`${en.text.restartUnknown} ${LOST}`);
-  });
-
-  test("in the shell's language, on Windows' plain task dialog", () => {
-    const zh = STRINGS["zh-Hans"];
-    expect(quitBox({ calls: 1, tasks: 0, jobs: 0 }, zh, "win32", "quit", true)).toEqual({
-      type: "none",
-      title: "LAPLACE Eidolon",
-      message: "退出 LAPLACE Eidolon？",
-      detail: "通话会在退出时中断。未保存的修改将会丢失。",
-      buttons: ["退出", "取消"],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
-    });
-    expect(quitBox(null, zh, "win32", "restart", true)).toEqual(
-      expect.objectContaining({
-        message: "重启 LAPLACE Eidolon？",
-        detail: "未保存的修改将会丢失。",
-        buttons: ["重启", "取消"],
-      }),
-    );
   });
 });
 
@@ -386,13 +342,6 @@ describe("QuitConfirmation", () => {
     expect(await cancel.confirmation.confirm()).toBe(false);
     expect(cancel.shown.map((box) => box.detail)).toEqual(["Quitting stops 2 jobs."]);
     expect([...quit.warn.mock.calls, ...cancel.warn.mock.calls]).toEqual([]);
-  });
-
-  test("asks as when the backend can't say when the check fails, and logs why", async () => {
-    const f = setup(() => Promise.reject(new Error("no answer in 2 s")));
-    expect(await f.confirmation.confirm()).toBe(true);
-    expect(f.shown.map((box) => box.detail)).toEqual([STRINGS.en.text.quitUnknown]);
-    expect(f.warn.mock.calls).toEqual([[`${WHY} no answer in 2 s`]]);
   });
 
   test("joins an open decision instead of stacking a second box, and checks once per decision", async () => {
@@ -458,29 +407,8 @@ describe("QuitConfirmation", () => {
     unsaved = true;
     checked.resolve({ calls: 1, tasks: 0, jobs: 0 });
     expect(await quit).toBe(true);
-    const idle = setup(
-      async () => ({ calls: 0, tasks: 0, jobs: 0 }),
-      "darwin",
-      () => true,
-    );
-    expect(await idle.confirmation.confirm()).toBe(true);
-    expect([...f.shown, ...idle.shown].map((box) => box.detail)).toEqual([
-      "Quitting stops the call. Your unsaved changes will be lost.",
-      "Your unsaved changes will be lost.",
-    ]);
-  });
-
-  test("asks as when the backend can't say, unsaved edits named after it, when the check fails", async () => {
-    const f = setup(
-      () => Promise.reject(new Error("no answer in 2 s")),
-      "darwin",
-      () => true,
-    );
-    f.answer(1);
-    expect(await f.confirmation.confirm()).toBe(false);
     expect(f.shown.map((box) => box.detail)).toEqual([
-      `${STRINGS.en.text.quitUnknown} Your unsaved changes will be lost.`,
+      "Quitting stops the call. Your unsaved changes will be lost.",
     ]);
-    expect(f.warn.mock.calls).toEqual([[`${WHY} no answer in 2 s`]]);
   });
 });

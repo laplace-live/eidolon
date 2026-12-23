@@ -6,7 +6,7 @@
 // deepseek's merge, with Eidolon's own rules: the launch environment's EIDOLON_* names win, Windows
 // reads and writes names in any case and merges the registry's variables, and a respawn stays on
 // main's data home.
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -20,7 +20,9 @@ import {
   startupEnvironment,
 } from "../src/main/environment.ts";
 import { type RegistryValue, registryScript } from "../src/main/registry-environment.ts";
+import { standIn, powershell as standInPowershell } from "./stand-in.ts";
 
+const SOON = { interval: 5, timeout: 10_000 };
 let directory: string;
 
 beforeEach(() => {
@@ -32,33 +34,16 @@ afterEach(() => {
 
 /** A stand-in login shell: `body` plays the rc files, then the dump runs under /bin/sh. */
 function shell(name: string, body: string): string {
-  const path = join(directory, name);
-  writeFileSync(path, `#!/bin/sh\n[ "$1" = -ilc ] || exit 64\n${body}\nexec /bin/sh -c "$2"\n`);
-  chmodSync(path, 0o755);
-  return path;
+  return standIn(
+    join(directory, name),
+    `[ "$1" = -ilc ] || exit 64\n${body}\nexec /bin/sh -c "$2"`,
+  );
 }
 
-/**
- * A stand-in powershell.exe, for the read's `powershell`, which runs on the launch environment, so
- * on its PATH's tools: it checks it was given an encoded script, keeps the script, then runs `body`.
- */
+/** A stand-in powershell.exe, which runs `body` on the launch environment, so on its PATH's tools. */
 function powershell(body: string): { readonly powershell: string; readonly script: () => string } {
-  const path = join(directory, "powershell.exe");
-  const kept = join(directory, "script");
-  writeFileSync(
-    path,
-    [
-      "#!/bin/sh",
-      '[ "$1 $2 $3 $4 $5" = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand" ] || exit 64',
-      `printf %s "$6" > '${kept}'`,
-      body,
-    ].join("\n"),
-  );
-  chmodSync(path, 0o755);
-  return {
-    powershell: path,
-    script: () => Buffer.from(readFileSync(kept, "utf8"), "base64").toString("utf16le"),
-  };
+  const { path, script } = standInPowershell(join(directory, "powershell.exe"), body);
+  return { powershell: path, script };
 }
 
 function running(pid: number): boolean {
@@ -425,7 +410,7 @@ describe("readEnvironment", () => {
         const value = Number(readFileSync(pid, "utf8"));
         expect(value).toBeGreaterThan(0);
         return value;
-      });
+      }, SOON);
       controller.abort();
       await expect(read).resolves.toEqual({ env: launch, failures: [] });
       expect(warn.mock.calls).toEqual([
@@ -433,7 +418,7 @@ describe("readEnvironment", () => {
           "Eidolon: couldn't read the registry's variables, so the backend runs on the launch's: aborted",
         ],
       ]);
-      await vi.waitFor(() => expect(running(child)).toBe(false));
+      await vi.waitFor(() => expect(running(child)).toBe(false), SOON);
     },
   );
 
@@ -451,13 +436,11 @@ describe("readEnvironment", () => {
   );
 
   test("with EIDOLON_DESKTOP_LOGIN_SHELL=0, takes the launch environment as it is", async () => {
-    const marker = join(directory, "ran");
-    const unused = shell("unused", `touch '${marker}'`);
     const launch = { PATH: "/usr/bin", EIDOLON_DESKTOP_LOGIN_SHELL: "0" };
+    // A shell it tried would be among the failures.
     await expect(
-      readEnvironment(launch, { platform: "darwin", shells: [unused] }),
+      readEnvironment(launch, { platform: "darwin", shells: [join(directory, "missing")] }),
     ).resolves.toEqual({ env: launch, failures: [] });
-    expect(existsSync(marker)).toBe(false);
   });
 
   // The stand-in shells are POSIX scripts.

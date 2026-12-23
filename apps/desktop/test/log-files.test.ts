@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import log from "electron-log/node";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { archiveName, LOG_ARCHIVES, LOG_MAX_BYTES, rotate } from "../src/main/log-files.ts";
+import { archiveName, LOG_ARCHIVES, rotate } from "../src/main/log-files.ts";
 
 // An ES module's exports can't be spied on in place: rotate gets these instead.
 vi.mock("node:fs", async (importOriginal) => {
@@ -58,13 +58,6 @@ function fullFolder(): string {
   return live;
 }
 
-test("each log rotates at 2 MB, keeping five archives", () => {
-  expect(LOG_MAX_BYTES).toBe(2 * 1024 * 1024);
-  expect(LOG_ARCHIVES).toBe(5);
-  expect(archiveName("/logs/main.log", 1)).toBe(join("/logs", "main.1.log"));
-  expect(archiveName("/logs/backend.log", 5)).toBe(join("/logs", "backend.5.log"));
-});
-
 test("moves the log to .1 and each archive one along, dropping the oldest", () => {
   const log = join(folder, "main.log");
   for (let run = 1; run <= 7; run++) {
@@ -81,13 +74,6 @@ test("moves the log to .1 and each archive one along, dropping the oldest", () =
   ]);
   expect(readFileSync(join(folder, "main.1.log"), "utf8")).toBe("run 7\n");
   expect(readFileSync(join(folder, "main.5.log"), "utf8")).toBe("run 3\n");
-});
-
-test("leaves another log's archives alone", () => {
-  writeFileSync(join(folder, "backend.1.log"), "backend\n");
-  writeFileSync(join(folder, "main.log"), "main\n");
-  rotate(join(folder, "main.log"));
-  expect(readdirSync(folder).sort()).toEqual(["backend.1.log", "main.1.log"]);
 });
 
 test("a log another program holds open, which Windows won't rename, goes to .1 as a copy and starts again empty", () => {

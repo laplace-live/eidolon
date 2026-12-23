@@ -20,8 +20,11 @@ import {
 } from "./fake-server.ts";
 
 const TOKEN = "A".repeat(43);
-/** Shorter than any wait below: an idle connection closes, as undici's would after 4 s. */
+/** Under undici's 2 s threshold, so that it closes each connection as the answer ends. */
 const KEEP_ALIVE_MS = 100;
+/** Many turns of the event loop: what a connection's close starts has started by then. */
+const SETTLED_MS = 100;
+const SOON = { interval: 5, timeout: 10_000 };
 
 let dir: string;
 let home: string;
@@ -119,7 +122,7 @@ describe("before the environment is read", () => {
     const started = backend.start();
     await backend.stop();
     await started;
-    await sleep(500);
+    await sleep(SETTLED_MS);
     expect(backend.home).toBeNull();
     expect(existsSync(join(home, "runs.ndjson"))).toBe(false);
     expect(told).toEqual([]);
@@ -127,46 +130,36 @@ describe("before the environment is read", () => {
 });
 
 describe("attached to a terminal's server", () => {
-  test("idle, it stays ready: reading the version once starts no grace period", async () => {
+  test("main's own GETs reach it with the Bearer, the version's once, and their connections closing start no grace period", async () => {
     const server = await terminal({ version: "0.13.0" });
     const { backend, told } = follow();
     await backend.start();
-    await vi.waitFor(() => expect(told).toEqual(["ready attached"]));
+    await vi.waitFor(() => expect(told).toEqual(["ready attached"]), SOON);
     expect(backend.serverVersion).toBe("0.13.0");
-    // Many times the server's idle close, which once started a grace period that read again.
-    await sleep(20 * KEEP_ALIVE_MS);
-    expect(told).toEqual(["ready attached"]);
-    expect(statusReads()).toEqual([server.pid]);
-    expect(backend.quitCheck()).toBeNull();
-  });
-
-  test("main's own GET reaches it with the Bearer, and its connections closing start no grace period", async () => {
-    const server = await terminal({ version: "0.13.0" });
-    const { backend, told } = follow();
-    await backend.start();
-    await vi.waitFor(() => expect(told).toEqual(["ready attached"]));
     const tasks = await backend.get("/api/local/tasks", AbortSignal.timeout(2000));
     expect([tasks.status, await tasks.json()]).toEqual([200, { pid: server.pid }]);
-    await sleep(10 * KEEP_ALIVE_MS);
+    await sleep(SETTLED_MS);
     expect(told).toEqual(["ready attached"]);
-    expect(requests(home).map(({ path }) => path)).toEqual([
-      "/api/local/status",
-      "/api/local/tasks",
+    expect(requests(home)).toEqual([
+      { pid: server.pid, method: "GET", path: "/api/local/status" },
+      { pid: server.pid, method: "GET", path: "/api/local/tasks" },
     ]);
+    expect(backend.quitCheck()).toBeNull();
   });
 
   test("a page's connection closing proves the same server again, without reading its version again", async () => {
     const server = await terminal({ version: "0.13.0" });
     const { backend, told } = follow();
     await backend.start();
-    await vi.waitFor(() => expect(told).toEqual(["ready attached"]));
+    await vi.waitFor(() => expect(told).toEqual(["ready attached"]), SOON);
     expect(await (await backend.handle(app("/api/local/chats"))).json()).toEqual({
       pid: server.pid,
     });
-    await vi.waitFor(() =>
-      expect(told).toEqual(["ready attached", "holding attached", "ready attached"]),
+    await vi.waitFor(
+      () => expect(told).toEqual(["ready attached", "holding attached", "ready attached"]),
+      SOON,
     );
-    await sleep(10 * KEEP_ALIVE_MS);
+    await sleep(SETTLED_MS);
     expect(told).toHaveLength(3);
     expect(requests(home).map(({ path }) => path)).toEqual([
       "/api/local/status",
@@ -179,7 +172,7 @@ describe("attached to a terminal's server", () => {
     const { port } = JSON.parse(readFileSync(join(home, "locks", "4273f434b594.info"), "utf8"));
     const { backend, told, readies } = follow();
     await backend.start();
-    await vi.waitFor(() => expect(told).toEqual(["ready attached"]));
+    await vi.waitFor(() => expect(told).toEqual(["ready attached"]), SOON);
     const exited = new Promise((done) => first.once("exit", done));
     await fetch(`http://127.0.0.1:${port}/api/local/restart`, {
       method: "POST",
@@ -193,7 +186,7 @@ describe("attached to a terminal's server", () => {
     expect(await (await backend.handle(app("/api/local/chats"))).json()).toEqual({
       pid: next.pid,
     });
-    await vi.waitFor(() => expect(backend.serverVersion).toBe("0.14.0"));
+    await vi.waitFor(() => expect(backend.serverVersion).toBe("0.14.0"), SOON);
     expect(told).toEqual(["ready attached", "holding attached", "ready attached"]);
     expect(readies).toEqual([first.pid, next.pid]);
     expect(statusReads()).toEqual([first.pid, next.pid]);
@@ -205,31 +198,32 @@ describe("our own backend", () => {
     const { backend, told } = follow({ FAKE_VERSION: "0.13.0", FAKE_KEEP_ALIVE_MS: "100" });
     expect(backend.quitCheck()).toBeNull();
     await backend.start();
-    await vi.waitFor(() => expect(told).toEqual(["ready"]));
+    await vi.waitFor(() => expect(told).toEqual(["ready"]), SOON);
     expect(backend.serverVersion).toBe("0.13.0");
     expect(await backend.quitCheck()).toEqual({ calls: 0, tasks: 0, jobs: 0 });
     const restart = await backend.handle(app("/api/local/restart", { method: "POST" }));
     expect(restart.status).toBe(200);
-    await vi.waitFor(() => expect(told).toEqual(["ready", "holding", "ready"]));
+    await vi.waitFor(() => expect(told).toEqual(["ready", "holding", "ready"]), SOON);
     const [first, second] = runs(home);
     // The version once per process, and the quit check's own.
     expect(statusReads()).toEqual([first?.pid, first?.pid, second?.pid]);
-    await sleep(10 * KEEP_ALIVE_MS);
+    await sleep(SETTLED_MS);
     expect(told).toHaveLength(3);
   });
 
   test("a ready the controller moved past while its version was read never reaches the window", async () => {
-    const { backend, told, readies } = follow({ FAKE_STATUS_DELAY_MS: "800" });
+    const { backend, told, readies } = follow({ FAKE_HOLDS_FIRST_STATUS: "1" });
     await backend.start();
-    await vi.waitFor(() => expect(backend.state.phase).toBe("ready"));
+    await vi.waitFor(() => expect(statusReads()).toHaveLength(1), SOON);
+    expect(backend.state.phase).toBe("ready");
     expect(told).toEqual([]);
-    // Restarted while the first server's version is still being read.
+    // Restarted while the first server's version is being read, which its exit ends.
     const restart = await backend.handle(app("/api/local/restart", { method: "POST" }));
     expect(restart.status).toBe(200);
-    await vi.waitFor(() => expect(told).toEqual(["holding", "ready"]), { timeout: 5000 });
+    await vi.waitFor(() => expect(told).toEqual(["holding", "ready"]), SOON);
     expect(readies).toEqual([runs(home)[1]?.pid]);
     expect(backend.serverVersion).toBe("0.0.0-fake");
-    await sleep(1000);
+    await sleep(SETTLED_MS);
     expect(told).toEqual(["holding", "ready"]);
   });
 });

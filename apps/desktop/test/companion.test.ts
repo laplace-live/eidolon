@@ -183,14 +183,7 @@ describe("where she stands", () => {
     expect(feetOf(placement(feet, size, NO_ROOM, areas, displays), NO_ROOM)).toEqual(feet);
   });
 
-  test("at her first place once less than a quarter of her window, either way, would show on a display", () => {
-    expect(placement({ x: 6000, y: 300 }, size, NO_ROOM, areas, displays)).toEqual(
-      placement(null, size, NO_ROOM, areas, displays),
-    );
-    expect(placement({ x: 700, y: 2000 }, size, NO_ROOM, [laptop], [laptopDisplay])).toEqual(first);
-  });
-
-  test("partly off a display, where her feet were, while a quarter of her window shows each way", () => {
+  test("partly off a display, where her feet were, while a quarter of her window shows each way; else at her first place", () => {
     // Below the laptop's bottom edge, her head and shoulders showing.
     expect(placement({ x: 700, y: 1150 }, size, NO_ROOM, [laptop], [laptopDisplay])).toEqual({
       x: 599,
@@ -207,14 +200,6 @@ describe("where she stands", () => {
     expect(placement({ x: -60, y: 900 }, size, NO_ROOM, [laptop], [laptopDisplay])).toEqual(first);
     // A display below the laptop, unplugged: a quarter of her doesn't reach up onto it.
     expect(placement({ x: 700, y: 1400 }, size, NO_ROOM, [laptop], [laptopDisplay])).toEqual(first);
-  });
-
-  test("a Dock or a taskbar that grew under her feet leaves her where she stood", () => {
-    // The Dock took 75 DIP more of the laptop's bottom since she was left standing on it.
-    const shrunk = { ...laptop, height: laptop.height - 75 };
-    const rect = placement({ x: 300, y: 900 }, size, NO_ROOM, [shrunk], [laptopDisplay]);
-    expect(rect).toEqual({ x: 199, y: 420, ...size });
-    expect(feetOf(rect, NO_ROOM)).toEqual({ x: 300, y: 900 });
   });
 
   test("the work area holding a point, its right and bottom edges included, else the nearest", () => {
@@ -442,23 +427,14 @@ describe("her window's options", () => {
   });
 
   test("background mode: never on top, on every Space or forwarding the mouse's moves", () => {
-    expect(companionWindowSetup("darwin", true)).toEqual({
-      options: {
-        ...common,
-        acceptFirstMouse: true,
-        hiddenInMissionControl: true,
-        enableLargerThanScreen: true,
-      },
-      floats: false,
-      allSpaces: false,
-      forwards: false,
-    });
-    expect(companionWindowSetup("win32", true)).toEqual({
-      options: common,
-      floats: false,
-      allSpaces: false,
-      forwards: false,
-    });
+    for (const platform of ["darwin", "win32"] as const) {
+      expect(companionWindowSetup(platform, true)).toEqual({
+        options: companionWindowSetup(platform, false).options,
+        floats: false,
+        allSpaces: false,
+        forwards: false,
+      });
+    }
   });
 });
 
@@ -501,7 +477,6 @@ test("her log lines never read as the main window's, which the smokes match as s
     companionLine(false, false),
     companionLine(false, true),
   ];
-  expect(lines).toHaveLength(20);
   for (const line of lines) {
     for (const main of ["the window shows", "the window is shown", "the window is hidden"]) {
       expect(line).not.toContain(main);

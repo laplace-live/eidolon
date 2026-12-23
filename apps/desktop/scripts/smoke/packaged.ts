@@ -255,7 +255,7 @@ export function lsofLibraries(text: string): string[] {
 }
 
 /** PowerShell's pipeline for the natives a process has loaded, by path. */
-export function modulesScript(pid: number): string {
+function modulesScript(pid: number): string {
   return `(Get-Process -Id ${pid}).Modules | Where-Object { $_.ModuleName -match '${NATIVE.source}' } | Select-Object FileName`;
 }
 

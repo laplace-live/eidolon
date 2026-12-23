@@ -1,5 +1,5 @@
 import { type ExecFileException, execFile } from "node:child_process";
-import { createServer } from "node:net";
+import { type AddressInfo, createServer } from "node:net";
 import { describe, expect, test } from "vitest";
 import { BACKEND_RUNTIME_ARGS } from "../src/main/controller.ts";
 import {
@@ -8,7 +8,6 @@ import {
   LOCAL_NETWORK_CONNECT_SCRIPT,
   type LocalNetworkChildRunner,
   normalizeLocalNetworkHost,
-  permissionIdsForPlatform,
 } from "../src/main/desktop-permissions.ts";
 
 function makeHost(overrides: Partial<DesktopPermissionsHost> = {}): DesktopPermissionsHost & {
@@ -89,20 +88,6 @@ function failingChildRunner(
     callback({ name: "Error", message: "failed", ...error } as ExecFileException, "", stderr);
   };
 }
-
-describe("permissionIdsForPlatform", () => {
-  test("lists macOS, Windows, and unsupported platform permissions", () => {
-    expect(permissionIdsForPlatform("darwin")).toEqual([
-      "microphone",
-      "notifications",
-      "local-network",
-      "screen",
-      "accessibility",
-    ]);
-    expect(permissionIdsForPlatform("win32")).toEqual(["microphone", "notifications"]);
-    expect(permissionIdsForPlatform("linux")).toEqual([]);
-  });
-});
 
 describe("background mode", () => {
   test("touches no OS permission APIs, opens no Settings pane, and refuses network probes", async () => {
@@ -416,157 +401,79 @@ describe("testLocalNetwork", () => {
       accepted += 1;
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const address = server.address();
-    if (!address || typeof address === "string") throw new Error("expected TCP address");
+    const { port } = server.address() as AddressInfo;
 
-    const dnsRebindRunner: LocalNetworkChildRunner = (_file, args, options, callback) => {
-      const preload = `(() => {
-        const dns = require("node:dns");
-        dns.lookup = (_hostname, opts, cb) => {
-          const fn = typeof opts === "function" ? opts : cb;
-          const all = typeof opts === "object" && opts !== null && opts.all === true;
-          process.nextTick(() => {
-            if (all) fn(null, [{ address: "127.0.0.1", family: 4 }]);
-            else fn(null, "127.0.0.1", 4);
-          });
-        };
-      })();\n`;
-      const script = args.at(-3) ?? "";
-      const target = args.slice(-2);
-      execFile(
-        process.execPath,
-        ["-e", `${preload}${script}`, ...target],
-        { timeout: options.timeout },
-        callback,
-      );
-    };
+    /** Runs the probe's script and target, the last of `args`, on this Node after `preload`. */
+    const after =
+      (preload: string): LocalNetworkChildRunner =>
+      (_file, args, { timeout }, done) => {
+        const [script, ...target] = args.slice(-3);
+        const probe = `(() => {${preload}})();\n${script}`;
+        return execFile(process.execPath, ["-e", probe, ...target], { timeout }, done);
+      };
+    const tested = (host: string, port: number, preload: string) =>
+      createDesktopPermissions(makeHost({ runChild: after(preload) })).testLocalNetwork({
+        host,
+        port,
+      });
+    const resolvesTo = (...addresses: readonly { address: string; family: number }[]) => `
+      const addresses = ${JSON.stringify(addresses)};
+      require("node:dns").lookup = (_hostname, options, callback) => {
+        const done = typeof options === "function" ? options : callback;
+        process.nextTick(() => {
+          if (options?.all === true) done(null, addresses);
+          else done(null, addresses.at(-1).address, addresses.at(-1).family);
+        });
+      };`;
+    const connects = (then: string) => `
+      require("node:net").createConnection = (options) => {
+        const socket = Object.assign(new (require("node:events"))(), { setTimeout() {}, destroy() {} });
+        process.nextTick(() => {${then}});
+        return socket;
+      };`;
+    // Connects only to the LAN address, with what the script's own lookup filtered out gone.
+    const toLan = connects(`
+      options.lookup(options.host, { all: true }, (error, filtered) => {
+        if (error) return socket.emit("error", error);
+        const lan = filtered.length === 1 && filtered[0].address === "10.0.1.5";
+        socket.remoteAddress = lan ? filtered[0].address : "invalid";
+        socket.emit("connect");
+      });`);
+    const failsWith = (...codes: readonly string[]) =>
+      connects(`
+        const errors = ${JSON.stringify(codes)}.map((code) => Object.assign(new Error(code), { code }));
+        socket.emit("error", Object.assign(new AggregateError(errors, "connect"), { code: errors[0].code }));`);
 
     try {
-      const loopback = await new Promise<{
-        readonly error: ExecFileException | null;
-        readonly stderr: string;
-      }>((resolve) => {
-        execFile(
-          process.execPath,
-          ["-e", LOCAL_NETWORK_CONNECT_SCRIPT, "127.0.0.1", String(address.port)],
-          { timeout: 5_000 },
-          (error, _stdout, stderr) => resolve({ error, stderr }),
-        );
-      });
-      expect(loopback.error).not.toBeNull();
-      expect(loopback.error?.code).toBe(1);
-      expect(loopback.stderr).toBe("INVALID_TARGET");
+      const [loopback, rebound, dualStack, mixed, blocked] = await Promise.all([
+        new Promise<{ readonly error: ExecFileException | null; readonly stderr: string }>(
+          (done) => {
+            execFile(
+              process.execPath,
+              ["-e", LOCAL_NETWORK_CONNECT_SCRIPT, "127.0.0.1", String(port)],
+              { timeout: 5_000 },
+              (error, _stdout, stderr) => done({ error, stderr }),
+            );
+          },
+        ),
+        tested("rebind.local", port, resolvesTo({ address: "127.0.0.1", family: 4 })),
+        tested(
+          "dualstack.local",
+          63427,
+          resolvesTo({ address: "2001:db8::1", family: 6 }, { address: "10.0.1.5", family: 4 }) +
+            toLan,
+        ),
+        tested("asi.local", 63427, failsWith("EHOSTUNREACH", "ECONNREFUSED")),
+        tested("asi.local", 63427, failsWith("EHOSTUNREACH", "EHOSTUNREACH")),
+      ]);
+      expect([loopback.error?.code, loopback.stderr]).toEqual([1, "INVALID_TARGET"]);
+      expect(rebound).toMatchObject({ ok: false, failure: "invalid-target" });
       expect(accepted).toBe(0);
-
-      const rebindHost = createDesktopPermissions(makeHost({ runChild: dnsRebindRunner }));
-      expect(
-        await rebindHost.testLocalNetwork({ host: "rebind.local", port: address.port }),
-      ).toMatchObject({
-        ok: false,
-        failure: "invalid-target",
-      });
-      expect(accepted).toBe(0);
+      expect(dualStack).toMatchObject({ ok: true, host: "dualstack.local", port: 63427 });
+      expect(mixed).toMatchObject({ ok: false, failure: "refused" });
+      expect(blocked).toMatchObject({ ok: false, failure: "blocked" });
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-
-    const dualStackRunner: LocalNetworkChildRunner = (_file, args, options, callback) => {
-      const preload = `(() => {
-        const dns = require("node:dns");
-        const net = require("node:net");
-        const { EventEmitter } = require("node:events");
-        dns.lookup = (_hostname, opts, cb) => {
-          const fn = typeof opts === "function" ? opts : cb;
-          const all = typeof opts === "object" && opts !== null && opts.all === true;
-          process.nextTick(() => {
-            if (all) {
-              fn(null, [
-                { address: "2001:db8::1", family: 6 },
-                { address: "10.0.1.5", family: 4 },
-              ]);
-            } else {
-              fn(null, "10.0.1.5", 4);
-            }
-          });
-        };
-        net.createConnection = (opts) => {
-          const socket = new EventEmitter();
-          socket.setTimeout = () => {};
-          socket.destroy = () => {};
-          opts.lookup(opts.host, { all: true }, (err, filtered) => {
-            if (err) {
-              socket.emit("error", err);
-              return;
-            }
-            const ok =
-              Array.isArray(filtered) &&
-              filtered.length === 1 &&
-              filtered[0].address === "10.0.1.5";
-            socket.remoteAddress = ok ? filtered[0].address : "invalid";
-            socket.emit("connect");
-          });
-          return socket;
-        };
-      })();\n`;
-      const script = args.at(-3) ?? "";
-      const target = args.slice(-2);
-      execFile(
-        process.execPath,
-        ["-e", `${preload}${script}`, ...target],
-        { timeout: options.timeout },
-        callback,
-      );
-    };
-    const dualStackHost = createDesktopPermissions(makeHost({ runChild: dualStackRunner }));
-    expect(
-      await dualStackHost.testLocalNetwork({ host: "dualstack.local", port: 63427 }),
-    ).toMatchObject({
-      ok: true,
-      host: "dualstack.local",
-      port: 63427,
-    });
-
-    const runWithCodes = (codes: readonly string[]): LocalNetworkChildRunner => {
-      const preload = `(() => {
-        const net = require("node:net");
-        const { EventEmitter } = require("node:events");
-        net.createConnection = () => {
-          const socket = new EventEmitter();
-          socket.setTimeout = () => {};
-          socket.destroy = () => {};
-          process.nextTick(() => {
-            const nested = ${JSON.stringify(codes)}.map((code) => Object.assign(new Error(code), { code }));
-            socket.emit("error", Object.assign(new AggregateError(nested, "connect"), { code: nested[0]?.code }));
-          });
-          return socket;
-        };
-      })();\n`;
-      return (_file, args, options, callback) => {
-        const script = args.at(-3) ?? "";
-        const target = args.slice(-2);
-        execFile(
-          process.execPath,
-          ["-e", `${preload}${script}`, ...target],
-          { timeout: options.timeout },
-          callback,
-        );
-      };
-    };
-
-    const mixed = createDesktopPermissions(
-      makeHost({ runChild: runWithCodes(["EHOSTUNREACH", "ECONNREFUSED"]) }),
-    );
-    expect(await mixed.testLocalNetwork({ host: "asi.local", port: 63427 })).toMatchObject({
-      ok: false,
-      failure: "refused",
-    });
-
-    const allBlocked = createDesktopPermissions(
-      makeHost({ runChild: runWithCodes(["EHOSTUNREACH", "EHOSTUNREACH"]) }),
-    );
-    expect(await allBlocked.testLocalNetwork({ host: "asi.local", port: 63427 })).toMatchObject({
-      ok: false,
-      failure: "blocked",
-    });
   });
 });

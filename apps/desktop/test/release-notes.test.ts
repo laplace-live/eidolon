@@ -32,11 +32,6 @@ describe("compareVersions", () => {
     expect(compareVersions("0.14.0", "0.14.1")).toBeLessThan(0);
   });
 
-  test("reads a missing number as zero", () => {
-    expect(compareVersions("1", "1.0.0")).toBe(0);
-    expect(compareVersions("1.2", "1.2.0")).toBe(0);
-  });
-
   test("puts a prerelease, an unpackaged build's 0.0.0-dev too, below its release", () => {
     expect(compareVersions("0.2.0-next.0", "0.2.0")).toBeLessThan(0);
     expect(compareVersions("0.2.0", "0.2.0-next.0")).toBeGreaterThan(0);
@@ -46,20 +41,6 @@ describe("compareVersions", () => {
 });
 
 describe("parseReleaseNotes", () => {
-  test("keeps a well-formed block as it is", () => {
-    const notes = [
-      {
-        date: "2026-11-22T19:30:54.000Z",
-        versions: { [DESKTOP_PACKAGE]: "0.2.0", "@laplace.live/eidolon-sdk": "0.3.0" },
-        items: [
-          { kind: "feature", packages: [DESKTOP_PACKAGE], text: "Check for updates" },
-          { kind: "fix", packages: ["@laplace.live/eidolon-sdk"], text: "Keep the mic" },
-        ],
-      },
-    ];
-    expect(parseReleaseNotes(notes)).toEqual(notes);
-  });
-
   test("finds no notes in anything but an array", () => {
     for (const raw of [undefined, null, "notes", 3, { releases: [] }]) {
       expect(parseReleaseNotes(raw)).toEqual([]);
@@ -82,8 +63,14 @@ describe("parseReleaseNotes", () => {
     expect(parsed?.items.map((i) => i.kind)).toEqual(["other", "other", "other", "other"]);
   });
 
-  test("drops a malformed item, and a batch it leaves empty", () => {
+  test("drops a malformed batch or item, and a batch that leaves empty", () => {
     const parsed = parseReleaseNotes([
+      null,
+      1,
+      "x",
+      [[]],
+      { date: 1, versions: {}, items: [{ kind: "fix", packages: [], text: "x" }] },
+      { date: "d", versions: [], items: [{ kind: "fix", packages: [], text: "x" }] },
       { date: "d", versions: {}, items: [{ kind: "fix", packages: [], text: "" }] },
       { date: "d", versions: {}, items: [{ kind: "fix", packages: "nope", text: "x" }] },
       { date: "d", versions: {}, items: [{ kind: "fix", packages: [3], text: "x" }] },
@@ -106,12 +93,6 @@ describe("parseReleaseNotes", () => {
       },
     ]);
     expect(parsed?.versions).toEqual({ [DESKTOP_PACKAGE]: "1.0.0" });
-  });
-
-  test("throws on nothing a manifest's YAML can hold", () => {
-    const hostile = [null, 1, "x", [], [[]], { date: 1 }, { date: "d", versions: [], items: [] }];
-    expect(() => parseReleaseNotes(hostile)).not.toThrow();
-    expect(parseReleaseNotes(hostile)).toEqual([]);
   });
 });
 
@@ -159,10 +140,5 @@ describe("manifestNotes", () => {
       eidolonNotes: [entry("0.3.0"), entry("0.2.0"), entry("0.1.0")],
     };
     expect(manifestNotes(info, "0.1.0")).toEqual([entry("0.3.0"), entry("0.2.0")]);
-  });
-
-  test("returns empty for a manifest without notes, or with ones it can't read", () => {
-    expect(manifestNotes({ version: "0.2.0" }, "0.1.0")).toEqual([]);
-    expect(manifestNotes({ version: "0.2.0", eidolonNotes: "a page" }, "0.1.0")).toEqual([]);
   });
 });

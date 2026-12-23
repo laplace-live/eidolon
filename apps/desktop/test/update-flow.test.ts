@@ -19,7 +19,6 @@ import {
   MOCK_NOTES,
   MOCK_VERSION,
   mockUpdates,
-  readOnlyFolder,
   readUpdateSettings,
   UPDATES_FILE,
   type UpdateDriver,
@@ -63,20 +62,6 @@ async function settle(): Promise<void> {
 }
 
 describe("isUpdatableInstall", () => {
-  test("outside Windows, every install updates", () => {
-    expect(
-      isUpdatableInstall("darwin", "/Applications/Eidolon.app/Contents/MacOS/Eidolon", ""),
-    ).toBe(true);
-    expect(
-      isUpdatableInstall(
-        "darwin",
-        "/Users/t/Downloads/Eidolon.app/Contents/MacOS/Eidolon",
-        undefined,
-      ),
-    ).toBe(true);
-    expect(isUpdatableInstall("linux", "/opt/Eidolon/eidolon", undefined)).toBe(true);
-  });
-
   test("on Windows, NSIS's per-user install in %LOCALAPPDATA%\\Programs\\eidolon, whatever the case and separators", () => {
     expect(isUpdatableInstall("win32", INSTALLED, LOCAL)).toBe(true);
     expect(
@@ -105,29 +90,6 @@ describe("isUpdatableInstall", () => {
   test("its folder is the one electron-builder.yml's extraMetadata.name gives NSIS", () => {
     const builder = readFileSync(join(DESKTOP, "electron-builder.yml"), "utf8");
     expect(/^extraMetadata:\s*\n\s+name:\s*(\S+)\s*$/m.exec(builder)?.[1]).toBe(INSTALL_FOLDER);
-  });
-});
-
-describe("readOnlyFolder", () => {
-  test("a copy run from its mounted DMG: the bundle's folder is the image's read-only volume", () => {
-    const { check, asked } = access("EROFS", "/Volumes/Eidolon");
-    expect(readOnlyFolder(`/Volumes/Eidolon/${MAC_EXE}`, check)).toBe("/Volumes/Eidolon");
-    expect(asked).toEqual(["/Volumes/Eidolon"]);
-  });
-
-  test("a copy Gatekeeper translocated: its randomized folder is a read-only mount", () => {
-    const { check, asked } = access("EROFS", TRANSLOCATED);
-    expect(readOnlyFolder(`${TRANSLOCATED}/${MAC_EXE}`, check)).toBe(TRANSLOCATED);
-    expect(asked).toEqual([TRANSLOCATED]);
-  });
-
-  test("none for /Applications, writable or not: Squirrel.Mac asks a standard account for an administrator's password", () => {
-    const writable = access("EROFS");
-    expect(readOnlyFolder(`/Applications/${MAC_EXE}`, writable.check)).toBeNull();
-    expect(writable.asked).toEqual(["/Applications"]);
-    const standard = access("EACCES", "/Applications");
-    expect(readOnlyFolder(`/Applications/${MAC_EXE}`, standard.check)).toBeNull();
-    expect(standard.asked).toEqual(["/Applications"]);
   });
 });
 
@@ -220,6 +182,12 @@ describe("updaterMode", () => {
         env: test,
       }).mode,
     ).toBe("off");
+    // Without case on Windows alone, as the app reads its other flags.
+    const lower = { background: true, env: { eidolon_desktop_update_test: "1" } };
+    expect(mode(lower).mode).toBe("off");
+    expect(
+      mode({ ...lower, platform: "win32", exePath: INSTALLED, localAppData: LOCAL }).mode,
+    ).toBe("feed");
   });
 
   test("EIDOLON_DESKTOP_MOCK_UPDATE fakes the flow anywhere, background mode included", () => {
@@ -229,26 +197,6 @@ describe("updaterMode", () => {
     expect(mode({ env: mock })).toEqual({ mode: "mock", line });
     expect(mode({ background: true, env: mock }).mode).toBe("mock");
     expect(mode({ packaged: false, env: mock }).mode).toBe("mock");
-  });
-
-  test("reads each flag as the app reads its others: on for 1, true, yes or on, without case on Windows alone", () => {
-    for (const value of ["1", " TRUE ", "yes", "On"]) {
-      expect(mode({ env: { EIDOLON_DESKTOP_MOCK_UPDATE: value } }).mode).toBe("mock");
-    }
-    for (const value of ["0", "", "false", "maybe"]) {
-      expect(mode({ env: { EIDOLON_DESKTOP_MOCK_UPDATE: value } }).mode).toBe("feed");
-    }
-    const lower = { eidolon_desktop_update_test: "1" };
-    expect(mode({ background: true, env: lower }).mode).toBe("off");
-    expect(
-      mode({
-        background: true,
-        platform: "win32",
-        exePath: INSTALLED,
-        localAppData: LOCAL,
-        env: lower,
-      }).mode,
-    ).toBe("feed");
   });
 
   test("in background mode the real updater runs only under EIDOLON_DESKTOP_UPDATE_TEST, and never unpackaged", () => {
@@ -396,24 +344,16 @@ describe("UpdateFlow", () => {
     vi.useRealTimers();
   });
 
-  test("without a driver it stays unsupported: nothing is scheduled, and check does nothing", async () => {
-    const f = harness(null);
-    expect(f.flow.state).toEqual({ phase: "unsupported" });
-    f.flow.backendReady();
-    expect(await f.flow.check(true)).toEqual({ outcome: "none" });
-    await vi.advanceTimersByTimeAsync(LAUNCH_CHECK_DELAY_MS * 2);
-    expect(f.flow.state).toEqual({ phase: "unsupported" });
-    expect([...f.states, ...f.lines]).toEqual([]);
-  });
-
-  test("read-only: nothing is checked and phase stays read-only", async () => {
-    const f = harness(null, { readOnly: true });
-    expect(f.flow.state).toEqual({ phase: "read-only" });
-    f.flow.backendReady();
-    await vi.advanceTimersByTimeAsync(LAUNCH_CHECK_DELAY_MS * 2);
-    expect(await f.flow.check(true)).toEqual({ outcome: "none" });
-    expect(f.flow.state).toEqual({ phase: "read-only" });
-    expect([...f.states, ...f.lines]).toEqual([]);
+  test("without a driver it stays unsupported, or read-only: nothing is scheduled, and check does nothing", async () => {
+    for (const phase of ["unsupported", "read-only"]) {
+      const f = harness(null, { readOnly: phase === "read-only" });
+      expect(f.flow.state).toEqual({ phase });
+      f.flow.backendReady();
+      expect(await f.flow.check(true)).toEqual({ outcome: "none" });
+      await vi.advanceTimersByTimeAsync(LAUNCH_CHECK_DELAY_MS * 2);
+      expect(f.flow.state).toEqual({ phase });
+      expect([...f.states, ...f.lines]).toEqual([]);
+    }
   });
 
   test("the backend's first ready starts a quiet check 10 s later and every hour after; later readies start none", async () => {

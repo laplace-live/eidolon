@@ -2,15 +2,7 @@
 // the package installs, and the published manifest the workspaces' pins make.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  globSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cliEntry, codemodeBootstrap, serverEntry, voiceModelsDir } from "@eidolon/config";
@@ -18,15 +10,12 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { runScript } from "../../../packages/assistant/src/codemode/run.ts";
 import {
   type Bundles,
-  bundle,
   checkImports,
-  copyTracked,
   inlinedPackages,
   inPackage,
   licenseText,
   type Manifest,
   notices,
-  packageManifest,
   stage,
 } from "../scripts/build.ts";
 import { ENTRIES, NODE_MAJOR } from "../src/launcher.ts";
@@ -38,19 +27,45 @@ function manifestOf<T>(path: string): T {
   return JSON.parse(readFileSync(join(ROOT, path, "package.json"), "utf8")) as T;
 }
 
+let temp: string;
 let root: string;
 let bundles: Bundles;
 let manifest: Manifest;
 
+// The whole package, as the desktop app stages its backend too, into a folder of its own.
 beforeAll(async () => {
-  root = mkdtempSync(join(tmpdir(), "eidolon-package-"));
-  bundles = await bundle(root);
-  manifest = packageManifest();
-  writeFileSync(join(root, "package.json"), JSON.stringify(manifest));
-}, 60_000);
+  temp = mkdtempSync(join(tmpdir(), "eidolon-package-"));
+  root = join(temp, "eidolon");
+  ({ manifest, bundles } = await stage(root));
+}, 120_000);
 
 afterAll(() => {
-  rmSync(root, { recursive: true, force: true });
+  rmSync(temp, { recursive: true, force: true });
+});
+
+test("the stage writes the whole package into the folder it is given", () => {
+  expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).toEqual(manifest);
+  for (const file of [
+    ...Object.values(ENTRIES),
+    "dist/server.js",
+    "dist/codemode.js",
+    LAUNCHER,
+    "web/index.html",
+    "personas/milky-green/persona.yaml",
+    "skills/persona-update/SKILL.md",
+    "data/jieba/dict.txt",
+    "data/resampler/resampler.wasm",
+    "data/psd2live/p2l_runtime.wasm",
+    "data/psd2live/LICENSE",
+    "data/psd2live/THIRD_PARTY_LICENSES.md",
+    "data/models/silero_vad.onnx",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+  ]) {
+    expect([file, existsSync(join(root, file))]).toEqual([file, true]);
+  }
 });
 
 describe("the bundles", () => {
@@ -78,21 +93,13 @@ describe("the bundles", () => {
     const server = bundles.imports.get("dist/server.js");
     for (const name of ["werift", "libopus-wasm", "@zvec/zvec", "onnxruntime-node"]) {
       expect([name, server?.has(name)]).toEqual([name, true]);
-    }
-    for (const name of ["werift", "libopus-wasm", "@zvec/zvec", "onnxruntime-node"]) {
       expect([name, bundles.inlined.has(name)]).toEqual([name, false]);
     }
+    expect(bundles.imports.get("dist/cli.js")?.has("@zvec/zvec")).toBe(true);
     expect([...bundles.inlined.keys()].filter((name) => name.startsWith("@eidolon/"))).toEqual([]);
     // ws requires its native speedups by name, and runs without them.
     for (const name of ["bufferutil", "utf-8-validate"]) {
       expect([name, server?.has(name)]).toEqual([name, true]);
-    }
-  });
-
-  test("keep the server and CLI bundles importing @zvec/zvec from node_modules", () => {
-    for (const file of ["dist/server.js", "dist/cli.js"]) {
-      const imports = bundles.imports.get(file);
-      expect([file, imports?.has("@zvec/zvec")]).toEqual([file, true]);
     }
   });
 
@@ -134,42 +141,10 @@ describe("the bundles", () => {
   });
 });
 
-describe("the stage", () => {
-  // The desktop app stages its backend the same way, into a folder of its own.
-  test("writes the whole package into the folder it is given", async () => {
-    const at = join(root, "staged", "eidolon");
-    const staged = await stage(at);
-    expect(staged).toEqual(manifest);
-    expect(JSON.parse(readFileSync(join(at, "package.json"), "utf8"))).toEqual(manifest);
-    for (const file of [
-      ...Object.values(ENTRIES),
-      "dist/server.js",
-      "dist/codemode.js",
-      LAUNCHER,
-      "web/index.html",
-      "personas/milky-green/persona.yaml",
-      "skills/persona-update/SKILL.md",
-      "data/jieba/dict.txt",
-      "data/resampler/resampler.wasm",
-      "data/psd2live/p2l_runtime.wasm",
-      "data/psd2live/LICENSE",
-      "data/psd2live/THIRD_PARTY_LICENSES.md",
-      "data/models/silero_vad.onnx",
-      "README.md",
-      "LICENSE",
-      "NOTICE",
-      "THIRD_PARTY_NOTICES.md",
-    ]) {
-      expect([file, existsSync(join(at, file))]).toEqual([file, true]);
-    }
-  }, 120_000);
-});
-
 describe("the voice models", () => {
   test("ship byte for byte in data/models, with their licenses", () => {
     const dir = inPackage(root, voiceModelsDir);
     expect(dir).toBe(join(root, "data", "models"));
-    copyTracked(voiceModelsDir(), dir);
     const sha256 = (file: string) =>
       createHash("sha256")
         .update(readFileSync(join(dir, file)))

@@ -572,7 +572,7 @@ export async function stageBackend(
   const { os, cpu } = TARGETS[target];
   try {
     rmSync(stageDir(target), { recursive: true, force: true });
-    const manifest = await stage(payload);
+    const { manifest } = await stage(payload);
     const lock = readPnpmLock(join(ROOT, "pnpm-lock.yaml"));
     const roots = { ...manifest.dependencies, ...manifest.optionalDependencies };
     const overrides = pinOverrides(lockedTree(lock, roots).values());

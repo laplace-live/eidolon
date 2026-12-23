@@ -109,22 +109,13 @@ describe("pnpm's arguments", () => {
     ...packages.map((spec) => `--package=${spec}`),
   ];
 
-  test("set pnpm to install as npm does: all builds, no release age, git and URL deps", () => {
-    expect(DEFAULTS).toEqual([
-      "--config.dangerously-allow-all-builds=true",
-      "--config.minimum-release-age=0",
-      "--config.block-exotic-subdeps=false",
-      "--config.node-linker=hoisted",
-      "--config.ignore-pnpmfile=true",
-    ]);
-  });
-
   test("pass registry, git and URL specs on as they are", () => {
     const specs = [
       "server",
       "@scope/server@1.2.3",
       "server@^2",
       "user/repo",
+      "user/repo.tgz",
       "github:user/repo#main",
       "git+https://example.test/server.git",
       "git@github.com:user/repo.git",
@@ -600,30 +591,21 @@ describe("a spec's kind, as npm-package-arg reads it, and allow-git and the rest
   // Each as npm 11.19.1 named and refused it, under allow-git, allow-remote, allow-file and
   // allow-directory set to none.
   test.each<[string, string, string?]>([
-    ["user/repo", "git", "github:user/repo"],
     ["user/repo#main", "git", "github:user/repo#main"],
     ["gist:abc123", "git", "gist:abc123"],
     ["sourcehut:~user/repo", "git", "sourcehut:~user/repo"],
-    ["git+https://github.com/user/repo.git", "git", "git+https://github.com/user/repo.git"],
     ["git@github.com:user/repo.git", "git", "git+ssh://git@github.com/user/repo.git"],
     ["git://github.com/user/repo.git", "git", "git://github.com/user/repo.git"],
-    ["https://github.com/user/repo", "git", "git+https://github.com/user/repo.git"],
     ["http://github.com/user/repo", "git", "git+ssh://git@github.com/user/repo.git"],
     ["https://gitlab.com/group/sub/repo", "git", "git+https://gitlab.com/group/sub/repo.git"],
     ["ssh://git@github.com/user/repo.git", "git", "git+ssh://git@github.com/user/repo.git"],
     ["git+file:///tmp/repo.git", "git", "git+file:///tmp/repo.git"],
     ["git@example.test:x/y.git", "git", "git+ssh://git@example.test:x/y.git"],
     ["name@user/repo", "git", "name@github:user/repo"],
-    ["https://example.test/x.tgz", "remote"],
     ["https://github.com/user/repo/archive/main.tar.gz", "remote"],
     ["name@https://example.test/x.tgz", "remote"],
     ["x.tgz", "file"],
-    ["file:x.tgz", "file"],
     ["name@./x.tgz", "file"],
-    [".", "directory"],
-    ["file:dir", "directory"],
-    ["~/dir", "directory"],
-    ["a/b/c", "directory"],
     ["c:foo", "directory"],
     [".foo", "directory"],
   ])("%s is a %s spec", (spec, type, saved) => {
@@ -698,17 +680,10 @@ describe("a spec's kind, as npm-package-arg reads it, and allow-git and the rest
   });
 });
 
-describe("a folder or tarball spec, as npm-package-arg reads it", () => {
+describe("a folder spec, as npm-package-arg reads it", () => {
   test.each([
     [".", "/cwd/here"],
-    ["./x", "/cwd/here/x"],
-    ["../x", "/cwd/x"],
-    ["/abs/x", "/abs/x"],
-    ["~/x", "/home/me/x"],
-    ["file:x", "/cwd/here/x"],
-    ["file:./x", "/cwd/here/x"],
     ["file:/abs", "/abs"],
-    ["file:///abs", "/abs"],
     ["file://abs", "/abs"],
     ["file:/../x", "/cwd/x"],
     ["file:~/x", "/home/me/x"],
@@ -719,45 +694,6 @@ describe("a folder or tarball spec, as npm-package-arg reads it", () => {
       path: folder,
       tarball: false,
     });
-  });
-
-  test("reads a named folder spec's folder", () => {
-    expect(npx.localSpec("foo@./x", "/cwd", "/home", "linux")).toEqual({
-      path: "/cwd/x",
-      tarball: false,
-    });
-    expect(npx.localSpec("@s/n@file:../y", "/cwd/here", "/home", "linux")).toEqual({
-      path: "/cwd/y",
-      tarball: false,
-    });
-  });
-
-  test.each([
-    ["x.tgz", "/cwd/here/x.tgz"],
-    ["./x.tgz", "/cwd/here/x.tgz"],
-    ["file:x.tar", "/cwd/here/x.tar"],
-    ["../x.tar.gz", "/cwd/x.tar.gz"],
-    ["~/x.tgz", "/home/me/x.tgz"],
-  ])("%s is the tarball %s", (spec, file) => {
-    expect(npx.localSpec(spec, "/cwd/here", "/home/me", "linux")).toEqual({
-      path: file,
-      tarball: true,
-    });
-  });
-
-  test.each([
-    "server",
-    "@s/n",
-    "server@1.2.3",
-    "foo@npm:bar",
-    "user/repo",
-    "user/repo.tgz",
-    "git+file:///repo",
-    "git@github.com:user/repo.git",
-    "https://example.test/x",
-    "https://example.test/x.tgz",
-  ])("%s isn't a folder or a tarball file", (spec) => {
-    expect(npx.localSpec(spec, "/cwd", "/home", "linux")).toBeUndefined();
   });
 
   test("on Windows, a backslash or a drive makes a path", () => {

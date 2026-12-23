@@ -13,13 +13,13 @@ import {
   rmSync,
   statSync,
   symlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { BACKEND_RUNTIME_ARGS } from "../src/main/controller.ts";
+import { standIn } from "./stand-in.ts";
 
 const DESKTOP = resolve(import.meta.dirname, "..");
 const MAC_LAUNCHER = join(DESKTOP, "launchers", "mac", "eidolon");
@@ -27,13 +27,6 @@ const WIN_LAUNCHER = join(DESKTOP, "launchers", "win", "eidolon.cmd");
 const POSIX = process.platform !== "win32";
 /** A launcher that never stops resolving its links fails rather than hangs the run. */
 const RUN_TIMEOUT_MS = 10_000;
-
-const scratch = mkdtempSync(join(tmpdir(), "eidolon-terminal-launchers-"));
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
-
-function folder(name: string): string {
-  return mkdtempSync(join(scratch, `${name}-`));
-}
 
 describe("the launchers", () => {
   test("run the CLI with the backend's runtime flags before it", () => {
@@ -70,7 +63,6 @@ describe("the launchers", () => {
 // A stand-in for the app: its binary prints what it got, and `open` on PATH does the same.
 describe.skipIf(!POSIX)("the macOS launcher, through links to a stand-in bundle", () => {
   const FAKE_BINARY = [
-    "#!/bin/sh",
     "printf 'ELECTRON_RUN_AS_NODE=%s\\n' \"$ELECTRON_RUN_AS_NODE\"",
     "printf 'EIDOLON_APP_ROOT=%s\\n' \"$EIDOLON_APP_ROOT\"",
     "printf 'EIDOLON_NO_DOTENV=%s\\n' \"$EIDOLON_NO_DOTENV\"",
@@ -79,23 +71,20 @@ describe.skipIf(!POSIX)("the macOS launcher, through links to a stand-in bundle"
     'for arg in "$@"; do last=$arg; done',
     '[ "$last" = exit-7 ] && exit 7',
     "exit 0",
-    "",
   ].join("\n");
-  const FAKE_OPEN = [
-    "#!/bin/sh",
-    'for arg in "$@"; do printf \'open=%s\\n\' "$arg"; done',
-    "",
-  ].join("\n");
+  let root: string;
+  let bundle: string;
+  let launcher: string;
+  /** With the fake open on PATH: a launcher that ran the system's would hand LaunchServices the stand-in. */
+  let env: NodeJS.ProcessEnv;
 
-  function standIn() {
-    const root = folder("bundle");
-    const bundle = join(root, "LAPLACE Eidolon.app");
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "eidolon-terminal-launchers-")));
+    bundle = join(root, "LAPLACE Eidolon.app");
     mkdirSync(join(bundle, "Contents", "MacOS"), { recursive: true });
     mkdirSync(join(bundle, "Contents", "Resources", "bin"), { recursive: true });
-    writeFileSync(join(bundle, "Contents", "MacOS", "LAPLACE Eidolon"), FAKE_BINARY, {
-      mode: 0o755,
-    });
-    const launcher = join(bundle, "Contents", "Resources", "bin", "eidolon");
+    standIn(join(bundle, "Contents", "MacOS", "LAPLACE Eidolon"), FAKE_BINARY);
+    launcher = join(bundle, "Contents", "Resources", "bin", "eidolon");
     copyFileSync(MAC_LAUNCHER, launcher);
     chmodSync(launcher, 0o755);
     // As Install links it, then a relative link to that link.
@@ -104,9 +93,13 @@ describe.skipIf(!POSIX)("the macOS launcher, through links to a stand-in bundle"
     mkdirSync(join(root, "elsewhere"));
     symlinkSync(join("..", "usr-local-bin", "eidolon"), join(root, "elsewhere", "eidolon"));
     mkdirSync(join(root, "fake-bin"));
-    writeFileSync(join(root, "fake-bin", "open"), FAKE_OPEN, { mode: 0o755 });
-    return { root, bundle: realpathSync(bundle), launcher };
-  }
+    standIn(
+      join(root, "fake-bin", "open"),
+      'for arg in "$@"; do printf \'open=%s\\n\' "$arg"; done',
+    );
+    env = { PATH: `${join(root, "fake-bin")}:/usr/bin:/bin` };
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   function lines(stdout: string) {
     const all = stdout.split("\n").filter((line) => line !== "");
@@ -118,14 +111,11 @@ describe.skipIf(!POSIX)("the macOS launcher, through links to a stand-in bundle"
   }
 
   test("with arguments, runs the bundle's binary as Node on the CLI, with them, exiting as it does", () => {
-    const { root, bundle, launcher } = standIn();
-    // The fake open too: a launcher that opened anyway would hand the stand-in to LaunchServices.
-    const PATH = `${join(root, "fake-bin")}:/usr/bin:/bin`;
     const args = ["search", "--help", "two words", "it's $HOME"];
     for (const command of [join(root, "elsewhere", "eidolon"), launcher]) {
       const run = spawnSync(command, args, {
         encoding: "utf8",
-        env: { PATH, EIDOLON_HOME: "/tmp/a home" },
+        env: { ...env, EIDOLON_HOME: "/tmp/a home" },
         timeout: RUN_TIMEOUT_MS,
       });
       expect([command, run.status, run.stderr]).toEqual([command, 0, ""]);
@@ -146,17 +136,16 @@ describe.skipIf(!POSIX)("the macOS launcher, through links to a stand-in bundle"
     }
     const failed = spawnSync(join(root, "elsewhere", "eidolon"), ["search", "exit-7"], {
       encoding: "utf8",
-      env: { PATH },
+      env,
       timeout: RUN_TIMEOUT_MS,
     });
     expect(failed.status).toBe(7);
   });
 
   test("with none, opens the bundle and runs nothing else", () => {
-    const { root, bundle } = standIn();
     const run = spawnSync(join(root, "elsewhere", "eidolon"), [], {
       encoding: "utf8",
-      env: { PATH: `${join(root, "fake-bin")}:/usr/bin:/bin`, ELECTRON_RUN_AS_NODE: "1" },
+      env: { ...env, ELECTRON_RUN_AS_NODE: "1" },
       timeout: RUN_TIMEOUT_MS,
     });
     expect([run.status, run.stderr, run.stdout]).toEqual([0, "", `open=${bundle}\n`]);

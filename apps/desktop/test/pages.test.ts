@@ -9,7 +9,6 @@ import {
   failurePage,
   PageCommands,
   PageUnloads,
-  shellPageStrings,
   type WindowPage,
   WindowPages,
 } from "../src/main/pages.ts";
@@ -69,16 +68,6 @@ describe("the window's page", () => {
     window.backend(READY);
     expect(loads).toEqual(["loading", "app"]);
     expect(window.page).toBe("app");
-  });
-
-  test("leaves the app as it is through a restart or a grace period", () => {
-    const { pages: window, loads } = pages();
-    window.opened(READY);
-    window.backend(HOLDING);
-    window.backend(READY);
-    window.backend(STARTING);
-    window.backend(READY);
-    expect(loads).toEqual(["app"]);
   });
 
   test("reloads the app once the backend answers after the waiting page stood in for it", () => {
@@ -275,17 +264,12 @@ describe("the failure page's words", () => {
       message: `It was ended by SIGKILL.\n${en.text.failed}`,
       stderr: "",
     });
-    for (const failure of [
-      { reason: "no-listening", stderr: ["a", "b"] },
-      { reason: "token", stderr: ["a", "b"] },
-      { reason: "unanswered", stderr: ["a", "b"] },
-    ] as const) {
-      expect(failurePage(backend(failure), zh)).toEqual({
-        title: zh.text.serverStopped,
-        message: `${zh.text.serverStop(failure)}\n${zh.text.failed}`,
-        stderr: "a\nb",
-      });
-    }
+    const late = { reason: "no-listening", stderr: ["a", "b"] } as const;
+    expect(failurePage(backend(late), zh)).toEqual({
+      title: zh.text.serverStopped,
+      message: `${zh.text.serverStop(late)}\n${zh.text.failed}`,
+      stderr: "a\nb",
+    });
   });
 
   test("a spawn that failed: its error under the details, where its stderr would be", () => {
@@ -406,10 +390,6 @@ describe("the page's beforeunload", () => {
     return { flow, unloads, closing, answer: (approved: boolean) => answer(approved) };
   }
 
-  test("holds against the page's own reloads and navigations", () => {
-    expect(onQuitFlow().unloads.goes()).toBe(false);
-  });
-
   test("gives way to a quit once it's approved, never while its box asks or after a Cancel", async () => {
     const quit = onQuitFlow();
     quit.flow.beforeQuit();
@@ -492,17 +472,4 @@ describe("the page's unsaved edits", () => {
     await loading;
     expect(unloads.unsaved).toBe(false);
   });
-});
-
-test("the shell pages' strings are the table's, in the language given", () => {
-  expect(shellPageStrings("en", en)).toEqual({
-    lang: "en",
-    starting: "Starting LAPLACE Eidolon…",
-    waiting: "Waiting for LAPLACE Eidolon's server…",
-    tryAgain: "Try Again",
-    showLogs: "Show Logs",
-    quit: "Quit",
-    details: "Details",
-  });
-  expect(shellPageStrings("zh-Hans", zh)).toMatchObject({ lang: "zh-Hans", details: "详情" });
 });

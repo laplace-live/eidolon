@@ -21,7 +21,7 @@ export const HEARD_REPLY = "听得到呀，声音很清楚。";
 /** A line she answers with a take_selfie call, when the request offers it. */
 export const SELFIE_REQUEST = "给我发张自拍吧";
 /** What she says beside that call. */
-export const SELFIE_SAID = "等我一下哦～";
+const SELFIE_SAID = "等我一下哦～";
 /** Her answer to any other tool's result. */
 export const SELFIE_REPLY = "拍好啦，喜欢吗？";
 /** A line she answers with a start_task call, when the request offers it and a folder is set. */
@@ -440,19 +440,12 @@ export interface Fakes {
   readonly refused: readonly string[];
   /** Requests to routes the fakes don't serve. */
   readonly unknown: readonly string[];
-  /** Every Authorization header any request carried, the key's own included. */
-  readonly authorizations: ReadonlySet<string>;
   /** The chat completion requests, in order. */
   readonly chats: readonly ChatRequest[];
   /** Each streamed reply. */
   readonly streams: readonly StreamRecord[];
   /** Each realtime transcription session a call opened. */
   readonly realtime: readonly RealtimeSession[];
-  /**
-   * From now on, each streamed reply waits after its first part until the returned function is
-   * called, or its request goes away (the turn stopped), which a stream record then says.
-   */
-  holdReplies(): () => void;
   /** From now on, each embeddings request waits until the returned function is called. */
   holdEmbeddings(): () => void;
   /** Every open realtime session hears `text`; how many did. */
@@ -466,11 +459,9 @@ export async function startFakes({ replyHoldMs = 2000 }: FakesOptions = {}): Pro
   const answered = new Map<string, number>();
   const refused: string[] = [];
   const unknown: string[] = [];
-  const authorizations = new Set<string>();
   const chats: ChatRequest[] = [];
   const streams: StreamRecord[] = [];
   const sockets = new Set<RealtimeSocket>();
-  const replies = new Hold();
   const embeddings = new Hold();
   const known = new Set<string>(ROUTES);
 
@@ -485,9 +476,7 @@ export async function startFakes({ replyHoldMs = 2000 }: FakesOptions = {}): Pro
 
   /** Whether `request` carries the key; else it is recorded and refused. */
   const admitted = (request: IncomingMessage, name: string): boolean => {
-    const authorization = request.headers.authorization;
-    if (authorization !== undefined) authorizations.add(authorization);
-    if (authorization === `Bearer ${key}`) {
+    if (request.headers.authorization === `Bearer ${key}`) {
       answered.set(name, (answered.get(name) ?? 0) + 1);
       return true;
     }
@@ -528,13 +517,11 @@ export async function startFakes({ replyHoldMs = 2000 }: FakesOptions = {}): Pro
     counts: () => Object.fromEntries(answered),
     refused,
     unknown,
-    authorizations,
     chats,
     streams,
     get realtime() {
       return [...sockets].map((socket) => socket.session);
     },
-    holdReplies: () => replies.start(),
     holdEmbeddings: () => embeddings.start(),
     say(text) {
       const open = [...sockets].filter((socket) => !socket.session.closed);
@@ -542,7 +529,6 @@ export async function startFakes({ replyHoldMs = 2000 }: FakesOptions = {}): Pro
       return open.length;
     },
     stop: async () => {
-      replies.release();
       embeddings.release();
       for (const socket of sockets) socket.close();
       server.closeAllConnections();
@@ -576,10 +562,7 @@ export async function startFakes({ replyHoldMs = 2000 }: FakesOptions = {}): Pro
       if (!open) return;
       const delta = i === 0 ? { role: "assistant", content } : { content };
       response.write(chunk(model, delta, null));
-      if (i === 0) {
-        record.firstAt = Date.now();
-        await replies.wait(gone);
-      }
+      if (i === 0) record.firstAt = Date.now();
     }
     if (!open) return;
     if (call !== null) {

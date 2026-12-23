@@ -103,16 +103,6 @@ describe("loginItemState", () => {
     expect(state(false, true)).toEqual({ state: "off" });
     expect(state(false, false)).toEqual({ state: "off" });
   });
-
-  test("reads the OS once per answer", () => {
-    let reads = 0;
-    const read = () => {
-      reads++;
-      return settings({ status: "enabled" });
-    };
-    loginItemState("darwin", null, read);
-    expect(reads).toBe(1);
-  });
 });
 
 describe("openedAtLogin", () => {

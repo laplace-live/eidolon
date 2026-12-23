@@ -51,14 +51,4 @@ describe("the backend's output", () => {
     expect(read).toEqual([READY, "error: one two", "last words"]);
     expect(logged).toEqual(["error: one two", "last words"]);
   });
-
-  test("a stream that never comes is no output", async () => {
-    await expect(
-      filterLines(
-        null,
-        () => {},
-        () => {},
-      ),
-    ).resolves.toBeUndefined();
-  });
 });

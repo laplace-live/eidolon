@@ -86,10 +86,7 @@ export function isUpdatableInstall(
  * has downloaded (https://github.com/Squirrel/Squirrel.Mac/issues/182). A folder this user can't
  * write isn't one: Squirrel.Mac installs there with an administrator's password.
  */
-export function readOnlyFolder(
-  exePath: string,
-  checkWritable: (folder: string) => void,
-): string | null {
+function readOnlyFolder(exePath: string, checkWritable: (folder: string) => void): string | null {
   const folder = posix.resolve(exePath, "../../../..");
   try {
     checkWritable(folder);

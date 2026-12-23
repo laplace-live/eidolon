@@ -10,12 +10,12 @@ import {
   createForwarder,
   type Forwarder,
   type ForwarderOptions,
-  fromApp,
   UNREACHABLE,
   type UpstreamFetch,
 } from "../src/main/forwarder.ts";
 
 const SECRET = "t".repeat(43);
+const SOON = { interval: 5, timeout: 10_000 };
 const WAITING = "<!doctype html><title>Eidolon</title><p>Waiting for Eidolon's server…";
 const WAITING_CSP = "default-src 'none'; style-src 'sha256-x'";
 
@@ -175,16 +175,18 @@ describe("who gets the Bearer", () => {
     const up = await upstream();
     backend.ready(up.origin);
     const forward = forwarder(backend);
-    for (const initiator of [undefined, "eidolon-app://app"]) {
+    for (const initiator of [undefined, "eidolon-app://app", "eidolon-app://app/"]) {
       const response = await forward.handle(from(initiator, "/api/local/status"));
       expect([initiator, response.status]).toEqual([initiator, 200]);
     }
     expect(up.seen.map((seen) => seen.headers.authorization)).toEqual([
       `Bearer ${SECRET}`,
       `Bearer ${SECRET}`,
+      `Bearer ${SECRET}`,
     ]);
     for (const initiator of [
       "eidolon-app://other",
+      "eidolon-app://APP",
       "null",
       "data:text/html,<script>fetch('/api')</script>",
       "eidolon-app://shell",
@@ -200,15 +202,7 @@ describe("who gets the Bearer", () => {
       );
       expect([initiator, response.status]).toEqual([initiator, 403]);
     }
-    expect(up.seen).toHaveLength(2);
-  });
-
-  test("compares by protocol and host, since Node's URL gives a custom scheme the origin null", () => {
-    expect(new URL("eidolon-app://app").origin).toBe("null");
-    expect(fromApp("eidolon-app://app")).toBe(true);
-    expect(fromApp("eidolon-app://app/")).toBe(true);
-    expect(fromApp("eidolon-app://APP")).toBe(false);
-    expect(fromApp("null")).toBe(false);
+    expect(up.seen).toHaveLength(3);
   });
 
   test("answers another host of the scheme 404, forwarding nothing", async () => {
@@ -238,6 +232,7 @@ describe("headers", () => {
           cookie: "eidolon_session_7860=forged",
           "sec-fetch-site": "cross-site",
           "x-eidolon-proof": "forged",
+          "x-eidolon-target": "local",
           authorization: "Bearer the-page's-own",
           "content-type": "application/json",
           range: "bytes=0-9",
@@ -266,17 +261,6 @@ describe("headers", () => {
     ]) {
       expect([name, seen?.headers[name]]).toEqual([name, undefined]);
     }
-  });
-
-  test("drops forged x-eidolon-target header from the page", async () => {
-    const backend = new FakeBackend();
-    const up = await upstream();
-    backend.ready(up.origin);
-    const response = await forwarder(backend).handle(
-      app("/api/local/status", { headers: { "x-eidolon-target": "local" } }),
-    );
-    expect(response.status).toBe(200);
-    expect(up.seen[0]?.headers["x-eidolon-target"]).toBeUndefined();
   });
 
   test("withholds Set-Cookie, the body's encoding and length, and hop-by-hop headers; passes the rest", async () => {
@@ -485,7 +469,7 @@ describe("reports to the controller", () => {
     backend.ready(gone);
     backend.onRefused = () => {
       backend.set({ phase: "holding", owned: true });
-      setTimeout(() => backend.ready(up.origin, "n".repeat(43)), 50);
+      setTimeout(() => backend.ready(up.origin, "n".repeat(43)), 10);
     };
     const response = await forwarder(backend).handle(app("/api/local/status"));
     expect(response.status).toBe(200);
@@ -532,7 +516,7 @@ describe("reports to the controller", () => {
     const forward = forwarder(backend);
     expect((await forward.handle(app("/api/local/status"))).status).toBe(200);
     up.server.closeAllConnections();
-    await vi.waitFor(() => expect(backend.reports).toContain(`disconnected ${up.origin}`));
+    await vi.waitFor(() => expect(backend.reports).toContain(`disconnected ${up.origin}`), SOON);
   });
 });
 
@@ -561,7 +545,7 @@ describe("a new connection", () => {
     backend.ready(impostor.origin);
     backend.onRefused = () => {
       backend.set({ phase: "holding", owned: true });
-      setTimeout(() => backend.ready(next.origin), 50);
+      setTimeout(() => backend.ready(next.origin), 10);
     };
     const forward = forwarder(backend);
     const held = await forward.handle(app("/api/local/status"));
@@ -595,7 +579,7 @@ describe("a new connection", () => {
 });
 
 describe("no backend", () => {
-  test("at startup, after a failure and once stopped: 503 JSON, or the waiting page for a document", async () => {
+  test("at startup, after a failure and once stopped: the waiting page for a document, 503 JSON for the rest", async () => {
     const backend = new FakeBackend();
     const forward = forwarder(backend);
     for (const state of [
@@ -604,7 +588,7 @@ describe("no backend", () => {
       { phase: "stopped" },
     ] as const) {
       backend.set(state);
-      const api = await forward.handle(app("/api/local/status"));
+      const api = await forward.handle(app("/", { headers: { accept: "*/*" } }));
       expect([state.phase, api.status, api.headers.get("cache-control")]).toEqual([
         state.phase,
         503,
@@ -623,22 +607,6 @@ describe("no backend", () => {
       expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
       expect(page.headers.get("content-security-policy")).toBe(WAITING_CSP);
     }
-  });
-
-  test("tells main each time it serves the waiting page, and only for a document", async () => {
-    const backend = new FakeBackend();
-    let served = 0;
-    const forward = forwarder(backend, {
-      waitingPage: () => {
-        served++;
-        return waitingPage();
-      },
-    });
-    await forward.handle(app("/api/local/status"));
-    await forward.handle(app("/", { headers: { accept: "*/*" } }));
-    expect(served).toBe(0);
-    await forward.handle(app("/chats", { headers: { accept: "text/html" } }));
-    expect(served).toBe(1);
   });
 });
 
@@ -692,7 +660,7 @@ describe("main's own requests", () => {
     // That close has been read by now: a new connection was opened, proved and answered since.
     expect(backend.reports).toEqual([]);
     up.server.closeAllConnections();
-    await vi.waitFor(() => expect(backend.reports).toEqual([`disconnected ${up.origin}`]));
+    await vi.waitFor(() => expect(backend.reports).toEqual([`disconnected ${up.origin}`]), SOON);
   });
 
   test("keep to the ready server's origin whatever the path names", async () => {
@@ -719,7 +687,7 @@ describe("main's own requests", () => {
     backend.ready(up.origin);
     const cancel = new AbortController();
     const pending = forwarder(backend).get("/api/local/status", cancel.signal);
-    await vi.waitFor(() => expect(up.seen).toHaveLength(1));
+    await vi.waitFor(() => expect(up.seen).toHaveLength(1), SOON);
     cancel.abort();
     await expect(pending).rejects.toThrow();
   });

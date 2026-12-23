@@ -265,7 +265,7 @@ export interface ServerAddress {
 }
 
 /** Null while the .info names no pid, port and host, as main finds a server to attach to. */
-export function serverAddress(home: string): ServerAddress | null {
+function serverAddress(home: string): ServerAddress | null {
   const hint = hintFrom(readServerInfo(home));
   return hint === null ? null : { ...hint, origin: originOf(hint) };
 }
