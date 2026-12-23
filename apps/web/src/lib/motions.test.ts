@@ -2,9 +2,11 @@
 // companion's stances and reactions stay behind, and a PSD2Live model reads none.
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { CharacterMotion } from "@/lib/api";
+import * as api from "@/lib/api";
+import * as bundledMotions from "@/lib/bundled-motions";
+import { loadCallMotions } from "./motions";
 
-const LIBRARY: CharacterMotion[] = ["wave", "hop", "perch", "giggle"].map((id) => ({
+const LIBRARY: api.CharacterMotion[] = ["wave", "hop", "perch", "giggle"].map((id) => ({
   id,
   name: id,
   size: 1,
@@ -13,26 +15,21 @@ const LIBRARY: CharacterMotion[] = ["wave", "hop", "perch", "giggle"].map((id) =
   importedAt: "2026-12-10T00:00:00.000Z",
 }));
 const read: string[] = [];
-vi.doMock("@/lib/api", () => ({
-  call: (route: string) => {
-    read.push(route);
-    return Promise.resolve(LIBRARY);
-  },
-  bytes: (_route: string, { params }: { params: { motion: string } }) => {
-    read.push(`hers ${params.motion}`);
-    return Promise.resolve(new ArrayBuffer(1));
-  },
-}));
-vi.doMock("@/lib/bundled-motions", () => ({
-  bundledMotionFile: (id: string) => {
-    read.push(`bundled ${id}`);
-    return Promise.resolve(new ArrayBuffer(1));
-  },
-}));
-const { loadCallMotions } = await import("./motions");
 
 beforeEach(() => {
   read.length = 0;
+  vi.spyOn(api, "call").mockImplementation(async (route) => {
+    read.push(route);
+    return LIBRARY as never;
+  });
+  vi.spyOn(api, "bytes").mockImplementation(async (_route, options) => {
+    read.push(`hers ${(options as { params: { motion: string } }).params.motion}`);
+    return new ArrayBuffer(1);
+  });
+  vi.spyOn(bundledMotions, "bundledMotionFile").mockImplementation(async (id) => {
+    read.push(`bundled ${id}`);
+    return new ArrayBuffer(1);
+  });
 });
 
 test("a VRM model's call reads her idle, talk and mood motions, not her companion's", async () => {

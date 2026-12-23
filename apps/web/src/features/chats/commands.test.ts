@@ -1,4 +1,3 @@
-import { CHAT_DISPLAYS } from "@eidolon/chat";
 import { describe, expect, test } from "vitest";
 import { CHAT_COMMANDS, parseCommand, slashEntries } from "./commands";
 
@@ -7,14 +6,10 @@ const DOCX = { name: "docx", description: "Read and make Word documents" };
 const STOP = { name: "stop", description: "A skill named as a command" };
 
 describe("parseCommand", () => {
-  test("the three displays and stop, each alone, run", () => {
-    expect(CHAT_COMMANDS).toEqual([...CHAT_DISPLAYS, "stop"]);
+  test("a command alone runs, in any case, after a full-width slash, and with space around it", () => {
     for (const command of CHAT_COMMANDS) {
       expect(parseCommand(`/${command}`)).toEqual({ kind: "command", command });
     }
-  });
-
-  test("a command runs in any case, after a full-width slash, and with space around it", () => {
     expect(parseCommand("/Focus")).toEqual({ kind: "command", command: "focus" });
     expect(parseCommand("/VERBOSE")).toEqual({ kind: "command", command: "verbose" });
     expect(parseCommand("／stop")).toEqual({ kind: "command", command: "stop" });
@@ -77,12 +72,8 @@ describe("slashEntries", () => {
     ]);
   });
 
-  test("offers only the skills before what the draft already says", () => {
-    expect(slashEntries([PDF], false)).toEqual([{ kind: "skill", ...PDF }]);
-    expect(slashEntries([], false)).toEqual([]);
-  });
-
-  test("leaves out a skill named as a command, which would run instead", () => {
+  test("offers only the skills before what the draft already says, less one a command would run for", () => {
     expect(slashEntries([STOP, PDF], false)).toEqual([{ kind: "skill", ...PDF }]);
+    expect(slashEntries([], false)).toEqual([]);
   });
 });

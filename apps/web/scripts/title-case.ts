@@ -345,24 +345,31 @@ function mapEntry(path: readonly Node[], index: number): string | null {
   return LABEL_MAP.test(name) ? name : null;
 }
 
+/** A macro's call. A source without one holds no message, and needn't be parsed. */
+const MACRO_CALL = /\b(?:t|msg)[`(]/;
+
 /** Every Lingui message in `source` that sits where a label goes. */
 export function labelsIn(
   file: string,
   source: string,
   parse: (source: string, tsx: boolean) => unknown,
 ): Label[] {
+  if (!MACRO_CALL.test(source)) return [];
   const labels: Label[] = [];
   const macros = new Set(["t", "msg"]);
   const ast = parse(source, file.endsWith(".tsx")) as Node;
-  const walk = (node: Node, path: Node[]) => {
-    const here = [...path, node];
+  /** From the root to the node the walk is at. */
+  const path: Node[] = [];
+  const walk = (node: Node) => {
+    path.push(node);
     const text = macroText(node, macros);
     if (text !== null) {
-      const slot = slotOf(here);
+      const slot = slotOf(path);
       if (slot !== null) labels.push({ file, line: node.loc.start.line, slot, text });
     }
-    for (const child of children(node)) walk(child, here);
+    for (const child of children(node)) walk(child);
+    path.pop();
   };
-  walk(ast, []);
+  walk(ast);
   return labels;
 }

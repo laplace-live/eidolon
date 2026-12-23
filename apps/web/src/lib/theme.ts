@@ -70,6 +70,8 @@ export function onThemeChange(listener: (theme: Theme) => void): () => void {
   return subscribe(() => listener(state.theme));
 }
 
+const themeState = (): ThemeState => state;
+
 export function useTheme(): ThemeState & { setTheme: typeof setTheme } {
-  return { ...useSyncExternalStore(subscribe, () => state), setTheme };
+  return { ...useSyncExternalStore(subscribe, themeState, themeState), setTheme };
 }

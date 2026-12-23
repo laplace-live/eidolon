@@ -1,35 +1,28 @@
 import { expect, test } from "vitest";
 import { avatarChanged, avatarSrc, avatarsResetForHost, avatarVersion } from "./version";
 
+/** Where the page loads `id`'s picture from now. */
+const shown = (id: string) => avatarSrc(id, avatarVersion(id));
+
 test("a changed picture gets a URL the page hasn't loaded, for that persona only", () => {
-  const before = avatarSrc("milky-green", avatarVersion("milky-green"));
-  expect(before).toBe("/api/local/personas/milky-green/avatar");
-
+  const first = shown("milky-green");
+  const other = shown("someone-else");
   avatarChanged("milky-green");
-  const after = avatarSrc("milky-green", avatarVersion("milky-green"));
-  expect(after).not.toBe(before);
-  expect(after).toStartWith("/api/local/personas/milky-green/avatar?v=");
-
+  const second = shown("milky-green");
+  expect(second).toStartWith("/api/local/personas/milky-green/avatar?v=");
   avatarChanged("milky-green");
-  expect(avatarSrc("milky-green", avatarVersion("milky-green"))).not.toBe(after);
-  expect(avatarSrc("someone-else", avatarVersion("someone-else"))).toBe(
-    "/api/local/personas/someone-else/avatar",
-  );
+  expect(new Set([first, second, shown("milky-green")]).size).toBe(3);
+  expect(shown("someone-else")).toBe(other);
 });
 
 test("switching Subspace hosts bumps every persona avatar version away from stale image cache", () => {
-  const before = avatarSrc("someone-else", avatarVersion("someone-else"));
-  avatarsResetForHost();
-  const afterHostA = avatarSrc("someone-else", avatarVersion("someone-else"));
-  expect(afterHostA).not.toBe(before);
-  expect(afterHostA).toContain("?v=");
-
-  avatarChanged("someone-else");
-  const afterEdit = avatarSrc("someone-else", avatarVersion("someone-else"));
-  avatarsResetForHost();
-  const afterHostB = avatarSrc("someone-else", avatarVersion("someone-else"));
-  expect(afterHostB).not.toBe(afterHostA);
-  expect(afterHostB).not.toBe(afterEdit);
+  const loaded = [shown("someone-else")];
+  const changes = [avatarsResetForHost, () => avatarChanged("someone-else"), avatarsResetForHost];
+  for (const change of changes) {
+    change();
+    expect(loaded).not.toContain(shown("someone-else"));
+    loaded.push(shown("someone-else"));
+  }
 });
 
 test("the id is one encoded path segment", () => {

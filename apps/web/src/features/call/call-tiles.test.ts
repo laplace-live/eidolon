@@ -1,48 +1,20 @@
-// A group call's tiles, and the stage view in each, follow their own persona's direction: rendered
-// to markup over a call's real signals and stages, with the macros and her picture stubbed.
+// A group call's tiles, and the stage view in each, follow their own persona's direction, over a
+// call's real signals and stages.
 import type { AvatarModel, ResolvedSetup } from "@laplace.live/eidolon-sdk/avatar";
 import { createElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test, vi } from "vitest";
-import type { ActiveCharacterModel } from "@/lib/api";
-import type { CallSignals as Signals } from "./signals";
-import type { StageLike, CallStages as Stages } from "./stages";
-import type { CallTarget, CastMember } from "./target";
+import { expect, test } from "vitest";
+import { classesOf, markup } from "@/test/app";
+import { castMember, inCall, LIVE, MODEL } from "@/test/call";
+import { AvatarView } from "./avatar-view";
+import { CallTiles } from "./call-tiles";
+import { CallSignals } from "./signals";
+import { CallStages, type StageLike } from "./stages";
+import { type CallTarget, chatTarget, soloTarget } from "./target";
 
-// Her picture's version store has no server snapshot: a mark stands in for her picture.
-vi.doMock("@/components/avatar", () => ({
-  PersonaAvatar: ({
-    persona,
-    className,
-  }: {
-    readonly persona: { readonly id: string };
-    readonly className?: string;
-  }) => createElement("i", { "data-face": persona.id, className }),
-}));
-const { CallTiles } = await import("./call-tiles");
-const { AvatarView } = await import("./avatar-view");
-const { CallPresenceContext } = await import("./call-context");
-const { CallSignals } = await import("./signals");
-const { CallStages } = await import("./stages");
-const { chatTarget, soloTarget } = await import("./target");
-const { NO_CALL } = await import("./use-call");
-
-const MODEL: ActiveCharacterModel = {
-  id: "tml",
-  name: "TML",
-  kind: "psd2live",
-  sha256: "0".repeat(64),
-  updatedAt: "2026-11-23T00:00:00.000Z",
-};
-
-function member(id: string, model: ActiveCharacterModel | null = MODEL): CastMember {
-  return { id, name: `${id} name`, shortName: id, avatar: false, appearance: { model } };
-}
-
-const MILKY = member("milky-green");
-const MINT = member("mint");
-const PLAIN = member("plain", null);
-const BROKEN = member("broken");
+const MILKY = castMember("milky-green", "明前奶绿", "奶绿", MODEL);
+const MINT = castMember("mint", "薄荷", "薄荷", MODEL);
+const PLAIN = castMember("plain", "黑川茶茶", "茶茶");
+const BROKEN = castMember("broken", "白桃", "白桃", MODEL);
 
 const STAGE: StageLike = {
   show() {},
@@ -54,20 +26,22 @@ const STAGE: StageLike = {
   dispose() {},
 };
 
+const PARTS = {
+  canvas: () => ({ remove() {} }) as unknown as HTMLCanvasElement,
+  stage: async () => STAGE,
+};
+
 /**
  * Stages on fake parts: `ready` loads at once, `failing` is refused, any other member's load never
  * ends.
  */
 function staged(
-  signals: Signals,
+  signals: CallSignals,
   target: CallTarget,
   ready: readonly string[],
   failing: readonly string[] = [],
-): Stages {
-  const stages = new CallStages(signals, {
-    canvas: () => ({ remove() {} }) as unknown as HTMLCanvasElement,
-    stage: async () => STAGE,
-  });
+): CallStages {
+  const stages = new CallStages(signals, PARTS);
   stages.load(target, {
     load: (who) =>
       ready.includes(who.id)
@@ -86,33 +60,24 @@ function staged(
   return stages;
 }
 
-function render(target: CallTarget, signals: Signals, stages: Stages, node: ReactNode): string {
-  const presence = {
-    ...NO_CALL,
-    target,
-    up: true,
-    serverCall: null,
-    layout: "screen" as const,
-    video: true,
-    shown: true,
-    start: () => {},
-    close: () => {},
-    setLayout: () => {},
-    show: () => () => {},
-    signals,
-    stages,
-  };
-  return renderToStaticMarkup(
-    createElement(CallPresenceContext.Provider, { value: presence }, node),
-  );
+function render(
+  target: CallTarget,
+  signals: CallSignals,
+  stages: CallStages,
+  node: ReactNode,
+): string {
+  return markup(inCall(node, { phase: LIVE, target, signals, stages }));
 }
 
 /** The markup of the tile for `id`, up to the next tile. */
-function tile(markup: string, id: string): string {
-  const at = markup.indexOf(`<div data-tile="${id}"`);
-  const next = markup.indexOf("<div data-tile=", at + 1);
-  return at === -1 ? "" : markup.slice(at, next === -1 ? undefined : next);
+function tile(tiles: string, id: string): string {
+  const at = tiles.indexOf(`<div data-tile="${id}"`);
+  const next = tiles.indexOf("<div data-tile=", at + 1);
+  return at === -1 ? "" : tiles.slice(at, next === -1 ? undefined : next);
 }
+
+/** The letters of her picture, undefined where none shows. */
+const letters = (view: string) => view.match(/data-slot="avatar-fallback"[^>]*>([^<]+)</)?.[1];
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 const quiet = () => ({ now: () => 0, every: () => () => {} });
@@ -122,32 +87,32 @@ test("a tile per persona, host first: her model once it draws, else her picture"
   const signals = new CallSignals(quiet());
   const stages = staged(signals, target, ["milky-green"], ["broken"]);
   await settled();
-  const markup = render(target, signals, stages, createElement(CallTiles, { cast: target.cast }));
+  const tiles = render(target, signals, stages, createElement(CallTiles, { cast: target.cast }));
 
-  expect([...markup.matchAll(/data-tile="([^"]+)"/g)].map((match) => match[1])).toEqual([
+  expect([...tiles.matchAll(/data-tile="([^"]+)"/g)].map((match) => match[1])).toEqual([
     "milky-green",
     "mint",
     "plain",
     "broken",
   ]);
-  expect(markup.match(/^<div class="([^"]*)"/)?.[1]?.split(" ")).toContain("grid-cols-2");
-  const host = tile(markup, "milky-green");
+  expect(classesOf(tiles)).toContain("grid-cols-2");
+  const host = tile(tiles, "milky-green");
   expect(host).toContain('data-avatar="milky-green" data-state="ready"');
-  expect(host).not.toContain("data-face");
-  const loading = tile(markup, "mint");
+  expect(letters(host)).toBeUndefined();
+  const loading = tile(tiles, "mint");
   expect(loading).toContain('data-avatar="mint" data-state="loading"');
-  expect(loading).toContain('data-face="mint"');
-  const plain = tile(markup, "plain");
+  expect(letters(loading)).toBe("薄荷");
+  const plain = tile(tiles, "plain");
   expect(plain).not.toContain("data-avatar");
-  expect(plain).toContain('data-face="plain"');
+  expect(letters(plain)).toBe("茶茶");
   // Her ring, like the tile's, changes at once under reduced motion.
-  const ring = plain.match(/<i data-face="plain" class="([^"]*)"/)?.[1]?.split(" ") ?? [];
+  const ring = classesOf(plain.match(/<span [^>]*data-slot="avatar"[^>]*>/)?.[0] ?? "");
   expect(ring).toContain("motion-safe:transition-shadow");
   expect(ring).not.toContain("transition-shadow");
-  const failed = tile(markup, "broken");
+  const failed = tile(tiles, "broken");
   expect(failed).toContain('data-avatar="broken" data-state="failed"');
-  expect(failed).toContain('data-face="broken"');
-  expect(markup).not.toContain('data-speaking="true"');
+  expect(letters(failed)).toBe("白桃");
+  expect(tiles).not.toContain('data-speaking="true"');
 });
 
 test("only the speaking persona's tile lights, with her mood on her stage", async () => {
@@ -164,35 +129,30 @@ test("only the speaking persona's tile lights, with her mood on her stage", asyn
     text: "[开心地] 看得到呀，你也在笑！",
     status: "new",
   });
-  const markup = render(target, signals, stages, createElement(CallTiles, { cast: target.cast }));
+  const tiles = render(target, signals, stages, createElement(CallTiles, { cast: target.cast }));
 
-  expect(markup.match(/^<div class="([^"]*)"/)?.[1]).toContain("grid-cols-1 sm:grid-cols-2");
-  expect(tile(markup, "mint")).toMatch(/^<div data-tile="mint" data-speaking="true"/);
-  expect(tile(markup, "mint")).toContain(
+  expect(classesOf(tiles)).toEqual(expect.arrayContaining(["grid-cols-1", "sm:grid-cols-2"]));
+  const mint = tile(tiles, "mint");
+  expect(mint).toMatch(/^<div data-tile="mint" data-speaking="true"/);
+  expect(mint).toContain(
     'data-avatar="mint" data-state="ready" data-speaking="true" data-mood="happy"',
   );
-  expect(tile(markup, "milky-green")).toMatch(
-    /^<div data-tile="milky-green" data-speaking="false"/,
-  );
-  expect(tile(markup, "milky-green")).toContain('data-speaking="false" data-mood=""');
+  const milky = tile(tiles, "milky-green");
+  expect(milky).toMatch(/^<div data-tile="milky-green" data-speaking="false"/);
+  expect(milky).toContain('data-speaking="false" data-mood=""');
 });
 
 test("a view with no stage of hers shows her picture, as none", () => {
-  const target = soloTarget(PLAIN);
   const signals = new CallSignals(quiet());
-  const stages = new CallStages(signals, {
-    canvas: () => ({ remove() {} }) as unknown as HTMLCanvasElement,
-    stage: async () => STAGE,
-  });
-  const markup = render(
-    target,
+  const view = render(
+    soloTarget(PLAIN),
     signals,
-    stages,
+    new CallStages(signals, PARTS),
     createElement(AvatarView, { member: PLAIN, face: "sm", className: "absolute inset-0" }),
   );
-  expect(markup).toMatch(
+  expect(view).toMatch(
     /^<div data-avatar="plain" data-state="none"[^>]* class="absolute inset-0">/,
   );
-  expect(markup).toContain('data-face="plain"');
-  expect(markup).not.toContain("data-mouth");
+  expect(letters(view)).toBe("茶茶");
+  expect(view).not.toContain("data-mouth");
 });

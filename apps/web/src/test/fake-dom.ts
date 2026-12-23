@@ -3,6 +3,11 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+// A test's own fake clock would never let a page's last notices through.
+const realSetTimeout = globalThis.setTimeout;
+/** Past the timer TanStack Query batches its notices with. */
+const noticed = () => new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+
 interface FakeNode {
   readonly nodeType: number;
   readonly tagName?: string;
@@ -24,6 +29,8 @@ function escapeHtml(text: string): string {
     .replaceAll('"', "&quot;");
 }
 
+const walkOrder = (root: FakeNode): FakeNode[] => [root, ...root.childNodes.flatMap(walkOrder)];
+
 function createFakeDom() {
   function FakeDomNode() {}
   Object.assign(FakeDomNode, {
@@ -35,6 +42,7 @@ function createFakeDom() {
   });
   function FakeHTMLElement() {}
   Object.setPrototypeOf(FakeHTMLElement.prototype, FakeDomNode.prototype);
+  class FakeFormElement {}
   class FakeIFrameElement {}
   class FakeResizeObserver {
     private readonly callback: (entries: unknown[]) => void;
@@ -97,7 +105,6 @@ function createFakeDom() {
     getPropertyValue: (name: string) => el?.style?.getPropertyValue?.(name) ?? "",
   });
 
-  const walkOrder = (root: FakeNode): FakeNode[] => [root, ...root.childNodes.flatMap(walkOrder)];
   const topRoot = (start: FakeNode): FakeNode => {
     let cur = start;
     while (cur.parentNode !== null) cur = cur.parentNode;
@@ -257,6 +264,7 @@ function createFakeDom() {
             ? new FakeDOMRect(0, 0, 512, 768)
             : defaultRect(),
       closest: () => null,
+      focus() {},
       contains(other: unknown) {
         let cur = other as FakeNode | null | undefined;
         while (cur) {
@@ -348,6 +356,7 @@ function createFakeDom() {
     navigator: {},
     Node: FakeDomNode,
     HTMLElement: FakeHTMLElement,
+    HTMLFormElement: FakeFormElement,
     HTMLIFrameElement: FakeIFrameElement,
     DOMRect: FakeDOMRect,
     ResizeObserver: FakeResizeObserver,
@@ -366,6 +375,7 @@ function createFakeDom() {
     win,
     FakeDomNode,
     FakeHTMLElement,
+    FakeFormElement,
     FakeIFrameElement,
     FakeDOMRect,
     FakeResizeObserver,
@@ -373,11 +383,43 @@ function createFakeDom() {
   };
 }
 
+/** An element of a mounted tree, with the props React gave it, its handlers among them. */
+export interface FakeElement {
+  readonly text: string;
+  readonly html: string;
+  readonly props: Readonly<Record<string, unknown>>;
+}
+
+/** What tells an element from others of its tag: its text or `aria-label`, or props it has. */
+export type Match = string | Readonly<Record<string, unknown>>;
+
 export interface MountedRoot {
   readonly container: { readonly textContent: string; readonly innerHTML: string };
   readonly act: (fn: () => void | Promise<void>) => Promise<void>;
   readonly render: (node: ReactNode) => Promise<void>;
   readonly unmount: () => Promise<void>;
+  /** In document order. */
+  readonly findAll: (tag: string, match?: Match) => FakeElement[];
+  /** The first match, or an error with the markup it isn't in. */
+  readonly find: (tag: string, match?: Match) => FakeElement;
+  /** Presses a button that is enabled. As `type` and `submit`, it lets what that starts settle. */
+  readonly click: (match: Match) => Promise<void>;
+  readonly type: (match: Match, value: string) => Promise<void>;
+  readonly submit: () => Promise<void>;
+}
+
+/** React keeps an element's props on its node, under a key that ends in a random suffix. */
+function propsOf(node: FakeNode): Readonly<Record<string, unknown>> {
+  const key = Object.keys(node).find((name) => name.startsWith("__reactProps$"));
+  return key === undefined
+    ? {}
+    : (node as unknown as Record<string, Record<string, unknown>>)[key]!;
+}
+
+function matches(element: FakeElement, match: Match): boolean {
+  return typeof match === "string"
+    ? element.text.trim() === match || element.props["aria-label"] === match
+    : Object.entries(match).every(([name, value]) => element.props[name] === value);
 }
 
 /** Mounts React 19 in Node for boundary/effect tests; call `unmount()` in `afterEach`. */
@@ -387,10 +429,14 @@ export async function mountFakeDom(initial: ReactNode): Promise<MountedRoot> {
     IS_REACT_ACT_ENVIRONMENT: true,
     Node: dom.FakeDomNode,
     HTMLElement: dom.FakeHTMLElement,
+    HTMLFormElement: dom.FakeFormElement,
     HTMLIFrameElement: dom.FakeIFrameElement,
     DOMRect: dom.FakeDOMRect,
     ResizeObserver: dom.FakeResizeObserver,
     getComputedStyle: dom.computedStyle,
+    matchMedia: dom.win.matchMedia,
+    requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
+    cancelAnimationFrame: clearTimeout,
     window: dom.win,
     document: dom.doc,
   };
@@ -412,6 +458,25 @@ export async function mountFakeDom(initial: ReactNode): Promise<MountedRoot> {
     root?.render(createElement("div", null, initial));
   });
 
+  const findAll = (tag: string, match: Match = {}): FakeElement[] =>
+    walkOrder(dom.container)
+      .filter((node) => node.tagName === tag.toUpperCase())
+      .map((node) => ({ text: node.textContent, html: node.outerHTML, props: propsOf(node) }))
+      .filter((element) => matches(element, match));
+  const find = (tag: string, match?: Match): FakeElement => {
+    const found = findAll(tag, match)[0];
+    if (found !== undefined) return found;
+    throw new Error(`no <${tag}> matches ${JSON.stringify(match)} in ${dom.container.innerHTML}`);
+  };
+  const fire = async (element: FakeElement, handler: string, target: object = {}) => {
+    const run = element.props[handler];
+    if (typeof run !== "function") throw new Error(`no ${handler} on ${element.html}`);
+    await act(async () => {
+      run({ target, preventDefault() {}, stopPropagation() {}, isPropagationStopped: () => false });
+      await noticed();
+    });
+  };
+
   return {
     container: dom.container,
     act: async (fn: () => void | Promise<void>) => {
@@ -428,12 +493,25 @@ export async function mountFakeDom(initial: ReactNode): Promise<MountedRoot> {
       if (root !== null) {
         const current = root;
         root = null;
-        await act(async () => current.unmount());
+        await act(async () => {
+          // While there is still a window to update.
+          await noticed();
+          current.unmount();
+        });
       }
       for (const [key, desc] of previous) {
         if (desc === undefined) Reflect.deleteProperty(globalThis, key);
         else Object.defineProperty(globalThis, key, desc);
       }
     },
+    findAll,
+    find,
+    click: async (match) => {
+      const button = find("button", match);
+      if (button.props.disabled === true) throw new Error(`disabled: ${button.html}`);
+      await fire(button, "onClick");
+    },
+    type: (match, value) => fire(find("input", match), "onChange", { value }),
+    submit: () => fire(find("form"), "onSubmit"),
   };
 }

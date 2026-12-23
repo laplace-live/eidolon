@@ -1,6 +1,19 @@
-import type { ChatEvent, ChatHeader, ChatStreamLine } from "@eidolon/chat";
+import type { ChatEvent, ChatStreamLine } from "@eidolon/chat";
 import { describe, expect, test } from "vitest";
-import type { ChatContents } from "@/lib/chats";
+import {
+  callEnded,
+  callStarted,
+  chatContents,
+  decision,
+  herLine,
+  line,
+  picture,
+  recording,
+  toolCall,
+  toolResult,
+  turnFailed,
+  userLine,
+} from "@/test/chats";
 import { chatItems } from "./items";
 import {
   awaitReport,
@@ -20,52 +33,32 @@ import {
   Sends,
 } from "./stream";
 
-const HEADER: ChatHeader = {
-  format: 1,
-  id: "01900000-0000-7000-8000-000000000000",
-  createdAt: 0,
-  participants: ["mio"],
-};
-
-function userLine(seq: number, text: string): ChatEvent {
-  return { type: "message", seq, at: seq, id: `u${seq}`, speaker: { kind: "user" }, text };
-}
-
-function herLine(seq: number, text: string, interrupted = false): ChatEvent {
-  return {
-    type: "message",
-    seq,
-    at: seq,
-    id: `m${seq}`,
-    speaker: { kind: "persona", id: "mio" },
-    text,
-    ...(interrupted ? { interrupted } : {}),
-  };
-}
-
-function decision(seq: number, after: number): ChatEvent {
-  return {
-    type: "decision",
-    seq,
-    at: seq,
-    after,
-    replies: [{ persona: "mio", mode: "text" }],
-    source: "single",
-  };
-}
-
 const run = (actions: readonly LiveAction[], from: LiveState = IDLE) =>
   actions.reduce(reduceLive, from);
+
+const started = (turn: string, persona = "mio") => ({ type: "started", turn, persona }) as const;
+const delta = (turn: string, text: string) => ({ type: "delta", turn, text }) as const;
+const ended = (turn: string) => ({ type: "ended", turn }) as const;
+const stored = (...events: ChatEvent[]) => ({ type: "events", events }) as const;
+const sending = (key: number, after: number, text: string, extra: object = {}) =>
+  ({ type: "sending", key, after, text, ...extra }) as const;
+const settled = (key: number, turn: string | null = null) =>
+  ({ type: "settled", key, turn }) as const;
+const refused = (key: number, message: string) =>
+  ({ type: "send-failed", key, error: { code: "missing-key", message } }) as const;
+
+/** The sends still waiting. */
+const waiting = (state: LiveState) => state.pending.map((sent) => sent.key);
 
 describe("reduceLive", () => {
   test("a reply streams in, and her stored message takes its place", () => {
     const streaming = run([
-      { type: "sending", key: 1, after: 2, text: "你好" },
-      { type: "events", events: [userLine(3, "你好")] },
-      { type: "events", events: [decision(4, 3)] },
-      { type: "started", turn: "t1", persona: "mio" },
-      { type: "delta", turn: "t1", text: "[开心]哈" },
-      { type: "delta", turn: "t1", text: "喽" },
+      sending(1, 2, "你好"),
+      stored(userLine(3, "你好")),
+      stored(decision(4, 3)),
+      started("t1"),
+      delta("t1", "[开心]哈"),
+      delta("t1", "喽"),
     ]);
     expect(streaming.pending).toEqual([]);
     expect(streaming.turn).toEqual({
@@ -75,359 +68,176 @@ describe("reduceLive", () => {
       text: "[开心]哈喽",
       tool: null,
     });
-
-    const stored = run([{ type: "events", events: [herLine(5, "[开心]哈喽")] }], streaming);
-    expect(stored.turn).toBeNull();
-    expect(run([{ type: "ended", turn: "t1" }], stored)).toEqual(stored);
+    const done = run([stored(herLine(5, "[开心]哈喽"))], streaming);
+    expect(done.turn).toBeNull();
+    expect(run([ended("t1")], done)).toEqual(done);
   });
 
   test("her direction streaming in, left out, keeps the thinking dots until her words follow", () => {
-    const opening = run([
-      { type: "started", turn: "t1", persona: "mio" },
-      { type: "delta", turn: "t1", text: "[懒洋洋的，" },
-    ]);
+    const opening = run([started("t1"), delta("t1", "[懒洋洋的，")]);
     expect(liveRows(opening, false, "keep")).toEqual([{ kind: "thinking" }]);
     expect(liveRows(opening, false, "drop")).toEqual([{ kind: "thinking" }]);
-    const closed = run([{ type: "delta", turn: "t1", text: "带点笑意] " }], opening);
+    const closed = run([delta("t1", "带点笑意] ")], opening);
     expect(liveRows(closed, false, "keep")).toEqual([
       { kind: "streamed", text: "[懒洋洋的，带点笑意] " },
     ]);
     expect(liveRows(closed, false, "drop")).toEqual([{ kind: "thinking" }]);
-    const words = run([{ type: "delta", turn: "t1", text: "嗯" }], closed);
-    expect(liveRows(words, false, "drop")).toEqual([
+    expect(liveRows(run([delta("t1", "嗯")], closed), false, "drop")).toEqual([
       { kind: "streamed", text: "[懒洋洋的，带点笑意] 嗯" },
     ]);
   });
 
   test("a tool shows while it runs, and only for the turn running it", () => {
-    const started = run([{ type: "started", turn: "t1", persona: "mio" }]);
-    const running = run(
-      [{ type: "tool", turn: "t1", name: "take_selfie", state: "running" }],
-      started,
-    );
+    const tool = (turn: string, state: "running" | "failed") =>
+      ({ type: "tool", turn, name: "take_selfie", state }) as const;
+    const running = run([started("t1"), tool("t1", "running")]);
     expect(running.turn?.tool).toBe("take_selfie");
-    expect(run([{ type: "tool", turn: "t0", name: "x", state: "running" }], started)).toEqual(
-      started,
-    );
-    expect(
-      run([{ type: "tool", turn: "t1", name: "take_selfie", state: "failed" }], running).turn?.tool,
-    ).toBeNull();
+    expect(run([started("t1"), tool("t0", "running")]).turn?.tool).toBeNull();
+    expect(run([tool("t1", "failed")], running).turn?.tool).toBeNull();
   });
 
   test("the interrupted reply's tail, arriving after the next reply started, leaves it alone", () => {
-    const first = run([
-      { type: "started", turn: "a", persona: "mio" },
-      { type: "delta", turn: "a", text: "我在" },
+    const state = run([
+      started("a"),
+      delta("a", "我在"),
+      sending(1, 9, "等等"),
+      stored(userLine(11, "等等"), decision(12, 11)),
+      started("b"),
+      delta("b", "好"),
+      stored(herLine(10, "我在", { interrupted: true })),
+      delta("a", "说"),
+      ended("a"),
     ]);
-    // The viewer sends: her line is stored after seq 9, then the new reply starts.
-    const second = run(
-      [
-        { type: "sending", key: 1, after: 9, text: "等等" },
-        { type: "events", events: [userLine(11, "等等"), decision(12, 11)] },
-        { type: "started", turn: "b", persona: "mio" },
-        { type: "delta", turn: "b", text: "好" },
-      ],
-      first,
-    );
-    const tail = run(
-      [
-        { type: "events", events: [herLine(10, "我在", true)] },
-        { type: "delta", turn: "a", text: "说" },
-        { type: "ended", turn: "a" },
-      ],
-      second,
-    );
-    expect(tail.turn).toEqual({ id: "b", persona: "mio", after: 12, text: "好", tool: null });
+    expect(state.turn).toEqual({ id: "b", persona: "mio", after: 12, text: "好", tool: null });
   });
 
   test("a stored call carrying her words clears the words streamed, and the next round streams on", () => {
-    const call = (seq: number, turn: string, said?: string): ChatEvent => ({
-      type: "tool-call",
-      seq,
-      at: seq,
-      persona: "mio",
-      turn,
-      callId: `c${seq}`,
-      name: "recall_streams",
-      arguments: {},
-      ...(said === undefined ? {} : { said }),
-    });
-    const streaming = run([
-      { type: "started", turn: "t1", persona: "mio" },
-      { type: "delta", turn: "t1", text: "我查一下" },
-    ]);
-    const stored = run([{ type: "events", events: [call(3, "t1", "我查一下")] }], streaming);
-    expect(stored.turn?.text).toBe("");
+    const streaming = run([started("t1"), delta("t1", "我查一下")]);
+    const call = (extra: object) => stored(toolCall(3, "recall_streams", extra));
     // The log shows the stored words as her line, so they don't stream below it too.
-    expect(liveRows(stored, false)).toEqual([{ kind: "thinking" }]);
-    const result: ChatEvent = {
-      type: "tool-result",
-      seq: 4,
-      at: 4,
-      persona: "mio",
-      turn: "t1",
-      callId: "c3",
-      result: {},
-    };
-    const next = run(
-      [
-        { type: "events", events: [result] },
-        { type: "delta", turn: "t1", text: "那次是" },
-      ],
-      stored,
-    );
+    const said = run([call({ said: "我查一下" })], streaming);
+    expect(liveRows(said, false)).toEqual([{ kind: "thinking" }]);
+    const next = run([stored(toolResult(4, "c3")), delta("t1", "那次是")], said);
     expect(liveRows(next, false)).toEqual([{ kind: "streamed", text: "那次是" }]);
-  });
-
-  test("a call with no words before it, or another turn's, leaves the words streamed", () => {
-    const streaming = run([
-      { type: "started", turn: "t1", persona: "mio" },
-      { type: "delta", turn: "t1", text: "嗯" },
-    ]);
-    const bare: ChatEvent = {
-      type: "tool-call",
-      seq: 3,
-      at: 3,
-      persona: "mio",
-      turn: "t1",
-      callId: "c1",
-      name: "take_selfie",
-      arguments: {},
-    };
-    expect(run([{ type: "events", events: [bare] }], streaming).turn?.text).toBe("嗯");
-    const empty = { ...bare, said: "" };
-    expect(run([{ type: "events", events: [empty] }], streaming).turn?.text).toBe("嗯");
-    const other = { ...bare, turn: "t0", said: "嗯" };
-    expect(run([{ type: "events", events: [other] }], streaming).turn?.text).toBe("嗯");
+    for (const other of [{}, { said: "" }, { turn: "t0", said: "我查一下" }]) {
+      expect(run([call(other)], streaming).turn?.text).toBe("我查一下");
+    }
   });
 
   test("a turn-failed event ends its turn", () => {
-    const started = run([{ type: "started", turn: "t1", persona: "mio" }]);
-    const failed = run(
-      [
-        {
-          type: "events",
-          events: [
-            { type: "turn-failed", seq: 3, at: 3, persona: "mio", turn: "t1", error: "boom" },
-          ],
-        },
-      ],
-      started,
-    );
-    expect(failed.turn).toBeNull();
+    expect(run([started("t1"), stored(turnFailed(3))]).turn).toBeNull();
+    expect(run([started("t2"), stored(turnFailed(3))]).turn).not.toBeNull();
   });
 
-  test("a refused send keeps the line, marked failed, with the reason", () => {
-    const refused = run([
-      { type: "sending", key: 1, after: 0, text: "hi" },
-      { type: "send-failed", key: 1, error: { code: "missing-key", message: "no key" } },
-      { type: "settled", key: 1, turn: null },
+  test("a refused send keeps the line, marked failed, with the reason, until another is sent", () => {
+    const failed = run([
+      sending(1, 0, "one"),
+      sending(2, 0, "two"),
+      refused(1, "no key"),
+      settled(1),
     ]);
-    expect(refused.pending).toEqual([{ key: 1, after: 0, text: "hi", failed: true }]);
-    expect(refused.error).toEqual({ code: "missing-key", message: "no key" });
-
-    const again = run([{ type: "sending", key: 2, after: 0, text: "hi" }], refused);
-    expect(again.pending).toEqual([{ key: 2, after: 0, text: "hi", failed: false }]);
+    expect(failed.pending).toEqual([
+      { key: 1, after: 0, text: "one", failed: true },
+      { key: 2, after: 0, text: "two", failed: false },
+    ]);
+    expect(failed.error).toEqual({ code: "missing-key", message: "no key" });
+    const again = run([sending(3, 0, "one")], failed);
+    expect(waiting(again)).toEqual([2, 3]);
     expect(again.error).toBeNull();
   });
 
-  test("a line sent before another fails on its own, keeping its text", () => {
-    const state = run([
-      { type: "sending", key: 1, after: 2, text: "one" },
-      { type: "sending", key: 2, after: 2, text: "two" },
-      { type: "send-failed", key: 1, error: { code: "network", message: "offline" } },
-      { type: "settled", key: 1, turn: null },
-    ]);
-    expect(state.pending).toEqual([
-      { key: 1, after: 2, text: "one", failed: true },
-      { key: 2, after: 2, text: "two", failed: false },
-    ]);
-  });
-
-  test("a stored line clears its own pending line, whichever stream brings it first", () => {
-    const state = run([
-      { type: "sending", key: 1, after: 2, text: "one" },
-      { type: "sending", key: 2, after: 2, text: "two" },
-      { type: "events", events: [userLine(4, "two")] },
-    ]);
-    expect(state.pending.map((line) => line.text)).toEqual(["one"]);
+  test("a stored line clears the first line sent before it with its words, whichever stream brings it", () => {
+    const sent = [sending(1, 5, "one"), sending(2, 5, "two"), sending(3, 5, "two")];
+    expect(waiting(run([...sent, stored(userLine(7, "two"))]))).toEqual([1, 3]);
+    // One stored before they were sent, replayed, is another.
+    const replayed = run([...sent, stored(userLine(4, "two"))]);
+    expect(waiting(replayed)).toEqual([1, 2, 3]);
+    expect(replayed.seen).toBe(4);
   });
 
   test("an error line ends the turn and fails the line waiting", () => {
     const state = run([
-      { type: "sending", key: 1, after: 0, text: "hi" },
-      { type: "started", turn: "t1", persona: "mio" },
+      sending(1, 0, "hi"),
+      started("t1"),
       { type: "error", code: "internal", message: "oops" },
     ]);
     expect(state.turn).toBeNull();
-    expect(state.pending.map((line) => line.failed)).toEqual([true]);
+    expect(state.pending).toMatchObject([{ failed: true }]);
     expect(state.error).toEqual({ code: "internal", message: "oops" });
   });
 
   test("a stream's end settles only its own line and turn", () => {
-    const state = run([
-      { type: "sending", key: 1, after: 0, text: "one" },
-      { type: "sending", key: 2, after: 0, text: "two" },
-      { type: "started", turn: "t2", persona: "mio" },
-    ]);
-    const first = run([{ type: "settled", key: 1, turn: "t1" }], state);
-    expect(first.pending.map((line) => line.key)).toEqual([2]);
+    const state = run([sending(1, 0, "one"), sending(2, 0, "two"), started("t2")]);
+    const first = run([settled(1, "t1")], state);
+    expect(waiting(first)).toEqual([2]);
     expect(first.turn).toBe(state.turn);
-    const settled = run([{ type: "settled", key: 2, turn: "t2" }], first);
-    expect(settled.pending).toEqual([]);
-    expect(settled.turn).toBeNull();
-  });
-
-  test("an older line of the viewer's, replayed, doesn't count as the one sent", () => {
-    const state = run([
-      { type: "sending", key: 1, after: 5, text: "new" },
-      { type: "events", events: [userLine(4, "old")] },
-    ]);
-    expect(state.pending.map((line) => line.text)).toEqual(["new"]);
-    expect(state.seen).toBe(4);
+    const both = run([settled(2, "t2")], first);
+    expect(both.pending).toEqual([]);
+    expect(both.turn).toBeNull();
   });
 
   test("a group's reply follows one persona's turn with another's, and is followed in between", () => {
-    const ken: ChatEvent = {
-      type: "message",
-      seq: 4,
-      at: 4,
-      id: "k4",
-      speaker: { kind: "persona", id: "ken" },
-      text: "我先说",
-    };
-    const first = run([
+    const between = run([
       { type: "follow" },
-      { type: "sending", key: 1, after: 0, text: "大家好" },
-      { type: "events", events: [userLine(1, "大家好")] },
-      { type: "started", turn: "a", persona: "ken" },
-      { type: "delta", turn: "a", text: "我先说" },
+      sending(1, 0, "大家好"),
+      stored(userLine(1, "大家好")),
+      started("a", "ken"),
+      delta("a", "我先说"),
+      stored(line(4, "ken", "我先说")),
+      ended("a"),
     ]);
-    // Her own message ends only her turn: another persona's doesn't finish Mio's.
-    const between = run(
-      [
-        { type: "events", events: [ken] },
-        { type: "ended", turn: "a" },
-      ],
-      first,
-    );
     expect(between.turn).toBeNull();
     expect(between.following).toBe(1);
-    const second = run(
-      [
-        { type: "started", turn: "b", persona: "mio" },
-        { type: "events", events: [herLine(5, "ken说得对")] },
-      ],
-      between,
-    );
-    expect(second.turn).toBeNull();
-    const started = run(
-      [
-        { type: "started", turn: "c", persona: "mio" },
-        { type: "events", events: [{ ...ken, seq: 6 }] },
-      ],
-      second,
-    );
-    expect(started.turn?.persona).toBe("mio");
-    expect(run([{ type: "unfollow" }, { type: "unfollow" }], second).following).toBe(0);
+    // Only her own message ends her turn.
+    const mio = run([started("b"), stored(line(5, "ken", "还有"))], between);
+    expect(mio.turn?.persona).toBe("mio");
+    expect(run([stored(herLine(6, "ken说得对"))], mio).turn).toBeNull();
+    expect(run([{ type: "unfollow" }, { type: "unfollow" }], between).following).toBe(0);
   });
 });
 
 describe("a voice message", () => {
-  const clip = { audio: new Blob(["x"], { type: "audio/webm" }), durationMs: 1200 };
-  const voiceLine = (seq: number, text: string): ChatEvent => ({
-    type: "message",
-    seq,
-    at: seq,
-    id: `u${seq}`,
-    speaker: { kind: "user" },
-    text,
-    modality: "voice",
-    attachments: [{ kind: "audio", name: `${"c".repeat(64)}.webm`, mime: "audio/webm" }],
+  const clip = (name: string) => ({
+    voice: { audio: new Blob([name], { type: "audio/webm" }), durationMs: 1200 },
   });
-
-  test("waits with its recording until the server stores it, whatever its transcript", () => {
-    const sent = run([{ type: "sending", key: 1, after: 2, text: "", voice: clip }]);
-    expect(sent.pending).toEqual([{ key: 1, after: 2, text: "", voice: clip, failed: false }]);
-    expect(run([{ type: "events", key: 1, events: [voiceLine(3, "你好")] }], sent).pending).toEqual(
-      [],
-    );
-  });
+  const first = clip("x");
+  const voiceLine = userLine(3, "你好", { modality: "voice", attachments: [recording()] });
+  const carried = (key: number) => ({ ...stored(voiceLine), key });
 
   test("and a typed line are each matched only by their own kind of message", () => {
-    const both = run([
-      { type: "sending", key: 1, after: 2, text: "", voice: clip },
-      { type: "sending", key: 2, after: 2, text: "你好" },
-    ]);
-    expect(
-      run([{ type: "events", key: 1, events: [voiceLine(3, "你好")] }], both).pending.map(
-        (line) => line.key,
-      ),
-    ).toEqual([2]);
-    expect(
-      run([{ type: "events", events: [userLine(3, "你好")] }], both).pending.map(
-        (line) => line.key,
-      ),
-    ).toEqual([1]);
+    const both = run([sending(1, 2, "", first), sending(2, 2, "你好")]);
+    expect(waiting(run([carried(1)], both))).toEqual([2]);
+    expect(waiting(run([stored(userLine(3, "你好"))], both))).toEqual([1]);
   });
 
   test("is cleared only by its own send's message, so one refused keeps its recording", () => {
-    const later = { audio: new Blob(["y"], { type: "audio/webm" }), durationMs: 900 };
-    const both = run([
-      { type: "sending", key: 1, after: 2, text: "", voice: clip },
-      { type: "sending", key: 2, after: 2, text: "", voice: later },
-    ]);
-    const refused = run(
-      [
-        { type: "send-failed", key: 1, error: { code: "upstream-failed", message: "unheard" } },
-        { type: "settled", key: 1, turn: null },
-        { type: "events", key: 2, events: [voiceLine(3, "你好")] },
-        { type: "settled", key: 2, turn: null },
-      ],
-      both,
-    );
-    expect(refused.pending).toEqual([{ key: 1, after: 2, text: "", voice: clip, failed: true }]);
+    const both = run([sending(1, 2, "", first), sending(2, 2, "", clip("y"))]);
+    const state = run([refused(1, "unheard"), settled(1), carried(2), settled(2)], both);
+    expect(state.pending).toEqual([{ key: 1, after: 2, text: "", ...first, failed: true }]);
+    expect(state.error).toEqual({ code: "missing-key", message: "unheard", voice: true });
     // Live replays any send's message: it clears none, and each send's own stream clears its own.
-    const replayed = run([{ type: "events", events: [voiceLine(3, "你好")] }], both);
-    expect(replayed.pending.map((line) => line.key)).toEqual([1, 2]);
-    expect(
-      run([{ type: "events", key: 2, events: [voiceLine(3, "你好")] }], both).pending.map(
-        (line) => line.key,
-      ),
-    ).toEqual([1]);
+    expect(waiting(run([stored(voiceLine)], both))).toEqual([1, 2]);
+    expect(waiting(run([carried(2)], both))).toEqual([1]);
   });
+});
 
-  test("refused keeps its recording to send again, and says the refusal was of a voice message", () => {
-    const refused = run([
-      { type: "sending", key: 1, after: 0, text: "", voice: clip },
-      { type: "send-failed", key: 1, error: { code: "missing-key", message: "no key" } },
-      { type: "settled", key: 1, turn: null },
-    ]);
-    expect(refused.error).toEqual({ code: "missing-key", message: "no key", voice: true });
-    expect(refused.pending).toMatchObject([{ key: 1, failed: true, voice: clip }]);
-    const typed = run([
-      { type: "sending", key: 2, after: 0, text: "hi" },
-      { type: "send-failed", key: 2, error: { code: "missing-key", message: "mind" } },
-    ]);
-    expect(typed.error).toEqual({ code: "missing-key", message: "mind" });
-  });
+test("a line with files waits for the stored line that carries them, its words or none alike", () => {
+  const [photo, other] = [picture("a"), picture("b")];
+  const state = run([
+    sending(1, 2, "", { files: [photo] }),
+    sending(2, 2, "", { files: [other] }),
+    sending(3, 2, "看", { files: [photo] }),
+  ]);
+  expect(waiting(run([stored(userLine(3, "", { attachments: [other] }))], state))).toEqual([1, 3]);
+  // The same words without the files aren't it.
+  expect(waiting(run([stored(userLine(3, "看"))], state))).toEqual([1, 2, 3]);
 });
 
 describe("a line sent while a reply runs", () => {
   /** The page as useChat composes it, and what its log shows, top to bottom. */
   function page() {
     const sends = new Sends();
-    let log: ChatContents = {
-      header: HEADER,
-      events: [],
-      lateTools: [],
-      hearingRefusal: null,
-      missingCallKeys: [],
-      groupCall: false,
-      defaultDisplay: "normal",
-      defaultPermissions: "ask",
-      call: null,
-    };
+    let log = chatContents([]);
     let live = IDLE;
     const dispatch = (action: LiveAction) => {
       live = reduceLive(live, action);
@@ -436,7 +246,7 @@ describe("a line sent while a reply runs", () => {
       /** Sends `text`, and gives its stream: the lines it carries, as they arrive, and its end. */
       send(text: string) {
         const key = sends.issue();
-        dispatch({ type: "sending", key, after: log.events.at(-1)?.seq ?? 0, text });
+        dispatch(sending(key, log.events.at(-1)?.seq ?? 0, text));
         const opened = sends.mark(key);
         dispatch({ type: "follow" });
         return {
@@ -450,7 +260,7 @@ describe("a line sent while a reply runs", () => {
           },
           close() {
             dispatch({ type: "unfollow" });
-            dispatch({ type: "settled", key, turn: null });
+            dispatch(settled(key));
           },
         };
       },
@@ -476,95 +286,50 @@ describe("a line sent while a reply runs", () => {
   test("waits below the words she finishes, and is stored after her message", () => {
     const chat = page();
     const first = chat.send("在吗");
-    first.arrive(
-      { type: "events", events: [userLine(1, "在吗"), decision(2, 1)] },
-      { type: "started", turn: "t1", persona: "mio" },
-      { type: "delta", turn: "t1", text: "在的，" },
-    );
+    first.arrive(stored(userLine(1, "在吗"), decision(2, 1)), started("t1"), delta("t1", "在的，"));
     const second = chat.send("在干嘛");
     // The server stores the second line only once she has finished: until then her stream, not
     // yet superseded, carries her words on.
-    first.arrive({ type: "delta", turn: "t1", text: "刚下播" });
-    expect(chat.screen()).toEqual(["you: 在吗", "writing: 在的，刚下播", "sending: 在干嘛"]);
+    first.arrive(delta("t1", "刚下播"));
+    const writing = ["you: 在吗", "writing: 在的，刚下播"];
+    expect(chat.screen()).toEqual([...writing, "sending: 在干嘛"]);
     first.arrive({ type: "tool", turn: "t1", name: "voice", state: "running" });
-    expect(chat.screen()).toEqual([
-      "you: 在吗",
-      "writing: 在的，刚下播",
-      "tool: voice",
-      "sending: 在干嘛",
-    ]);
-    first.arrive(
-      { type: "events", events: [herLine(3, "在的，刚下播")] },
-      { type: "ended", turn: "t1" },
-    );
+    expect(chat.screen()).toEqual([...writing, "tool: voice", "sending: 在干嘛"]);
+    first.arrive(stored(herLine(3, "在的，刚下播")), ended("t1"));
     first.close();
-    expect(chat.screen()).toEqual([
-      "you: 在吗",
-      "mio: 在的，刚下播",
-      "sending: 在干嘛",
-      "thinking",
-    ]);
-    second.arrive({ type: "events", events: [userLine(4, "在干嘛")] });
-    expect(chat.screen()).toEqual(["you: 在吗", "mio: 在的，刚下播", "you: 在干嘛", "thinking"]);
-    second.arrive(
-      { type: "events", events: [decision(5, 4)] },
-      { type: "started", turn: "t2", persona: "mio" },
-      { type: "delta", turn: "t2", text: "吃饭" },
-    );
-    expect(chat.screen()).toEqual([
-      "you: 在吗",
-      "mio: 在的，刚下播",
-      "you: 在干嘛",
-      "writing: 吃饭",
-    ]);
+    const said = ["you: 在吗", "mio: 在的，刚下播"];
+    expect(chat.screen()).toEqual([...said, "sending: 在干嘛", "thinking"]);
+    second.arrive(stored(userLine(4, "在干嘛")));
+    expect(chat.screen()).toEqual([...said, "you: 在干嘛", "thinking"]);
+    second.arrive(stored(decision(5, 4)), started("t2"), delta("t2", "吃饭"));
+    expect(chat.screen()).toEqual([...said, "you: 在干嘛", "writing: 吃饭"]);
   });
 
   test("waits above her thinking dots when she hadn't started writing, and she stores nothing", () => {
     const chat = page();
     const first = chat.send("在吗");
-    first.arrive(
-      { type: "events", events: [userLine(1, "在吗"), decision(2, 1)] },
-      { type: "started", turn: "t1", persona: "mio" },
-    );
+    first.arrive(stored(userLine(1, "在吗"), decision(2, 1)), started("t1"));
     const second = chat.send("在干嘛");
     expect(chat.screen()).toEqual(["you: 在吗", "sending: 在干嘛", "thinking"]);
-    first.arrive({ type: "ended", turn: "t1" });
+    first.arrive(ended("t1"));
     first.close();
-    second.arrive({ type: "events", events: [userLine(3, "在干嘛")] });
+    second.arrive(stored(userLine(3, "在干嘛")));
     expect(chat.screen()).toEqual(["you: 在吗", "you: 在干嘛", "thinking"]);
   });
 });
 
-describe("Sends", () => {
-  test("a send supersedes the streams open before it once the server accepts it", () => {
-    const sends = new Sends();
-    const live = sends.mark(null);
-    const key = sends.issue();
-    const own = sends.mark(key);
-    expect(sends.superseded(live)).toBe(false);
-    sends.accept(key);
-    expect(sends.superseded(live)).toBe(true);
-    expect(sends.superseded(own)).toBe(false);
-  });
-
-  test("a send refused before its stream starts supersedes nothing", () => {
-    const sends = new Sends();
-    const first = sends.issue();
-    const reply = sends.mark(first);
-    sends.accept(first);
-    sends.issue();
-    expect(sends.superseded(reply)).toBe(false);
-  });
-
-  test("a later accepted send supersedes an earlier one", () => {
-    const sends = new Sends();
-    const first = sends.issue();
-    const mark = sends.mark(first);
-    sends.accept(first);
-    const second = sends.issue();
-    sends.accept(second);
-    expect(sends.superseded(mark)).toBe(true);
-  });
+test("a send supersedes the streams open before it once the server accepts it, never its own", () => {
+  const sends = new Sends();
+  const live = sends.mark(null);
+  const own = sends.mark(sends.issue());
+  expect(sends.superseded(live)).toBe(false);
+  sends.accept(own);
+  expect([sends.superseded(live), sends.superseded(own)]).toEqual([true, false]);
+  // The next one, too, only when it isn't refused first.
+  const next = sends.issue();
+  expect(sends.superseded(own)).toBe(false);
+  sends.accept(next);
+  expect(sends.superseded(own)).toBe(true);
 });
 
 describe("a stream a send superseded", () => {
@@ -577,240 +342,136 @@ describe("a stream a send superseded", () => {
 
   test("leaves her reply to the send's stream when it carries the same one", () => {
     // The page's GET live, answered only after the send started her reply, replays it too.
-    const sent = run([{ type: "sending", key: 1, after: 2, text: "嗨" }]);
-    const stored: ChatStreamLine = { type: "events", events: [userLine(3, "嗨"), decision(4, 3)] };
-    const state = arrive(sent, [
-      [false, stored],
-      [false, { type: "started", turn: "t2", persona: "mio" }],
-      [false, { type: "delta", turn: "t2", text: "哈" }],
-      [true, stored],
-      [true, { type: "started", turn: "t2", persona: "mio" }],
-      [true, { type: "delta", turn: "t2", text: "哈" }],
-      [false, { type: "delta", turn: "t2", text: "喽" }],
-      [true, { type: "delta", turn: "t2", text: "喽" }],
+    const state = arrive(run([sending(1, 2, "嗨")]), [
+      [false, stored(userLine(3, "嗨"), decision(4, 3))],
+      [false, started("t2")],
+      [false, delta("t2", "哈")],
+      [true, stored(userLine(3, "嗨"), decision(4, 3))],
+      [true, started("t2")],
+      [true, delta("t2", "哈")],
+      [false, delta("t2", "喽")],
+      [true, delta("t2", "喽")],
     ]);
     expect(state.turn).toMatchObject({ id: "t2", text: "哈喽" });
     expect(state.pending).toEqual([]);
   });
 
   test("never lets the reply the send interrupted replace the new one", () => {
-    const sent = run([{ type: "sending", key: 1, after: 2, text: "等等" }]);
-    const state = arrive(sent, [
-      [false, { type: "events", events: [userLine(4, "等等"), decision(5, 4)] }],
-      [false, { type: "started", turn: "t2", persona: "mio" }],
-      [false, { type: "delta", turn: "t2", text: "好" }],
-      [true, { type: "started", turn: "t1", persona: "mio" }],
-      [true, { type: "delta", turn: "t1", text: "我在" }],
-      [true, { type: "events", events: [herLine(3, "我在", true)] }],
-      [true, { type: "ended", turn: "t1" }],
+    const state = arrive(run([sending(1, 2, "等等")]), [
+      [false, stored(userLine(4, "等等"), decision(5, 4))],
+      [false, started("t2")],
+      [false, delta("t2", "好")],
+      [true, started("t1")],
+      [true, delta("t1", "我在")],
+      [true, stored(herLine(3, "我在", { interrupted: true }))],
+      [true, ended("t1")],
     ]);
     expect(state.turn).toMatchObject({ id: "t2", text: "好" });
     expect(state.seen).toBe(5);
   });
 });
 
-describe("mergeEvents", () => {
-  const log = {
-    header: HEADER,
-    events: [userLine(1, "a"), herLine(2, "b")],
-    lateTools: [],
-    hearingRefusal: null,
-    missingCallKeys: [],
-    groupCall: false,
-    defaultDisplay: "normal" as const,
-    defaultPermissions: "ask" as const,
-    call: null,
+test("mergeEvents appends what continues the log, in order, and stops at a gap", () => {
+  const log = chatContents([userLine(1, "a"), herLine(2, "b")]);
+  const seqs = (events: readonly ChatEvent[]) => {
+    const merged = mergeEvents(log, events);
+    return [merged.log.events.map((event) => event.seq), merged.gap];
   };
-
-  test("appends what continues the log, skipping what it already has", () => {
-    const merged = mergeEvents(log, [herLine(2, "b"), userLine(3, "c"), herLine(4, "d")]);
-    expect(merged.gap).toBe(false);
-    expect(merged.log.events.map((event) => event.seq)).toEqual([1, 2, 3, 4]);
-  });
-
-  test("keeps the log as it was when nothing is new", () => {
-    expect(mergeEvents(log, [herLine(2, "b")]).log).toBe(log);
-  });
-
-  test("sorts a batch, and stops at a gap", () => {
-    const merged = mergeEvents(log, [herLine(4, "d"), userLine(3, "c"), herLine(6, "f")]);
-    expect(merged.gap).toBe(true);
-    expect(merged.log.events.map((event) => event.seq)).toEqual([1, 2, 3, 4]);
-    expect(mergeEvents(log, [herLine(5, "e")])).toEqual({ log, gap: true });
-  });
+  expect(seqs([herLine(2, "b"), herLine(4, "d"), userLine(3, "c")])).toEqual([[1, 2, 3, 4], false]);
+  expect(seqs([herLine(4, "d"), userLine(3, "c"), herLine(6, "f")])).toEqual([[1, 2, 3, 4], true]);
+  // Nothing new leaves the log as it was.
+  expect(mergeEvents(log, [herLine(2, "b")]).log).toBe(log);
+  expect(mergeEvents(log, [herLine(5, "e")])).toEqual({ log, gap: true });
 });
 
-describe("latePoll", () => {
-  test("reads the chat again only while a tool her interrupted turn left running is out", () => {
-    expect(latePoll(undefined)).toBe(false);
-    const contents = {
-      header: HEADER,
-      events: [],
-      hearingRefusal: null,
-      missingCallKeys: [],
-      call: null,
-      groupCall: false,
-      defaultDisplay: "normal" as const,
-      defaultPermissions: "ask" as const,
-    };
-    expect(latePoll({ ...contents, lateTools: [] })).toBe(false);
-    expect(latePoll({ ...contents, lateTools: ["take_selfie"] })).toBe(LATE_POLL_MS);
-  });
+test("latePoll reads the chat again only while a tool her interrupted turn left running is out", () => {
+  expect(latePoll(undefined)).toBe(false);
+  expect(latePoll(chatContents([]))).toBe(false);
+  expect(latePoll(chatContents([], { lateTools: ["take_selfie"] }))).toBe(LATE_POLL_MS);
 });
 
-describe("callOn", () => {
-  const started: ChatEvent = { type: "call-started", seq: 3, at: 3, call: "c1", persona: "mio" };
-  const log = {
-    header: HEADER,
-    events: [userLine(1, "a"), herLine(2, "b"), started],
-    lateTools: [],
-    hearingRefusal: null,
-    missingCallKeys: [],
-    groupCall: false,
-    defaultDisplay: "normal" as const,
-    defaultPermissions: "ask" as const,
-    call: { id: "c1", persona: "mio" },
-  };
-
-  test("is the call the server said is on", () => {
-    expect(callOn(log)).toEqual({ id: "c1", persona: "mio" });
-    expect(callOn({ ...log, call: null })).toBeNull();
-  });
-
-  test("ends once a stream merges the call's end, before the next read says so", () => {
-    const ended: ChatEvent = { type: "call-ended", seq: 4, at: 4, call: "c1", reason: "client" };
-    expect(callOn(mergeEvents(log, [ended]).log)).toBeNull();
-  });
-
-  test("but not at an earlier call's end", () => {
-    const earlier: ChatEvent = { type: "call-ended", seq: 4, at: 4, call: "c0", reason: "client" };
-    expect(callOn(mergeEvents(log, [earlier]).log)).toEqual({ id: "c1", persona: "mio" });
-  });
+test("callOn is the call the server said is on, until a stream merges its end", () => {
+  const call = { id: "c1", persona: "mio" };
+  const log = chatContents([userLine(1, "a"), herLine(2, "b"), callStarted(3, "c1")], { call });
+  expect(callOn(log)).toEqual(call);
+  expect(callOn({ ...log, call: null })).toBeNull();
+  expect(callOn(mergeEvents(log, [callEnded(4, "c1")]).log)).toBeNull();
+  // An earlier call's end isn't its.
+  expect(callOn(mergeEvents(log, [callEnded(4, "c0")]).log)).toEqual(call);
 });
 
-describe("mayRunOn", () => {
+test("a reply may run on after its stream broke, or closed before its turn ended", () => {
   const broke = { turn: null, ended: false, broke: true, received: true };
-
-  test("a stream that broke while the director decided, before any turn, may have more", () => {
-    expect(mayRunOn(broke)).toBe(true);
-  });
-
-  test("so may one that broke after a turn ended, or closed before one did", () => {
-    expect(mayRunOn({ ...broke, turn: "t1", ended: true })).toBe(true);
-    expect(mayRunOn({ ...broke, turn: "t1", broke: false })).toBe(true);
-  });
-
-  test("but not one refused before its first line, or closed at the reply's end", () => {
-    expect(mayRunOn({ ...broke, received: false })).toBe(false);
-    expect(mayRunOn({ ...broke, broke: false })).toBe(false);
-    expect(mayRunOn({ ...broke, turn: "t1", ended: true, broke: false })).toBe(false);
-  });
+  // The director was deciding: before any turn, then between two.
+  expect(mayRunOn(broke)).toBe(true);
+  expect(mayRunOn({ ...broke, turn: "t1", ended: true })).toBe(true);
+  expect(mayRunOn({ ...broke, turn: "t1", broke: false })).toBe(true);
+  // Refused before its first line, then closed at the reply's end.
+  expect(mayRunOn({ ...broke, received: false })).toBe(false);
+  expect(mayRunOn({ ...broke, broke: false })).toBe(false);
+  expect(mayRunOn({ ...broke, turn: "t1", ended: true, broke: false })).toBe(false);
 });
 
 describe("the wait for her report", () => {
   const TICK = 2000;
 
-  /** A page that saw a task end at 0 and asks every TICK, with a reply of its own from `from` to `to`. */
-  function page(reply: { readonly from: number; readonly to: number } | null = null) {
-    let now = 0;
-    const asked: number[] = [];
-    const watch: ReportWatch = {
-      open: () => (reply !== null && now >= reply.from && now < reply.to ? 1 : 0),
-      carried: () => (reply !== null && now >= reply.to ? reply.to : 0),
-      follow: async () => {
-        asked.push(now);
-      },
-      pause: async () => {
-        now += TICK;
-      },
-      now: () => now,
-      on: () => true,
-    };
-    return { watch, asked };
-  }
-
-  test("asks GET live at each tick while no reply runs, until REPORT_WAIT_MS after the end", async () => {
-    const { watch, asked } = page();
-    await awaitReport(watch, 0);
-    expect(asked).toHaveLength(REPORT_WAIT_MS / TICK);
-    expect([asked[0], asked.at(-1)]).toEqual([0, REPORT_WAIT_MS - TICK]);
-  });
-
-  test("a reply on the page that runs past it holds the wait, since hers starts after that one", async () => {
-    // Her selfie reply ran from before the task ended until 90 s after; a second stream would show
-    // its words twice.
-    const { watch, asked } = page({ from: 0, to: 90_000 });
-    await awaitReport(watch, 0);
-    expect([asked[0], asked.at(-1)]).toEqual([90_000, 90_000 + REPORT_WAIT_MS - TICK]);
-  });
-
-  test("so does a reply GET live carried", async () => {
-    let now = 0;
-    let carried = 0;
-    const asked: number[] = [];
-    await awaitReport(
-      {
-        open: () => 0,
-        carried: () => carried,
-        follow: async () => {
-          asked.push(now);
-          // The first answer is another tab's reply, 80 s long.
-          if (asked.length === 1) {
-            now += 80_000;
-            carried = now;
-          }
-        },
-        pause: async () => {
-          now += TICK;
-        },
-        now: () => now,
-        on: () => true,
-      },
-      0,
-    );
-    expect(asked.at(-1)).toBe(80_000 + REPORT_WAIT_MS - TICK);
-  });
-
-  test("stops once the page no longer waits for it", async () => {
-    let on = true;
-    let asked = 0;
+  /** Waits on a page that saw a task end at 0 and asks every TICK, and gives when it asked. */
+  async function asked(watch: (clock: { now: number }, asked: number[]) => Partial<ReportWatch>) {
+    const clock = { now: 0 };
+    const times: number[] = [];
     await awaitReport(
       {
         open: () => 0,
         carried: () => 0,
         follow: async () => {
-          asked += 1;
-          on = false;
+          times.push(clock.now);
         },
-        pause: async () => {},
-        now: () => 0,
-        on: () => on,
+        pause: async () => {
+          clock.now += TICK;
+        },
+        now: () => clock.now,
+        on: () => true,
+        ...watch(clock, times),
       },
       0,
     );
-    expect(asked).toBe(1);
+    return times;
+  }
+
+  test("asks GET live at each tick while no reply runs, until REPORT_WAIT_MS after the end", async () => {
+    const times = await asked(() => ({}));
+    expect(times).toHaveLength(REPORT_WAIT_MS / TICK);
+    expect([times[0], times.at(-1)]).toEqual([0, REPORT_WAIT_MS - TICK]);
   });
-});
 
-describe("a line with files", () => {
-  const PHOTO = { kind: "image", name: `${"a".repeat(64)}.png`, mime: "image/png" } as const;
-  const OTHER = { kind: "image", name: `${"b".repeat(64)}.png`, mime: "image/png" } as const;
-  const sent = (seq: number, text: string, attachments: readonly (typeof PHOTO | typeof OTHER)[]) =>
-    ({ ...userLine(seq, text), attachments }) as ChatEvent;
+  test("a reply on the page that runs past it holds the wait, since hers starts after that one", async () => {
+    // Her selfie reply ran from before the task ended until 90 s after; a second stream would show
+    // its words twice.
+    const times = await asked((clock) => ({
+      open: () => (clock.now < 90_000 ? 1 : 0),
+      carried: () => (clock.now < 90_000 ? 0 : 90_000),
+    }));
+    expect([times[0], times.at(-1)]).toEqual([90_000, 90_000 + REPORT_WAIT_MS - TICK]);
+  });
 
-  test("waits for the stored line that carries its files, its words or none alike", () => {
-    const state = run([
-      { type: "sending", key: 1, after: 2, text: "", files: [PHOTO] },
-      { type: "sending", key: 2, after: 2, text: "", files: [OTHER] },
-    ]);
-    expect(state.pending.map((line) => line.files)).toEqual([[PHOTO], [OTHER]]);
-    const stored = reduceLive(state, { type: "events", events: [sent(3, "", [OTHER])] });
-    expect(stored.pending.map((line) => line.key)).toEqual([1]);
-    // A line of the same words without the files isn't it.
-    const words = run([
-      { type: "sending", key: 3, after: 2, text: "看", files: [PHOTO] },
-      { type: "events", events: [userLine(3, "看")] },
-    ]);
-    expect(words.pending.map((line) => line.key)).toEqual([3]);
+  test("so does a reply GET live carried", async () => {
+    let carried = 0;
+    const times = await asked((clock, times) => ({
+      carried: () => carried,
+      follow: async () => {
+        times.push(clock.now);
+        // The first answer is another tab's reply, 80 s long.
+        if (times.length === 1) {
+          clock.now += 80_000;
+          carried = clock.now;
+        }
+      },
+    }));
+    expect(times.at(-1)).toBe(80_000 + REPORT_WAIT_MS - TICK);
+  });
+
+  test("stops once the page no longer waits for it", async () => {
+    const times = await asked((_, times) => ({ on: () => times.length === 0 }));
+    expect(times).toEqual([0]);
   });
 });

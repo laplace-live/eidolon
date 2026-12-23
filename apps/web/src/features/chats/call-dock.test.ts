@@ -1,93 +1,40 @@
 // The dock offers her model, and with it the screen, only while a call that opened as video is up,
-// and the header's Call waits while the tab's call is elsewhere: rendered to markup, with the
-// macros, her picture and her stage stubbed.
-import { setupI18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
-import { createElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test, vi } from "vitest";
-import { type CallPhase, IDLE, type PhaseEvent, reducePhase } from "@/features/call/phase";
+// and the header's Call waits while the tab's call is elsewhere.
+import { createElement } from "react";
+import { afterEach, expect, test } from "vitest";
+import type { CallPhase } from "@/features/call/phase";
+import { chatTarget } from "@/features/call/target";
+import { type MountedApp, markup, mountApp } from "@/test/app";
+import { castMember, DROPPED, inCall, LIVE, MILKY } from "@/test/call";
+import { showMenus } from "@/test/parts";
+import { CallButton, CallDock } from "./call-dock";
 
-// Her picture's version store has no server snapshot.
-vi.doMock("@/components/avatar", () => ({ PersonaAvatar: () => null }));
-vi.doMock("@/features/call/avatar-view", () => ({ AvatarView: () => null }));
-const { CallButton, CallDock } = await import("./call-dock");
-const { CallPresenceContext, ShellCallContext } = await import("@/features/call/call-context");
-const { CallSignals } = await import("@/features/call/signals");
-const { CallStages } = await import("@/features/call/stages");
-const { chatTarget, isUp } = await import("@/features/call/target");
-const { NO_CALL } = await import("@/features/call/use-call");
-const { TooltipProvider } = await import("@/components/ui/tooltip");
+const KURO = castMember("kuro", "黑川茶茶", "茶茶");
 
-function run(...events: PhaseEvent[]): CallPhase {
-  return events.reduce(reducePhase, IDLE);
-}
+let mounted: MountedApp | null = null;
 
-const LIVE = run({ type: "start", at: 1 }, { type: "dial" }, { type: "ready" });
-const DROPPED = reducePhase(LIVE, {
-  type: "disconnected",
-  at: 9,
-  end: { kind: "dropped", byBot: false },
+afterEach(async () => {
+  await mounted?.unmount();
+  mounted = null;
 });
 
-const MILKY = {
-  id: "milky-green",
-  name: "明前奶绿",
-  shortName: "奶绿",
-  avatar: false,
-  appearance: { model: null },
-};
-const KURO = {
-  id: "kuro",
-  name: "黑川茶茶",
-  shortName: "茶茶",
-  avatar: false,
-  appearance: { model: null },
-};
-
-function wrapped(node: ReactNode): string {
-  const i18n = setupI18n({ locale: "en", messages: { en: {} } });
-  return renderToStaticMarkup(
-    createElement(I18nProvider, { i18n }, createElement(TooltipProvider, null, node)),
-  );
-}
-
 function dock(phase: CallPhase, video: boolean): string {
-  const signals = new CallSignals();
-  const call = {
-    ...NO_CALL,
-    phase,
-    target: chatTarget("c1", MILKY, null),
-    up: isUp(phase),
-    serverCall: null,
-    layout: "dock" as const,
-    video,
-    shown: true,
-    start: () => {},
-    close: () => {},
-    setLayout: () => {},
-    show: () => () => {},
-    signals,
-    stages: new CallStages(signals),
-  };
-  return wrapped(
-    createElement(
-      CallPresenceContext.Provider,
-      { value: call },
-      createElement(
-        ShellCallContext.Provider,
-        { value: call },
-        createElement(CallDock, { status: undefined, onCallAgain: () => {} }),
-      ),
-    ),
+  return markup(
+    inCall(createElement(CallDock, { status: undefined, onCallAgain: () => {} }), {
+      phase,
+      video,
+      target: chatTarget("c1", MILKY, null),
+      layout: "dock",
+      shown: true,
+    }),
   );
 }
 
 test("a call up with her model offers Expand, which holds her stage", () => {
-  const markup = dock(LIVE, true);
-  expect(markup).toContain('aria-label="Call with 奶绿"');
-  expect(markup).toMatch(/<button [^>]*aria-label="Expand"/);
-  expect(markup).toContain("Hang Up");
+  const live = dock(LIVE, true);
+  expect(live).toContain('aria-label="Call with 奶绿"');
+  expect(live).toMatch(/<button [^>]*aria-label="Expand"/);
+  expect(live).toContain("Hang Up");
 });
 
 test("a call whose stages all failed or found none offers no Expand", () => {
@@ -103,79 +50,49 @@ test("the dock's region can take the focus the screen or the bar's Return to Cal
 });
 
 test("a call that ended never offers Expand, but Call Again and Close", () => {
-  const markup = dock(DROPPED, true);
-  expect(markup).not.toContain('aria-label="Expand"');
-  expect(markup).toContain("Call Again");
-  expect(markup).toContain('aria-label="Close"');
-  expect(markup).not.toContain("Hang Up");
+  const ended = dock(DROPPED, true);
+  expect(ended).not.toContain('aria-label="Expand"');
+  expect(ended).toContain("Call Again");
+  expect(ended).toContain('aria-label="Close"');
+  expect(ended).not.toContain("Hang Up");
 });
 
-function button(
-  personas: readonly (typeof MILKY)[],
-  unavailable: string | null,
-  disabledPersonas: readonly string[] = [],
-): string {
-  return wrapped(
-    createElement(CallButton, {
-      personas,
-      groupCall: true,
-      disabled: false,
-      disabledPersonas,
-      unavailable,
-      onCall: () => {},
-    }),
-  );
-}
+const button = (props: Partial<Parameters<typeof CallButton>[0]>) =>
+  createElement(CallButton, {
+    personas: [MILKY, KURO],
+    groupCall: true,
+    disabled: false,
+    onCall: () => {},
+    ...props,
+  });
 
 test("the header's Call waits, with no menu, while the tab's call is elsewhere", () => {
-  const reason = "You're already in a call. Hang up first.";
+  const unavailable = "You're already in a call. Hang up first.";
   for (const personas of [[MILKY], [MILKY, KURO]]) {
-    const markup = button(personas, reason);
-    expect(markup).toMatch(/<button [^>]*aria-disabled="true"[^>]*>.*Call.*<\/button>/);
-    expect(markup).not.toContain("aria-haspopup");
-    expect(markup).not.toContain(" disabled=");
+    const waiting = markup(button({ personas, unavailable }));
+    expect(waiting).toMatch(/<button [^>]*aria-disabled="true"[^>]*>.*Call.*<\/button>/);
+    expect(waiting).not.toContain("aria-haspopup");
+    expect(waiting).not.toContain(" disabled=");
   }
-  expect(button([MILKY, KURO], null)).toContain("aria-haspopup");
-  expect(button([MILKY], null)).not.toContain("aria-disabled");
+  expect(markup(button({}))).toContain("aria-haspopup");
+  expect(markup(button({ personas: [MILKY] }))).not.toContain("aria-disabled");
 });
 
 test("disabledPersonas disables uncallable participants and picks a callable host for Everyone", async () => {
+  showMenus();
   const picks: [string, boolean][] = [];
-  const items: { disabled: boolean; onSelect?: () => void }[] = [];
-  vi.resetModules();
-  vi.doMock("@/components/ui/dropdown-menu", () => ({
-    DropdownMenu: ({ children }: { readonly children?: ReactNode }) => children,
-    DropdownMenuTrigger: ({ children }: { readonly children?: ReactNode }) => children,
-    DropdownMenuContent: ({ children }: { readonly children?: ReactNode }) => children,
-    DropdownMenuLabel: ({ children }: { readonly children?: ReactNode }) => children,
-    DropdownMenuSeparator: () => null,
-    DropdownMenuItem: ({
-      children,
-      disabled,
-      onSelect,
-    }: {
-      readonly children?: ReactNode;
-      readonly disabled?: boolean;
-      readonly onSelect?: () => void;
-    }) => {
-      items.push({ disabled: Boolean(disabled), onSelect });
-      return createElement("div", { "data-disabled": String(Boolean(disabled)) }, children);
-    },
-  }));
-  const { CallButton: MockedCallButton } = await import("./call-dock");
-  const markup = wrapped(
-    createElement(MockedCallButton, {
-      personas: [MILKY, KURO],
-      groupCall: true,
-      disabled: false,
+  mounted = await mountApp(
+    button({
       disabledPersonas: [MILKY.id],
-      unavailable: null,
       onCall: (persona, group) => picks.push([persona, group]),
     }),
   );
-  expect(markup).toContain('data-disabled="true"');
-  // Items order: Everyone, MILKY (disabled), KURO (enabled).
-  expect(items.map((item) => item.disabled)).toEqual([false, true, false]);
-  items[0]?.onSelect?.();
+  const items = mounted.findAll("button", { role: "menuitem" });
+  expect(items.map((item) => [item.text, item.props.disabled === true])).toEqual([
+    ["Everyone", false],
+    ["奶绿明前奶绿", true],
+    ["茶茶黑川茶茶", false],
+  ]);
+  await mounted.click("Everyone");
   expect(picks).toEqual([[KURO.id, true]]);
 });

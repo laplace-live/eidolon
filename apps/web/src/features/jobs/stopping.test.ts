@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { FORCE_STOP_AFTER_MS, forceStopIn, showsStop, stopOffer, stoppingSince } from "./stopping";
+import { forceStopIn, showsStop, stopOffer, stoppingSince } from "./stopping";
 
 test("force stop waits 20 s from when the page first saw the job stopping", () => {
   const since = stoppingSince("job-a", 1_000);
@@ -8,7 +8,6 @@ test("force stop waits 20 s from when the page first saw the job stopping", () =
   expect(stoppingSince("job-a", 15_000)).toBe(1_000);
   expect(stoppingSince("job-b", 15_000)).toBe(15_000);
 
-  expect(FORCE_STOP_AFTER_MS).toBe(20_000);
   expect(forceStopIn(since, 1_000)).toBe(20_000);
   expect(forceStopIn(since, 20_999)).toBe(1);
   expect(forceStopIn(since, 21_000)).toBe(0);

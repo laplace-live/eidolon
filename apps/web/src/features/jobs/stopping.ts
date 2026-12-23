@@ -3,7 +3,7 @@
 // FORCE_STOP_AFTER_MS.
 import type { JobSnapshot } from "@/lib/api";
 
-export const FORCE_STOP_AFTER_MS = 20_000;
+const FORCE_STOP_AFTER_MS = 20_000;
 
 /**
  * How the page can stop a job: Cancel, then Force stop while the cancel is under way; null once it

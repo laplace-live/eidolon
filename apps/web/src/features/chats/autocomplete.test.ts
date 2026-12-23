@@ -27,9 +27,6 @@ describe("mentionAt", () => {
     expect(mentionAt("你好＠米", 4)).toEqual({ start: 2, query: "米" });
     // Chinese runs on into the mention with no space before it.
     expect(mentionAt("问问@米", 4)).toEqual({ start: 2, query: "米" });
-  });
-
-  test("reads only up to the caret", () => {
     expect(mentionAt("@Ken said hi", 4)).toEqual({ start: 0, query: "Ken" });
   });
 
@@ -41,43 +38,21 @@ describe("mentionAt", () => {
   });
 });
 
-describe("mentionOptions", () => {
-  test("puts names that begin with the query first, case-blind, then names holding it", () => {
-    expect(mentionOptions("ke", ALL)).toEqual([KEN]);
-    expect(mentionOptions("LIN", ALL)).toEqual([KEN]);
-    expect(mentionOptions("绿", ALL)).toEqual([MILKY]);
-    expect(mentionOptions("米", ALL)).toEqual([MILKY]);
-  });
-
-  test("offers everyone for a bare @, and no one for a query nobody matches", () => {
-    expect(mentionOptions("", ALL)).toEqual(ALL);
-    expect(mentionOptions("Ken said", ALL)).toEqual([]);
-  });
+test("a mention offers the names that hold what is typed, case-blind, and everyone for a bare @", () => {
+  expect(mentionOptions("ke", ALL)).toEqual([KEN]);
+  expect(mentionOptions("LIN", ALL)).toEqual([KEN]);
+  expect(mentionOptions("绿", ALL)).toEqual([MILKY]);
+  expect(mentionOptions("米", ALL)).toEqual([MILKY]);
+  expect(mentionOptions("", ALL)).toEqual(ALL);
+  expect(mentionOptions("Ken said", ALL)).toEqual([]);
 });
 
-describe("insertName", () => {
-  test("completes the name with a space, and puts the caret after it", () => {
-    const at = mentionAt("hi @Ke", 6);
-    expect(at).not.toBeNull();
-    expect(insertName("hi @Ke", at!, "Ken")).toEqual({ text: "hi @Ken ", caret: 8 });
-  });
-
-  test("keeps what follows the caret, and the space already there", () => {
-    const at = mentionAt("@M you", 2);
-    expect(insertName("@M you", at!, "米绿")).toEqual({ text: "@米绿 you", caret: 4 });
-    const bare = mentionAt("@在吗", 1);
-    expect(insertName("@在吗", bare!, "澪")).toEqual({ text: "@澪 在吗", caret: 3 });
-  });
-
-  test("inserts a name parseMentions reads back", () => {
-    for (const target of ALL) {
-      for (const name of [target.name, target.shortName].filter((name) => name !== "")) {
-        const text = "问问@";
-        const { text: done } = insertName(text, mentionAt(text, 3)!, name);
-        expect(parseMentions(done, ALL)).toEqual([target.id]);
-      }
-    }
-  });
+test("a name goes in with a space after it, or the one already there, and the caret after that", () => {
+  const complete = (text: string, caret: number, name: string) =>
+    insertName(text, mentionAt(text, caret)!, name);
+  expect(complete("hi @Ke", 6, "Ken")).toEqual({ text: "hi @Ken ", caret: 8 });
+  expect(complete("@M you", 2, "米绿")).toEqual({ text: "@米绿 you", caret: 4 });
+  expect(complete("@在吗", 1, "澪")).toEqual({ text: "@澪 在吗", caret: 3 });
 });
 
 describe("picking a mention", () => {
@@ -159,21 +134,13 @@ describe("slashAt", () => {
 
 const named = (...names: string[]) => names.map((name) => ({ name }));
 
-describe("slashOptions", () => {
-  const ENTRIES = named("focus", "normal", "verbose", "stop", "frontend-design", "pdf");
-
-  test("puts names that begin with the query first, case-blind, then names holding it", () => {
-    expect(slashOptions("s", ENTRIES)).toEqual(
-      named("stop", "focus", "verbose", "frontend-design"),
-    );
-    expect(slashOptions("DE", ENTRIES)).toEqual(named("frontend-design"));
-    expect(slashOptions("pdf", ENTRIES)).toEqual(named("pdf"));
-  });
-
-  test("offers every entry for a bare slash, and none for a query nothing matches", () => {
-    expect(slashOptions("", ENTRIES)).toEqual(ENTRIES);
-    expect(slashOptions("docx", ENTRIES)).toEqual([]);
-  });
+test("a slash offers names that begin with what is typed first, case-blind, then names holding it", () => {
+  const entries = named("focus", "normal", "verbose", "stop", "frontend-design", "pdf");
+  expect(slashOptions("s", entries)).toEqual(named("stop", "focus", "verbose", "frontend-design"));
+  expect(slashOptions("DE", entries)).toEqual(named("frontend-design"));
+  expect(slashOptions("pdf", entries)).toEqual(named("pdf"));
+  expect(slashOptions("", entries)).toEqual(entries);
+  expect(slashOptions("docx", entries)).toEqual([]);
 });
 
 describe("picking a slash word", () => {

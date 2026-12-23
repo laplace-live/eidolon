@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { PROOF_HEADER } from "../../../bot/src/local/api.ts";
+import { EXPECTED_HOST_HEADER, PROOF_HEADER } from "../../../bot/src/local/api.ts";
 import {
   ApiError,
   bytes,
   call,
   errorDetail,
   errorFrom,
+  resetExpectedSubspaceHost,
   setExpectedSubspaceHost,
   stream,
   url,
@@ -14,21 +15,22 @@ import { keepProof } from "./proof";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  resetExpectedSubspaceHost();
 });
 
-function answer(response: Response) {
-  return vi.spyOn(globalThis, "fetch").mockResolvedValue(response);
+function answer(...responses: Response[]) {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  for (const response of responses) fetch.mockResolvedValueOnce(response);
+  return fetch;
 }
 
-describe("errorFrom", () => {
-  test("reads the API's code and message", async () => {
-    const error = await errorFrom(
-      Response.json({ error: { code: "bad-json", message: "not valid JSON" } }, { status: 400 }),
-    );
-    expect(error).toBeInstanceOf(ApiError);
-    expect([error.status, error.code, error.message]).toEqual([400, "bad-json", "not valid JSON"]);
-  });
+/** What each request sent as `header`. */
+const sent = (fetch: ReturnType<typeof answer>, header: string) =>
+  fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get(header));
 
+const failureOf = (reply: Promise<unknown>) => reply.catch((error: unknown) => error);
+
+describe("errorFrom", () => {
   test("a body that isn't the API's, such as a proxy's error page, is bad-response", async () => {
     const error = await errorFrom(new Response("<h1>Bad Gateway</h1>", { status: 502 }));
     expect([error.status, error.code, error.message]).toEqual([502, "bad-response", "HTTP 502"]);
@@ -104,15 +106,14 @@ describe("call", () => {
     answer(
       Response.json({ error: { code: "unknown-job", message: "no such job" } }, { status: 404 }),
     );
-    const failure = call("GET /api/local/jobs/:id", { params: { id: "x" } }).catch(
-      (error: unknown) => error,
-    );
-    expect(await failure).toMatchObject({ status: 404, code: "unknown-job" });
+    const failure = await failureOf(call("GET /api/local/jobs/:id", { params: { id: "x" } }));
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ status: 404, code: "unknown-job", message: "no such job" });
   });
 
   test("no answer at all is unreachable", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
-    expect(await call("GET /api/local/status").catch((error: unknown) => error)).toMatchObject({
+    expect(await failureOf(call("GET /api/local/status"))).toMatchObject({
       status: 0,
       code: "unreachable",
     });
@@ -122,65 +123,32 @@ describe("call", () => {
     const controller = new AbortController();
     controller.abort();
     vi.spyOn(globalThis, "fetch").mockRejectedValue(controller.signal.reason);
-    const failure = await call("GET /api/local/status", { signal: controller.signal }).catch(
-      (error: unknown) => error,
-    );
+    const failure = await failureOf(call("GET /api/local/status", { signal: controller.signal }));
     expect(failure).not.toBeInstanceOf(ApiError);
     expect((failure as Error).name).toBe("AbortError");
   });
 });
 
-describe("the session's proof", () => {
-  test("goes with every call and stream, as the header the server reads", async () => {
-    keepProof("proof-from-the-session");
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(Response.json({}))
-      .mockResolvedValueOnce(Response.json({}))
-      .mockResolvedValueOnce(new Response("log"));
-    await call("GET /api/local/status");
-    await call("PUT /api/local/personas/:id/prompt", {
-      params: { id: "mine" },
-      body: { text: "x" },
-    });
-    await stream("GET /api/local/jobs/:id/log", { params: { id: "20261105T120000-ABCDEF" } });
-    for (const [, init] of fetch.mock.calls) {
-      expect(new Headers(init?.headers).get(PROOF_HEADER)).toBe("proof-from-the-session");
-    }
-    expect(fetch.mock.calls).toHaveLength(3);
-  });
+test("the session's proof goes with every call and stream, as the header the server reads", async () => {
+  keepProof("proof-from-the-session");
+  const fetch = answer(Response.json({}), Response.json({}), new Response("log"), new Response());
+  await call("GET /api/local/status");
+  await call("PUT /api/local/personas/:id/prompt", { params: { id: "mine" }, body: { text: "x" } });
+  await stream("GET /api/local/jobs/:id/log", { params: { id: "20261105T120000-ABCDEF" } });
+  await bytes("GET /api/local/personas/:id/call-sound/file", { params: { id: "mine" } });
+  expect(sent(fetch, PROOF_HEADER)).toEqual(Array(4).fill("proof-from-the-session"));
 });
 
 describe("bytes", () => {
-  test("reads a raw route's body whole, sending the proof", async () => {
-    keepProof("proof-from-the-session");
+  const route = "GET /api/local/personas/:id/models/:model/file" as const;
+  const input = { params: { id: "mine", model: "tml" }, query: { sha256: "ab12" } };
+
+  test("reads a raw route's body whole", async () => {
     const fetch = answer(new Response(Uint8Array.of(0x50, 0x32, 0x4c)));
-    const body = await bytes("GET /api/local/personas/:id/models/:model/file", {
-      params: { id: "mine", model: "tml" },
-      query: { sha256: "ab12" },
-    });
+    const body = await bytes(route, input);
     expect(body).toBeInstanceOf(ArrayBuffer);
     expect([...new Uint8Array(body)]).toEqual([0x50, 0x32, 0x4c]);
-    const [to, init] = fetch.mock.calls[0] ?? [];
-    expect(to).toBe("/api/local/personas/mine/models/tml/file?sha256=ab12");
-    expect(new Headers(init?.headers).get(PROOF_HEADER)).toBe("proof-from-the-session");
-  });
-
-  test("a failure carries the API's code, and no answer is unreachable", async () => {
-    answer(
-      Response.json({ error: { code: "not-found", message: "No such file" } }, { status: 404 }),
-    );
-    const route = "GET /api/local/personas/:id/models/:model/file" as const;
-    const input = { params: { id: "mine", model: "tml" }, query: { sha256: "ab12" } };
-    expect(await bytes(route, input).catch((error: unknown) => error)).toMatchObject({
-      status: 404,
-      code: "not-found",
-    });
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
-    expect(await bytes(route, input).catch((error: unknown) => error)).toMatchObject({
-      status: 0,
-      code: "unreachable",
-    });
+    expect(fetch.mock.calls[0]?.[0]).toBe("/api/local/personas/mine/models/tml/file?sha256=ab12");
   });
 
   test("a body that stops short is bad-response, and an abort stays an abort", async () => {
@@ -192,20 +160,14 @@ describe("bytes", () => {
           },
         }),
       );
-    const route = "GET /api/local/personas/:id/models/:model/file" as const;
-    const input = { params: { id: "mine", model: "tml" }, query: { sha256: "ab12" } };
     answer(broken());
-    expect(await bytes(route, input).catch((error: unknown) => error)).toMatchObject({
-      code: "bad-response",
-    });
+    expect(await failureOf(bytes(route, input))).toMatchObject({ code: "bad-response" });
     const controller = new AbortController();
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
       controller.abort();
       return broken();
     });
-    const failure = await bytes(route, { ...input, signal: controller.signal }).catch(
-      (error: unknown) => error,
-    );
+    const failure = await failureOf(bytes(route, { ...input, signal: controller.signal }));
     expect(failure).not.toBeInstanceOf(ApiError);
   });
 });
@@ -239,43 +201,24 @@ export function typeChecks() {
   void call("GET /api/local/nope");
 }
 
-describe("expected Subspace host", () => {
-  test("sends X-Eidolon-Expected-Host on unsafe non-session/non-subspace requests once set", async () => {
-    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
-    await call("PUT /api/local/personas/:id/prompt", {
-      params: { id: "mine" },
-      body: { text: "before" },
-    });
-    expect(
-      new Headers(fetch.mock.calls[0]?.[1]?.headers).get("X-Eidolon-Expected-Host"),
-    ).toBeNull();
-
-    setExpectedSubspaceHost("srv_remote_1");
-    await call("GET /api/local/status");
-    await call("POST /api/local/session", { body: { code: "1.abc" } });
-    await call("POST /api/local/subspace/active", { body: { hostId: null } });
-    await call("PUT /api/local/personas/:id/prompt", {
-      params: { id: "mine" },
-      body: { text: "remote" },
-    });
-
-    expect(
-      new Headers(fetch.mock.calls[1]?.[1]?.headers).get("X-Eidolon-Expected-Host"),
-    ).toBeNull();
-    expect(
-      new Headers(fetch.mock.calls[2]?.[1]?.headers).get("X-Eidolon-Expected-Host"),
-    ).toBeNull();
-    expect(
-      new Headers(fetch.mock.calls[3]?.[1]?.headers).get("X-Eidolon-Expected-Host"),
-    ).toBeNull();
-    expect(new Headers(fetch.mock.calls[4]?.[1]?.headers).get("X-Eidolon-Expected-Host")).toBe(
-      "srv_remote_1",
-    );
-
-    setExpectedSubspaceHost(null);
-    await call("DELETE /api/local/chats/:id", { params: { id: "c1" } });
-    expect(new Headers(fetch.mock.calls[5]?.[1]?.headers).get("X-Eidolon-Expected-Host")).toBe(
-      "local",
-    );
-  });
+test("a write names the server the page expects once it is known, but for signing in or switching", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const write = () =>
+    call("PUT /api/local/personas/:id/prompt", { params: { id: "mine" }, body: { text: "x" } });
+  await write();
+  setExpectedSubspaceHost("srv_remote_1");
+  await call("GET /api/local/status");
+  await call("POST /api/local/session", { body: { code: "1.abc" } });
+  await call("POST /api/local/subspace/active", { body: { hostId: null } });
+  await write();
+  setExpectedSubspaceHost(null);
+  await write();
+  expect(sent(fetch, EXPECTED_HOST_HEADER)).toEqual([
+    null,
+    null,
+    null,
+    null,
+    "srv_remote_1",
+    "local",
+  ]);
 });

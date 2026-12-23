@@ -2,77 +2,55 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { CallPhase } from "./phase";
 import { CallRing, ringing } from "./ring";
 
-class FakeParam {
-  value = 1;
-  readonly events: string[] = [];
-  setValueAtTime(value: number, at: number) {
-    this.value = value;
-    this.events.push(`set ${value} @${at}`);
-  }
-  /** As if the ramp had run its course. */
-  linearRampToValueAtTime(value: number, at: number) {
-    this.value = value;
-    this.events.push(`ramp ${value} @${at}`);
-  }
-  cancelScheduledValues(at: number) {
-    this.events.push(`cancel @${at}`);
-  }
+const sourceNode = () => ({
+  buffer: null as unknown,
+  loop: false,
+  connect: vi.fn(),
+  start: vi.fn(),
+  stop: vi.fn(),
+});
+
+function gainNode(context: object) {
+  const ramps: string[] = [];
+  const gain = {
+    value: 1,
+    setValueAtTime(value: number, at: number) {
+      gain.value = value;
+      ramps.push(`set ${value} @${at}`);
+    },
+    /** As if the ramp had run its course. */
+    linearRampToValueAtTime(value: number, at: number) {
+      gain.value = value;
+      ramps.push(`ramp ${value} @${at}`);
+    },
+    cancelScheduledValues: (at: number) => ramps.push(`cancel @${at}`),
+  };
+  return { context, gain, ramps, connect: vi.fn(), disconnect: vi.fn() };
 }
 
-class FakeNode {
-  readonly connected: unknown[] = [];
-  disconnected = false;
-  readonly context: FakeContext;
-  constructor(context: FakeContext) {
-    this.context = context;
-  }
-  connect(node: unknown) {
-    this.connected.push(node);
-    return node;
-  }
-  disconnect() {
-    this.disconnected = true;
-  }
-}
-
-class FakeGain extends FakeNode {
-  readonly gain = new FakeParam();
-}
-
-class FakeSource extends FakeNode {
-  buffer: unknown = null;
-  loop = false;
-  started: number | null = null;
-  /** Each stop's time; undefined for one that stops now. */
-  readonly stops: (number | undefined)[] = [];
-  start(at: number) {
-    this.started = at;
-  }
-  stop(at?: number) {
-    this.stops.push(at);
-  }
-}
-
-class FakeContext {
-  currentTime = 5;
-  readonly destination = { kind: "destination" };
-  readonly sources: FakeSource[] = [];
-  readonly gains: FakeGain[] = [];
-  createBufferSource() {
-    const source = new FakeSource(this);
-    this.sources.push(source);
-    return source;
-  }
-  createGain() {
-    const gain = new FakeGain(this);
-    this.gains.push(gain);
-    return gain;
-  }
+/** A ring on an AudioContext at 5 s, with the nodes it makes there. */
+function fakeRing() {
+  const sources: ReturnType<typeof sourceNode>[] = [];
+  const gains: ReturnType<typeof gainNode>[] = [];
+  const context = {
+    currentTime: 5,
+    destination: {},
+    createBufferSource() {
+      sources.push(sourceNode());
+      return sources.at(-1);
+    },
+    createGain() {
+      gains.push(gainNode(context));
+      return gains.at(-1);
+    },
+  };
+  const ring = new CallRing();
+  const start = () => ring.start(context as unknown as AudioContext);
+  return { ring, context, sources, gains, start };
 }
 
 const BUFFER = { duration: 2 } as unknown as AudioBuffer;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-const asContext = (context: FakeContext) => context as unknown as AudioContext;
 
 afterEach(() => {
   vi.useRealTimers();
@@ -96,78 +74,72 @@ test("a call rings from its offer going out until someone answers", () => {
 });
 
 test("it loops its sound once it's ready, from silence, into the speakers", async () => {
-  const context = new FakeContext();
-  const ring = new CallRing();
+  const { ring, context, sources, gains, start } = fakeRing();
   ring.prepare(() => Promise.resolve(BUFFER));
-  ring.start(asContext(context));
+  start();
   // A second start while it rings plays nothing more.
-  ring.start(asContext(context));
+  start();
   await settle();
-  expect(context.sources).toHaveLength(1);
-  const [source] = context.sources as [FakeSource];
-  const [gain] = context.gains as [FakeGain];
-  expect([source.buffer, source.loop, source.started]).toEqual([BUFFER, true, 5]);
-  expect(source.connected).toEqual([gain]);
-  expect(gain.connected).toEqual([context.destination]);
-  expect(gain.gain.events).toEqual(["set 0 @5", "ramp 1 @5.01"]);
+  start();
+  await settle();
+  expect(sources).toEqual([expect.objectContaining({ buffer: BUFFER, loop: true })]);
+  expect(sources[0]?.start).toHaveBeenCalledWith(5);
+  expect(sources[0]?.connect).toHaveBeenCalledWith(gains[0]);
+  expect(gains[0]?.connect).toHaveBeenCalledWith(context.destination);
+  expect(gains[0]?.ramps).toEqual(["set 0 @5", "ramp 1 @5.01"]);
 });
 
 test("stop fades it out and lets go of it, even if the context stops mid-fade", async () => {
   vi.useFakeTimers();
-  const context = new FakeContext();
-  const ring = new CallRing();
+  const { ring, context, sources, gains, start } = fakeRing();
   ring.prepare(() => Promise.resolve(BUFFER));
-  ring.start(asContext(context));
+  start();
   await vi.runOnlyPendingTimersAsync();
   context.currentTime = 9;
   ring.stop();
-  const [source] = context.sources as [FakeSource];
-  const [gain] = context.gains as [FakeGain];
-  expect(source.stops).toEqual([9.12]);
-  expect(gain.gain.events.slice(2)).toEqual(["cancel @9", "set 1 @9", "ramp 0 @9.12"]);
-  expect(gain.disconnected).toBe(false);
+  const [source, gain] = [sources[0]!, gains[0]!];
+  expect(source.stop.mock.calls).toEqual([[9.12]]);
+  expect(gain.ramps.slice(2)).toEqual(["cancel @9", "set 1 @9", "ramp 0 @9.12"]);
+  expect(gain.disconnect).not.toHaveBeenCalled();
   // A context suspended mid-fade holds both: the source stops as soon as it runs again, unheard.
   vi.advanceTimersByTime(200);
-  expect(source.stops).toEqual([9.12, undefined]);
-  expect(gain.disconnected).toBe(true);
+  expect(source.stop.mock.calls).toEqual([[9.12], []]);
+  expect(gain.disconnect).toHaveBeenCalledOnce();
   // Stopped twice, as an effect's cleanup may: nothing more happens.
   ring.stop();
-  expect(context.sources).toHaveLength(1);
+  vi.advanceTimersByTime(200);
+  expect(source.stop).toHaveBeenCalledTimes(2);
 });
 
 test("an answer before the sound is ready keeps the call silent", async () => {
-  const context = new FakeContext();
-  const ring = new CallRing();
-  let resolve: (buffer: AudioBuffer) => void = () => {};
-  ring.prepare(() => new Promise((done) => (resolve = done)));
-  ring.start(asContext(context));
+  const { ring, sources, start } = fakeRing();
+  const sound = Promise.withResolvers<AudioBuffer>();
+  ring.prepare(() => sound.promise);
+  start();
   ring.stop();
-  resolve(BUFFER);
+  sound.resolve(BUFFER);
   await settle();
-  expect(context.sources).toEqual([]);
+  expect(sources).toEqual([]);
 });
 
 test("a sound set to none, or one that won't load, rings nothing", async () => {
   for (const load of [() => Promise.resolve(null), () => Promise.reject(new Error("decode"))]) {
-    const context = new FakeContext();
-    const ring = new CallRing();
+    const { ring, sources, start } = fakeRing();
     ring.prepare(load);
-    ring.start(asContext(context));
+    start();
     await settle();
-    expect(context.sources).toEqual([]);
+    expect(sources).toEqual([]);
   }
 });
 
 test("each call rings with the sound it was placed with", async () => {
-  const context = new FakeContext();
-  const ring = new CallRing();
+  const { ring, sources, start } = fakeRing();
   const other = { duration: 3 } as unknown as AudioBuffer;
-  ring.prepare(() => Promise.resolve(BUFFER));
-  ring.start(asContext(context));
-  await settle();
-  ring.stop();
-  ring.prepare(() => Promise.resolve(other));
-  ring.start(asContext(context));
-  await settle();
-  expect(context.sources.map((source) => source.buffer)).toEqual([BUFFER, other]);
+  for (const sound of [BUFFER, other]) {
+    ring.prepare(() => Promise.resolve(sound));
+    start();
+    await settle();
+    ring.stop();
+  }
+  expect(sources.map((source) => source.buffer)).toEqual([BUFFER, other]);
 });

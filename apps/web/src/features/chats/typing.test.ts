@@ -31,38 +31,26 @@ test("signals at the first key, then at most once a second, the last key's at th
   expect(send).toHaveBeenCalledTimes(3);
 });
 
-test("sends nothing for an empty draft, and a sent line drops the signal still due", () => {
+test("sends nothing for an empty draft", () => {
   const send = vi.fn();
-  const typing = new TypingSignal();
-  typing.typed("   ", send);
+  new TypingSignal().typed("   ", send);
   expect(send).not.toHaveBeenCalled();
-  typing.typed("好", send);
-  vi.advanceTimersByTime(300);
-  typing.typed("好的", send);
-  // Enter: the draft empties as the line is sent.
-  typing.typed("", send);
-  vi.advanceTimersByTime(5 * TYPING_SIGNAL_MS);
-  expect(send).toHaveBeenCalledTimes(1);
 });
 
-test("sends nothing where no answer waits on it", () => {
-  const send = vi.fn();
-  const typing = new TypingSignal();
-  typing.typed("好", send);
-  vi.advanceTimersByTime(300);
-  typing.typed("好的", send);
-  typing.typed("好的呀", undefined);
-  vi.advanceTimersByTime(5 * TYPING_SIGNAL_MS);
-  expect(send).toHaveBeenCalledTimes(1);
-});
-
-test("cancel drops the signal still due, as the composer does when it closes", () => {
-  const send = vi.fn();
-  const typing = new TypingSignal();
-  typing.typed("好", send);
-  vi.advanceTimersByTime(300);
-  typing.typed("好的", send);
-  typing.cancel();
-  vi.advanceTimersByTime(5 * TYPING_SIGNAL_MS);
-  expect(send).toHaveBeenCalledTimes(1);
+test("drops the signal still due once the line is sent, no answer waits on it, or the composer closes", () => {
+  const ends: readonly ((typing: TypingSignal, send: () => void) => void)[] = [
+    (typing, send) => typing.typed("", send),
+    (typing) => typing.typed("好的呀", undefined),
+    (typing) => typing.cancel(),
+  ];
+  for (const end of ends) {
+    const send = vi.fn();
+    const typing = new TypingSignal();
+    typing.typed("好", send);
+    vi.advanceTimersByTime(300);
+    typing.typed("好的", send);
+    end(typing, send);
+    vi.advanceTimersByTime(5 * TYPING_SIGNAL_MS);
+    expect(send).toHaveBeenCalledTimes(1);
+  }
 });

@@ -1,86 +1,33 @@
-import { setupI18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement, type FunctionComponent } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test, vi } from "vitest";
-import { Router, type RouterOptions } from "wouter";
-import type { LocalChatSummary, PersonasResponse, Status } from "@/lib/api";
-
-vi.doMock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
-
-const { personasQuery } = await import("@/components/settings-form/queries");
-const { SidebarProvider } = await import("@/components/ui/sidebar");
-const { TooltipProvider } = await import("@/components/ui/tooltip");
-const { statusQuery } = await import("@/lib/query");
-const { SidebarChats } = await import("./chat-list");
-const { CHATS_ACTIVE_POLL_MS, CHATS_IDLE_POLL_MS, chatsPoll, chatsQuery } = await import(
-  "./queries"
-);
-
-const PERSONA = {
-  id: "milky-green",
-  name: "明前奶绿",
-  shortName: "奶绿",
-  template: true,
-  own: false,
-  avatar: false,
-  appearance: { model: null },
-};
-
-const PERSONAS: PersonasResponse = {
-  active: PERSONA.id,
-  personas: [PERSONA],
-};
-
-const STATUS = {
-  persona: {
-    id: PERSONA.id,
-    name: PERSONA.name,
-    shortName: PERSONA.shortName,
-    avatar: false,
-    appearance: { model: null },
-  },
-} as unknown as Status;
+import { QueryClient } from "@tanstack/react-query";
+import { createElement } from "react";
+import { describe, expect, test } from "vitest";
+import { personasQuery } from "@/components/settings-form/queries";
+import { SidebarProvider } from "@/components/ui/sidebar";
+import type { LocalChatSummary, Status } from "@/lib/api";
+import { statusQuery } from "@/lib/query";
+import { markup } from "@/test/app";
+import { MILKY } from "@/test/call";
+import { SidebarChats } from "./chat-list";
+import { CHATS_ACTIVE_POLL_MS, CHATS_IDLE_POLL_MS, chatsPoll, chatsQuery } from "./queries";
 
 function renderSidebar(chats: readonly LocalChatSummary[], path = "/"): string {
   const client = new QueryClient();
-  client.setQueryData(personasQuery.queryKey, PERSONAS);
-  client.setQueryData(statusQuery.queryKey, STATUS);
+  client.setQueryData(personasQuery.queryKey, {
+    active: MILKY.id,
+    personas: [{ ...MILKY, template: true, own: false }],
+  });
+  client.setQueryData(statusQuery.queryKey, { persona: MILKY } as unknown as Status);
   client.setQueryData(chatsQuery.queryKey, chats);
-  const i18n = setupI18n({ locale: "en", messages: { en: {} } });
-  return renderToStaticMarkup(
-    createElement(
-      I18nProvider,
-      { i18n },
-      createElement(
-        QueryClientProvider,
-        { client },
-        createElement(
-          TooltipProvider,
-          null,
-          createElement(
-            SidebarProvider,
-            null,
-            createElement(
-              Router as FunctionComponent<RouterOptions>,
-              { ssrPath: path },
-              createElement(SidebarChats),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
+  return markup(createElement(SidebarProvider, null, createElement(SidebarChats)), {
+    client,
+    path,
+  });
 }
 
-function itemMarkup(markup: string, chatId: string): string {
-  const href = `href="/chats/${chatId}"`;
-  const at = markup.indexOf(href);
+function itemMarkup(sidebar: string, chatId: string): string {
+  const at = sidebar.indexOf(`href="/chats/${chatId}"`);
   expect(at).toBeGreaterThan(-1);
-  const start = markup.lastIndexOf("<li ", at);
-  const end = markup.indexOf("</li>", at);
-  return markup.slice(start, end + 5);
+  return sidebar.slice(sidebar.lastIndexOf("<li ", at), sidebar.indexOf("</li>", at));
 }
 
 describe("chatsPoll", () => {
@@ -95,7 +42,7 @@ describe("chatsPoll", () => {
 describe("SidebarChats unread badges", () => {
   const base = {
     title: null,
-    participants: [PERSONA.id],
+    participants: [MILKY.id],
     createdAt: 1000,
     updatedAt: 2000,
     lastText: "新消息",

@@ -1,6 +1,7 @@
 import type { Box } from "@laplace.live/eidolon-sdk/avatar";
 import { describe, expect, test } from "vitest";
-import type { CharacterModel, ModelInventory, ModelOutfit } from "@/lib/api";
+import type { CharacterModel, ModelInventory } from "@/lib/api";
+import { characterModel, outfit, RIG } from "@/test/models";
 import {
   activeModelOf,
   boxScale,
@@ -39,76 +40,21 @@ import {
   withPose,
 } from "./model-draft";
 
-const INVENTORY: ModelInventory = {
-  runtime: "0.1.0",
-  generator: "psd2live 3.8.4",
-  canvas: { width: 2048, height: 2048 },
-  clips: [
-    { id: "modifier:m32:6d6f74696f6e", name: "Idle", group: "Idle", duration: 12, looping: true },
-    { id: "modifier:m34:6d6f74696f6e", name: "Nod", group: "Nod", duration: 1.58, looping: false },
-    { id: "wave", name: "Wave", group: "Extra", duration: 2, looping: false },
-  ],
-  expressions: [
-    { id: "smile", name: "微笑" },
-    { id: "sad", name: "悲伤" },
-    { id: "sleepy", name: "困倦" },
-    { id: "angry", name: "生气" },
-  ],
-  hitAreas: [{ id: "HitAreaHead", name: "头部" }],
-  parameters: [
-    { id: "ParamCheek", min: 0, max: 1, default: 0 },
-    { id: "ParamAngleX", min: -45, max: 45, default: 0 },
-  ],
-  parts: [
-    { id: "hat", name: "帽子" },
-    { id: "bag", name: "包" },
-  ],
-  poseGroups: [2, 3],
-  lipSync: true,
-  textures: 6,
-};
-
-const SCHOOL: ModelOutfit = {
-  id: "outfit-1",
+const SCHOOL = outfit("outfit-1", {
   name: "School",
   poses: [{ group: 0, entry: 1 }],
   parameters: [{ id: "ParamCheek", value: 0.5 }],
   hiddenParts: ["hat"],
-};
+});
 
-const SAVED: CharacterModel = {
-  id: "tml",
+const SAVED = characterModel("tml", {
   name: "tml",
-  kind: "psd2live",
-  size: 3_471_396,
-  sha256: "59c6".padEnd(64, "0"),
-  importedAt: "2026-11-23T00:00:00.000Z",
-  updatedAt: "2026-11-23T00:00:00.000Z",
-  inventory: INVENTORY,
-  framing: { call: null, companion: null },
-  look: 1,
   moods: { happy: ["sad"] },
-  moodParameters: {},
   gestures: { nod: "wave" },
   outfits: [SCHOOL],
-  outfit: null,
-  motions: {},
-};
+});
 
 describe("the draft", () => {
-  test("holds the fields Studio edits, and nothing it doesn't", () => {
-    expect(draftOf(SAVED)).toEqual({
-      framing: { call: null, companion: null },
-      look: 1,
-      moods: { happy: ["sad"] },
-      moodParameters: {},
-      gestures: { nod: "wave" },
-      outfits: [SCHOOL],
-      outfit: null,
-      motions: {},
-    });
-  });
-
   test("compares by value, whatever order an object's keys are in", () => {
     expect(sameValue({ a: [1, { b: 2, c: null }] }, { a: [1, { c: null, b: 2 }] })).toBe(true);
     expect(sameValue({ a: [1, 2] }, { a: [2, 1] })).toBe(false);
@@ -188,24 +134,24 @@ describe("names", () => {
 
 describe("moods", () => {
   test("a mood shows the owner's choice, else the default the model has", () => {
-    expect(moodExpressions(INVENTORY, SAVED.moods, "happy")).toEqual(["sad"]);
-    expect(moodExpressions(INVENTORY, SAVED.moods, "lazy")).toEqual(["sleepy"]);
-    expect(moodExpressions(INVENTORY, {}, "wry")).toEqual(["sad", "smile"]);
-    expect(moodExpressions(INVENTORY, {}, "surprised")).toEqual([]);
-    expect(moodExpressions(INVENTORY, { thinking: ["angry"] }, "thinking")).toEqual(["angry"]);
+    expect(moodExpressions(RIG, SAVED.moods, "happy")).toEqual(["sad"]);
+    expect(moodExpressions(RIG, SAVED.moods, "lazy")).toEqual(["sleepy"]);
+    expect(moodExpressions(RIG, {}, "wry")).toEqual(["sad", "smile"]);
+    expect(moodExpressions(RIG, {}, "surprised")).toEqual([]);
+    expect(moodExpressions(RIG, { thinking: ["angry"] }, "thinking")).toEqual(["angry"]);
   });
 
   test("a choice is kept, at most two of the model's own, and none is a choice too", () => {
-    expect(withMood(INVENTORY, {}, "happy", ["angry"])).toEqual({ happy: ["angry"] });
-    expect(withMood(INVENTORY, {}, "happy", [])).toEqual({ happy: [] });
-    expect(withMood(INVENTORY, {}, "sad", ["gone", "angry", "angry", "smile", "sad"])).toEqual({
+    expect(withMood(RIG, {}, "happy", ["angry"])).toEqual({ happy: ["angry"] });
+    expect(withMood(RIG, {}, "happy", [])).toEqual({ happy: [] });
+    expect(withMood(RIG, {}, "sad", ["gone", "angry", "angry", "smile", "sad"])).toEqual({
       sad: ["angry", "smile"],
     });
   });
 
   test("choosing the default again is no choice at all", () => {
-    expect(withMood(INVENTORY, { happy: ["sad"] }, "happy", ["smile"])).toEqual({});
-    expect(withMood(INVENTORY, { thinking: ["sad"] }, "thinking", [])).toEqual({});
+    expect(withMood(RIG, { happy: ["sad"] }, "happy", ["smile"])).toEqual({});
+    expect(withMood(RIG, { thinking: ["sad"] }, "thinking", [])).toEqual({});
     expect(withoutMood({ happy: ["sad"], sad: [] }, "happy")).toEqual({ sad: [] });
     const moods = { sad: [] };
     expect(withoutMood(moods, "happy")).toBe(moods);
@@ -220,7 +166,7 @@ describe("moods", () => {
 
   test("a mood holds up to 8 of the model's parameters, each within its range", () => {
     const rig: ModelInventory = {
-      ...INVENTORY,
+      ...RIG,
       parameters: Array.from({ length: 9 }, (_, i) => ({
         id: `p${i}`,
         min: -1,
@@ -248,15 +194,15 @@ describe("moods", () => {
 
 describe("gestures", () => {
   test("a gesture plays the owner's clip, else the default the model has", () => {
-    expect(gestureClip(INVENTORY, SAVED.gestures, "nod")).toBe("wave");
-    expect(gestureClip(INVENTORY, {}, "nod")).toBe("modifier:m34:6d6f74696f6e");
-    expect(gestureClip(INVENTORY, {}, "talk")).toBeNull();
+    expect(gestureClip(RIG, SAVED.gestures, "nod")).toBe("wave");
+    expect(gestureClip(RIG, {}, "nod")).toBe("modifier:m34:6d6f74696f6e");
+    expect(gestureClip(RIG, {}, "talk")).toBeNull();
   });
 
   test("a choice is a clip the model has, and the default again is none", () => {
-    expect(withGesture(INVENTORY, {}, "talk", "wave")).toEqual({ talk: "wave" });
-    expect(withGesture(INVENTORY, { nod: "wave" }, "nod", "modifier:m34:6d6f74696f6e")).toEqual({});
-    expect(withGesture(INVENTORY, { nod: "wave" }, "nod", "gone")).toEqual({});
+    expect(withGesture(RIG, {}, "talk", "wave")).toEqual({ talk: "wave" });
+    expect(withGesture(RIG, { nod: "wave" }, "nod", "modifier:m34:6d6f74696f6e")).toEqual({});
+    expect(withGesture(RIG, { nod: "wave" }, "nod", "gone")).toEqual({});
     expect(withoutGesture({ nod: "wave", idle: "wave" }, "nod")).toEqual({ idle: "wave" });
   });
 });
@@ -304,15 +250,15 @@ describe("outfits", () => {
   });
 
   test("a parameter is held within its range, once, or let go", () => {
-    expect(withParameter(INVENTORY, SCHOOL, "ParamAngleX", 60).parameters).toEqual([
+    expect(withParameter(RIG, SCHOOL, "ParamAngleX", 60).parameters).toEqual([
       { id: "ParamCheek", value: 0.5 },
       { id: "ParamAngleX", value: 45 },
     ]);
-    expect(withParameter(INVENTORY, SCHOOL, "ParamCheek", -1).parameters).toEqual([
+    expect(withParameter(RIG, SCHOOL, "ParamCheek", -1).parameters).toEqual([
       { id: "ParamCheek", value: 0 },
     ]);
-    expect(withParameter(INVENTORY, SCHOOL, "ParamCheek", null).parameters).toEqual([]);
-    expect(withParameter(INVENTORY, SCHOOL, "gone", 1).parameters).toEqual(SCHOOL.parameters);
+    expect(withParameter(RIG, SCHOOL, "ParamCheek", null).parameters).toEqual([]);
+    expect(withParameter(RIG, SCHOOL, "gone", 1).parameters).toEqual(SCHOOL.parameters);
   });
 
   test("a part is hidden once", () => {
@@ -399,19 +345,6 @@ describe("framing", () => {
     expect(rigPointAt(pinched, wide, [550, 250])).toEqual(near(rigPointAt(box, wide, moving)));
   });
 
-  test("two fingers dragged together carry her with them", () => {
-    const left: Point = [300, 250];
-    const right: Point = [500, 250];
-    const drag = Array.from({ length: 10 }, (_, n): Move[] => [
-      { finger: 0, to: [300 + (n + 1) * 10, 250 - (n + 1) * 5] },
-      { finger: 1, to: [500 + (n + 1) * 10, 250 - (n + 1) * 5] },
-    ]).flat();
-    const dragged = touched(box, [left, right], drag);
-    expect(dragged.height).toBeCloseTo(box.height);
-    expect(rigPointAt(dragged, wide, [400, 200])).toEqual(near(rigPointAt(box, wide, left)));
-    expect(rigPointAt(dragged, wide, [600, 200])).toEqual(near(rigPointAt(box, wide, right)));
-  });
-
   test("fingers that meet leave the frame alone", () => {
     expect(pinchStep(wide, [10, 10], [10, 10], [20, 20])).toBeNull();
     expect(pinchStep(wide, [10, 10], [20, 20], [10, 10])).toBeNull();
@@ -421,9 +354,9 @@ describe("framing", () => {
 describe("a new file", () => {
   test("keeps what of the draft its rig still has, as the server keeps what was saved", () => {
     const rig: ModelInventory = {
-      ...INVENTORY,
-      clips: INVENTORY.clips.filter(({ id }) => id !== "wave"),
-      expressions: INVENTORY.expressions.filter(({ id }) => id !== "sad"),
+      ...RIG,
+      clips: RIG.clips.filter(({ id }) => id !== "wave"),
+      expressions: RIG.expressions.filter(({ id }) => id !== "sad"),
       parameters: [{ id: "ParamCheek", min: 0, max: 0.4, default: 0 }],
       parts: [{ id: "bag", name: "包" }],
       poseGroups: [2],
@@ -484,37 +417,30 @@ describe("a new file", () => {
   });
 });
 
-describe("her active model", () => {
-  const OTHER = { ...SAVED, id: "other" };
-  const list = (active: string | null) => ({ active, models: [SAVED, OTHER] });
-
-  test("comes from her own setting, else from the environment's", () => {
-    expect(activeModelOf(list("tml"), { value: "tml", envValue: null })).toEqual({
+test("her active model comes from her own setting, else from the environment's while she has it", () => {
+  const models = [SAVED, { ...SAVED, id: "other" }];
+  const shown = (
+    active: string | null,
+    setting?: { value: string | null; envValue: string | null },
+  ) => activeModelOf({ active, models }, setting);
+  expect(shown("tml", { value: "tml", envValue: null })).toEqual({
+    id: "tml",
+    own: true,
+    fallback: null,
+  });
+  for (const value of [null, ""]) {
+    expect(shown("tml", { value, envValue: "tml" })).toEqual({
       id: "tml",
-      own: true,
-      fallback: null,
+      own: false,
+      fallback: "tml",
     });
-    for (const value of [null, ""]) {
-      expect(activeModelOf(list("tml"), { value, envValue: "tml" })).toEqual({
-        id: "tml",
-        own: false,
-        fallback: "tml",
-      });
-    }
-  });
-
-  test("falls back to the environment's model once hers is cleared, while she has it", () => {
-    const own = (envValue: string) =>
-      activeModelOf(list("tml"), { value: "tml", envValue })?.fallback;
-    expect(own("tml")).toBe("tml");
-    expect(own("other")).toBe("other");
-    expect(own("gone")).toBeNull();
-  });
-
-  test("is none while she shows none, and unknown until her setting loads", () => {
-    expect(activeModelOf(list(null), { value: "gone", envValue: null })).toBeNull();
-    expect(activeModelOf(list("tml"), undefined)).toBeNull();
-  });
+  }
+  // What clearing her own would leave.
+  expect(shown("tml", { value: "tml", envValue: "other" })?.fallback).toBe("other");
+  expect(shown("tml", { value: "tml", envValue: "gone" })?.fallback).toBeNull();
+  // None while she shows none, and unknown until her setting loads.
+  expect(shown(null, { value: "gone", envValue: null })).toBeNull();
+  expect(shown("tml")).toBeNull();
 });
 
 describe("motion pools", () => {

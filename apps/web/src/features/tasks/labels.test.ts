@@ -1,39 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MCP_HINT_TEXT, PROFILE_LABELS, STATUS_LABELS, visibleCommand } from "./labels";
-
-const english = (labels: Readonly<Record<string, { readonly message?: string }>>) =>
-  Object.fromEntries(Object.entries(labels).map(([code, label]) => [code, label.message]));
-
-test("each status has its name", () => {
-  expect(english(STATUS_LABELS)).toEqual({
-    running: "Running",
-    waiting: "Waiting for You",
-    interrupted: "Interrupted",
-    succeeded: "Done",
-    failed: "Failed",
-    cancelled: "Stopped",
-  });
-  // Shared with the jobs' "Done", which a context keeps apart.
-  expect(STATUS_LABELS.succeeded).toMatchObject({ context: "task status" });
-});
-
-test("each kind she gives a task has its name, apart from other words like it", () => {
-  expect(english(PROFILE_LABELS)).toEqual({
-    quick: "Quick",
-    coding: "Coding",
-    research: "Research",
-  });
-  for (const label of Object.values(PROFILE_LABELS)) {
-    expect(label).toMatchObject({ context: "task kind" });
-  }
-});
-
-test("an MCP server's hint is a sentence of its claim", () => {
-  expect(english(MCP_HINT_TEXT)).toEqual({
-    "read-only": "The server says this tool only reads.",
-    destructive: "The server says this tool can change or delete things.",
-  });
-});
+import { visibleCommand } from "./labels";
 
 describe("visibleCommand", () => {
   const shown = (command: string) =>

@@ -1,12 +1,7 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
-import type { UiState, UiTheme } from "./api";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { UiState } from "./api";
 import { followUi } from "./ui-live";
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-const THEME: UiTheme = { light: { primary: "#c2410c" }, dark: {}, radius: null };
 const NOTHING: UiState = {
   theme: null,
   themeProblem: null,
@@ -15,42 +10,51 @@ const NOTHING: UiState = {
   mods: [],
   modsProblem: null,
 };
+const lines = (...states: readonly UiState[]) =>
+  new Response(states.map((state) => `${JSON.stringify(state)}\n`).join(""));
 
-describe("followUi", () => {
-  const lines = (states: readonly UiState[]) =>
-    new Response(states.map((state) => `${JSON.stringify(state)}\n`).join(""), {
-      headers: { "content-type": "application/x-ndjson" },
-    });
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
 
-  test("hands on each state, follows again once a stream ends, and stops at a refusal", async () => {
-    const first = NOTHING;
-    const second: UiState = { ...NOTHING, theme: THEME };
-    const third: UiState = { ...second, layoutProblem: 'start: "x" is not a page' };
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(lines([first, second]))
-      .mockResolvedValueOnce(lines([third]))
-      .mockResolvedValueOnce(
-        Response.json({ error: { code: "unauthorized", message: "no" } }, { status: 401 }),
-      );
-    const seen: UiState[] = [];
-    await followUi(new AbortController().signal, (state) => seen.push(state));
-    expect(seen).toEqual([first, second, third]);
-    expect(fetch).toHaveBeenCalledTimes(3);
-    expect(fetch.mock.calls[0]?.[0]).toBe("/api/local/ui/live");
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+test("hands on each state, follows again once a stream ends, and stops at a refusal", async () => {
+  const theme = { light: { primary: "#c2410c" }, dark: {}, radius: null };
+  const [first, second, third] = [
+    NOTHING,
+    { ...NOTHING, theme },
+    { ...NOTHING, theme, layoutProblem: 'start: "x" is not a page' },
+  ] as const;
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(lines(first, second))
+    .mockResolvedValueOnce(lines(third))
+    .mockResolvedValueOnce(
+      Response.json({ error: { code: "unauthorized", message: "no" } }, { status: 401 }),
+    );
+  const seen: UiState[] = [];
+  let ended = false;
+  void followUi(new AbortController().signal, (state) => seen.push(state)).then(() => {
+    ended = true;
   });
+  while (!ended) await vi.advanceTimersToNextTimerAsync();
+  expect(seen).toEqual([first, second, third]);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fetch.mock.calls[0]?.[0]).toBe("/api/local/ui/live");
+});
 
-  test("stops when its signal aborts, without waiting out a retry first", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(lines([NOTHING]));
-    const timers = vi.spyOn(globalThis, "setTimeout");
-    const controller = new AbortController();
-    const seen: UiState[] = [];
-    await followUi(controller.signal, (state) => {
-      seen.push(state);
-      controller.abort();
-    });
-    expect(seen).toHaveLength(1);
-    // The stream ends quietly on an abort: no retry is waited for after it.
-    expect(timers.mock.calls.filter(([, ms]) => ms === 500)).toEqual([]);
+test("stops when its signal aborts, without waiting out a retry first", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => lines(NOTHING));
+  const controller = new AbortController();
+  const seen: UiState[] = [];
+  await followUi(controller.signal, (state) => {
+    seen.push(state);
+    controller.abort();
   });
+  expect(seen).toHaveLength(1);
+  expect(vi.getTimerCount()).toBe(0);
 });

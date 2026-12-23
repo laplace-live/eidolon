@@ -48,9 +48,9 @@ function syllables(seconds: number, rate: number): Float32Array {
 }
 
 describe("dbFrames", () => {
-  test("a second of silence at 48 kHz is 60 frames of -180", () => {
-    const frames = dbFrames(new Float32Array(48_000), 48_000);
-    expect(frames).toHaveLength(VOICE_FPS);
+  test("silence is frames of -180, a tail shorter than one its own", () => {
+    const frames = dbFrames(new Float32Array(48_000 + 100), 48_000);
+    expect(frames).toHaveLength(VOICE_FPS + 1);
     expect(new Set(frames)).toEqual(new Set([-180]));
   });
 
@@ -63,10 +63,6 @@ describe("dbFrames", () => {
     const frames = dbFrames(samples, rate);
     expect(frames).toHaveLength(VOICE_FPS);
     for (const db of frames) expect(db).toBeCloseTo(-3.01, 1);
-  });
-
-  test("a tail shorter than a frame is a frame of its own", () => {
-    expect(dbFrames(new Float32Array(48_000 + 100), 48_000)).toHaveLength(VOICE_FPS + 1);
   });
 });
 

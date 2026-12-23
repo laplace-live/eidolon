@@ -1,56 +1,24 @@
-// The voice step while the account her voice names waits on the accounts list. Rendered to markup,
-// with the macros stubbed.
-import { SETTINGS } from "@eidolon/config";
-import { setupI18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement, type FunctionComponent } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+// The voice step while the account her voice names waits on the accounts list.
+import { QueryClient } from "@tanstack/react-query";
+import { createElement } from "react";
 import { expect, test } from "vitest";
-import { Router, type RouterOptions } from "wouter";
 import { settingsQuery } from "@/components/settings-form/queries";
 import { accountsQuery } from "@/lib/accounts";
-import type { AccountView, SettingRow } from "@/lib/api";
+import { markup } from "@/test/app";
+import { account, hers, settingRows, settingsOf } from "@/test/settings";
 import { VoiceStep } from "./voice-step";
 
 const persona = { id: "milky-green", name: "明前奶绿", shortName: "奶绿" };
 
-// Her voice is on an account of OpenAI's that only the accounts list names.
-const rows: SettingRow[] = SETTINGS.map((setting) => ({
-  ...setting,
-  value: setting.path === "voice.provider" ? "speech" : null,
-  source: setting.path === "voice.provider" ? "persona" : "default",
-  envValue: null,
-  envName: null,
-  envOverride: false,
-  productionOnly: false,
-  readOnly: false,
-}));
-
-const speech: AccountView = {
-  id: "speech",
-  provider: "openai",
-  name: "Speech",
-  isDefault: false,
-  saved: true,
-  key: { value: null, source: "account" },
-  baseUrl: { value: null, source: null },
-  options: {},
-  uses: [],
-  needed: true,
-};
-
 function render(accounts: "pending" | "failed" | "loaded"): string {
   // A retry on mount would render a failed request as loading again.
   const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } });
-  client.setQueryData(settingsQuery(persona.id).queryKey, {
-    persona: persona.id,
-    settings: rows,
-    voiceStyles: { own: [], environment: [], builtInHints: {} },
-    warnings: [],
-    restartRequired: false,
-  });
-  if (accounts === "loaded") client.setQueryData(accountsQuery.queryKey, { accounts: [speech] });
+  // An account of OpenAI's that only the accounts list names.
+  const rows = settingRows({ "voice.provider": hers("speech") });
+  client.setQueryData(settingsQuery(persona.id).queryKey, settingsOf(persona.id, rows));
+  if (accounts === "loaded") {
+    client.setQueryData(accountsQuery.queryKey, { accounts: [account("speech", "openai")] });
+  }
   if (accounts === "failed") {
     const query = client.getQueryCache().build(client, { queryKey: [...accountsQuery.queryKey] });
     query.setState({
@@ -61,24 +29,19 @@ function render(accounts: "pending" | "failed" | "loaded"): string {
       errorUpdateCount: 1,
     });
   }
-  const step = createElement(VoiceStep, {
-    target: { kind: "existing", persona },
-    onBack: () => {},
-    onDone: () => {},
-  });
-  const i18n = setupI18n({ locale: "en", messages: { en: {} } });
-  return renderToStaticMarkup(
-    createElement(
-      Router as FunctionComponent<RouterOptions>,
-      { ssrPath: "/" },
-      createElement(I18nProvider, { i18n }, createElement(QueryClientProvider, { client }, step)),
-    ),
+  return markup(
+    createElement(VoiceStep, {
+      target: { kind: "existing", persona },
+      onBack: () => {},
+      onDone: () => {},
+    }),
+    { client },
   );
 }
 
 /** Whether the step's Continue button is off. */
-const continueOff = (markup: string) =>
-  /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*Continue<\/button>/.test(markup);
+const continueOff = (shown: string) =>
+  /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*Continue<\/button>/.test(shown);
 
 test("an account's voices wait for the accounts list, not Fish's library in its place", () => {
   const pending = render("pending");

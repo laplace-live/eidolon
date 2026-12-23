@@ -1,112 +1,45 @@
 // NewPersonaDialog Create readiness: only blocked by accounts while voice is on.
-import { SETTINGS } from "@eidolon/config";
-import { setupI18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test, vi } from "vitest";
-import type { AccountView, SettingRow } from "@/lib/api";
+import { QueryClient } from "@tanstack/react-query";
+import { createElement } from "react";
+import { beforeEach, describe, expect, test } from "vitest";
+import { settingsQuery } from "@/components/settings-form/queries";
+import { accountsQuery } from "@/lib/accounts";
+import { markup } from "@/test/app";
+import { inCall } from "@/test/call";
+import { showDialogs } from "@/test/parts";
+import { account, hers, settingRows, settingsOf } from "@/test/settings";
+import { NewPersonaDialog } from "./new-persona";
 
-vi.doMock("@/features/call/call-context", () => ({ useCallPresence: () => ({ up: false }) }));
-vi.doMock("./avatar-picker", () => ({ AvatarPicker: () => null }));
-vi.doMock("./voice-choice", () => ({ VoiceChoice: () => null }));
-vi.doMock("@/components/ui/switch", () => ({
-  Switch: ({ id }: { readonly id?: string }) =>
-    createElement("button", { type: "button", role: "switch", id }),
-}));
-vi.doMock("@/components/ui/dialog", () => ({
-  Dialog: ({ open, children }: { readonly open: boolean; readonly children?: ReactNode }) =>
-    open ? createElement("div", { "data-slot": "dialog" }, children) : null,
-  DialogContent: ({ children }: { readonly children?: ReactNode }) =>
-    createElement("div", null, children),
-  DialogDescription: ({ children }: { readonly children?: ReactNode }) =>
-    createElement("p", null, children),
-  DialogFooter: ({ children }: { readonly children?: ReactNode }) =>
-    createElement("div", null, children),
-  DialogHeader: ({ children }: { readonly children?: ReactNode }) =>
-    createElement("div", null, children),
-  DialogTitle: ({ children }: { readonly children?: ReactNode }) =>
-    createElement("h2", null, children),
-}));
+beforeEach(showDialogs);
 
-const { NewPersonaDialog } = await import("./new-persona");
-const { settingsQuery } = await import("@/components/settings-form/queries");
-const { accountsQuery } = await import("@/lib/accounts");
-
-function settingsRows(voiceProvider: string): SettingRow[] {
-  return SETTINGS.map((setting) => ({
-    ...setting,
-    value: setting.path === "voice.provider" ? voiceProvider : null,
-    source: setting.path === "voice.provider" ? "persona" : "default",
-    envValue: null,
-    envName: null,
-    envOverride: false,
-    productionOnly: false,
-    readOnly: false,
-  }));
-}
-
-const fishAccount: AccountView = {
-  id: "fish",
-  provider: "fish",
-  name: "Fish Audio",
-  isDefault: true,
-  saved: true,
-  key: { value: null, source: "account" },
-  baseUrl: { value: null, source: null },
-  options: {},
-  uses: [],
-  needed: true,
-};
-
-function render(voiceProvider: string | null, accountsLoaded: boolean): string {
-  const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } });
-  if (voiceProvider !== null) {
-    client.setQueryData(settingsQuery().queryKey, {
-      persona: "milky-green",
-      settings: settingsRows(voiceProvider),
-      voiceStyles: { own: [], environment: [], builtInHints: {} },
-      warnings: [],
-      restartRequired: false,
-    });
+/** Whether Create is off, with her voice on `provider`, or her settings not here yet. */
+function createOff(provider: string | null, accountsLoaded: boolean): boolean {
+  const client = new QueryClient();
+  if (provider !== null) {
+    const rows = settingRows({ "voice.provider": hers(provider) });
+    client.setQueryData(settingsQuery().queryKey, settingsOf("milky-green", rows));
   }
   if (accountsLoaded) {
-    client.setQueryData(accountsQuery.queryKey, { accounts: [fishAccount] });
+    client.setQueryData(accountsQuery.queryKey, { accounts: [account("fish")] });
   }
-  const i18n = setupI18n({ locale: "en", messages: { en: {} } });
-  return renderToStaticMarkup(
-    createElement(
-      I18nProvider,
-      { i18n },
-      createElement(
-        QueryClientProvider,
-        { client },
-        createElement(NewPersonaDialog, { open: true, onOpenChange: () => {} }),
-      ),
-    ),
-  );
+  const dialog = createElement(NewPersonaDialog, { open: true, onOpenChange: () => {} });
+  const shown = markup(inCall(dialog), { client });
+  const create = /<button(?:(?!<button)[\s\S])*Create<\/button>/.exec(shown)?.[0];
+  if (create === undefined) throw new Error("no Create button");
+  return create.includes('disabled=""');
 }
-
-const createOff = (markup: string) =>
-  /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*Create<\/button>/.test(markup);
 
 describe("NewPersonaDialog Create readiness", () => {
   test("stays disabled while settings are pending", () => {
-    const html = render(null, true);
-    expect(createOff(html)).toBe(true);
+    expect(createOff(null, true)).toBe(true);
   });
 
   test("enables Create for a text-only persona even while accounts are pending", () => {
-    const html = render("none", false);
-    expect(html).toContain("Create</button>");
-    expect(createOff(html)).toBe(false);
+    expect(createOff("none", false)).toBe(false);
   });
 
   test("waits on accounts when voice is enabled and unlocks once loaded", () => {
-    expect(createOff(render("fish", false))).toBe(true);
-    const loaded = render("fish", true);
-    expect(loaded).toContain("Create</button>");
-    expect(createOff(loaded)).toBe(false);
+    expect(createOff("fish", false)).toBe(true);
+    expect(createOff("fish", true)).toBe(false);
   });
 });

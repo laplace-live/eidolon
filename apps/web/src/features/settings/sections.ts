@@ -4,7 +4,7 @@ import type { CardPath } from "@/components/settings-form/controls";
 import type { EidolonDesktop } from "@/lib/desktop";
 import { studioPath } from "@/lib/paths";
 
-export const SECTIONS = [
+const SECTIONS = [
   "providers",
   "general",
   "memory",

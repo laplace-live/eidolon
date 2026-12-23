@@ -45,16 +45,16 @@ export interface Slider {
 }
 
 /** @eidolon/config's DEFAULT_CHAT_TALKATIVENESS: hers while nothing sets one. */
-export const DEFAULT_TALKATIVENESS = 0.5;
+const DEFAULT_TALKATIVENESS = 0.5;
 
 /** @eidolon/config's DEFAULT_CHAT_REPLY_MODE. */
-export const DEFAULT_REPLY_MODE = "auto";
+const DEFAULT_REPLY_MODE = "auto";
 
 /** @eidolon/config's DEFAULT_CHAT_DISPLAY. */
-export const DEFAULT_DISPLAY = "normal";
+const DEFAULT_DISPLAY = "normal";
 
 /** @eidolon/config's DEFAULT_ASSISTANT_PERMISSIONS. */
-export const DEFAULT_PERMISSIONS = "auto";
+const DEFAULT_PERMISSIONS = "auto";
 
 /** The browsers yt-dlp's --cookies-from-browser reads, and `none` for no cookies. */
 export const COOKIE_BROWSERS = [

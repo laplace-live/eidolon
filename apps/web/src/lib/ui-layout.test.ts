@@ -37,54 +37,39 @@ afterEach(() => {
   setUiLayout(null);
 });
 
-describe("arrangeSidebar", () => {
-  test("keeps the app's order without a layout", () => {
-    expect(arrangeSidebar(PAGES, null)).toEqual(PAGES);
-  });
-
-  test.each<LayoutFile>([
+test("the sidebar has the pages the app lists now, arranged as `eidolon layout` shows them", () => {
+  const shown = (pages: typeof PAGES, layout: UiLayout | null) =>
+    arrangeSidebar(pages, layout).map((page) => page.id);
+  expect(arrangeSidebar(PAGES, null)).toEqual(PAGES);
+  const layouts: readonly LayoutFile[] = [
     LAYOUT,
     { start: null, sidebar: { order: ["usage", "home"], hidden: [] } },
     { start: null, sidebar: { order: [], hidden: ["home", "chats"] } },
     { start: null, sidebar: { order: ["jobs"], hidden: ["jobs", "studio"] } },
-  ])("arranges the pages as `eidolon layout` shows them: %j", (layout) => {
-    const shown = arrangedSidebar(layout)
+  ];
+  for (const layout of layouts) {
+    const listed = arrangedSidebar(layout)
       .filter((place) => !place.hidden && UI_PAGES.some((page) => page.name === place.name))
       .map((place) => place.name);
-    expect(arrangeSidebar(PAGES, layout).map((page) => page.id)).toEqual(shown);
-  });
-
-  test("skips a page the app doesn't list now, such as Tasks with her assistant off", () => {
-    const pages = PAGES.filter((page) => page.id !== "tasks");
-    expect(arrangeSidebar(pages, LAYOUT).map((page) => page.id)).toEqual([
-      "call",
-      "home",
-      "studio",
-    ]);
-  });
+    expect(shown(PAGES, layout)).toEqual(listed);
+  }
+  // Tasks, with her assistant off.
+  const pages = PAGES.filter((page) => page.id !== "tasks");
+  expect(shown(pages, LAYOUT)).toEqual(["call", "home", "studio"]);
 });
 
-describe("sidebarShows", () => {
-  test("leaves out New Chat or the chats as the layout says", () => {
-    expect(sidebarShows(null, "new-chat")).toBe(true);
-    expect(sidebarShows(LAYOUT, "new-chat")).toBe(false);
-    expect(sidebarShows(LAYOUT, "chats")).toBe(true);
-  });
+test("New Chat and the chats show unless the layout leaves them out", () => {
+  expect(sidebarShows(null, "new-chat")).toBe(true);
+  expect(sidebarShows(LAYOUT, "new-chat")).toBe(false);
+  expect(sidebarShows(LAYOUT, "chats")).toBe(true);
 });
 
 describe("startPath", () => {
   const at = (start: UiLayout["start"], status = STATUS) =>
     startPath({ start, sidebar: { order: [], hidden: [] } }, status);
 
-  test("opens on Home by default", () => {
-    expect(startPath(null, STATUS)).toBe("/");
-    expect(at(null)).toBe("/");
-    expect(at("home")).toBe("/");
-  });
-
-  test("leads to every page layout.json can open the app on", () => {
-    const paths = UI_STARTS.map((start) => at(start));
-    expect(paths).toEqual([
+  test("leads to every page layout.json can open the app on, and to Home by default", () => {
+    expect(UI_STARTS.map((start) => at(start))).toEqual([
       "/",
       "/call",
       "/chats",
@@ -94,6 +79,8 @@ describe("startPath", () => {
       "/usage",
       "/settings",
     ]);
+    expect(at(null)).toBe("/");
+    expect(startPath(null, STATUS)).toBe("/");
   });
 
   test("opens on Home while the page named can't show", () => {
@@ -118,17 +105,17 @@ describe("storedUiLayout", () => {
     expect(storedUiLayout({ getItem: () => null })).toBeNull();
   });
 
-  test.each([
-    ["not an object", "chats"],
-    ["a start no page has", { ...LAYOUT, start: "constructor" }],
-    ["no sidebar", { start: null }],
-    ["a list that isn't one", { start: null, sidebar: { order: "call", hidden: [] } }],
-    ["a name that isn't a string", { start: null, sidebar: { order: [1], hidden: [] } }],
-  ])("forgets %s", (_, value) => {
-    expect(storedUiLayout(storage(value))).toBeNull();
-  });
-
-  test("forgets what isn't JSON", () => {
+  test("forgets what isn't a layout", () => {
+    const { sidebar } = LAYOUT;
+    for (const value of [
+      "chats",
+      { sidebar, start: "constructor" },
+      { start: null },
+      { start: null, sidebar: { order: "call", hidden: [] } },
+      { start: null, sidebar: { order: [1], hidden: [] } },
+    ]) {
+      expect([value, storedUiLayout(storage(value))]).toEqual([value, null]);
+    }
     expect(storedUiLayout({ getItem: () => "{" })).toBeNull();
   });
 });

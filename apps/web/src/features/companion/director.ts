@@ -25,10 +25,10 @@ export const POKE_WINDOW_MS = 3_000;
 /** How long the pokes' pout lasts, and her rest from taps after it. */
 export const POKE_REST_MS = 3_000;
 /** Strokes across her head that pat it: this many turns of the pointer's way within PAT_MS. */
-export const PAT_TURNS = 3;
+const PAT_TURNS = 3;
 export const PAT_MS = 1_500;
 /** The least travel, in CSS px, that counts as a stroke's way. */
-export const STROKE_PX = 6;
+const STROKE_PX = 6;
 
 export type TapArea = "head" | "chest" | "hips" | "body";
 

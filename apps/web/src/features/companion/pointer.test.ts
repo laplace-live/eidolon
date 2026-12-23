@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import type { ModelInventory } from "@/lib/api";
-import { HIT_ALPHA, HoverProbe, onPicture, Press, TAP_SLOP, tapArea } from "./pointer";
+import { HoverProbe, onPicture, Press, TAP_SLOP, tapArea } from "./pointer";
 
 /** A read the test answers by hand. */
 function handReads() {
@@ -51,7 +51,6 @@ describe("HoverProbe", () => {
     }
     expect(changed.mock.calls).toEqual([[true], [false], [true]]);
     expect(probe.over).toBe(true);
-    expect(HIT_ALPHA).toBeCloseTo(24 / 255);
   });
 
   test("a read that fails is no alpha", async () => {

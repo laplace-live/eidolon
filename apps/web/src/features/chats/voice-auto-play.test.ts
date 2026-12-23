@@ -1,46 +1,16 @@
 import type { ChatEvent } from "@eidolon/chat";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { createElement } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import type { LocalChatSummary } from "@/lib/chats";
-import { type MountedRoot, mountFakeDom } from "@/test/fake-dom";
-
-let inDesktop = false;
-const playListeners = new Set<(chat: string, seq: number) => void>();
-const logs = new Map<string, ChatEvent[]>();
-/** The chat list the server answers GET chats with. */
-let serverChats: readonly LocalChatSummary[] = [];
-/** While set, a chat's read waits for it. */
-let reading: Promise<void> | null = null;
-
-vi.doMock("@/features/call/call-context", () => ({ useCallPresence: () => ({ up: false }) }));
-vi.doMock("@/features/companion/chat-facts", () => ({ tellCompanion: () => {} }));
-vi.doMock("@/lib/desktop", () => ({
-  desktop: () => (inDesktop ? {} : null),
-  subscribePlayVoice: (listener: (chat: string, seq: number) => void) => {
-    playListeners.add(listener);
-    return () => playListeners.delete(listener);
-  },
-}));
-vi.doMock("@/lib/api", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
-  return {
-    ...actual,
-    call: async (
-      route: string,
-      input: { params?: { id: string }; query?: { afterSeq: number } },
-    ): Promise<unknown> => {
-      if (route === "GET /api/local/chats") return serverChats;
-      if (route !== "GET /api/local/chats/:id") throw new Error(`unexpected ${route}`);
-      if (reading !== null) await reading;
-      const events = logs.get(input.params?.id ?? "") ?? [];
-      return { events: events.filter((event) => event.seq > (input.query?.afterSeq ?? 0)) };
-    },
-  };
-});
-
-const { chatsQuery } = await import("./queries");
-const { VoiceAutoPlay } = await import("./voice-auto-play");
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import * as api from "@/lib/api";
+import type { ChatContents, LocalChatSummary } from "@/lib/chats";
+import { runCommand } from "@/lib/desktop";
+import { type MountedApp, mountApp } from "@/test/app";
+import { inCall } from "@/test/call";
+import { chatContents, herLine } from "@/test/chats";
+import { desktopApp } from "@/test/desktop";
+import { chatsQuery } from "./queries";
+import { VoiceAutoPlay } from "./voice-auto-play";
 
 /** What `new Audio(src)` made, played and heard. */
 class FakeAudio {
@@ -80,43 +50,39 @@ class FakeAudio {
 const playedFiles = () =>
   FakeAudio.made.filter((audio) => audio.played > 0).map((audio) => audio.src.split("/").at(-1));
 
-const voice = (seq: number, autoPlay: boolean): ChatEvent => ({
-  seq,
-  at: 1000 + seq,
-  type: "message",
-  id: `e${seq}`,
-  speaker: { kind: "persona", id: "milky-green" },
-  text: "到点啦，起来走走吧。",
-  modality: "voice",
-  attachments: [{ kind: "audio", name: `voice-${seq}.mp3`, mime: "audio/mpeg" }],
-  ...(autoPlay ? { autoPlay: true as const } : {}),
-});
+const voice = (seq: number, autoPlay = true): ChatEvent =>
+  herLine(seq, "到点啦，起来走走吧。", {
+    modality: "voice",
+    attachments: [{ kind: "audio", name: `voice-${seq}.mp3`, mime: "audio/mpeg" }],
+    ...(autoPlay ? { autoPlay: true } : {}),
+  });
 
-const listed = (...chats: [string, number][]) =>
-  chats.map(([id, lastSeq]) => ({ id, lastSeq })) as unknown as readonly LocalChatSummary[];
+const listed = (...summaries: [string, number][]) =>
+  summaries.map(([id, lastSeq]) => ({ id, lastSeq })) as unknown as readonly LocalChatSummary[];
 
-let mounted: MountedRoot | null = null;
-let client: QueryClient | null = null;
+/** What the server's chats hold, by id. A tab plays each message once, so each test has its own. */
+const logs = new Map<string, ChatEvent[]>();
+let listing: readonly LocalChatSummary[] = [];
+/** The server's answer to a read of a chat's events past `afterSeq`. */
+const read = vi.fn<(id: string, afterSeq: number) => Promise<ChatContents>>();
+let mounted: MountedApp;
 let shown = true;
 const visibility = new Set<() => void>();
 
-/** Its page, keyed as the shell keys it by host, under the client the test holds. */
-function page(host = 1) {
-  if (client === null) throw new Error("mount first");
-  return createElement(
-    QueryClientProvider,
-    { client },
-    createElement(VoiceAutoPlay, { key: `host-${host}` }),
-  );
-}
-
-/**
- * VoiceAutoPlay in a fake page whose visibility the test sets. The server's chat list is `chats`:
- * a browser tab reads it as it mounts; the desktop app's page, which reads none, has it in cache.
- */
-async function mount(chats: readonly LocalChatSummary[]) {
+beforeEach(async () => {
   vi.stubGlobal("Audio", FakeAudio);
-  mounted = await mountFakeDom(null);
+  read
+    .mockReset()
+    .mockImplementation(async (id, afterSeq) =>
+      chatContents((logs.get(id) ?? []).filter((event) => event.seq > afterSeq)),
+    );
+  vi.spyOn(api, "call").mockImplementation(async (route, input) => {
+    if (route === "GET /api/local/chats") return listing as never;
+    const { params, query } = input as { params: { id: string }; query?: { afterSeq: number } };
+    return (await read(params.id, query?.afterSeq ?? 0)) as never;
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  mounted = await mountApp(null, { client });
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
     get: () => (shown ? "visible" : "hidden"),
@@ -127,22 +93,32 @@ async function mount(chats: readonly LocalChatSummary[]) {
     },
     removeEventListener: (_type: string, listener: () => void) => visibility.delete(listener),
   });
-  client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  serverChats = chats;
-  if (inDesktop) client.setQueryData(chatsQuery.queryKey, chats);
-  await mounted.render(page());
+});
+
+afterEach(async () => {
+  await endAll();
+  await mounted.unmount();
+  FakeAudio.made = [];
+  logs.clear();
+  visibility.clear();
+  shown = true;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const settle = () => mounted.act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+/** Its page, keyed as the shell keys it by host. */
+async function render(host = 1) {
+  await mounted.render(inCall(createElement(VoiceAutoPlay, { key: `host-${host}` })));
   await settle();
 }
 
-async function settle() {
-  await mounted?.act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
-}
-
 /** A chat list read anew, as the tab's poll reads it. */
-async function poll(chats: readonly LocalChatSummary[]) {
-  serverChats = chats;
-  await mounted?.act(() => {
-    client?.setQueryData(chatsQuery.queryKey, chats);
+async function poll(summaries: readonly LocalChatSummary[]) {
+  listing = summaries;
+  await mounted.act(() => {
+    mounted.client.setQueryData(chatsQuery.queryKey, summaries);
   });
   await settle();
 }
@@ -159,107 +135,75 @@ async function endAll() {
   await settle();
 }
 
-afterEach(async () => {
-  await endAll();
-  await mounted?.unmount();
-  mounted = null;
-  client?.clear();
-  client = null;
-  FakeAudio.made = [];
-  logs.clear();
-  playListeners.clear();
-  visibility.clear();
-  serverChats = [];
-  reading = null;
-  shown = true;
-  inDesktop = false;
-  vi.unstubAllGlobals();
-});
-
 describe("VoiceAutoPlay in the desktop app", () => {
   const CHAT = "01900000-0000-7000-8000-0000000000a1";
 
-  test("plays a voice message main asks for, once, and reads the chat list again", async () => {
-    inDesktop = true;
-    logs.set(CHAT, [voice(2, true), voice(3, false)]);
-    await mount(listed([CHAT, 1]));
-    for (const listener of playListeners) listener(CHAT, 2);
+  /** The desktop app's page, which reads no chat list of its own: it has it in cache. */
+  async function openApp(chat: string, events: ChatEvent[]) {
+    vi.stubGlobal("eidolonDesktop", desktopApp());
+    logs.set(chat, events);
+    mounted.client.setQueryData(chatsQuery.queryKey, listed([chat, 1]));
+    await render();
+  }
+
+  async function ask(chat: string, ...seqs: number[]) {
+    for (const seq of seqs) runCommand(`play-voice:${chat}:${seq}`, () => {});
     await settle();
+  }
+
+  test("plays a voice message main asks for, once, and reads the chat list again", async () => {
+    await openApp(CHAT, [voice(2), voice(3, false)]);
+    await ask(CHAT, 2);
     expect(playedFiles()).toEqual(["voice-2.mp3"]);
     expect(FakeAudio.made[0]?.src).toBe(`/api/local/chats/${CHAT}/files/voice-2.mp3`);
-    expect(client?.getQueryState(chatsQuery.queryKey)?.isInvalidated).toBe(true);
+    expect(mounted.client.getQueryState(chatsQuery.queryKey)?.isInvalidated).toBe(true);
 
     await endAll();
-    for (const listener of playListeners) {
-      listener(CHAT, 2);
-      listener(CHAT, 3);
-    }
-    await settle();
+    await ask(CHAT, 2, 3);
     expect(FakeAudio.made).toHaveLength(1);
   });
 
   test("plays those it queued in turn, but none queued behind one paused short", async () => {
-    inDesktop = true;
     const QUEUED = "01900000-0000-7000-8000-0000000000a3";
-    logs.set(
-      QUEUED,
-      [2, 3, 4, 5].map((seq) => voice(seq, true)),
-    );
-    await mount(listed([QUEUED, 1]));
-    async function ask(seq: number) {
-      for (const listener of playListeners) listener(QUEUED, seq);
-      await settle();
-    }
-    await ask(2);
-    await ask(3);
+    await openApp(QUEUED, [voice(2), voice(3), voice(4), voice(5)]);
+    await ask(QUEUED, 2);
+    await ask(QUEUED, 3);
     expect(playedFiles()).toEqual(["voice-2.mp3"]);
     FakeAudio.made[0]?.finish();
     await settle();
     expect(playedFiles()).toEqual(["voice-2.mp3", "voice-3.mp3"]);
 
     // The owner's own bubble, or a call, pauses the one playing: what waits behind it never plays.
-    await ask(4);
+    await ask(QUEUED, 4);
     FakeAudio.made[1]?.pause();
     await settle();
     expect(playedFiles()).toEqual(["voice-2.mp3", "voice-3.mp3"]);
-    await ask(5);
+    await ask(QUEUED, 5);
     expect(playedFiles()).toEqual(["voice-2.mp3", "voice-3.mp3", "voice-5.mp3"]);
   });
 
   test("leaving the host stops the one playing and drops those waiting", async () => {
-    inDesktop = true;
     const LEFT = "01900000-0000-7000-8000-0000000000a4";
-    logs.set(LEFT, [voice(2, true), voice(3, true)]);
-    await mount(listed([LEFT, 1]));
-    for (const listener of playListeners) {
-      listener(LEFT, 2);
-      listener(LEFT, 3);
-    }
-    await settle();
+    await openApp(LEFT, [voice(2), voice(3)]);
+    await ask(LEFT, 2, 3);
     expect(playedFiles()).toEqual(["voice-2.mp3"]);
     const stopped = vi.fn();
     FakeAudio.made[0]?.addEventListener("pause", stopped);
-    await mounted?.render(page(2));
-    await settle();
+    await render(2);
     expect(stopped).toHaveBeenCalled();
     expect(playedFiles()).toEqual(["voice-2.mp3"]);
   });
 
   test("a read it started before leaving the host plays nothing once it answers", async () => {
-    inDesktop = true;
     const OLD = "01900000-0000-7000-8000-0000000000a5";
-    logs.set(OLD, [voice(2, true)]);
-    await mount(listed([OLD, 1]));
-    let open: () => void = () => {};
-    reading = new Promise((resolve) => {
-      open = resolve;
-    });
-    for (const listener of playListeners) listener(OLD, 2);
+    await openApp(OLD, []);
+    const reading = Promise.withResolvers<ChatContents>();
+    read.mockReturnValueOnce(reading.promise);
+    await ask(OLD, 2);
+    await render(2);
+    reading.resolve(chatContents([voice(2)]));
     await settle();
-    await mounted?.render(page(2));
-    await settle();
-    open();
-    await settle();
+    expect(read).toHaveBeenCalledTimes(1);
     expect(FakeAudio.made).toHaveLength(0);
   });
 });
@@ -267,29 +211,37 @@ describe("VoiceAutoPlay in the desktop app", () => {
 describe("VoiceAutoPlay in a browser tab", () => {
   const CHAT = "01900000-0000-7000-8000-0000000000b2";
 
+  /** A tab, which reads the chat list as it mounts. */
+  async function openTab(summaries: readonly LocalChatSummary[]) {
+    listing = summaries;
+    await render();
+  }
+
   test("plays one that asked as the list shows it, never one that landed while hidden", async () => {
-    logs.set(CHAT, [voice(2, true)]);
-    await mount(listed([CHAT, 1]));
+    logs.set(CHAT, [voice(2)]);
+    await openTab(listed([CHAT, 1]));
     await poll(listed([CHAT, 2]));
     expect(playedFiles()).toEqual(["voice-2.mp3"]);
     await endAll();
 
     await setShown(false);
-    logs.set(CHAT, [voice(2, true), voice(3, true)]);
-    serverChats = listed([CHAT, 3]);
+    logs.set(CHAT, [voice(2), voice(3)]);
+    listing = listed([CHAT, 3]);
     await setShown(true);
     await poll(listed([CHAT, 3]));
     expect(FakeAudio.made).toHaveLength(1);
 
-    logs.set(CHAT, [voice(2, true), voice(3, true), voice(4, true)]);
+    logs.set(CHAT, [voice(2), voice(3), voice(4)]);
     await poll(listed([CHAT, 4]));
     expect(playedFiles()).toEqual(["voice-2.mp3", "voice-4.mp3"]);
   });
 
   test("back in view, plays the next one even before its list has moved", async () => {
     const BACK = "01900000-0000-7000-8000-0000000000b5";
-    logs.set(BACK, [voice(2, true)]);
-    await mount(listed([BACK, 1]));
+    logs.set(BACK, [voice(2)]);
+    // The list it reads back in view then changes nothing, its time included.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    await openTab(listed([BACK, 1]));
     await setShown(false);
     await setShown(true);
     await poll(listed([BACK, 2]));
@@ -298,16 +250,16 @@ describe("VoiceAutoPlay in a browser tab", () => {
 
   test("plays the first reminder in a chat made after it read the list", async () => {
     const MADE = "01900000-0000-7000-8000-0000000000b3";
-    logs.set(MADE, [voice(1, false), voice(2, true)]);
-    await mount(listed([CHAT, 1]));
+    logs.set(MADE, [voice(1, false), voice(2)]);
+    await openTab(listed([CHAT, 1]));
     await poll(listed([CHAT, 1], [MADE, 2]));
     expect(playedFiles()).toEqual(["voice-2.mp3"]);
   });
 
   test("starts none once the tab is hidden, queued or still being read", async () => {
     const HID = "01900000-0000-7000-8000-0000000000b4";
-    logs.set(HID, [voice(2, true), voice(3, true)]);
-    await mount(listed([HID, 1]));
+    logs.set(HID, [voice(2), voice(3)]);
+    await openTab(listed([HID, 1]));
     await poll(listed([HID, 3]));
     expect(playedFiles()).toEqual(["voice-2.mp3"]);
     await setShown(false);
@@ -316,26 +268,23 @@ describe("VoiceAutoPlay in a browser tab", () => {
     expect(playedFiles()).toEqual(["voice-2.mp3"]);
 
     await setShown(true);
-    logs.set(HID, [voice(2, true), voice(3, true), voice(4, true)]);
-    let open: () => void = () => {};
-    reading = new Promise((resolve) => {
-      open = resolve;
-    });
+    const reading = Promise.withResolvers<ChatContents>();
+    read.mockClear().mockReturnValueOnce(reading.promise);
     await poll(listed([HID, 4]));
+    expect(read).toHaveBeenCalledTimes(1);
     await setShown(false);
-    open();
+    reading.resolve(chatContents([voice(4)]));
     await settle();
     expect(playedFiles()).toEqual(["voice-2.mp3"]);
   });
 
   test("on another host, never plays what its chats already hold", async () => {
     const OTHER = "01900000-0000-7000-8000-0000000000b6";
-    logs.set(OTHER, [voice(4, true), voice(5, true)]);
-    await mount(listed([CHAT, 1]));
+    logs.set(OTHER, [voice(4), voice(5)]);
+    await openTab(listed([CHAT, 1]));
     // The new host's page mounts while the last host's list is still in the cache.
     await new Promise((resolve) => setTimeout(resolve, 5));
-    await mounted?.render(page(2));
-    await settle();
+    await render(2);
     await poll(listed([OTHER, 5]));
     expect(FakeAudio.made).toHaveLength(0);
   });

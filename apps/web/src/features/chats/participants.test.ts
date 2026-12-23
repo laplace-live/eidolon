@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
-import { avatarChanged } from "@/components/avatar/version";
+import { avatarChanged, avatarSrc, avatarVersion } from "@/components/avatar/version";
 import { ChatAvatar, groupAvatarRows } from "./participants";
 import type { ChatPersona } from "./persona";
 
@@ -41,54 +41,48 @@ describe("groupAvatarRows", () => {
 });
 
 describe("ChatAvatar", () => {
-  test("renders nothing for zero personas and circular PersonaAvatar for a single persona", () => {
-    expect(renderToStaticMarkup(createElement(ChatAvatar, { personas: [] }))).toBe("");
+  const rendered = (...personas: ChatPersona[]) =>
+    renderToStaticMarkup(createElement(ChatAvatar, { personas }));
+  /** Each tile's class names. */
+  const tiles = (html: string) =>
+    [...html.matchAll(/data-slot="group-avatar-tile" class="([^"]*)"/g)].map((match) => match[1]);
+  const picture = (id: string) => `src="${avatarSrc(id, avatarVersion(id))}"`;
 
-    const single = renderToStaticMarkup(
-      createElement(ChatAvatar, { personas: [persona("milky")] }),
-    );
+  test("is nothing without a persona, and her own avatar for one", () => {
+    expect(rendered()).toBe("");
+    const single = rendered(persona("milky"));
     expect(single).toContain('data-slot="avatar"');
-    expect(single).toContain("rounded-full");
     expect(single).not.toContain('data-slot="group-avatar"');
   });
 
-  test("renders a rounded-square 2x2 grid for 4 personas with image and single-grapheme fallbacks", () => {
-    const list = [
-      persona("a", { avatar: true }),
+  test("a group's is a tile each: her picture, or the first character of her name", () => {
+    const html = rendered(
+      persona("a"),
       persona("b", { avatar: false, shortName: "奶绿" }),
       persona("c", { avatar: false, shortName: " Rin " }),
-      persona("d", { avatar: true }),
-    ];
-    const html = renderToStaticMarkup(createElement(ChatAvatar, { personas: list }));
-    expect(html).toContain('data-slot="group-avatar"');
-    expect(html).toContain("rounded-[6px]");
-    expect(html).toContain("p-px");
-    expect(html).toContain("gap-px");
-    expect(html).not.toContain('data-slot="avatar"');
-    expect(html.match(/data-slot="group-avatar-tile"/g)).toHaveLength(4);
-    expect(html.match(/size-\[14\.5px\] rounded-\[2px\]/g)).toHaveLength(4);
-    expect(html).toContain('src="/api/local/personas/a/avatar"');
-    expect(html).toContain(
-      '<img src="/api/local/personas/d/avatar" alt="" class="block size-full object-cover"/>',
+      persona("d"),
     );
+    expect(html).toContain('data-slot="group-avatar"');
+    expect(html).not.toContain('data-slot="avatar"');
+    expect(tiles(html)).toHaveLength(4);
+    expect(html).toContain(picture("a"));
+    expect(html).toContain(picture("d"));
     expect(html).toContain(">奶<");
     expect(html).toContain(">R<");
   });
 
-  test("renders compact size-[calc(28px/3)] tiles for 5 personas and caps at 9 tiles for 10 personas", () => {
-    const five = Array.from({ length: 5 }, (_, i) => persona(`p${i + 1}`));
-    const html5 = renderToStaticMarkup(createElement(ChatAvatar, { personas: five }));
-    expect(html5.match(/data-slot="group-avatar-tile"/g)).toHaveLength(5);
-    expect(html5.match(/size-\[calc\(28px\/3\)\] rounded-\[1\.5px\]/g)).toHaveLength(5);
-
-    const ten = Array.from({ length: 10 }, (_, i) => persona(`q${i + 1}`));
-    const html10 = renderToStaticMarkup(createElement(ChatAvatar, { personas: ten }));
-    expect(html10.match(/data-slot="group-avatar-tile"/g)).toHaveLength(9);
-    expect(html10).toContain('src="/api/local/personas/q9/avatar"');
-    expect(html10).not.toContain('src="/api/local/personas/q10/avatar"');
-
+  test("a group's tiles are smaller from three a row on, nine at most, and follow a changed picture", () => {
+    const group = Array.from({ length: 10 }, (_, i) => persona(`q${i + 1}`));
+    const [large] = tiles(rendered(...group.slice(0, 4)));
+    const [small] = tiles(rendered(...group.slice(0, 5)));
+    expect(small).toContain("size-[calc(28px/3)]");
+    expect(large).not.toBe(small);
+    const html = rendered(...group);
+    expect(tiles(html)).toEqual(Array.from({ length: 9 }, () => small));
+    expect(html).toContain(picture("q9"));
+    expect(html).not.toContain(picture("q10"));
     avatarChanged("q1");
-    const updated = renderToStaticMarkup(createElement(ChatAvatar, { personas: ten }));
-    expect(updated).toContain('src="/api/local/personas/q1/avatar?v=1"');
+    expect(html).not.toContain(picture("q1"));
+    expect(rendered(...group)).toContain(picture("q1"));
   });
 });

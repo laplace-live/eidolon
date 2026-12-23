@@ -5,10 +5,10 @@ import {
   direct,
   directionOf,
   directionState,
-  type ModelInventory,
   resolveSetup,
 } from "@laplace.live/eidolon-sdk/avatar";
 import { describe, expect, test, vi } from "vitest";
+import { RIG } from "@/test/models";
 import { directLine, lineEvents, planLine, syllableLevel } from "./model-line";
 
 describe("planLine", () => {
@@ -20,11 +20,8 @@ describe("planLine", () => {
       cues: ["chuckling"],
     });
     expect(planLine("  [sleepy, teasing] Oh, you're back.").moods).toEqual(["lazy", "happy"]);
-  });
-
-  test("a direction anywhere but the start sets no mood", () => {
+    // Anywhere but the start it sets none.
     expect(planLine("你好 [开心]").moods).toEqual([]);
-    expect(planLine("").moods).toEqual([]);
   });
 
   test("she takes as long as her voice would, within limits", () => {
@@ -62,25 +59,7 @@ describe("lineEvents", () => {
 });
 
 describe("directLine", () => {
-  const INVENTORY: ModelInventory = {
-    runtime: "0.1.0",
-    generator: null,
-    canvas: { width: 2048, height: 2048 },
-    clips: ["Idle", "Talk", "Nod"].map((name) => ({
-      id: name.toLowerCase(),
-      name,
-      group: name,
-      duration: 1,
-      looping: name === "Idle",
-    })),
-    expressions: [],
-    hitAreas: [],
-    parameters: [],
-    parts: [],
-    poseGroups: [],
-    lipSync: true,
-    textures: 1,
-  };
+  const NOD = RIG.clips.find(({ name }) => name === "Nod")?.id;
 
   /** Studio's stage on frames the test draws, showing a model that keeps what it is told to play. */
   function preview() {
@@ -99,7 +78,7 @@ describe("directLine", () => {
     const play = vi.fn<AvatarModel["play"]>();
     const model: AvatarModel = {
       kind: "psd2live",
-      inventory: INVENTORY,
+      inventory: RIG,
       setExpressions: () => {},
       play,
       mouth: () => {},
@@ -115,7 +94,7 @@ describe("directLine", () => {
       alphaAt: () => 0,
       dispose: () => {},
     };
-    stage.show(model, resolveSetup(INVENTORY));
+    stage.show(model, resolveSetup(RIG));
     return {
       stage,
       draw(now: number) {
@@ -123,7 +102,7 @@ describe("directLine", () => {
         frames.clear();
         for (const frame of due) frame(now);
       },
-      nods: () => play.mock.calls.filter(([clip, layer]) => clip === "nod" && layer === 2).length,
+      nods: () => play.mock.calls.filter(([clip, layer]) => clip === NOD && layer === 2).length,
     };
   }
 
@@ -142,33 +121,20 @@ describe("directLine", () => {
     on.draw(done);
   }
 
-  test("her gesture plays each time a line is tried on the stage", () => {
-    const on = preview();
-    tryLine(on, "[chuckling] 你回来啦。", 0);
-    tryLine(on, "[chuckling] 你回来啦。", 5000);
-    expect(on.nods()).toBe(2);
-  });
-
-  test("so does one her pace lands partway through the line", () => {
-    const on = preview();
-    tryLine(on, "[懒洋洋的] 嗯，[chuckling]你回来啦。", 0);
-    tryLine(on, "[懒洋洋的] 嗯，[chuckling]你回来啦。", 5000);
-    expect(on.nods()).toBe(2);
+  test("her gesture plays each time a line is tried, at its start or as her pace reaches it", () => {
+    for (const line of ["[chuckling] 你回来啦。", "[懒洋洋的] 嗯，[chuckling]你回来啦。"]) {
+      const on = preview();
+      tryLine(on, line, 0);
+      tryLine(on, line, 5000);
+      expect([line, on.nods()]).toEqual([line, 2]);
+    }
   });
 });
 
-describe("syllableLevel", () => {
-  test("opens and shuts once a syllable while she speaks", () => {
-    expect(syllableLevel(0, 2)).toBe(0);
-    const middle = syllableLevel(0.5 / 4.5, 2);
-    expect(middle).toBeGreaterThan(0.4);
-    expect(middle).toBeLessThanOrEqual(0.85);
-    expect(syllableLevel(1 / 4.5, 2)).toBeCloseTo(0);
-  });
-
-  test("is shut before and after the line", () => {
-    expect(syllableLevel(-0.1, 2)).toBe(0);
-    expect(syllableLevel(2, 2)).toBe(0);
-    expect(syllableLevel(Number.NaN, 2)).toBe(0);
-  });
+test("her mouth opens and shuts once a syllable while she speaks, and is shut around the line", () => {
+  const middle = syllableLevel(0.5 / 4.5, 2);
+  expect(middle).toBeGreaterThan(0.4);
+  expect(middle).toBeLessThanOrEqual(0.85);
+  expect(syllableLevel(1 / 4.5, 2)).toBeCloseTo(0);
+  for (const at of [-0.1, 0, 2, Number.NaN]) expect([at, syllableLevel(at, 2)]).toEqual([at, 0]);
 });

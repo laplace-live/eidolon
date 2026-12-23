@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { detectLang, dynamicActivate } from "./i18n";
 
 describe("detectLang", () => {
@@ -22,17 +22,21 @@ describe("detectLang", () => {
   });
 });
 
-test("a catalog that can't load falls back to English's", async () => {
-  vi.doMock("./zh-Hans.po", () => {
-    throw new Error("chunk failed to load");
+describe("dynamicActivate", () => {
+  const missing = () => Promise.reject(new Error("chunk failed to load"));
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    // None active again, for the files after this one in its process.
+    i18n.load("", {});
+    i18n.activate("");
   });
-  vi.doMock("./en.po", () => ({ messages: { hello: "Hello" } }));
-  const root = { lang: "" };
-  Object.assign(globalThis, { document: { documentElement: root } });
-  try {
-    await dynamicActivate("zh-Hans");
+
+  test("a catalog that can't load falls back to English's", async () => {
+    const root = { lang: "" };
+    vi.stubGlobal("document", { documentElement: root });
+    const en = async () => ({ messages: { hello: "Hello" } });
+    await dynamicActivate("zh-Hans", { en, "zh-Hans": missing });
     expect([i18n.locale, root.lang, i18n._("hello")]).toEqual(["en", "en", "Hello"]);
-  } finally {
-    Reflect.deleteProperty(globalThis, "document");
-  }
+  });
 });
