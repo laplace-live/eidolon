@@ -208,7 +208,7 @@ test("scanStreamDates: raw non-empty values, duplicates kept; null without the t
   expect(await scanStreamDates(dir)).toBeNull();
   // A scan reads 1,000 rows at a time.
   const dates = ["2026-09-08", "", "2026-09-09", "2026-09-08"];
-  dates[1_001] = "2026-09-10";
+  dates[1_000] = "2026-09-10";
   const rows = Array.from(dates, (stream_date = "", i) => ({
     id: `c${i}`,
     stream_id: `s${i}`,
