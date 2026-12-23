@@ -14,8 +14,7 @@ import {
   Texture,
   Vector3,
 } from "three";
-import { WebGPURenderer } from "three/webgpu";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   AvatarError,
   AvatarStage,
@@ -54,6 +53,7 @@ import {
 import { disposeVrmScene, loadVrmScene } from "../src/avatar/vrm/loader.ts";
 import { torsoAreaAt } from "../src/avatar/vrm/regions.ts";
 import { readGlb, writeVrma } from "../src/avatar/vrma/file.ts";
+import { stubRenderer } from "./webgpu-renderer.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const TEST_VRM = new Uint8Array(
@@ -111,6 +111,39 @@ const REQUIRED_BONES = [
   ["rightHand", [-0.2, 0, 0], []],
 ] as const;
 
+const HUMAN_BONES = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+
+interface BoneNode {
+  name: string;
+  translation?: number[];
+  scale?: number[];
+  children?: number[];
+}
+
+/** REQUIRED_BONES as glTF nodes: a model's first ones, where HUMAN_BONES looks for them. */
+function requiredBoneNodes(): BoneNode[] {
+  return REQUIRED_BONES.map(([name, translation, children]) => ({
+    name,
+    translation: [...translation],
+    ...(children.length > 0 ? { children: [...children] } : {}),
+  }));
+}
+
+/** The arrays as one binary chunk, each 4-byte aligned, and the buffer view of each. */
+function pack(arrays: readonly ArrayBufferView<ArrayBuffer>[]) {
+  let end = 0;
+  const views = arrays.map(({ byteLength }) => {
+    const byteOffset = Math.ceil(end / 4) * 4;
+    end = byteOffset + byteLength;
+    return { buffer: 0, byteOffset, byteLength };
+  });
+  const bin = new Uint8Array(Math.ceil(end / 4) * 4);
+  arrays.forEach(({ buffer, byteOffset, byteLength }, i) => {
+    bin.set(new Uint8Array(buffer, byteOffset, byteLength), views[i]!.byteOffset);
+  });
+  return { bin, views };
+}
+
 /** Synthetic VRM 0.x GLB with per-primitive targetNames, LAPLACE_outfit, and an Idle clip. */
 function syntheticVrm0(): Uint8Array {
   // 3 vertices (position + morph delta) + 2 animation keyframes (times 0..1.5, translations).
@@ -131,11 +164,7 @@ function syntheticVrm0(): Uint8Array {
   bin.set(floatBytes, 0);
   bin.set(TINY_PNG, floatBytes.byteLength);
 
-  const boneNodes = REQUIRED_BONES.map(([name, translation, children]) => ({
-    name,
-    translation: [...translation],
-    ...(children.length > 0 ? { children: [...children] } : {}),
-  }));
+  const boneNodes = requiredBoneNodes();
   const faceNodeIndex = boneNodes.length;
   const jacketNodeIndex = boneNodes.length + 1;
 
@@ -277,6 +306,9 @@ function fakeCanvas(width = 400, height = 500): HTMLCanvasElement {
   const webgpu = { getCurrentTexture: () => ({ kind: "canvas texture" }) };
   return Object.assign(new EventTarget(), {
     getContext: (type: string) => (type === "webgpu" ? webgpu : null),
+    width,
+    height,
+    style: {},
     clientWidth: width,
     clientHeight: height,
     getBoundingClientRect: () => ({
@@ -312,6 +344,10 @@ function fakeSurface(): VrmSurface & {
     },
   };
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("inspectVrm", () => {
   test("reads the VRM 1.0 test fixture inventory", () => {
@@ -818,10 +854,7 @@ describe("VrmModel", () => {
               ? [...children]
               : undefined,
     }));
-    const humanBones: Record<string, { node: number }> = Object.fromEntries(
-      REQUIRED_BONES.map(([bone], node) => [bone, { node }]),
-    );
-    humanBones.neck = { node: 15 };
+    const humanBones = { ...HUMAN_BONES, neck: { node: 15 } };
 
     const glb = buildGlb(
       {
@@ -989,13 +1022,7 @@ describe("VrmModel", () => {
     bin.set(triBytes, 0);
     bin.set(tinyWebp, triBytes.byteLength);
 
-    const boneNodes: { name: string; translation: number[]; children?: number[] }[] =
-      REQUIRED_BONES.map(([name, translation, children]) => ({
-        name,
-        translation: [...translation],
-        ...(children.length > 0 ? { children: [...children] } : {}),
-      }));
-    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const boneNodes = requiredBoneNodes();
     const glb = buildGlb(
       {
         asset: { version: "2.0" },
@@ -1037,7 +1064,7 @@ describe("VrmModel", () => {
             specVersion: "1.0",
             // Partial meta omitting licenseUrl must be normalized by vrmCompatPlugin.
             meta: { name: "WebpMetaModel", authors: ["Test"] },
-            humanoid: { humanBones },
+            humanoid: { humanBones: HUMAN_BONES },
           },
         },
       },
@@ -1103,13 +1130,7 @@ describe("VrmModel", () => {
       0, 0, 0, 1, 0.2955202, 0, 0, 0.9553365,
     ]);
     const bin = new Uint8Array(floats.buffer);
-    const boneNodes: { name: string; translation: number[]; children?: number[] }[] =
-      REQUIRED_BONES.map(([name, translation, children]) => ({
-        name,
-        translation: [...translation],
-        ...(children.length > 0 ? { children: [...children] } : {}),
-      }));
-    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const boneNodes = requiredBoneNodes();
     const faceNode = boneNodes.length;
     const hipsMeshNode = boneNodes.length + 1;
     // FaceNode sits under head (node 2); HipsMesh sits under hips (node 0) at y=0.90..1.05 so its
@@ -1192,7 +1213,7 @@ describe("VrmModel", () => {
               authors: ["Test"],
               licenseUrl: "https://vrm.dev/licenses/1.0/",
             },
-            humanoid: { humanBones },
+            humanoid: { humanBones: HUMAN_BONES },
             expressions: {
               preset: {
                 happy: {
@@ -1308,13 +1329,7 @@ describe("VrmModel", () => {
       0,
     ]);
     const bin = new Uint8Array(floats.buffer);
-    const boneNodes: { name: string; translation: number[]; children?: number[] }[] =
-      REQUIRED_BONES.map(([name, translation, children]) => ({
-        name,
-        translation: [...translation],
-        ...(children.length > 0 ? { children: [...children] } : {}),
-      }));
-    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const boneNodes = requiredBoneNodes();
     const leftUpperArmIndex = REQUIRED_BONES.findIndex(([name]) => name === "leftUpperArm");
     const headMesh = boneNodes.length;
     const armMesh = boneNodes.length + 1;
@@ -1377,7 +1392,7 @@ describe("VrmModel", () => {
               authors: ["Test"],
               licenseUrl: "https://vrm.dev/licenses/1.0/",
             },
-            humanoid: { humanBones },
+            humanoid: { humanBones: HUMAN_BONES },
           },
         },
       },
@@ -1430,12 +1445,7 @@ describe("VrmModel", () => {
     const bin = new Uint8Array(posBytes.byteLength + TINY_PNG.byteLength);
     bin.set(posBytes, 0);
     bin.set(TINY_PNG, posBytes.byteLength);
-    const boneNodes = REQUIRED_BONES.map(([name, translation, children]) => ({
-      name,
-      translation: [...translation],
-      ...(children.length > 0 ? { children: [...children] } : {}),
-    }));
-    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const boneNodes = requiredBoneNodes();
 
     return buildGlb(
       {
@@ -1527,7 +1537,7 @@ describe("VrmModel", () => {
           VRMC_vrm: {
             specVersion: "1.0",
             meta: { name: "MToonMask", authors: ["Test"], licenseUrl: "https://vrm.dev/" },
-            humanoid: { humanBones },
+            humanoid: { humanBones: HUMAN_BONES },
             expressions: {
               preset: {
                 happy: {
@@ -1694,12 +1704,7 @@ describe("VrmModel", () => {
     };
     process.on("unhandledRejection", onUnhandled);
     try {
-      const canvas = Object.assign(fakeCanvas(320, 400), {
-        width: 320,
-        height: 400,
-        style: {},
-        getContext: () => null,
-      }) as unknown as HTMLCanvasElement;
+      const canvas = Object.assign(fakeCanvas(320, 400), { getContext: () => null });
       await expect(loadVrmModel(canvas, TEST_VRM, { forceWebGL: true })).rejects.toMatchObject({
         name: "AvatarError",
         code: "webgl",
@@ -1717,20 +1722,10 @@ describe("VrmModel", () => {
   test("compiles shaders against the GPU textures while their pixels are still copying in", async () => {
     vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
     const gpu = fakeGpuDevice({ manualWorkDone: true });
-    vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
-      this: WebGPURenderer,
-    ) {
-      Object.assign(this as unknown as Record<string, unknown>, {
-        _initialized: true,
-        backend: { isWebGPUBackend: true, device: gpu.device },
-      });
-      return this;
-    });
-    vi.spyOn(WebGPURenderer.prototype, "setClearColor").mockImplementation(() => {});
-    vi.spyOn(WebGPURenderer.prototype, "dispose").mockImplementation(async () => {});
+    const renderer = stubRenderer(() => ({ isWebGPUBackend: true, device: gpu.device }));
     const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
     let atCompile: { readonly copying: number; readonly sampled: unknown[] } | null = null;
-    vi.spyOn(WebGPURenderer.prototype, "compileAsync").mockImplementation(async (scene) => {
+    renderer.compile.mockImplementation(async (scene) => {
       await flush();
       const sampled: unknown[] = [];
       scene.traverse((node) => {
@@ -1763,7 +1758,6 @@ describe("VrmModel", () => {
       expect(atCompile!.sampled.every((map) => map instanceof UploadedTexture)).toBe(true);
       model.dispose();
     } finally {
-      vi.restoreAllMocks();
       vi.unstubAllGlobals();
     }
   });
@@ -1773,43 +1767,25 @@ describe("VrmModel", () => {
     let loseDuringCompile = true;
     let useWebGPU = true;
     let gpu = fakeGpuDevice();
-    const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
-      this: WebGPURenderer,
-    ) {
-      let resolveLost!: (info: { reason?: string }) => void;
-      const lost = new Promise<{ reason?: string }>((r) => {
-        resolveLost = r;
+    let loseDevice!: () => void;
+    const renderer = stubRenderer(() => {
+      const lost = new Promise<{ reason?: string }>((resolve) => {
+        loseDevice = () => resolve({ reason: "unknown" });
       });
       gpu = fakeGpuDevice({ pixelAlpha: 200 });
       const device: GpuDeviceLike = { ...gpu.device, lost };
-      Object.assign(this as unknown as Record<string, unknown>, {
-        _initialized: true,
-        backend: useWebGPU ? { isWebGPUBackend: true, device } : {},
-        __triggerLost: () => resolveLost({ reason: "unknown" }),
-      });
-      return this;
+      return useWebGPU ? { isWebGPUBackend: true, device } : {};
     });
-    const clearSpy = vi
-      .spyOn(WebGPURenderer.prototype, "setClearColor")
-      .mockImplementation(() => {});
-    const compileSpy = vi
-      .spyOn(WebGPURenderer.prototype, "compileAsync")
-      .mockImplementation(async function (this: WebGPURenderer) {
-        if (loseDuringCompile) {
-          (this as unknown as { __triggerLost(): void }).__triggerLost();
-          await Promise.resolve();
-        }
-        return {} as never;
-      });
-    const disposeSpy = vi
-      .spyOn(WebGPURenderer.prototype, "dispose")
-      .mockImplementation(async () => {});
+    renderer.compile.mockImplementation(async () => {
+      if (loseDuringCompile) {
+        loseDevice();
+        await Promise.resolve();
+      }
+      return {} as never;
+    });
+    renderer.readPixels.mockResolvedValue(new Uint8Array([0, 0, 0, 200]));
     try {
-      const canvasA = Object.assign(fakeCanvas(320, 400), {
-        width: 320,
-        height: 400,
-        style: {},
-      }) as unknown as HTMLCanvasElement;
+      const canvasA = fakeCanvas(320, 400);
       await expect(loadVrmModel(canvasA, TEST_VRM, { forceWebGL: true })).rejects.toMatchObject({
         name: "AvatarError",
         code: "lost",
@@ -1817,132 +1793,94 @@ describe("VrmModel", () => {
 
       loseDuringCompile = false;
       useWebGPU = false;
-      let activeTarget: unknown = null;
-      const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
-      const getTargetSpy = vi
-        .spyOn(WebGPURenderer.prototype, "getRenderTarget")
-        .mockImplementation(() => activeTarget as never);
-      const setTargetSpy = vi
-        .spyOn(WebGPURenderer.prototype, "setRenderTarget")
-        .mockImplementation((target) => {
-          activeTarget = target;
-        });
-      const clearBufferSpy = vi
-        .spyOn(WebGPURenderer.prototype, "clear")
-        .mockImplementation(() => {});
       const seenDitherOffsets: [number, number][] = [];
       const seenRenderTargets: unknown[] = [];
-      const renderSpy = vi.spyOn(WebGPURenderer.prototype, "render").mockImplementation(() => {});
-      const readPixelsSpy = vi
-        .spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync")
-        .mockResolvedValue(new Uint8Array([0, 0, 0, 200]));
-      try {
-        const canvasB = Object.assign(fakeCanvas(320, 400), {
-          width: 320,
-          height: 400,
-          style: {},
-        }) as unknown as HTMLCanvasElement;
-        const model = await loadVrmModel(canvasB, mtoonOutfitGlb(), { forceWebGL: true });
-        const findVec2InNode = (
-          node: unknown,
-          seen = new Set<unknown>(),
-        ): { x: number; y: number } | null => {
-          if (typeof node !== "object" || node === null || seen.has(node)) return null;
-          seen.add(node);
-          if ("isVector2" in node && node.isVector2 === true) {
-            return node as unknown as { x: number; y: number };
+      const canvasB = fakeCanvas(320, 400);
+      const model = await loadVrmModel(canvasB, mtoonOutfitGlb(), { forceWebGL: true });
+      const findVec2InNode = (
+        node: unknown,
+        seen = new Set<unknown>(),
+      ): { x: number; y: number } | null => {
+        if (typeof node !== "object" || node === null || seen.has(node)) return null;
+        seen.add(node);
+        if ("isVector2" in node && node.isVector2 === true) {
+          return node as unknown as { x: number; y: number };
+        }
+        for (const val of Object.values(node)) {
+          const hit = findVec2InNode(val, seen);
+          if (hit !== null) return hit;
+        }
+        return null;
+      };
+      renderer.render.mockImplementation((scene) => {
+        seenRenderTargets.push(renderer.target);
+        scene.traverse((obj) => {
+          if (!(obj instanceof Mesh)) return;
+          const vec = findVec2InNode((obj.material as MToonNodeMaterial).maskNode);
+          if (vec && seenDitherOffsets.length < 8) {
+            seenDitherOffsets.push([vec.x, vec.y]);
           }
-          for (const val of Object.values(node)) {
-            const hit = findVec2InNode(val, seen);
-            if (hit !== null) return hit;
-          }
-          return null;
-        };
-        renderSpy.mockImplementation((scene) => {
-          seenRenderTargets.push(activeTarget);
-          scene.traverse((obj) => {
-            if (!(obj instanceof Mesh)) return;
-            const vec = findVec2InNode((obj.material as MToonNodeMaterial).maskNode);
-            if (vec && seenDitherOffsets.length < 8) {
-              seenDitherOffsets.push([vec.x, vec.y]);
-            }
-          });
         });
-        model.draw(2, { zoom: 1, x: 0, y: 0 });
-        expect(seenDitherOffsets[0]).toEqual([0, 0]);
-        seenDitherOffsets.length = 0;
+      });
+      model.draw(2, { zoom: 1, x: 0, y: 0 });
+      expect(seenDitherOffsets[0]).toEqual([0, 0]);
+      seenDitherOffsets.length = 0;
 
-        // Top-left corner (0, 0) lies outside the conservative character box and skips GPU readback.
-        readPixelsSpy.mockClear();
-        expect(model.alphaAt(0, 0)).toBe(0);
-        expect(readPixelsSpy).not.toHaveBeenCalled();
+      // Top-left corner (0, 0) lies outside the conservative character box and skips GPU readback.
+      renderer.readPixels.mockClear();
+      expect(model.alphaAt(0, 0)).toBe(0);
+      expect(renderer.readPixels).not.toHaveBeenCalled();
 
-        // WebGL 2 draws each read's pixel into the 1×1 target before alphaAt returns, so the next
-        // frame can't change it: at DPR=2 (640x800), CSS (140, 120) is pixel (280, 240), dither and all.
-        seenRenderTargets.length = 0;
-        const w1 = model.alphaAt(140, 120);
-        const w2 = model.alphaAt(150, 200);
-        expect(seenDitherOffsets).toEqual([
-          [280, 240],
-          [300, 400],
-        ]);
-        expect(seenRenderTargets).toHaveLength(2);
-        expect(seenRenderTargets.every((t) => t !== null)).toBe(true);
-        expect(activeTarget).toBeNull();
-        expect(await w1).toBeCloseTo(200 / 255, 5);
-        expect(await w2).toBeCloseTo(200 / 255, 5);
-        seenDitherOffsets.length = 0;
-        model.draw(2, { zoom: 1, x: 0, y: 0 });
-        expect(seenDitherOffsets[0]).toEqual([0, 0]);
+      // WebGL 2 draws each read's pixel into the 1×1 target before alphaAt returns, so the next
+      // frame can't change it: at DPR=2 (640x800), CSS (140, 120) is pixel (280, 240), dither and all.
+      seenRenderTargets.length = 0;
+      const w1 = model.alphaAt(140, 120);
+      const w2 = model.alphaAt(150, 200);
+      expect(seenDitherOffsets).toEqual([
+        [280, 240],
+        [300, 400],
+      ]);
+      expect(seenRenderTargets).toHaveLength(2);
+      expect(seenRenderTargets.every((t) => t !== null)).toBe(true);
+      expect(renderer.target).toBeNull();
+      expect(await w1).toBeCloseTo(200 / 255, 5);
+      expect(await w2).toBeCloseTo(200 / 255, 5);
+      seenDitherOffsets.length = 0;
+      model.draw(2, { zoom: 1, x: 0, y: 0 });
+      expect(seenDitherOffsets[0]).toEqual([0, 0]);
 
-        canvasB.dispatchEvent(new Event("webglcontextlost"));
-        expect(() => model.draw(1, { zoom: 1, x: 0, y: 0 })).toThrow(
-          expect.objectContaining({ name: "AvatarError", code: "lost" }),
-        );
-        model.dispose();
+      canvasB.dispatchEvent(new Event("webglcontextlost"));
+      expect(() => model.draw(1, { zoom: 1, x: 0, y: 0 })).toThrow(
+        expect.objectContaining({ name: "AvatarError", code: "lost" }),
+      );
+      model.dispose();
 
-        // WebGPU copies each read's pixel out of the canvas texture this task drew, before alphaAt
-        // returns: no second pass and no second set of pipelines to compile.
-        useWebGPU = true;
-        compileSpy.mockClear();
-        readPixelsSpy.mockClear();
-        const canvasC = Object.assign(fakeCanvas(320, 400), {
-          width: 320,
-          height: 400,
-          style: {},
-        }) as unknown as HTMLCanvasElement;
-        const gpuModel = await loadVrmModel(canvasC, mtoonOutfitGlb());
-        expect(compileSpy).toHaveBeenCalledTimes(1);
-        seenRenderTargets.length = 0;
-        gpuModel.draw(2, { zoom: 1, x: 0, y: 0 });
-        expect(gpuModel.alphaAt(0, 0)).toBe(0);
-        const p1 = gpuModel.alphaAt(140, 120);
-        const p2 = gpuModel.alphaAt(150, 200);
-        expect(gpu.pixelReads).toEqual([
-          { texture: { kind: "canvas texture" }, x: 280, y: 240, bytesPerRow: 256 },
-          { texture: { kind: "canvas texture" }, x: 300, y: 400, bytesPerRow: 256 },
-        ]);
-        const [a1, a2] = await Promise.all([p1, p2]);
-        expect(a1).toBeCloseTo(200 / 255, 5);
-        expect(a2).toBeCloseTo(200 / 255, 5);
-        expect(seenRenderTargets).toEqual([null]);
-        expect(readPixelsSpy).not.toHaveBeenCalled();
-        expect(compileSpy).toHaveBeenCalledTimes(1);
-        expect(gpu.buffers.map((b) => b.destroyed)).toEqual([true, true]);
-        gpuModel.dispose();
-      } finally {
-        setSizeSpy.mockRestore();
-        getTargetSpy.mockRestore();
-        setTargetSpy.mockRestore();
-        clearBufferSpy.mockRestore();
-        renderSpy.mockRestore();
-        readPixelsSpy.mockRestore();
-      }
+      // WebGPU copies each read's pixel out of the canvas texture this task drew, before alphaAt
+      // returns: no second pass and no second set of pipelines to compile.
+      useWebGPU = true;
+      renderer.compile.mockClear();
+      renderer.readPixels.mockClear();
+      const canvasC = fakeCanvas(320, 400);
+      const gpuModel = await loadVrmModel(canvasC, mtoonOutfitGlb());
+      expect(renderer.compile).toHaveBeenCalledTimes(1);
+      seenRenderTargets.length = 0;
+      gpuModel.draw(2, { zoom: 1, x: 0, y: 0 });
+      expect(gpuModel.alphaAt(0, 0)).toBe(0);
+      const p1 = gpuModel.alphaAt(140, 120);
+      const p2 = gpuModel.alphaAt(150, 200);
+      expect(gpu.pixelReads).toEqual([
+        { texture: { kind: "canvas texture" }, x: 280, y: 240, bytesPerRow: 256 },
+        { texture: { kind: "canvas texture" }, x: 300, y: 400, bytesPerRow: 256 },
+      ]);
+      const [a1, a2] = await Promise.all([p1, p2]);
+      expect(a1).toBeCloseTo(200 / 255, 5);
+      expect(a2).toBeCloseTo(200 / 255, 5);
+      expect(seenRenderTargets).toEqual([null]);
+      expect(renderer.readPixels).not.toHaveBeenCalled();
+      expect(renderer.compile).toHaveBeenCalledTimes(1);
+      expect(gpu.buffers.map((b) => b.destroyed)).toEqual([true, true]);
+      gpuModel.dispose();
     } finally {
-      initSpy.mockRestore();
-      clearSpy.mockRestore();
-      compileSpy.mockRestore();
-      disposeSpy.mockRestore();
       vi.unstubAllGlobals();
     }
   });
@@ -1976,35 +1914,19 @@ describe("VrmModel", () => {
     const morphWeights = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
     const invBind = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.9, 0, 1]);
 
-    const chunks = [
-      new Uint8Array(spikePos.buffer),
-      new Uint8Array(spikeJoints.buffer),
-      new Uint8Array(spikeWeights.buffer),
-      new Uint8Array(spikeIndices.buffer),
-      new Uint8Array(morphBasePos.buffer),
-      new Uint8Array(morphDelta.buffer),
-      new Uint8Array(morphJoints.buffer),
-      new Uint8Array(morphWeights.buffer),
-      new Uint8Array(invBind.buffer),
-    ];
-    const views: { buffer: number; byteOffset: number; byteLength: number }[] = [];
-    let totalBytes = 0;
-    for (const c of chunks) {
-      totalBytes = Math.ceil(totalBytes / 4) * 4;
-      views.push({ buffer: 0, byteOffset: totalBytes, byteLength: c.byteLength });
-      totalBytes += c.byteLength;
-    }
-    const bin = new Uint8Array(Math.ceil(totalBytes / 4) * 4);
-    for (let idx = 0; idx < chunks.length; idx++) {
-      bin.set(chunks[idx]!, views[idx]!.byteOffset);
-    }
+    const { bin, views } = pack([
+      spikePos,
+      spikeJoints,
+      spikeWeights,
+      spikeIndices,
+      morphBasePos,
+      morphDelta,
+      morphJoints,
+      morphWeights,
+      invBind,
+    ]);
 
-    const boneNodes = REQUIRED_BONES.map(([name, translation, children]) => ({
-      name,
-      translation: [...translation],
-      ...(children.length > 0 ? { children: [...children] } : {}),
-    }));
-    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const boneNodes = requiredBoneNodes();
     const spikeMeshNode = boneNodes.length;
     const morphMeshNode = boneNodes.length + 1;
 
@@ -2079,7 +2001,7 @@ describe("VrmModel", () => {
               authors: ["Test"],
               licenseUrl: "https://vrm.dev/licenses/1.0/",
             },
-            humanoid: { humanBones },
+            humanoid: { humanBones: HUMAN_BONES },
             expressions: {
               preset: {
                 happy: {
@@ -2103,63 +2025,21 @@ describe("VrmModel", () => {
     );
 
     vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
-    let capturedScene: import("three").Scene | null = null;
-    let capturedCamera: import("three").Camera | null = null;
-    const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
-      this: WebGPURenderer,
-    ) {
-      Object.assign(this as unknown as Record<string, unknown>, {
-        _initialized: true,
-        backend: {},
-      });
-      return this;
-    });
-    const clearSpy = vi
-      .spyOn(WebGPURenderer.prototype, "setClearColor")
-      .mockImplementation(() => {});
-    const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
-    const getTargetSpy = vi
-      .spyOn(WebGPURenderer.prototype, "getRenderTarget")
-      .mockReturnValue(null);
-    const setTargetSpy = vi
-      .spyOn(WebGPURenderer.prototype, "setRenderTarget")
-      .mockImplementation(() => {});
-    const clearBufSpy = vi.spyOn(WebGPURenderer.prototype, "clear").mockImplementation(() => {});
-    const renderSpy = vi
-      .spyOn(WebGPURenderer.prototype, "render")
-      .mockImplementation((scene, camera) => {
-        if (capturedCamera === null) {
-          capturedScene = scene as import("three").Scene;
-          capturedCamera = camera;
-        }
-      });
-    const compileSpy = vi
-      .spyOn(WebGPURenderer.prototype, "compileAsync")
-      .mockResolvedValue({} as never);
-    const readPixelsSpy = vi
-      .spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync")
-      .mockResolvedValue(new Uint8Array([0, 0, 0, 255]));
-    const disposeSpy = vi
-      .spyOn(WebGPURenderer.prototype, "dispose")
-      .mockImplementation(async () => {});
+    const renderer = stubRenderer();
 
     try {
       const width = 480;
       const height = 640;
-      const canvas = Object.assign(fakeCanvas(width, height), {
-        width,
-        height,
-        style: {},
-      }) as unknown as HTMLCanvasElement;
+      const canvas = fakeCanvas(width, height);
       const model = await loadVrmModel(canvas, glb, { forceWebGL: true, seed: 5 });
       model.update(0);
       const restBounds = model.bounds()!;
       const view = { zoom: 1, x: 0, y: 0 };
       model.draw(1, view);
-      expect(capturedCamera).not.toBeNull();
+      const [scene, camera] = renderer.render.mock.calls[0]!;
 
       const clientOf = (wx: number, wy: number, wz: number): [number, number] => {
-        const p = new Vector3(wx, wy, wz).project(capturedCamera!);
+        const p = new Vector3(wx, wy, wz).project(camera);
         return [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
       };
 
@@ -2167,26 +2047,26 @@ describe("VrmModel", () => {
       // conservative per-bone cullBox keeps both hitTest and alphaAt working with zero false negatives.
       const [spikeX, spikeY] = clientOf(0.58, 1.09, 0.05);
       expect(model.hitTest(spikeX, spikeY)).toBe("HitAreaBody");
-      readPixelsSpy.mockClear();
+      renderer.readPixels.mockClear();
       expect(await model.alphaAt(spikeX, spikeY)).toBe(1);
-      expect(readPixelsSpy).toHaveBeenCalledTimes(1);
+      expect(renderer.readPixels).toHaveBeenCalledTimes(1);
 
       // 2. Morph target at (-0.55, 1.08, 0.06) is empty at rest (hitTest=null, alphaAt=0 without GPU readback),
       // then becomes hittable, updates bounds().x0, and passes alphaAt pre-check once activated.
       const [morphedX, morphedY] = clientOf(-0.55, 1.08, 0.06);
       expect(model.hitTest(morphedX, morphedY)).toBeNull();
-      readPixelsSpy.mockClear();
+      renderer.readPixels.mockClear();
       expect(model.alphaAt(morphedX, morphedY)).toBe(0);
-      expect(readPixelsSpy).not.toHaveBeenCalled();
+      expect(renderer.readPixels).not.toHaveBeenCalled();
 
       model.setExpressions(["happy"]);
       model.advance(0.5);
       const morphedBounds = model.bounds()!;
       expect(morphedBounds.x0).toBeLessThan(restBounds.x0 - 150);
       expect(model.hitTest(morphedX, morphedY)).toBe("HitAreaBody");
-      readPixelsSpy.mockClear();
+      renderer.readPixels.mockClear();
       expect(await model.alphaAt(morphedX, morphedY)).toBe(1);
-      expect(readPixelsSpy).toHaveBeenCalledTimes(1);
+      expect(renderer.readPixels).toHaveBeenCalledTimes(1);
 
       // 3. LAPLACE_outfit MorphOffsetBind + absolute morphTargetsRelative=false geometry also update
       // bounds, hitTest, and alphaAt accurately.
@@ -2194,7 +2074,7 @@ describe("VrmModel", () => {
       model.wear({ poses: [], parameters: [{ id: "Shift Ribbon", value: 1 }], hiddenParts: [] });
       model.advance(0.5);
       let ribbonMesh: Mesh | null = null;
-      capturedScene!.traverse((obj) => {
+      scene.traverse((obj) => {
         if (obj instanceof Mesh && obj.morphTargetDictionary?.SlideLeft !== undefined) {
           ribbonMesh = obj;
         }
@@ -2221,9 +2101,9 @@ describe("VrmModel", () => {
       model.wear(null);
       model.advance(0.5);
       const [outlineX, outlineY] = clientOf(-0.35, 1.08, 0.06);
-      readPixelsSpy.mockClear();
+      renderer.readPixels.mockClear();
       expect(model.alphaAt(outlineX, outlineY)).toBe(0);
-      expect(readPixelsSpy).not.toHaveBeenCalled();
+      expect(renderer.readPixels).not.toHaveBeenCalled();
 
       const origMat = ribbonMesh!.material as import("three").Material;
       const worldOutlineMat = Object.assign(origMat.clone(), {
@@ -2233,9 +2113,9 @@ describe("VrmModel", () => {
       });
       ribbonMesh!.material = [origMat, worldOutlineMat];
       model.update(0);
-      readPixelsSpy.mockClear();
+      renderer.readPixels.mockClear();
       expect(await model.alphaAt(outlineX, outlineY)).toBe(1);
-      expect(readPixelsSpy).toHaveBeenCalledTimes(1);
+      expect(renderer.readPixels).toHaveBeenCalledTimes(1);
       expect(model.alphaAt(0, 0)).toBe(0);
 
       const screenOutlineMat = Object.assign(origMat.clone(), {
@@ -2245,25 +2125,15 @@ describe("VrmModel", () => {
       });
       ribbonMesh!.material = [origMat, screenOutlineMat];
       model.update(0);
-      readPixelsSpy.mockClear();
+      renderer.readPixels.mockClear();
       expect(await model.alphaAt(outlineX, outlineY)).toBe(1);
-      expect(readPixelsSpy).toHaveBeenCalledTimes(1);
+      expect(renderer.readPixels).toHaveBeenCalledTimes(1);
       expect(model.alphaAt(0, 0)).toBe(0);
       worldOutlineMat.dispose();
       screenOutlineMat.dispose();
 
       model.dispose();
     } finally {
-      initSpy.mockRestore();
-      clearSpy.mockRestore();
-      setSizeSpy.mockRestore();
-      getTargetSpy.mockRestore();
-      setTargetSpy.mockRestore();
-      clearBufSpy.mockRestore();
-      renderSpy.mockRestore();
-      compileSpy.mockRestore();
-      readPixelsSpy.mockRestore();
-      disposeSpy.mockRestore();
       vi.unstubAllGlobals();
     }
   });
@@ -2289,38 +2159,17 @@ describe("VrmModel", () => {
     }
     instanceTrans.set([0.35, 1.05, 0.06], (instCount - 1) * 3);
 
-    const chunks = [
-      new Uint8Array(bodyPos.buffer),
-      new Uint8Array(sleeveLocalPos.buffer),
-      new Uint8Array(sleeveJoints.buffer),
-      new Uint8Array(sleeveWeights.buffer),
-      new Uint8Array(invBind.buffer),
-      new Uint8Array(pinLocalPos.buffer),
-      new Uint8Array(instanceTrans.buffer),
-    ];
-    const views: { buffer: number; byteOffset: number; byteLength: number }[] = [];
-    let totalBytes = 0;
-    for (const c of chunks) {
-      totalBytes = Math.ceil(totalBytes / 4) * 4;
-      views.push({ buffer: 0, byteOffset: totalBytes, byteLength: c.byteLength });
-      totalBytes += c.byteLength;
-    }
-    const bin = new Uint8Array(Math.ceil(totalBytes / 4) * 4);
-    for (let idx = 0; idx < chunks.length; idx++) {
-      bin.set(chunks[idx]!, views[idx]!.byteOffset);
-    }
+    const { bin, views } = pack([
+      bodyPos,
+      sleeveLocalPos,
+      sleeveJoints,
+      sleeveWeights,
+      invBind,
+      pinLocalPos,
+      instanceTrans,
+    ]);
 
-    const boneNodes: {
-      name: string;
-      translation?: number[];
-      scale?: number[];
-      children?: number[];
-    }[] = REQUIRED_BONES.map(([name, translation, children]) => ({
-      name,
-      translation: [...translation],
-      ...(children.length > 0 ? { children: [...children] } : {}),
-    }));
-    const humanBones = Object.fromEntries(REQUIRED_BONES.map(([bone], node) => [bone, { node }]));
+    const boneNodes = requiredBoneNodes();
     const mirroredJointNode = boneNodes.length;
     boneNodes[0] = {
       ...boneNodes[0]!,
@@ -2397,7 +2246,7 @@ describe("VrmModel", () => {
               authors: ["Test"],
               licenseUrl: "https://vrm.dev/licenses/1.0/",
             },
-            humanoid: { humanBones },
+            humanoid: { humanBones: HUMAN_BONES },
           },
         },
       },
@@ -2405,61 +2254,19 @@ describe("VrmModel", () => {
     );
 
     vi.stubGlobal("createImageBitmap", async () => fakeBitmap(8, 8));
-    let capturedScene: import("three").Scene | null = null;
-    let capturedCamera: import("three").Camera | null = null;
-    const initSpy = vi.spyOn(WebGPURenderer.prototype, "init").mockImplementation(async function (
-      this: WebGPURenderer,
-    ) {
-      Object.assign(this as unknown as Record<string, unknown>, {
-        _initialized: true,
-        backend: {},
-      });
-      return this;
-    });
-    const clearSpy = vi
-      .spyOn(WebGPURenderer.prototype, "setClearColor")
-      .mockImplementation(() => {});
-    const setSizeSpy = vi.spyOn(WebGPURenderer.prototype, "setSize").mockImplementation(() => {});
-    const getTargetSpy = vi
-      .spyOn(WebGPURenderer.prototype, "getRenderTarget")
-      .mockReturnValue(null);
-    const setTargetSpy = vi
-      .spyOn(WebGPURenderer.prototype, "setRenderTarget")
-      .mockImplementation(() => {});
-    const clearBufSpy = vi.spyOn(WebGPURenderer.prototype, "clear").mockImplementation(() => {});
-    const renderSpy = vi
-      .spyOn(WebGPURenderer.prototype, "render")
-      .mockImplementation((scene, camera) => {
-        if (capturedCamera === null) {
-          capturedScene = scene as import("three").Scene;
-          capturedCamera = camera;
-        }
-      });
-    const compileSpy = vi
-      .spyOn(WebGPURenderer.prototype, "compileAsync")
-      .mockResolvedValue({} as never);
-    const readPixelsSpy = vi
-      .spyOn(WebGPURenderer.prototype, "readRenderTargetPixelsAsync")
-      .mockResolvedValue(new Uint8Array([0, 0, 0, 255]));
-    const disposeSpy = vi
-      .spyOn(WebGPURenderer.prototype, "dispose")
-      .mockImplementation(async () => {});
+    const renderer = stubRenderer();
 
     try {
       const width = 480;
       const height = 640;
-      const canvas = Object.assign(fakeCanvas(width, height), {
-        width,
-        height,
-        style: {},
-      }) as unknown as HTMLCanvasElement;
+      const canvas = fakeCanvas(width, height);
       const model = await loadVrmModel(canvas, glb, { forceWebGL: true, seed: 3 });
       model.update(0);
       model.draw(1, { zoom: 1, x: 0, y: 0 });
-      expect(capturedCamera).not.toBeNull();
+      const [scene, camera] = renderer.render.mock.calls[0]!;
 
       const clientOf = (wx: number, wy: number, wz: number): [number, number] => {
-        const p = new Vector3(wx, wy, wz).project(capturedCamera!);
+        const p = new Vector3(wx, wy, wz).project(camera);
         return [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
       };
 
@@ -2473,16 +2280,16 @@ describe("VrmModel", () => {
       expect(model.hitTest(headPinX, headPinY)).toBe("HitAreaHead");
       expect(model.hitTest(bodyPinX, bodyPinY)).toBe("HitAreaBody");
 
-      readPixelsSpy.mockClear();
+      renderer.readPixels.mockClear();
       expect(await model.alphaAt(headPinX, headPinY)).toBe(1);
       expect(await model.alphaAt(bodyPinX, bodyPinY)).toBe(1);
-      expect(readPixelsSpy).toHaveBeenCalledTimes(2);
+      expect(renderer.readPixels).toHaveBeenCalledTimes(2);
       expect(model.alphaAt(0, 0)).toBe(0);
 
       // Cached instancedRestBox encloses all 600 copies (including outermost instance 1 at x=+0.62..+0.70)
       // while per-frame bounds() refreshes reuse the cached union in O(1) without re-reading instanceMatrix.
       let instMesh: import("three").InstancedMesh | null = null;
-      capturedScene!.traverse((obj) => {
+      scene.traverse((obj) => {
         if ("isInstancedMesh" in obj && obj.isInstancedMesh === true) {
           instMesh = obj as import("three").InstancedMesh;
         }
@@ -2498,16 +2305,6 @@ describe("VrmModel", () => {
 
       model.dispose();
     } finally {
-      initSpy.mockRestore();
-      clearSpy.mockRestore();
-      setSizeSpy.mockRestore();
-      getTargetSpy.mockRestore();
-      setTargetSpy.mockRestore();
-      clearBufSpy.mockRestore();
-      renderSpy.mockRestore();
-      compileSpy.mockRestore();
-      readPixelsSpy.mockRestore();
-      disposeSpy.mockRestore();
       vi.unstubAllGlobals();
     }
   });

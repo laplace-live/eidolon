@@ -30,18 +30,36 @@ const EXPRESSIONS = ["smile", "sad", "angry", "surprised", "shy", "sleepy", "glo
 
 let module: WebAssembly.Module;
 let fixture: Uint8Array;
+/** A runtime's memory with the fixture loaded, and where its rig lies there. */
+let loaded: { memory: Uint8Array; rig: number };
 
 beforeAll(async () => {
   module = await compilePsd2liveRuntime(new Uint8Array(readFileSync(psd2liveRuntimeUrl())));
   fixture = new Uint8Array(readFileSync(FIXTURE));
+  const rt = instantiatePsd2live(module);
+  Psd2liveRig.load(
+    {
+      ...rt,
+      p2l_rig_load_ex: (...args) => {
+        const rig = rt.p2l_rig_load_ex(...args);
+        loaded = { memory: new Uint8Array(rt.memory.buffer.slice(0)), rig };
+        return rig;
+      },
+    },
+    fixture,
+  );
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function load(bytes: Uint8Array = fixture): Psd2liveRig {
-  return Psd2liveRig.load(instantiatePsd2live(module), bytes);
+/** The fixture's rig on an instance of its own, copied from the loaded one: a load takes 20 ms. */
+function load(): Psd2liveRig {
+  const rt = instantiatePsd2live(module);
+  rt.memory.grow((loaded.memory.length - rt.memory.buffer.byteLength) / 65_536);
+  new Uint8Array(rt.memory.buffer).set(loaded.memory);
+  return Psd2liveRig.load({ ...rt, p2l_rig_load_ex: () => loaded.rig }, new Uint8Array());
 }
 
 /** A module exporting memory and a p2l_abi_version that answers `major << 16 | minor`. */
@@ -205,8 +223,8 @@ describe("the rig", () => {
     expect(inventory.parts[0]).toMatchObject({ name: "头部" });
   });
 
-  test("resolveSetup finds the editor export's clips by group, not by id", async () => {
-    const inventory = await inspectPsd2liveRig(fixture, { runtime: module });
+  test("resolveSetup finds the editor export's clips by group, not by id", () => {
+    const inventory = load().inventory();
     const idOf = (name: string) => inventory.clips.find((clip) => clip.name === name)?.id;
     const setup = resolveSetup(inventory);
     expect(setup.gestures).toEqual({
@@ -305,7 +323,7 @@ describe("the rig", () => {
   test("refuses what isn't a sound rig with the runtime's reason", () => {
     const refusal = (bytes: Uint8Array) => {
       try {
-        load(bytes);
+        Psd2liveRig.load(instantiatePsd2live(module), bytes);
       } catch (error) {
         return error;
       }
@@ -353,7 +371,7 @@ describe("the model", () => {
     const faded = ended + 70;
     let nodding = 0;
     let after = 0;
-    for (let frame = 1; frame <= 8 * 60; frame++) {
+    for (let frame = 1; frame <= faded + 60; frame++) {
       if (frame === start) model.play(nod, 2, { priority: 2 });
       model.update(1 / 60);
       idleOnly.update(1 / 60);
@@ -477,9 +495,9 @@ describe("the model", () => {
     const pass = authored?.duration ?? Number.NaN;
     model.play(looping?.id ?? null, 2, { priority: 2 });
     let frames = 0;
-    for (; frames < Math.ceil(pass * 60) - 1; frames++) model.update(1 / 60);
+    for (; frames < Math.ceil(pass * 30) - 1; frames++) model.update(1 / 30);
     expect(rig.layerState(2)?.clip).toBe(looping?.id);
-    for (; frames < Math.ceil(pass * 60) + 2; frames++) model.update(1 / 60);
+    for (; frames < Math.ceil(pass * 30) + 2; frames++) model.update(1 / 30);
     expect(rig.layerState(2)).toMatchObject({ clip: null, priority: 0 });
     model.dispose();
   });
@@ -527,17 +545,18 @@ describe("the model", () => {
       ),
     ).toBeGreaterThan(0.5);
 
-    const blinksA: number[] = [];
-    const blinksB: number[] = [];
-    for (let step = 1; step <= 360; step++) {
+    // The step each first blinks at, within 6 s.
+    let blinkA: number | undefined;
+    let blinkB: number | undefined;
+    for (let step = 1; step <= 360 && (blinkA === undefined || blinkB === undefined); step++) {
       for (const frame of frames.splice(0)) frame((step * 1000) / 60);
       if (step === 1) expect(first.at("ParamArmLSwing")).toBeCloseTo(settledArm, 3);
-      if (first.at("ParamEyeLOpen") < 0.5) blinksA.push(step);
-      if (second.at("ParamEyeLOpen") < 0.5) blinksB.push(step);
+      if (first.at("ParamEyeLOpen") < 0.5) blinkA ??= step;
+      if (second.at("ParamEyeLOpen") < 0.5) blinkB ??= step;
     }
-    expect(blinksA.length).toBeGreaterThan(0);
-    expect(blinksB.length).toBeGreaterThan(0);
-    expect(blinksA[0]).not.toBe(blinksB[0]);
+    expect(blinkA).toBeDefined();
+    expect(blinkB).toBeDefined();
+    expect(blinkA).not.toBe(blinkB);
     first.stage.dispose();
     second.stage.dispose();
   });

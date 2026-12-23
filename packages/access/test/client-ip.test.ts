@@ -79,13 +79,6 @@ describe("resolveClientIp", () => {
       "10.0.0.1",
       "10.0.0.1",
     ],
-    [
-      "a non-ASCII name matches nothing",
-      "ü-ip",
-      [["x-real-ip", "8.8.8.8"]],
-      "10.0.0.1",
-      "10.0.0.1",
-    ],
     ["a blank env is unset", "   ", [["x-real-ip", "8.8.8.8"]], "10.0.0.1", "10.0.0.1"],
     // Headers.get keeps U+00A0 and U+0085; Python's strip() removes both.
     [

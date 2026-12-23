@@ -1,11 +1,12 @@
-import { chmodSync, closeSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test } from "vitest";
 import { jsRuntime, killTree, spawnProcess } from "../src/index.ts";
 import { asElectron, asNode } from "./electron.ts";
+import { tempDir } from "./temp-dir.ts";
 
 /** Node running `script` as CommonJS (no top-level await), so `require` is there. */
 function node(script: string): [string, ...string[]] {
@@ -58,7 +59,7 @@ describe("spawnProcess", () => {
   test.skipIf(process.platform === "win32")(
     "a program that can't start throws at once, and its late error event goes nowhere",
     async () => {
-      const work = mkdtempSync(join(tmpdir(), "eidolon-spawn-"));
+      const work = tempDir("eidolon-spawn-");
       const missing = join(work, "missing");
       const thrown = (argv: [string, ...string[]], options = {}): unknown => {
         try {
@@ -86,7 +87,7 @@ describe("spawnProcess", () => {
       expect(thrown([plain])).toMatchObject({ message: `spawn ${plain} EACCES`, code: "EACCES" });
       expect(thrown([work])).toMatchObject({ code: "EACCES" });
       // Node emits the failure a tick later: unheard, it would fail this file as an uncaught error.
-      await delay(50);
+      await new Promise((resolve) => setImmediate(resolve));
     },
   );
 
@@ -117,9 +118,11 @@ describe("spawnProcess", () => {
     expect(received).toEqual([{ echo: { n: 1, text: "中文" } }, { echo: { n: 2, last: true } }]);
   });
 
-  test("send needs an ipc channel", () => {
+  test("a child spawned with neither ipc nor a channel has none to send on", async () => {
     const child = spawnProcess(node(""), { stdout: "ignore" });
     expect(() => child.send({})).toThrow("send() needs a process spawned with ipc");
+    expect(child.channel).toBeNull();
+    await child.exited;
   });
 
   test("a channel is a duplex pipe at the child's fd 3", async () => {
@@ -141,9 +144,6 @@ describe("spawnProcess", () => {
     for await (const chunk of channel) chunks.push(chunk as Buffer);
     expect(Buffer.concat(chunks).toString("utf8")).toBe("echo 中文\n");
     expect(await child.exited).toBe(0);
-    const plain = spawnProcess(node(""), { stdout: "ignore" });
-    expect(plain.channel).toBeNull();
-    await plain.exited;
   });
 
   test("killTree ends a detached child and what it started, as a job's force stop does", async () => {
@@ -183,14 +183,16 @@ describe("spawnProcess", () => {
     const started = performance.now();
     const child = spawnProcess(node("setInterval(() => {}, 1000);"), {
       stdout: "ignore",
-      timeout: 100,
+      timeout: 30,
     });
+    // Left running, it would keep the whole test run from ending.
+    onTestFinished(() => void child.kill("SIGKILL"));
     expect(await child.exited).toBe(128 + 15);
-    expect(performance.now() - started).toBeGreaterThanOrEqual(90);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(25);
   });
 
   test("an fd takes the output, stdin can be piped, and env is the whole environment", async () => {
-    const work = mkdtempSync(join(tmpdir(), "eidolon-spawn-"));
+    const work = tempDir("eidolon-spawn-");
     const out = join(work, "out.txt");
     const fd = openSync(out, "w");
     let child: ReturnType<typeof spawnProcess>;

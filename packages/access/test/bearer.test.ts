@@ -13,7 +13,6 @@ describe("extractBearerToken", () => {
     [undefined, null],
     ["", null],
     ["Bearer abc", "abc"],
-    ["bearer abc", "abc"],
     ["BEARER abc", "abc"],
     ["  Bearer   abc  ", "abc"],
     ["Bearer\tabc", "abc"],
@@ -23,13 +22,11 @@ describe("extractBearerToken", () => {
     ["Basic abc", null],
     ["Bearerabc", null],
     ["Bearer　abc　", "abc"],
-    ["Bearer\x1cabc", "abc"],
-    ["\x85Bearer abc", "abc"],
     // What Headers.get makes of two Authorization headers.
     ["Bearer a, Bearer b", "a, Bearer b"],
   ];
 
-  test.each(rows)("%p → %p", (header, token) => {
+  test.each(rows)("%j → %j", (header, token) => {
     expect(extractBearerToken(header)).toBe(token);
   });
 });

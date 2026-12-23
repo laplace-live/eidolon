@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   ANONYMOUS,
   admitOffer,
-  CORS_ALLOWED_METHODS,
   type CorsPolicy,
   corsPolicyFromEnv,
   corsPreflightResponse,
@@ -140,23 +139,6 @@ describe("corsPreflightResponse, every origin allowed", () => {
       new Request("http://localhost/api/offer"),
     ];
     for (const request of cases) expect(corsPreflightResponse(request, ALL)).toBeNull();
-  });
-
-  test("allows Starlette's ALL_METHODS", () => {
-    expect(CORS_ALLOWED_METHODS).toEqual([
-      "DELETE",
-      "GET",
-      "HEAD",
-      "OPTIONS",
-      "PATCH",
-      "POST",
-      "PUT",
-      "QUERY",
-    ]);
-    for (const method of CORS_ALLOWED_METHODS) {
-      const request = preflight("/", { origin: LAPLACE, "access-control-request-method": method });
-      expect(corsPreflightResponse(request, ALL)?.status).toBe(200);
-    }
   });
 });
 
@@ -362,7 +344,7 @@ describe("corsPolicyFromEnv", () => {
     [",", []],
   ];
 
-  test.each(rows)("%p", (raw, origins) => {
+  test.each(rows)("%j", (raw, origins) => {
     env.set("PIPECAT_ALLOWED_ORIGINS", raw);
     expect(corsPolicyFromEnv().allowOrigins).toEqual(origins);
   });

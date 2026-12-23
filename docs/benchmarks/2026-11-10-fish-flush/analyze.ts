@@ -1,5 +1,4 @@
-// The arithmetic of measure.ts, apart from it so a test can import it without the .env and
-// settings measure.ts loads first.
+// The arithmetic of measure.ts.
 
 /** Fish's PCM as the bot asks for it: 44.1 kHz, signed 16-bit, mono. */
 export const SAMPLE_RATE = 44_100;

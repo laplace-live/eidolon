@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { setFileLayer } from "../src/env.ts";
@@ -38,6 +37,7 @@ import {
   webDist,
   zonedClock,
 } from "../src/index.ts";
+import { tempDir } from "./temp-dir.ts";
 
 const touched = new Set<string>();
 function setEnv(name: string, value: string | undefined): void {
@@ -126,7 +126,7 @@ describe("dotenv", () => {
 
   test("matches python-dotenv on quotes, escapes and trailing text", () => {
     // Expected values printed by python-dotenv 1.2.3's dotenv_values(interpolate=True).
-    const dir = mkdtempSync(join(tmpdir(), "dotenv-"));
+    const dir = tempDir("dotenv-");
     const path = join(dir, ".env");
     const keys = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"].map(
       (k) => `EIDOLON_DT_${k}`,
@@ -173,7 +173,7 @@ describe("dotenv", () => {
 
   // biome-ignore lint/suspicious/noTemplateCurlyInString: names the dotenv syntax under test
   test("override wins over the inherited environment and interpolates ${VAR}", () => {
-    const dir = mkdtempSync(join(tmpdir(), "eidolon-dotenv-"));
+    const dir = tempDir("eidolon-dotenv-");
     const path = join(dir, ".env");
     writeFileSync(
       path,
@@ -190,7 +190,7 @@ describe("dotenv", () => {
   });
 
   test("without override the inherited environment wins", () => {
-    const dir = mkdtempSync(join(tmpdir(), "eidolon-dotenv-"));
+    const dir = tempDir("eidolon-dotenv-");
     const path = join(dir, ".env");
     writeFileSync(path, "EIDOLON_TEST_A=file\n");
     setEnv("EIDOLON_TEST_A", "inherited");
@@ -199,7 +199,7 @@ describe("dotenv", () => {
   });
 
   test("findDotenv walks upward", () => {
-    const root = mkdtempSync(join(tmpdir(), "eidolon-find-"));
+    const root = tempDir("eidolon-find-");
     writeFileSync(join(root, ".env"), "X=1\n");
     const nested = join(root, "a", "b");
     mkdirSync(nested, { recursive: true });
@@ -207,7 +207,7 @@ describe("dotenv", () => {
   });
 
   test("a linked worktree without a .env reads its main checkout's, wherever it lives", () => {
-    const root = mkdtempSync(join(tmpdir(), "eidolon-find-"));
+    const root = tempDir("eidolon-find-");
     const main = join(root, "Git", "repo");
     const linked = join(main, ".git", "worktrees", "wt");
     mkdirSync(linked, { recursive: true });
@@ -224,7 +224,7 @@ describe("dotenv", () => {
   });
 
   test("a .git file without a main checkout behind it keeps walking up", () => {
-    const root = mkdtempSync(join(tmpdir(), "eidolon-find-"));
+    const root = tempDir("eidolon-find-");
     writeFileSync(join(root, ".env"), "X=above\n");
     const submodule = join(root, "repo", "lib");
     mkdirSync(join(root, "repo", ".git", "modules", "lib"), { recursive: true });
@@ -310,14 +310,10 @@ describe("flags, raw values and paths", () => {
   });
 
   test("a packaged install lists the package's templates", () => {
-    const root = mkdtempSync(join(tmpdir(), "eidolon-app-root-"));
-    try {
-      mkdirSync(join(root, "personas", "packaged"), { recursive: true });
-      setEnv("EIDOLON_APP_ROOT", root);
-      expect(personaIds()).toEqual(["packaged"]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const root = tempDir("eidolon-app-root-");
+    mkdirSync(join(root, "personas", "packaged"), { recursive: true });
+    setEnv("EIDOLON_APP_ROOT", root);
+    expect(personaIds()).toEqual(["packaged"]);
   });
 
   test("a persona's sources live in the data home, beside the personas", () => {

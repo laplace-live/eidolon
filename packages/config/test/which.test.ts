@@ -1,8 +1,8 @@
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join, relative } from "node:path";
 import { expect, test } from "vitest";
 import { which } from "../src/index.ts";
+import { tempDir } from "./temp-dir.ts";
 
 function tool(path: string, mode: number): string {
   writeFileSync(path, "#!/bin/sh\n");
@@ -14,7 +14,7 @@ function tool(path: string, mode: number): string {
 test.skipIf(process.platform === "win32")(
   "which finds the first executable file on the path it is given",
   () => {
-    const work = mkdtempSync(join(tmpdir(), "eidolon-which-"));
+    const work = tempDir("eidolon-which-");
     const [folder, plain, runnable] = ["folder", "plain", "runnable"].map((name) => {
       mkdirSync(join(work, name));
       return join(work, name);
@@ -35,7 +35,7 @@ test.skipIf(process.platform === "win32")(
 );
 
 test.skipIf(process.platform === "win32")("which reads PATH as it is now by default", () => {
-  const work = mkdtempSync(join(tmpdir(), "eidolon-which-"));
+  const work = tempDir("eidolon-which-");
   const found = tool(join(work, "eidolon-which-tool"), 0o755);
   const before = process.env.PATH;
   process.env.PATH = work;
@@ -47,7 +47,7 @@ test.skipIf(process.platform === "win32")("which reads PATH as it is now by defa
 });
 
 test("on Windows a bare name runs with PATHEXT's extensions, and a backslash makes it a path", () => {
-  const work = mkdtempSync(join(tmpdir(), "eidolon-which-"));
+  const work = tempDir("eidolon-which-");
   const [first, second] = ["first", "second"].map((name) => {
     mkdirSync(join(work, name));
     return join(work, name);

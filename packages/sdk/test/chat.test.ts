@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   type Attachment,
   advanceSummary,
@@ -56,41 +56,6 @@ import {
   windowBytesOf,
   withChatLock,
 } from "../src/index.ts";
-
-class FakeLockManager {
-  readonly #held = new Set<string>();
-  readonly #waiters = new Map<string, (() => void)[]>();
-
-  async request<T>(
-    name: string,
-    options: LockOptions,
-    callback: (lock: Lock | null) => Promise<T> | T,
-  ): Promise<T> {
-    if (this.#held.has(name)) {
-      if (options.ifAvailable) return await callback(null);
-      await new Promise<void>((resolve) => {
-        const list = this.#waiters.get(name) ?? [];
-        list.push(resolve);
-        this.#waiters.set(name, list);
-      });
-    }
-    this.#held.add(name);
-    try {
-      return await callback({ name, mode: "exclusive" });
-    } finally {
-      this.#held.delete(name);
-      const next = this.#waiters.get(name)?.shift();
-      if (next) next();
-    }
-  }
-}
-
-beforeAll(() => {
-  Object.defineProperty(globalThis.navigator, "locks", {
-    value: new FakeLockManager(),
-    configurable: true,
-  });
-});
 
 class InMemoryBrowserChatStore implements BrowserChatStore<BrowserChatRecord> {
   readonly #records = new Map<string, BrowserChatRecord>();
@@ -400,14 +365,16 @@ describe("window builder, locks, availability, and session lifecycle", () => {
     expect(buildWindow(header, read)).toEqual(buildWindow(header, log));
   });
 
-  test("withChatLock and holdChatLock reject concurrent operations with ChatBusyError", async () => {
+  test("a held chat lock refuses the next holder with ChatBusyError, or has one that waits go after it", async () => {
     expect(chatLocksAvailable()).toBe(true);
     const chatId = uuidv7();
     const release = await holdChatLock(chatId);
     await expect(withChatLock(chatId, async () => "never")).rejects.toBeInstanceOf(ChatBusyError);
+    let released = false;
+    const queued = withChatLock(chatId, async () => released, { wait: true });
+    released = true;
     release();
-    await Promise.resolve();
-    expect(await withChatLock(chatId, async () => "ok")).toBe("ok");
+    expect(await queued).toBe(true);
   });
 
   test("probeChatEndpoint and createChatAvailability classify HTTP 405/404/500 statuses", async () => {

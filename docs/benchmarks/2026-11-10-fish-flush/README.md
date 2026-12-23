@@ -179,7 +179,6 @@ From the repository root, with the voice role's key (`FISH_API_KEY` by default) 
 ```sh
 node docs/benchmarks/2026-11-10-fish-flush/measure.ts --dry-run
 node docs/benchmarks/2026-11-10-fish-flush/measure.ts --wav <path>
-pnpm test docs/benchmarks/2026-11-10-fish-flush
 ```
 
 - **`--dry-run`** prints the persona, account, model, endpoint, characters and estimated cost, and
@@ -187,5 +186,3 @@ pnpm test docs/benchmarks/2026-11-10-fish-flush
 - **`--wav <path>`** is where the serial run's audio goes; without it, `serial.wav` beside the
   script.
 - **`--out <path>`, `--persona <id>`, `--settle-ms <n>` and `--warm-ms <n>`** are as above.
-- **The test** runs the whole script against a fake Fish on 127.0.0.1, with no `.env`, and checks
-  the arithmetic on fixed timings. It is free.

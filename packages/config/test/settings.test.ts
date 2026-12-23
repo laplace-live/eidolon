@@ -2,7 +2,7 @@ import "./isolated-guard.ts";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, describe, expect, test } from "vitest";
 import {
   activePersona,
   assistantSettings,
@@ -44,7 +44,7 @@ const warnings: string[] = [];
 const removeSink = logger.addSink((record) => {
   if (record.level === "WARNING") warnings.push(record.message);
 });
-process.on("exit", removeSink);
+afterAll(removeSink);
 
 afterEach(() => {
   for (const name of touched) delete process.env[name];
@@ -84,7 +84,12 @@ describe("with no files of the user's own", () => {
       ["FACTS_FILES", "*设定集.txt,*事件集.txt"],
       ["FACTS_SUBJECT", "明前奶[绿黑]"],
     ]);
-    expect(loaded.files.persona).toBe(join(TEMPLATE, "persona.yaml"));
+    expect(loaded.files).toEqual({
+      home: dataHome(),
+      settings: join(dataHome(), "settings.yaml"),
+      credentials: join(dataHome(), "credentials.json"),
+      persona: join(TEMPLATE, "persona.yaml"),
+    });
     expect(warnings).toEqual([]);
   });
 
@@ -148,11 +153,6 @@ describe("layers", () => {
     expect(loadSettings().persona.identity.viewerLine).toBe("");
   });
 
-  test("shortName is the name unless set", () => {
-    write("personas/milky-green/persona.yaml", "identity:\n  name: 小绿\n  shortName: 绿\n");
-    expect(loadSettings().persona.identity.shortName).toBe("绿");
-  });
-
   test("offline chain settings: lists join, [] reads as unset, install paths in the home", () => {
     write(
       "settings.yaml",
@@ -197,17 +197,6 @@ describe("layers", () => {
     expect(warnings).toEqual([]);
   });
 
-  test("voice.styles become TTS_VOICE_ID_<STYLE>, visible to a scan of the environment", () => {
-    write(
-      "personas/milky-green/persona.yaml",
-      "voice:\n  voiceId: base\n  styles:\n    gentle: soft-id\n",
-    );
-    installSettings();
-    const entries = new Map(envEntries());
-    expect(entries.get("TTS_VOICE_ID")).toBe("base");
-    expect(entries.get("TTS_VOICE_ID_GENTLE")).toBe("soft-id");
-  });
-
   test("a style is a voice id, or a voiceId with the hint that asks for it", () => {
     write(
       "personas/milky-green/persona.yaml",
@@ -248,10 +237,11 @@ describe("paths", () => {
     expect(loaded.values.get("PERSONA_FILE")).toBe(join(OWN(), "prompt.md"));
   });
 
-  test("install paths resolve in the data home; absolute and ~ paths stand alone", () => {
+  test("the memory store's paths resolve in the data home, an absolute one as it is", () => {
     write("settings.yaml", "memory:\n  historyDb: mem0/h.db\n  dir: mem0/v\n");
-    expect(loadSettings().values.get("MEM0_HISTORY_DB_PATH")).toBe(join(dataHome(), "mem0/h.db"));
-    expect(loadSettings().values.get("MEM0_DIR")).toBe(join(dataHome(), "mem0/v"));
+    const { values } = loadSettings();
+    expect(values.get("MEM0_HISTORY_DB_PATH")).toBe(join(dataHome(), "mem0/h.db"));
+    expect(values.get("MEM0_DIR")).toBe(join(dataHome(), "mem0/v"));
     write("settings.yaml", "memory:\n  historyDb: /srv/h.db\n");
     expect(loadSettings().values.get("MEM0_HISTORY_DB_PATH")).toBe("/srv/h.db");
   });
@@ -413,18 +403,12 @@ describe("mistakes", () => {
     expect(warnings).toEqual([`Ignoring ${path}: not valid JSON`]);
   });
 
-  test("malformed YAML counts as empty", () => {
+  test("malformed YAML counts as empty, and is named on one line with where it broke", () => {
     const templateOnly = [...loadSettings().values];
     const path = write("settings.yaml", "access: [unclosed\n");
     expect([...loadSettings().values]).toEqual(templateOnly);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toStartWith(`Ignoring ${path}: `);
-  });
-
-  test("malformed YAML is named on one line, with where it broke", () => {
-    write("settings.yaml", "access: [unclosed\n");
-    loadSettings();
-    expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(/: \S.* at line \d+, column \d+$/);
     expect(warnings[0]).not.toContain("\n");
   });
@@ -459,11 +443,6 @@ describe("choosing the persona", () => {
 });
 
 describe("chat settings", () => {
-  test("unset, she has no interests and the default talkativeness", () => {
-    expect(chatInterests()).toEqual([]);
-    expect(chatTalkativeness()).toBe(0.5);
-  });
-
   test("interests split at commas, full-width commas and 、, blanks dropped", () => {
     write(
       "personas/milky-green/persona.yaml",

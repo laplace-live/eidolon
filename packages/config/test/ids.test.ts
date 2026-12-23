@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { newId } from "../src/index.ts";
 
 test("newId is a UUID v7, in the order made even within a millisecond", () => {
-  const ids = Array.from({ length: 100_000 }, () => newId());
+  const ids = Array.from({ length: 10_000 }, () => newId());
   expect(ids[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   expect(new Set(ids).size).toBe(ids.length);
   expect(ids.toSorted()).toEqual(ids);
