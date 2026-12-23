@@ -450,7 +450,7 @@ describe.skipIf(!CAN_DIAL)("against a real peer", () => {
     // The channel is in order, so the ping came first.
     await take(transport.messages, 1);
     const clock = performance.now.bind(performance);
-    let ahead = 2_900;
+    let ahead = 2_000;
     const now = vi.spyOn(performance, "now").mockImplementation(() => clock() + ahead);
     // Only once afterEach has closed the peers: back in time, her clock would sleep for 3 s.
     onTestFinished(() => now.mockRestore());

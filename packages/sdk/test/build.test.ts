@@ -33,11 +33,11 @@ function outcome(check: () => void): string {
   }
 }
 
-/** A command's exit code, stdout and stderr. */
+/** A command's exit code, or the signal that ended it, stdout and stderr. */
 function run(command: string, args: readonly string[], cwd: string): Promise<unknown[]> {
   return new Promise((done) => {
     execFile(command, args, { cwd }, (error, stdout, stderr) => {
-      done([error?.code ?? 0, stdout, stderr]);
+      done([error ? (error.code ?? error.signal) : 0, stdout, stderr]);
     });
   });
 }

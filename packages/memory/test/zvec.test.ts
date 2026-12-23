@@ -148,7 +148,7 @@ describe("ZvecVectorStore", () => {
   test.skipIf(process.platform === "win32")(
     "creates missing parent directories with mode 0700 so viewer memories stay private",
     () => {
-      expect(statSync(home).mode & 0o777).toBe(0o700);
+      expect(statSync(join(home, "mem0")).mode & 0o777).toBe(0o700);
       expect(statSync(empty).mode & 0o777).toBe(0o700);
     },
   );

@@ -372,6 +372,7 @@ describe("window builder, locks, availability, and session lifecycle", () => {
     await expect(withChatLock(chatId, async () => "never")).rejects.toBeInstanceOf(ChatBusyError);
     let released = false;
     const queued = withChatLock(chatId, async () => released, { wait: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     released = true;
     release();
     expect(await queued).toBe(true);

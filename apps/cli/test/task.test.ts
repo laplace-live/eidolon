@@ -342,12 +342,12 @@ describe("laplace-task", () => {
         ...io.io,
         createMind: mind.createMind,
       });
+      expect(writes).not.toHaveBeenCalled();
     } finally {
       writes.mockRestore();
     }
 
     expect(code).toBe(0);
-    expect(writes).not.toHaveBeenCalled();
     const { id, dir } = onlyTask();
     expect(io.stdout()).toEndWith("}\n");
     const events = io
