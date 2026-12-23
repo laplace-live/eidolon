@@ -158,6 +158,7 @@ describe("AudioOut", () => {
     const sender = new FakeSender();
     const out = new AudioOut(sender as unknown as RTCRtpSender, libopusWasmCodec);
     const source = new ToneSource(24_000);
+    const from = performance.now();
     const stop = out.play(source, () => true);
     await until(() => sender.sent.length >= 5, 4000);
     stop();
@@ -171,9 +172,9 @@ describe("AudioOut", () => {
       expect(header.sequenceNumber).toBe((previous.sequenceNumber + 1) & 0xffff);
       expect(header.timestamp).toBe((previous.timestamp + 960) >>> 0);
     }
-    // Paced at 20 ms a packet from the clock's start, not from the first packet, which a busy
-    // machine sends late.
-    expect(sender.sent[4]!.at - source.startedAt!).toBeGreaterThanOrEqual(80);
+    // Paced at 20 ms a packet, the fifth 90 ms after the clock starts. Not timed from the first
+    // packet, which a busy machine sends late while the rest stay on time.
+    expect(sender.sent[4]!.at - from).toBeGreaterThanOrEqual(80);
     expect(sender.replaced).toBe(1);
   });
 

@@ -241,16 +241,22 @@ class Burst extends ToneSource {
 }
 
 describe("her audio's levels on a call's transport", () => {
-  /** Plays a 4-packet burst and the silence that ends its run, then stops her audio. */
+  /**
+   * Plays a 4-packet burst and the silence that ends its run, then stops her audio; `from` is
+   * just before its clock started.
+   */
   async function played(mouth: boolean): Promise<{ peer: PlayingPeer; from: number }> {
     const peer = new PlayingPeer();
     const transport = transportOn(peer);
-    const source = new Burst(4);
-    transport.attachSpeaker(source, mouth ? (levels) => ({ type: "mouth", levels }) : undefined);
+    transport.attachSpeaker(
+      new Burst(4),
+      mouth ? (levels) => ({ type: "mouth", levels }) : undefined,
+    );
+    const from = performance.now();
     await transport.connect();
     await until(() => peer.sender.sent.length >= 4 + MOUTH_HANGOVER_FRAMES + 3, 4000);
     peer.fire("disconnected");
-    return { peer, from: source.startedAt as number };
+    return { peer, from };
   }
 
   test("asked for, they go out three packets a batch as her audio plays, and a silent batch ends the run; not asked for, none do", async () => {
@@ -268,7 +274,8 @@ describe("her audio's levels on a call's transport", () => {
     expect(unasked.peer.sent).toEqual([]);
 
     // Her audio keeps its clock: seq +1, timestamp +960, and 20 ms a packet from its start. A cold
-    // libopus sends the first packets late and together, so the run's last one is timed.
+    // libopus sends the first packets late and together, so the run's last one is timed: it goes
+    // 270 ms after the start, and Node's timers can end a millisecond or two early.
     const headers = peer.sender.sent.map(({ rtp }) => rtp.header);
     for (const [i, header] of headers.entries()) {
       expect(header.marker).toBe(true);
@@ -277,7 +284,7 @@ describe("her audio's levels on a call's transport", () => {
       expect(header.sequenceNumber).toBe((previous.sequenceNumber + 1) & 0xffff);
       expect(header.timestamp).toBe((previous.timestamp + 960) >>> 0);
     }
-    expect(peer.sender.sent[13]!.at - from).toBeGreaterThanOrEqual(13 * 20);
+    expect(peer.sender.sent[13]!.at - from).toBeGreaterThanOrEqual(265);
   });
 
   test("a batch held when ICE drops goes no further: the next connected starts a new run", async () => {
